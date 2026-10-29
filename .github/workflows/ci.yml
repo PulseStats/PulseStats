@@ -14,6 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint (ruff) and game packs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.16.6
+      - name: Ruff (settings in pyproject.toml)
+        run: ruff check --output-format=github .
+      - name: Every pack in games/ is valid (duplicate keys included)
+        run: |
+          for pack in games/*.json; do
+            python tools/import_pack_to_defaults.py --pack "$pack" --dry-run
+          done
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -69,7 +86,7 @@ jobs:
 
   docker:
     name: Docker image
-    needs: [test, mysql-integration]
+    needs: [lint, test, mysql-integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read

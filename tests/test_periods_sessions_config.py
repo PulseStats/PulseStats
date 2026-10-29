@@ -1,6 +1,4 @@
 """Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
-import asyncio
-import json
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,7 +8,7 @@ from pulsestats.core.PulseStatsHandler import PulseStatsHandler
 from pulsestats.period.PeriodManager import window_start
 from pulsestats.utils.common import utcnow
 from tests.MemoryRepository import MemoryRepository
-from tests.test_integration import FakeGameServer, IntegrationBase, death, A, B, C, ZE_CONFIG, PACK
+from tests.test_integration import IntegrationBase, death, A, B, C, ZE_CONFIG, PACK
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -103,7 +101,7 @@ class SessionTests(IntegrationBase):
         self.assertGreater(self.row()["last_seen"], old)
         # a "crash": the session stays open; the next start closes it at its last heartbeat
         self.row()["last_seen"] = self.row()["connected_at"] + timedelta(seconds=90)
-        handler2 = await self.make_handler(self.repo)
+        await self.make_handler(self.repo)
         row = self.row()
         self.assertEqual(row["disconnected_at"], row["last_seen"])
         self.assertEqual(row["session_seconds"], {"total": 90, "aborted": True})
