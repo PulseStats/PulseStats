@@ -1,0 +1,327 @@
+"""
+tests/MemoryRepository.py  [NEW]
+
+An in-memory stand-in for core/Repository.py (same method names, same return shapes) so the whole
+daemon can be tested - including the real TCP server - without a MySQL server.
+
+It is deliberately tiny and dumb. It does NOT validate SQL (that part, Repository.py + schema.sql,
+can only be tested against a real MySQL/MariaDB).
+"""
+from __future__ import annotations
+
+import threading
+from datetime import timedelta
+from typing import Any
+
+from pulsestats.Constants import ValueType
+from pulsestats.core.Batch import FlushBatch
+from pulsestats.utils.common import hash_token, utcnow
+
+
+class MemoryRepository:
+    def __init__(self, token: str = "secret-token", game_short_name: str = "css"):
+        self._lock = threading.RLock()     # worker threads call these methods concurrently
+        self._next: dict[str, int] = {}
+
+        self.games = [{"id": 1, "name": "Counter-Strike: Source", "short_name": game_short_name, "hidden": 0, "image": None}]
+        self.servers = [{
+            "id": 1, "game_id": 1, "token_hash": hash_token(token), "name": "Test server", "short_name": "test1",
+            "ip": "127.0.0.1", "port": 27015, "hidden": 0, "disabled": 0, "last_event_seq": 0,
+        }]
+        self.server_runtime: dict[int, dict[str, Any]] = {}
+        self.server_config: dict[int, dict[str, Any]] = {}
+
+        self.entity_types: dict[tuple[int, str], dict] = {}
+        self.stat_defs: dict[tuple[int, str], dict] = {}
+        self.info_defs: dict[tuple[int, str], dict] = {}
+        self.event_types: dict[tuple[int, str], dict] = {}
+        self.event_roles: dict[int, list[tuple[str, int]]] = {}
+        self.entities: dict[tuple[int, str], int] = {}
+        self.stat_values: dict[tuple[int, int], dict] = {}
+        self.info_values: dict[tuple[int, int], Any] = {}
+        self.players: dict[int, dict] = {}
+        self.changes: dict[tuple[int, str, str], int] = {}
+        self.events: list[dict] = []
+        self.participants: list[tuple[int, str, int]] = []
+        self.batches_written = 0
+        # ---- settings, sessions, periods, awards
+        self.settings: dict[str, Any] = {}
+        self.sessions: dict[int, dict] = {}
+        self.period_types: list[dict] = []
+        self.award_defs: list[dict] = []
+        self.periods: dict[int, dict] = {}
+        self.period_stats: dict[tuple[int, int, int], float] = {}
+        self.awards: list[tuple] = []
+
+    def _id(self, table: str) -> int:
+        self._next[table] = self._next.get(table, 0) + 1
+        return self._next[table]
+
+    def _type_code(self, type_id: int) -> str:
+        return next(code for (_, code), row in self.entity_types.items() if row["id"] == type_id)
+
+    # ---- games / servers ------------------------------------------------------------------
+    def load_games(self):
+        return [dict(g) for g in self.games]
+
+    def load_servers(self):
+        return [dict(s) for s in self.servers]
+
+    def load_server_config(self, server_id):
+        with self._lock:
+            return dict(self.server_config.get(server_id, {}))
+
+    def update_server_runtime(self, server_id, **fields):
+        with self._lock:
+            self.server_runtime.setdefault(server_id, {}).update(fields)
+
+    def reset_servers_online(self):
+        with self._lock:
+            for runtime in self.server_runtime.values():
+                runtime["is_online"] = 0
+
+    # ---- definitions -----------------------------------------------------------------------
+    def load_entity_types(self, server_id):
+        with self._lock:
+            return [dict(r) for (g, _), r in self.entity_types.items() if g == server_id]
+
+    def upsert_entity_type(self, server_id, code, display_name, data):
+        with self._lock:
+            row = self.entity_types.get((server_id, code))
+            if row is None:
+                row = {"id": self._id("entity_types"), "code": code}
+                self.entity_types[(server_id, code)] = row
+            row.update(display_name=display_name, data=dict(data))
+            return row["id"]
+
+    def load_stat_definitions(self, server_id):
+        with self._lock:
+            return [dict(r, entity_type_code=self._type_code(r["entity_type_id"]))
+                    for (g, _), r in self.stat_defs.items() if g == server_id]
+
+    def upsert_stat_definition(self, server_id, entity_type_id, stat_key, display_name, description, value_config,
+                               is_main, is_leaderboard, is_hidden):
+        with self._lock:
+            row = self.stat_defs.get((entity_type_id, stat_key))
+            if row is None:
+                row = {"id": self._id("stat_defs"), "stat_key": stat_key, "entity_type_id": entity_type_id}
+                self.stat_defs[(entity_type_id, stat_key)] = row
+            row.update(display_name=display_name, description=description, value_config=dict(value_config),
+                       is_main=is_main, is_leaderboard=is_leaderboard, is_hidden=is_hidden, server_id=server_id)
+            return row["id"]
+
+    def load_info_definitions(self, server_id):
+        with self._lock:
+            return [dict(r, entity_type_code=self._type_code(r["entity_type_id"]))
+                    for (g, _), r in self.info_defs.items() if r["server_id"] == server_id]
+
+    def upsert_info_definition(self, server_id, entity_type_id, info_key, display_name, description, value_type,
+                               default_value, is_hidden):
+        with self._lock:
+            row = self.info_defs.get((entity_type_id, info_key))
+            if row is None:
+                row = {"id": self._id("info_defs"), "info_key": info_key, "entity_type_id": entity_type_id}
+                self.info_defs[(entity_type_id, info_key)] = row
+            row.update(display_name=display_name, description=description, value_type=value_type,
+                       default_value=default_value, is_hidden=is_hidden, server_id=server_id)
+            return row["id"]
+
+    def load_event_types(self, server_id):
+        with self._lock:
+            rows = []
+            for (g, _), r in self.event_types.items():
+                if g == server_id:
+                    type_id = r["event_entity_type_id"]
+                    rows.append(dict(r, event_entity_type_code=self._type_code(type_id) if type_id else None))
+            return rows
+
+    def load_event_roles(self, server_id):
+        with self._lock:
+            by_id = {r["id"]: r for (g, _), r in self.event_types.items() if g == server_id}
+            return [
+                {"event_type_id": eid, "role_key": key, "role_entity_type_code": self._type_code(tid)}
+                for eid, roles in self.event_roles.items() if eid in by_id for key, tid in roles
+            ]
+
+    def upsert_event_type(self, server_id, event_name, event_displayname, event_entity_type_id, event_data,
+                          event_override_name, description, is_active):
+        with self._lock:
+            row = self.event_types.get((server_id, event_name))
+            if row is None:
+                row = {"id": self._id("event_types"), "event_name": event_name}
+                self.event_types[(server_id, event_name)] = row
+            row.update(event_displayname=event_displayname, event_entity_type_id=event_entity_type_id,
+                       event_data=dict(event_data), event_override_name=event_override_name,
+                       description=description, is_active=is_active)
+            return row["id"]
+
+    def replace_event_roles(self, event_type_id, roles):
+        with self._lock:
+            self.event_roles[event_type_id] = list(roles)
+
+    # ---- entities ------------------------------------------------------------------------------
+    def get_or_create_entity(self, server_id, type_id, target_name):
+        with self._lock:
+            key = (type_id, target_name)
+            if key not in self.entities:
+                self.entities[key] = self._id("entities")
+            return self.entities[key]
+
+    def find_entity(self, type_id, target_name):
+        with self._lock:
+            return self.entities.get((type_id, target_name))
+
+    def load_stat_values(self, entity_id):
+        with self._lock:
+            return [dict(v, stat_id=sid) for (eid, sid), v in self.stat_values.items() if eid == entity_id]
+
+    def load_info_values(self, entity_id):
+        with self._lock:
+            return [{"info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid == entity_id]
+
+    def load_player_profile(self, entity_id):
+        with self._lock:
+            row = self.players.get(entity_id)
+            return dict(row) if row else None
+
+    def upsert_player_profile(self, entity_id, name, ip):
+        with self._lock:
+            now = utcnow()
+            row = self.players.setdefault(entity_id, {"first_joined": now})
+            row.update(current_name=name, current_ip=ip, last_seen=now)
+
+    def touch_player(self, entity_id):
+        with self._lock:
+            if entity_id in self.players:
+                self.players[entity_id]["last_seen"] = utcnow()
+
+    def record_player_change(self, entity_id, key, value):
+        with self._lock:
+            if entity_id not in self.players:   # same as the FK pulsestats_player_changes -> pulsestats_players
+                raise RuntimeError("foreign key violation: player profile does not exist yet")
+            k = (entity_id, key, value)
+            self.changes[k] = self.changes.get(k, 0) + 1
+
+    def get_leaderboard(self, stat_id, value_type, limit, offset=0):
+        with self._lock:
+            names = {eid: target for (_, target), eid in self.entities.items()}
+            rows = [
+                {"target_name": names[eid], "name": (self.players.get(eid) or {}).get("current_name"), "value": v[value_type.column]}
+                for (eid, sid), v in self.stat_values.items() if sid == stat_id and v.get(value_type.column) is not None
+            ]
+            rows.sort(key=lambda r: r["value"], reverse=True)
+            return rows[offset: offset + limit]
+
+    # ---- flush ------------------------------------------------------------------------------------
+    def write_batch(self, batch: FlushBatch):
+        with self._lock:
+            self.batches_written += 1
+            for entity_id, stat_id, vtype, value in batch.stat_values:
+                row = self.stat_values.setdefault((entity_id, stat_id), {})
+                row[vtype.column] = int(value) if vtype is ValueType.BOOL else value
+            for entity_id, info_id, value in batch.info_values:
+                self.info_values[(entity_id, info_id)] = value
+            for event in batch.events:
+                if event.seq is not None and any(
+                    e["server_id"] == event.server_id and e["server_seq"] == event.seq for e in self.events
+                ):
+                    continue   # INSERT IGNORE
+                event_id = len(self.events) + 1
+                self.events.append({"id": event_id, "server_id": event.server_id, "event_type_id": event.event_type_id,
+                                    "server_seq": event.seq, "event_data": event.data, "occurred_at": event.occurred_at})
+                for role, entity_id in event.participants.items():
+                    self.participants.append((event_id, role, entity_id))
+            for p, e, st, v in batch.period_stats:
+                self.period_stats[(p, e, st)] = v
+            for server_id, seq in batch.server_seqs.items():
+                for server in self.servers:
+                    if server["id"] == server_id:
+                        server["last_event_seq"] = max(server["last_event_seq"], seq)
+
+    def cleanup_events(self, older_than_days, batch_size=5000):
+        with self._lock:
+            cutoff = utcnow() - timedelta(days=older_than_days)
+            before = len(self.events)
+            self.events = [e for e in self.events if e["occurred_at"] >= cutoff]
+            return before - len(self.events)
+
+    # ---- settings -------------------------------------------------------------------------------
+    def load_settings(self):
+        with self._lock:
+            return dict(self.settings)
+
+    def seed_settings(self, rows):
+        with self._lock:
+            for key, (value, _description) in rows.items():
+                self.settings.setdefault(key, value)
+
+    # ---- player sessions -----------------------------------------------------------------------------
+    def open_player_session(self, server_id, player_id, connected_at):
+        with self._lock:
+            sid = self._id("sessions")
+            self.sessions[sid] = {"id": sid, "server_id": server_id, "player_id": player_id, "connected_at": connected_at,
+                                  "disconnected_at": None, "last_seen": connected_at, "state": "active", "session_seconds": None}
+            return sid
+
+    def update_session_state(self, session_id, state, now):
+        with self._lock:
+            self.sessions[session_id].update(state=state, last_seen=now)
+
+    def close_player_session(self, session_id, disconnected_at, seconds):
+        with self._lock:
+            self.sessions[session_id].update(disconnected_at=disconnected_at, last_seen=disconnected_at, session_seconds=dict(seconds))
+
+    def touch_sessions(self, server_id, now):
+        with self._lock:
+            for s in self.sessions.values():
+                if s["server_id"] == server_id and s["disconnected_at"] is None:
+                    s["last_seen"] = now
+
+    def close_stale_sessions(self, server_id):
+        with self._lock:
+            n = 0
+            for s in self.sessions.values():
+                if s["server_id"] == server_id and s["disconnected_at"] is None:
+                    s.update(disconnected_at=s["last_seen"], session_seconds={"total": int((s["last_seen"] - s["connected_at"]).total_seconds()), "aborted": True})
+                    n += 1
+            return n
+
+    # ---- periods and awards -----------------------------------------------------------------------------
+    def load_period_types(self, server_id):
+        with self._lock:
+            return [{k: v for k, v in r.items() if k != "server_id"} for r in self.period_types if r["server_id"] == server_id]
+
+    def load_award_definitions(self, server_id):
+        with self._lock:
+            return [{k: v for k, v in r.items() if k != "server_id"} for r in self.award_defs if r["server_id"] == server_id]
+
+    def load_open_periods(self, server_id):
+        with self._lock:
+            names = {eid: t for (_, t), eid in self.entities.items()}
+            return [{"id": p["id"], "kind": p["kind"], "scope_entity_id": p["scope_entity_id"], "started_at": p["started_at"],
+                     "scope_target": names.get(p["scope_entity_id"])}
+                    for p in self.periods.values() if p["server_id"] == server_id and p["ended_at"] is None]
+
+    def load_period_counters(self, period_id):
+        with self._lock:
+            names = {eid: (self._type_code(tid), t) for (tid, t), eid in self.entities.items()}
+            return [{"entity_id": e, "stat_id": s, "value": v, "type_code": names[e][0], "target_name": names[e][1]}
+                    for (p, e, s), v in self.period_stats.items() if p == period_id]
+
+    def insert_period(self, server_id, kind, scope_entity_id, started_at):
+        with self._lock:
+            pid = self._id("periods")
+            self.periods[pid] = {"id": pid, "server_id": server_id, "kind": kind, "scope_entity_id": scope_entity_id,
+                                 "started_at": started_at, "ended_at": None, "data": None}
+            return pid
+
+    def close_period(self, period_id, ended_at, data, counters, awards):
+        with self._lock:
+            for p, e, s, v in counters:
+                self.period_stats[(p, e, s)] = v
+            self.awards = [a for a in self.awards if a[0] != period_id] + [(period_id, k, e, r, v) for k, e, r, v in awards]
+            self.periods[period_id].update(ended_at=ended_at, data=dict(data))
+
+    def abort_period(self, period_id, ended_at):
+        with self._lock:
+            self.periods[period_id].update(ended_at=ended_at, data={"aborted": True})

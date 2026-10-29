@@ -1,0 +1,139 @@
+"""
+entity/Entity.py
+
+An Entity is "anything that can have stats": a player, a weapon, a map, the server itself.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, TYPE_CHECKING
+
+from pulsestats.entity.info.info import EntityInfo, EntityInfoDefinition
+from pulsestats.entity.stat.stat import EntityStat, EntityStatDefinition
+
+if TYPE_CHECKING:
+    from pulsestats.entity.EntityType import EntityType
+
+
+class Entity:
+    def __init__(self, id: int, type: EntityType, target_name: str, data: dict[str, Any] | None = None):
+        self.id: int = id
+        self.type: EntityType = type
+        self.target_name: str = target_name
+        self.data: dict[str, Any] = dict(data or {})
+
+        # stat_key -> EntityStat / info_key -> EntityInfo
+        self.stats: dict[str, EntityStat] = {}
+        self.infos: dict[str, EntityInfo] = {}
+
+        self.dirty_stats: set[str] = set()
+        self.dirty_infos: set[str] = set()
+
+    @property
+    def display_name(self) -> str:
+        return str(self.data.get("display_name", self.target_name))
+
+    def is_player(self) -> bool:
+        return self.type.is_player
+
+    def _mark_dirty(self) -> None:
+        self.type.mark_dirty(self)
+
+    # ----------------------------------------------------------------------------------
+    # Stats
+    # ----------------------------------------------------------------------------------
+    def add_stat(self, definition: EntityStatDefinition, value: Any) -> bool:
+        """
+        Attach a stat (with its loaded value) to this entity.
+        Returns False when the entity already has it (use set_stat_value() to change it).
+        """
+        if definition.stat_key in self.stats:
+            return False
+        self.stats[definition.stat_key] = EntityStat(definition, value)
+        return True
+
+    def remove_stat(self, stat_key: str) -> bool:
+        self.dirty_stats.discard(stat_key)
+        return self.stats.pop(stat_key, None) is not None
+
+    def get_stat_value(self, stat_key: str) -> Any:
+        """Current value, or the definition's initial value when the entity never got one."""
+        stat = self.stats.get(stat_key)
+        if stat is not None:
+            return stat.value
+        definition = self.type.stats.get(stat_key)
+        return definition.initial_value if definition is not None else None
+
+    def set_stat_value(self, stat_key: str, value: Any, mark_dirty: bool = True) -> bool:
+        definition = self.type.stats.get(stat_key)
+        if definition is None:
+            return False
+        stat = self.stats.get(stat_key)
+        if stat is None:
+            self.stats[stat_key] = EntityStat(definition, value)
+        else:
+            stat.value = value
+        if mark_dirty:
+            self.dirty_stats.add(stat_key)
+            self._mark_dirty()
+        return True
+
+    # ----------------------------------------------------------------------------------
+    # Infos
+    # ----------------------------------------------------------------------------------
+    def add_info(self, definition: EntityInfoDefinition, value: Any) -> bool:
+        # [FIX] original: `if info.stat_key in self.infos` -> AttributeError
+        if definition.info_key in self.infos:
+            return False
+        self.infos[definition.info_key] = EntityInfo(definition, value)
+        return True
+
+    def remove_info(self, info_key: str) -> bool:
+        self.dirty_infos.discard(info_key)
+        return self.infos.pop(info_key, None) is not None
+
+    def get_info_value(self, info_key: str) -> Any:
+        # [FIX] this is the method the duplicate get_stat_value() was supposed to be.
+        info = self.infos.get(info_key)
+        if info is not None:
+            return info.value
+        definition = self.type.infos.get(info_key)
+        return definition.default_value if definition is not None else None
+
+    def set_info_value(self, info_key: str, value: Any, mark_dirty: bool = True) -> bool:
+        definition = self.type.infos.get(info_key)
+        if definition is None or not definition.check_value(value):
+            return False
+        info = self.infos.get(info_key)
+        if info is None:
+            self.infos[info_key] = EntityInfo(definition, value)
+        else:
+            info.value = value
+        if mark_dirty:
+            self.dirty_infos.add(info_key)
+            self._mark_dirty()
+        return True
+
+    # ----------------------------------------------------------------------------------
+    # Expression context
+    # ----------------------------------------------------------------------------------
+    def to_context(self) -> dict[str, Any]:
+        """
+        [NEW] The plain dict the Evaluator reads (`attacker.stats.kills`, `weapon.infos.slot`).
+        Every non-derived stat of the type is present (value or initial value), so an
+        expression never fails just because this entity has no row yet.
+        Derived stats are excluded on purpose: they are computed from this very dict.
+        """
+        stats = {key: self.get_stat_value(key) for key, d in self.type.stats.items() if not d.is_derived}
+        infos = {key: self.get_info_value(key) for key in self.type.infos}
+        return {
+            "id": self.id,
+            "type": self.type.code,
+            "target_name": self.target_name,
+            "name": self.display_name,
+            "stats": stats,
+            "infos": infos,
+        }
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(#{self.id} {self.type.code}:{self.target_name})"

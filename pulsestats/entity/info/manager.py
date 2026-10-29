@@ -1,0 +1,91 @@
+"""
+entity/info/manager.py
+
+Owns the INFO DEFINITIONS of one server. Infos are descriptive attributes (a weapon's slot, a map's
+display name) as opposed to stats, which events change.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Mapping, TYPE_CHECKING
+
+from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.utils.common import validate_data
+
+if TYPE_CHECKING:
+    from pulsestats.entity.Entity import Entity
+    from pulsestats.entity.EntityManager import EntityManager
+
+
+class EntityInfoManager:
+    def __init__(self, entity_manager: EntityManager):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.entity_manager = entity_manager
+
+    def fetch_definitions(self) -> None:
+        rows = self.entity_manager.repository.load_info_definitions(self.entity_manager.server.id)
+        for row in rows:
+            entity_type = self.entity_manager.get_entity_type(code=row["entity_type_code"])
+            if entity_type is None:
+                self.logger.warning("Info '%s' belongs to unknown entity type '%s'", row["info_key"], row["entity_type_code"])
+                continue
+            try:
+                entity_type.add_or_modify_entity_info(
+                    id=row["id"], info_key=row["info_key"], display_name=row["display_name"],
+                    description=row["description"], value_type=row["value_type"],
+                    default_value=row["default_value"], is_hidden=row["is_hidden"],
+                )
+            except ValueError as e:
+                self.logger.error("Skipping invalid info definition '%s': %s", row["info_key"], e)
+
+    @staticmethod
+    def normalize(data: Mapping[str, Any]) -> dict[str, Any]:
+        data = dict(data)
+        if "entity_type" not in data and "entity_type_code" in data:
+            data["entity_type"] = data.pop("entity_type_code")
+        return data
+
+    async def manage_info_registry(self, data: Mapping[str, Any]) -> int:
+        data = self.normalize(data)
+        validate_data(EntityInfoDefinition.FIELDS, data)
+
+        em = self.entity_manager
+        entity_type = em.get_entity_type(code=data["entity_type"])
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{data['entity_type']}', register it first")
+
+        info_key = data["info_key"]
+        fields = {
+            "display_name": data["display_name"],
+            "description": data.get("description"),
+            "value_type": data["value_type"],
+            "default_value": data["default_value"],
+            "is_hidden": data.get("is_hidden", False),
+        }
+
+        candidate = EntityInfoDefinition(0, info_key, entity_type=None, **fields)
+        existing = entity_type.infos.get(info_key)
+        if existing is not None and existing.persisted_fields() == candidate.persisted_fields():
+            return existing.id
+
+        definition_id = await asyncio.to_thread(
+            em.repository.upsert_info_definition, em.server.id, entity_type.id, info_key,
+            fields["display_name"], fields["description"], candidate.value_type.value,
+            candidate.default_value, fields["is_hidden"],
+        )
+        entity_type.add_or_modify_entity_info(id=definition_id, info_key=info_key, **fields)
+        return definition_id
+
+    def populate_entity(self, entity: Entity, rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            definition = entity.type.get_info_by_id(row["info_id"])
+            if definition is None:
+                continue
+            value = row["info_value"]
+            if not definition.check_value(value):
+                try:
+                    value = definition.value_type.coerce(value)
+                except ValueError:
+                    value = definition.default_value
+            entity.add_info(definition, value)

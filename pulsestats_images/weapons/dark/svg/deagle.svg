@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" width="480" height="180">
+<g transform="translate(7 6)">
+<polygon points="96,67 148,67 130,151 78,151" fill="#667085"/>
+<rect x="76" y="144" width="56" height="11" rx="3" fill="#98A2B3"/>
+<rect x="112" y="63" width="220" height="18" rx="4" fill="#98A2B3"/>
+<line x1="221.4" y1="79" x2="223.4" y2="101" stroke="#98A2B3" stroke-width="5" stroke-linecap="round"/>
+<line x1="223.4" y1="101" x2="255.4" y2="101" stroke="#98A2B3" stroke-width="5" stroke-linecap="round"/>
+<line x1="255.4" y1="101" x2="259.4" y2="79" stroke="#98A2B3" stroke-width="5" stroke-linecap="round"/>
+<rect x="233.4" y="79" width="6" height="14" rx="2" fill="#667085"/>
+<rect x="88" y="21" width="290" height="54" rx="7" fill="#2A3140"/>
+<line x1="102" y1="29" x2="102" y2="67" stroke="#667085" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="111" y1="29" x2="111" y2="67" stroke="#667085" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="120" y1="29" x2="120" y2="67" stroke="#667085" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="129" y1="29" x2="129" y2="67" stroke="#667085" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="138" y1="29" x2="138" y2="67" stroke="#667085" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="233" y="28" width="58" height="11" rx="3" fill="#667085"/>
+<rect x="350" y="14" width="10" height="8" rx="2" fill="#2A3140"/>
+<rect x="100" y="15" width="14" height="7" rx="2" fill="#2A3140"/>
+<rect x="376" y="34.5" width="14" height="24.3" rx="3" fill="#667085"/>
+</g>
+</svg>

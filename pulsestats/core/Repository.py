@@ -1,0 +1,450 @@
+"""
+core/Repository.py  [NEW]
+
+ALL SQL of the project lives in this one class.
+
+Every method here is SYNCHRONOUS and blocking.  Code running inside the asyncio loop calls them
+through `await asyncio.to_thread(repo.method, ...)`.  Rule used everywhere: worker threads only
+touch the database, they never touch the in-memory objects (no data races).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import timedelta
+from typing import Any
+
+from pulsestats.Constants import ValueType
+from pulsestats.core.Batch import FlushBatch
+from pulsestats.core.DatabaseHandler import DatabaseHandler
+from pulsestats.utils.common import json_loads_maybe, utcnow
+
+# Columns of pulsestats_servers that update_server_runtime() may write.
+_SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "last_connected"}
+
+
+def _db_value(value_type: ValueType, value: Any) -> Any:
+    """Python value -> value for the typed column (bools are stored as 0/1)."""
+    return int(value) if value_type is ValueType.BOOL else value
+
+
+class Repository:
+    def __init__(self, db: DatabaseHandler):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.db = db
+
+    # ======================================================================================
+    # Games / servers
+    # ======================================================================================
+    def load_games(self) -> list[dict[str, Any]]:
+        return self.db.fetch_all("SELECT id, name, short_name, hidden, image FROM pulsestats_games")
+
+    def load_servers(self) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq "
+            "FROM pulsestats_servers"
+        )
+
+    def load_server_config(self, server_id: int) -> dict[str, Any]:
+        """key -> decoded JSON value (the table stores JSON so types survive: 1 stays int, true stays bool)."""
+        rows = self.db.fetch_all(
+            "SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = %s", (server_id,)
+        )
+        return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
+
+    def update_server_runtime(self, server_id: int, **fields: Any) -> None:
+        data = {k: v for k, v in fields.items() if k in _SERVER_RUNTIME_COLUMNS}
+        if data:
+            self.db.update_table("pulsestats_servers", data, "id = %s", (server_id,))
+
+    def reset_servers_online(self) -> None:
+        """[NEW] After a daemon crash the table still says is_online = 1 for everyone."""
+        self.db.execute("UPDATE pulsestats_servers SET is_online = 0 WHERE is_online = 1")
+
+    # ======================================================================================
+    # Definitions (per server)
+    # ======================================================================================
+    def load_entity_types(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT id, code, display_name, data FROM pulsestats_entity_types WHERE server_id = %s",
+            (server_id,),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows
+
+    def upsert_entity_type(self, server_id: int, code: str, display_name: str, data: dict) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) "
+                "VALUES (%s, %s, %s, %s) "          # [FIX] was 5 placeholders for 4 columns (left over from removing target_key)
+                "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), "
+                "data = VALUES(data), id = LAST_INSERT_ID(id)",
+                (server_id, code, display_name, json.dumps(data)),
+            )
+            return int(cur.lastrowid)
+
+    def load_stat_definitions(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT d.id, t.code AS entity_type_code, d.stat_key, d.display_name, d.description, d.value_config, "
+            "d.is_main, d.is_leaderboard, d.is_hidden "
+            "FROM pulsestats_stat_definitions d JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
+            "WHERE d.server_id = %s",
+            (server_id,),
+        )
+        for row in rows:
+            row["value_config"] = json_loads_maybe(row["value_config"], {})
+            for flag in ("is_main", "is_leaderboard", "is_hidden"):
+                row[flag] = bool(row[flag])
+        return rows
+
+    def upsert_stat_definition(
+        self, server_id: int, entity_type_id: int, stat_key: str, display_name: str, description: str | None,
+        value_config: dict, is_main: bool, is_leaderboard: bool, is_hidden: bool,
+    ) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_stat_definitions "
+                "(server_id, entity_type_id, stat_key, display_name, description, value_config, is_main, is_leaderboard, is_hidden) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), "
+                "value_config = VALUES(value_config), is_main = VALUES(is_main), "
+                "is_leaderboard = VALUES(is_leaderboard), is_hidden = VALUES(is_hidden), id = LAST_INSERT_ID(id)",
+                (server_id, entity_type_id, stat_key, display_name, description, json.dumps(value_config),
+                 int(is_main), int(is_leaderboard), int(is_hidden)),
+            )
+            return int(cur.lastrowid)
+
+    def load_info_definitions(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT d.id, t.code AS entity_type_code, d.info_key, d.display_name, d.description, d.value_type, "
+            "d.default_value, d.is_hidden "
+            "FROM pulsestats_info_definitions d JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
+            "WHERE d.server_id = %s AND (d.web_only IS NULL OR d.web_only = FALSE)",   # [FIX] NULL is not = FALSE
+            (server_id,),
+        )
+        for row in rows:
+            row["default_value"] = json_loads_maybe(row["default_value"])
+            row["is_hidden"] = bool(row["is_hidden"])
+        return rows
+
+    def upsert_info_definition(
+        self, server_id: int, entity_type_id: int, info_key: str, display_name: str, description: str | None,
+        value_type: str, default_value: Any, is_hidden: bool,
+    ) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_info_definitions "
+                "(server_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), "
+                "value_type = VALUES(value_type), default_value = VALUES(default_value), "
+                "is_hidden = VALUES(is_hidden), id = LAST_INSERT_ID(id)",
+                (server_id, entity_type_id, info_key, display_name, description, value_type,
+                 json.dumps(default_value), int(is_hidden)),
+            )
+            return int(cur.lastrowid)
+
+    def load_event_types(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT e.id, e.event_name, e.event_displayname, t.code AS event_entity_type_code, e.event_data, "
+            "e.event_override_name, e.description, e.is_active "
+            "FROM pulsestats_event_types e LEFT JOIN pulsestats_entity_types t ON t.id = e.event_entity_type_id "
+            "WHERE e.server_id = %s",
+            (server_id,),
+        )
+        for row in rows:
+            row["event_data"] = json_loads_maybe(row["event_data"], {})
+            row["is_active"] = bool(row["is_active"])
+        return rows
+
+    def load_event_roles(self, server_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT r.event_type_id, r.role_key, t.code AS role_entity_type_code "
+            "FROM pulsestats_event_roles r "
+            "JOIN pulsestats_event_types e ON e.id = r.event_type_id "
+            "JOIN pulsestats_entity_types t ON t.id = r.role_entity_type_id "
+            "WHERE e.server_id = %s",
+            (server_id,),
+        )
+
+    def upsert_event_type(
+        self, server_id: int, event_name: str, event_displayname: str, event_entity_type_id: int | None,
+        event_data: dict, event_override_name: str | None, description: str | None, is_active: bool,
+    ) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_event_types "
+                "(server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, "
+                "description, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), "
+                "event_entity_type_id = VALUES(event_entity_type_id), event_data = VALUES(event_data), "
+                "event_override_name = VALUES(event_override_name), description = VALUES(description), "
+                "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+                (server_id, event_name, event_displayname, event_entity_type_id, json.dumps(event_data),
+                 event_override_name, description, int(is_active)),
+            )
+            return int(cur.lastrowid)
+
+    def replace_event_roles(self, event_type_id: int, roles: list[tuple[str, int]]) -> None:
+        """roles = [(role_key, entity_type_id), ...] replaces ALL roles of the event atomically."""
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM pulsestats_event_roles WHERE event_type_id = %s", (event_type_id,))
+            if roles:
+                cur.executemany(
+                    "INSERT INTO pulsestats_event_roles (event_type_id, role_key, role_entity_type_id) "
+                    "VALUES (%s, %s, %s)",
+                    [(event_type_id, key, type_id) for key, type_id in roles],
+                )
+
+    # ======================================================================================
+    # Entities
+    # ======================================================================================
+    def get_or_create_entity(self, server_id: int, type_id: int, target_name: str) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, '{}') "
+                "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
+                (server_id, type_id, target_name),
+            )
+            return int(cur.lastrowid)
+
+    def find_entity(self, type_id: int, target_name: str) -> int | None:
+        row = self.db.fetch_one(
+            "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s", (type_id, target_name)
+        )
+        return int(row["id"]) if row else None
+
+    def load_stat_values(self, entity_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT stat_id, value_int, value_real, value_text FROM pulsestats_stat_values WHERE entity_id = %s",
+            (entity_id,),
+        )
+
+    def load_info_values(self, entity_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT info_id, info_value FROM pulsestats_info_values WHERE entity_id = %s", (entity_id,)
+        )
+        for row in rows:
+            row["info_value"] = json_loads_maybe(row["info_value"])
+        return rows
+
+    # ---- players ---------------------------------------------------------------------------
+    def load_player_profile(self, entity_id: int) -> dict[str, Any] | None:
+        return self.db.fetch_one(
+            "SELECT current_name, current_ip, first_joined, last_seen FROM pulsestats_players WHERE entity_id = %s",
+            (entity_id,),
+        )
+
+    def upsert_player_profile(self, entity_id: int, name: str, ip: str) -> None:
+        now = utcnow()
+        self.db.execute(
+            "INSERT INTO pulsestats_players (entity_id, current_name, current_ip, first_joined, last_seen) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE current_name = VALUES(current_name), current_ip = VALUES(current_ip), "
+            "last_seen = VALUES(last_seen)",
+            (entity_id, name, ip, now, now),
+        )
+
+    def touch_player(self, entity_id: int) -> None:
+        self.db.execute("UPDATE pulsestats_players SET last_seen = %s WHERE entity_id = %s", (utcnow(), entity_id))
+
+    def record_player_change(self, entity_id: int, key: str, value: str) -> None:
+        """key is 'ip' or 'name'. Seen again -> times_used + 1 (the original UNIQUE key made a repeat an error)."""
+        now = utcnow()
+        self.db.execute(
+            "INSERT INTO pulsestats_player_changes (player_id, changed_key, changed_value, first_seen, last_seen) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE times_used = times_used + 1, last_seen = VALUES(last_seen)",
+            (entity_id, key, value, now, now),
+        )
+
+    # ---- leaderboard -------------------------------------------------------------------------
+    def get_leaderboard(self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0) -> list[dict[str, Any]]:
+        column = value_type.column  # comes from an enum -> safe to put into the query
+        return self.db.fetch_all(
+            f"SELECT e.target_name, p.current_name AS name, v.{column} AS value "
+            f"FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL "
+            f"ORDER BY v.{column} DESC, v.entity_id LIMIT %s OFFSET %s",
+            (stat_id, int(limit), int(offset)),
+        )
+
+    # ======================================================================================
+    # Flush (the hot write path)
+    # ======================================================================================
+    def write_batch(self, batch: FlushBatch) -> None:
+        """Write a FlushBatch in ONE transaction (all or nothing)."""
+        with self.db.transaction() as cur:
+            # ---- stat values: one executemany per typed column ------------------------------
+            for column in ("value_int", "value_real", "value_text"):
+                rows = [
+                    (entity_id, stat_id, _db_value(vtype, value))
+                    for entity_id, stat_id, vtype, value in batch.stat_values
+                    if vtype.column == column
+                ]
+                if rows:
+                    cur.executemany(
+                        f"INSERT INTO pulsestats_stat_values (entity_id, stat_id, {column}) VALUES (%s, %s, %s) "
+                        f"ON DUPLICATE KEY UPDATE {column} = VALUES({column})",
+                        rows,
+                    )
+
+            # ---- info values (JSON typed) -----------------------------------------------------
+            if batch.info_values:
+                cur.executemany(
+                    "INSERT INTO pulsestats_info_values (entity_id, info_id, info_value) VALUES (%s, %s, %s) "
+                    "ON DUPLICATE KEY UPDATE info_value = VALUES(info_value)",
+                    [(entity_id, info_id, json.dumps(value)) for entity_id, info_id, value in batch.info_values],
+                )
+
+            # ---- raw events + participants ------------------------------------------------------
+            for event in batch.events:
+                # INSERT IGNORE: a replayed (server_id, server_seq) is skipped instead of failing
+                # the whole batch forever ("poison row").
+                cur.execute(
+                    "INSERT IGNORE INTO pulsestats_events "
+                    "(server_id, event_type_id, server_seq, event_data, occurred_at) VALUES (%s, %s, %s, %s, %s)",
+                    (event.server_id, event.event_type_id, event.seq, json.dumps(event.data), event.occurred_at),
+                )
+                if cur.rowcount and event.participants:
+                    event_id = cur.lastrowid
+                    cur.executemany(
+                        "INSERT INTO pulsestats_event_participants (event_id, role_key, entity_id) VALUES (%s, %s, %s)",
+                        [(event_id, role, entity_id) for role, entity_id in event.participants.items()],
+                    )
+
+            if batch.period_stats:
+                cur.executemany(
+                    "INSERT INTO pulsestats_period_stats (period_id, entity_id, stat_id, value) VALUES (%s, %s, %s, %s) "
+                    "ON DUPLICATE KEY UPDATE value = VALUES(value)", batch.period_stats)
+
+            for server_id, seq in batch.server_seqs.items():
+                cur.execute(
+                    "UPDATE pulsestats_servers SET last_event_seq = GREATEST(last_event_seq, %s) WHERE id = %s",
+                    (seq, server_id),
+                )
+
+    # ======================================================================================
+    # Global settings
+    # ======================================================================================
+    def load_settings(self) -> dict[str, Any]:
+        rows = self.db.fetch_all("SELECT setting_key, setting_value FROM pulsestats_settings")
+        return {r["setting_key"]: json_loads_maybe(r["setting_value"]) for r in rows}
+
+    def seed_settings(self, rows: dict[str, tuple[Any, str | None]]) -> None:
+        """Insert the defaults that are missing ({key: (value, description)}); never overwrites an edited setting."""
+        with self.db.transaction() as cur:
+            cur.executemany(
+                "INSERT IGNORE INTO pulsestats_settings (setting_key, setting_value, description) VALUES (%s, %s, %s)",
+                [(key, json.dumps(value), description) for key, (value, description) in rows.items()])
+
+    # ======================================================================================
+    # Player sessions
+    # ======================================================================================
+    def open_player_session(self, server_id: int, player_id: int, connected_at: Any) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, last_seen, state) "
+                "VALUES (%s, %s, %s, %s, 'active')", (server_id, player_id, connected_at, connected_at))
+            return int(cur.lastrowid)
+
+    def update_session_state(self, session_id: int, state: str, now: Any) -> None:
+        self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s WHERE id = %s", (state, now, session_id))
+
+    def close_player_session(self, session_id: int, disconnected_at: Any, seconds: dict) -> None:
+        self.db.execute(
+            "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s WHERE id = %s",
+            (disconnected_at, disconnected_at, json.dumps(seconds), session_id))
+
+    def touch_sessions(self, server_id: int, now: Any) -> None:
+        """Heartbeat for every open session of a server (one UPDATE)."""
+        self.db.execute("UPDATE pulsestats_player_sessions SET last_seen = %s WHERE server_id = %s AND disconnected_at IS NULL",
+                        (now, server_id))
+
+    def close_stale_sessions(self, server_id: int) -> int:
+        """After a crash: close open sessions at their last heartbeat."""
+        return self.db.execute(
+            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, "
+            "session_seconds = JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen), 'aborted', TRUE) "
+            "WHERE server_id = %s AND disconnected_at IS NULL", (server_id,))
+
+    # ======================================================================================
+    # Periods and awards
+    # ======================================================================================
+    def load_period_types(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT kind, display_name, open_event, close_event, scope_role, interval_days, is_active "
+            "FROM pulsestats_period_types WHERE server_id = %s", (server_id,))
+        for row in rows:
+            row["is_active"] = bool(row["is_active"])
+        return rows
+
+    def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
+            "a.value_expression, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
+            "FROM pulsestats_award_definitions a JOIN pulsestats_entity_types t ON t.id = a.entity_type_id "
+            "WHERE a.server_id = %s", (server_id,))
+        for row in rows:
+            row["is_active"] = bool(row["is_active"])
+            row["min_value"] = float(row["min_value"])
+        return rows
+
+    def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT p.id, p.kind, p.scope_entity_id, p.started_at, e.target_name AS scope_target "
+            "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE p.server_id = %s AND p.ended_at IS NULL ORDER BY p.id", (server_id,))
+
+    def load_period_counters(self, period_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT s.entity_id, s.stat_id, s.value, t.code AS type_code, e.target_name "
+            "FROM pulsestats_period_stats s JOIN pulsestats_entities e ON e.id = s.entity_id "
+            "JOIN pulsestats_entity_types t ON t.id = e.type_id WHERE s.period_id = %s", (period_id,))
+
+    def insert_period(self, server_id: int, kind: str, scope_entity_id: int | None, started_at: Any) -> int:
+        with self.db.transaction() as cur:
+            cur.execute("INSERT INTO pulsestats_periods (server_id, kind, scope_entity_id, started_at) VALUES (%s, %s, %s, %s)",
+                        (server_id, kind, scope_entity_id, started_at))
+            return int(cur.lastrowid)
+
+    def close_period(self, period_id: int, ended_at: Any, data: dict, counters: list[tuple], awards: list[tuple]) -> None:
+        """counters = [(period_id, entity_id, stat_id, value)], awards = [(award_key, entity_id, rank, value)]. One transaction."""
+        with self.db.transaction() as cur:
+            if counters:
+                cur.executemany(
+                    "INSERT INTO pulsestats_period_stats (period_id, entity_id, stat_id, value) VALUES (%s, %s, %s, %s) "
+                    "ON DUPLICATE KEY UPDATE value = VALUES(value)", counters)
+            cur.execute("DELETE FROM pulsestats_awards WHERE period_id = %s", (period_id,))
+            if awards:
+                cur.executemany(
+                    "INSERT INTO pulsestats_awards (period_id, award_key, entity_id, rank_position, value) VALUES (%s, %s, %s, %s, %s)",
+                    [(period_id, key, entity_id, rank, value) for key, entity_id, rank, value in awards])
+            cur.execute("UPDATE pulsestats_periods SET ended_at = %s, data = %s WHERE id = %s", (ended_at, json.dumps(data), period_id))
+
+    def abort_period(self, period_id: int, ended_at: Any) -> None:
+        self.db.execute("UPDATE pulsestats_periods SET ended_at = %s, data = %s WHERE id = %s",
+                        (ended_at, json.dumps({"aborted": True}), period_id))
+
+    # ======================================================================================
+    # Maintenance
+    # ======================================================================================
+    def cleanup_events(self, older_than_days: float, batch_size: int = 5000) -> int:
+        """
+        Delete raw events older than N days in small batches (a single huge DELETE locks the
+        table for a long time). event_participants rows go away by ON DELETE CASCADE.
+        """
+        if older_than_days <= 0:
+            return 0
+        cutoff = utcnow() - timedelta(days=older_than_days)
+        total = 0
+        while True:
+            deleted = self.db.execute(
+                "DELETE FROM pulsestats_events WHERE occurred_at < %s LIMIT %s", (cutoff, int(batch_size))
+            )
+            total += deleted
+            if deleted < batch_size:
+                return total

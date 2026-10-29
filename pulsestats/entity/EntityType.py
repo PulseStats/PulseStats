@@ -1,0 +1,173 @@
+"""
+entity/EntityType.py
+
+An EntityType ("player", "weapon", "map", "server") owns:
+  * its stat definitions and info definitions,
+  * the in-memory cache of its entities.
+
+Entity types belong to ONE SERVER (server.entity_manager): two servers never
+share definitions or entities
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable
+
+from pulsestats.Constants import PLAYER_ENTITY_TYPE
+from pulsestats.entity.Entity import Entity
+from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.entity.stat.stat import EntityStatDefinition
+from pulsestats.utils.common import is_identifier
+
+
+class EntityType:
+    # Fields Validation
+    FIELDS = {
+        "code": {
+            "essential": True,
+            "validator": is_identifier,
+            "error_msg": "code must be an identifier (letters, digits, underscore, max 64)",
+        },
+        "display_name": {
+            "essential": True,
+            "validator": lambda x: isinstance(x, str) and 0 < len(x) <= 128,
+            "error_msg": "display_name must be a non-empty string (max 128)",
+        },
+        "data": {
+            "essential": False,
+            "validator": lambda x: isinstance(x, dict),
+            "error_msg": "data must be an object",
+        },
+    }
+
+    UPDATABLE = ("display_name", "data")
+
+    def __init__(
+        self,
+        id: int,
+        code: str,
+        display_name: str,
+        data: dict[str, Any] | None = None,
+        entity_class: type[Entity] = Entity,
+    ):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.id: int = id
+        self.code: str = code
+        self.display_name: str = display_name
+        self.data: dict[str, Any] = dict(data or {})
+        self.entity_class: type[Entity] = entity_class
+
+        self.stats: dict[str, EntityStatDefinition] = {}
+        self.infos: dict[str, EntityInfoDefinition] = {}
+
+        self.entities: dict[str, Entity] = {}
+        self.entities_by_id: dict[int, Entity] = {}
+
+        self.dirty_callback: Callable[[Entity], None] | None = None
+
+    # ----------------------------------------------------------------------------------
+    @property
+    def is_player(self) -> bool:
+        return self.code == PLAYER_ENTITY_TYPE
+
+    @property
+    def auto_create(self) -> bool:
+        """
+        Whether unknown target_names seen in events create new entities Set
+        {"auto_create": false} in the type's `data` to stop a rogue plugin from creating
+        unlimited entities.
+        """
+        return bool(self.data.get("auto_create", True))
+
+    def mark_dirty(self, entity: Entity) -> None:
+        if self.dirty_callback is not None:
+            self.dirty_callback(entity)
+
+    def update(self, **fields: Any) -> None:
+        unknown = [k for k in fields if k not in self.UPDATABLE]
+        if unknown:
+            raise ValueError(f"Cannot update fields: {', '.join(unknown)}")
+        for key, value in fields.items():
+            setattr(self, key, dict(value) if key == "data" else value)
+
+    # ----------------------------------------------------------------------------------
+    # Entities (cache)
+    # ----------------------------------------------------------------------------------
+    def create_entity(self, id: int, target_name: str, data: dict[str, Any] | None = None) -> Entity:
+        """Create (or return the already cached) entity. Idempotent."""
+        existing = self.entities_by_id.get(id) or self.entities.get(target_name)
+        if existing is not None:
+            return existing
+        entity = self.entity_class(id=id, type=self, target_name=target_name, data=data)
+        self.entities[target_name] = entity
+        self.entities_by_id[id] = entity
+        return entity
+
+    def get_entity_by_targetname(self, target_name: str) -> Entity | None:
+        return self.entities.get(target_name)
+
+    def get_entity_by_id(self, id: int) -> Entity | None:
+        return self.entities_by_id.get(id)
+
+    def remove_entity(self, entity: Entity) -> None:
+        self.entities.pop(entity.target_name, None)
+        self.entities_by_id.pop(entity.id, None)
+
+    # ----------------------------------------------------------------------------------
+    # Definitions
+    # ----------------------------------------------------------------------------------
+    def add_or_modify_entity_stat(self, **kwargs: Any) -> EntityStatDefinition:
+        """
+        Create the stat definition or update the existing one. kwargs are the constructor
+        arguments of EntityStatDefinition (id, stat_key, display_name, description,
+        value_config, is_main, is_leaderboard, is_hidden).
+        Raises ValueError for an invalid definition (nothing is changed in that case).
+        """
+        stat_key = kwargs.get("stat_key")
+        if not stat_key:
+            raise ValueError("stat_key is required")
+
+        existing = self.stats.get(stat_key)
+        if existing is not None:
+            fields = {k: v for k, v in kwargs.items() if k in EntityStatDefinition.UPDATABLE}
+            existing.update(**fields)
+            if kwargs.get("id"):
+                existing.id = kwargs["id"]
+            return existing
+
+        definition = EntityStatDefinition(entity_type=self, **kwargs)
+        self.stats[stat_key] = definition
+        return definition
+
+    def add_or_modify_entity_info(self, **kwargs: Any) -> EntityInfoDefinition:
+        """Same as add_or_modify_entity_stat() for infos."""
+        info_key = kwargs.get("info_key")
+        if not info_key:
+            raise ValueError("info_key is required")
+
+        existing = self.infos.get(info_key)
+        if existing is not None:
+            fields = {k: v for k, v in kwargs.items() if k in EntityInfoDefinition.UPDATABLE}
+            existing.update(**fields)
+            if kwargs.get("id"):
+                existing.id = kwargs["id"]
+            return existing
+
+        definition = EntityInfoDefinition(entity_type=self, **kwargs)
+        self.infos[info_key] = definition
+        return definition
+
+    def get_stat_by_id(self, stat_id: int) -> EntityStatDefinition | None:
+        for definition in self.stats.values():
+            if definition.id == stat_id:
+                return definition
+        return None
+
+    def get_info_by_id(self, info_id: int) -> EntityInfoDefinition | None:
+        for definition in self.infos.values():
+            if definition.id == info_id:
+                return definition
+        return None
+
+    def __repr__(self) -> str:
+        return f"EntityType(#{self.id} {self.code})"

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" width="480" height="180">
+<g transform="translate(-20 -6)">
+<ellipse cx="240" cy="112" rx="52" ry="56" fill="#E6EAF2"/>
+<rect x="218" y="38" width="44" height="24" rx="6" fill="#A9B3C4"/>
+<line x1="194" y1="90" x2="286" y2="90" stroke="#A9B3C4" stroke-width="3" stroke-linecap="round"/>
+<line x1="194" y1="114" x2="286" y2="114" stroke="#A9B3C4" stroke-width="3" stroke-linecap="round"/>
+<line x1="194" y1="138" x2="286" y2="138" stroke="#A9B3C4" stroke-width="3" stroke-linecap="round"/>
+<line x1="240" y1="62" x2="240" y2="168" stroke="#A9B3C4" stroke-width="3" stroke-linecap="round"/>
+<polygon points="256,44 300,40 306,54 262,62" fill="#7D879A"/>
+<ellipse cx="318" cy="36" rx="14" ry="14" fill="none" stroke="#7D879A" stroke-width="5"/>
+</g>
+</svg>

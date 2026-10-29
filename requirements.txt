@@ -1,0 +1,4 @@
+# The daemon only needs the MySQL driver. Everything else is the standard library (Python 3.11+).
+mysql-connector-python>=8.4
+fastapi>=0.162.0
+uvicorn>=0.54.0

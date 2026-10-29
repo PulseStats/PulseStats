@@ -1,0 +1,26 @@
+{
+    "entity_types": [
+        {
+            "code": "player",
+            "display_name": "Player",
+            "target_key": "player",
+            "data":
+            {
+                "auto_create": true
+            }
+        },
+        {
+            "code": "server",
+            "display_name": "Server",
+            "target_key": "server"
+        }
+    ],
+
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "kills"
+            
+        }
+    ]
+}

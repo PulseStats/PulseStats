@@ -1,0 +1,218 @@
+"""
+resolvers/ValueResolver.py
+
+Turns the `value_config` of a stat into something that can be evaluated quickly.
+
+"events": {
+    "player_death": {
+        "increment": [
+            {"if": "attacker.stats.kills < 10", "then": 1},
+            {"elif": "attacker.stats.kills < 20", "then": 2},
+            {"else": 3}
+        ]
+    }
+}
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+from pulsestats.Constants import Operation
+from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
+
+
+@dataclass
+class ConditionContext:
+    expression: Any            # the `if` / `elif` expression; None for `else`
+    then_expression: Any       # literal number/bool OR an expression string
+    kind: str = "if"           # "if" | "elif" | "else"
+
+
+@dataclass
+class OperationContext:
+    operation: Operation
+    rules: list[ConditionContext] | None = None   # set when the operation is an if/elif/else list
+    value: Any = None                             # set when the operation is a plain value/expression
+
+
+@dataclass
+class EventValueRule:
+    """Everything one stat does for one event."""
+    event_name: str
+    role: str | None = None
+    operations: list[OperationContext] = field(default_factory=list)
+
+
+class ValueResolver:
+    def __init__(self, value: Mapping[str, Any]) -> None:
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.resolved: bool = False
+        self.value: Mapping[str, Any] = value
+        self.event_rules: dict[str, list[EventValueRule]] = {}
+
+    # ----------------------------------------------------------------------------------
+    # Parsing / validation (runs once, when the stat is registered)
+    # ----------------------------------------------------------------------------------
+    def resolve(self) -> None:
+        events = self.value.get("events") or {}
+        if not isinstance(events, Mapping):
+            raise ValueError("'events' must be an object: {event_name: {operation: ...}}")
+
+        self.event_rules = {}
+        for event_name, spec in events.items():
+            blocks = spec if isinstance(spec, list) else [spec]
+            if not blocks:
+                raise ValueError(f"Event '{event_name}' has an empty list of rules")
+            self.event_rules[str(event_name)] = [self._parse_event(str(event_name), block) for block in blocks]
+        self.resolved = True
+
+    def _parse_event(self, event_name: str, spec: Any) -> EventValueRule:
+        if not isinstance(spec, Mapping):
+            raise ValueError(f"Event '{event_name}' must be an object with operations")
+
+        role = spec.get("role")
+        if role is not None and (not isinstance(role, str) or not role):
+            raise ValueError(f"'role' of event '{event_name}' must be a non-empty string")
+
+        rule = EventValueRule(event_name=event_name, role=role)
+        for key, raw in spec.items():
+            if key == "role":
+                continue
+            try:
+                operation = Operation(key)
+            except ValueError:
+                allowed = ", ".join(o.value for o in Operation)
+                raise ValueError(
+                    f"Unknown operation '{key}' in event '{event_name}' (allowed: {allowed}, role)"
+                ) from None
+
+            resolved = self.resolve_this_value(raw)
+            if isinstance(resolved, list):
+                rule.operations.append(OperationContext(operation, rules=resolved))
+            else:
+                rule.operations.append(OperationContext(operation, value=resolved))
+
+        if not rule.operations:
+            raise ValueError(f"Event '{event_name}' has no operation (increment/decrement/absolute)")
+        return rule
+
+    def _check_operand(self, value: Any, where: str) -> Any:
+        """A `then`/`else`/plain value must be a number, a bool or an expression string."""
+        if value is None:
+            raise ValueError(f"{where}: value cannot be null")
+        if isinstance(value, (bool, int, float)):
+            return value
+        if isinstance(value, str):
+            if not value.strip():
+                raise ValueError(f"{where}: expression cannot be empty")
+            try:
+                Evaluator.check_syntax(value)
+            except EvaluationError as e:
+                raise ValueError(f"{where}: {e}") from None
+            return value
+        raise ValueError(f"{where}: unsupported value type {type(value).__name__}")
+
+    def resolve_this_value(self, value: Any) -> Any:
+        if isinstance(value, (bool, int, float, str)):
+            return self._check_operand(value, "value")
+
+        if isinstance(value, Mapping):
+            raise ValueError("Only list type is supported for if conditions.")
+
+        if not isinstance(value, list):
+            raise ValueError(f"Unsupported value type {type(value).__name__}")
+        if not value:
+            raise ValueError("Condition list cannot be empty")
+
+        conditions: list[ConditionContext] = []
+        seen_else = False
+
+        for index, item in enumerate(value):
+            where = f"condition #{index + 1}"
+            if not isinstance(item, Mapping):
+                raise ValueError(f"{where}: must be an object like {{\"if\": ..., \"then\": ...}}")
+            if seen_else:
+                raise ValueError(f"{where}: nothing may follow `else`")
+
+            keys = [k for k in ("if", "elif", "elseif", "else") if k in item]
+            if len(keys) != 1:
+                raise ValueError(f"{where}: needs exactly one of if / elif / elseif / else")
+            key = keys[0]
+
+            # ---- else -----------------------------------------------------------------
+            if key == "else":
+                if not conditions:
+                    raise ValueError("Found `else` with no matching `if` statement")
+                conditions.append(
+                    ConditionContext(None, self._check_operand(item["else"], where + " (else)"), "else")
+                )
+                seen_else = True
+                continue
+
+            # ---- if / elif / elseif ---------------------------------------------------
+            if "then" not in item:
+                raise ValueError(f"{where}: no 'then' key found in the {key} branch")
+
+            if key == "if" and conditions:
+                # A second `if` in one list would be ambiguous (independent or chained?).
+                raise ValueError(f"{where}: only one `if` per list, use `elif` for the others")
+            if key != "if" and not conditions:
+                raise ValueError(f"Found `{key}` with no matching `if` statement")
+
+            expression = item[key]
+            if isinstance(expression, bool):
+                pass  # {"if": true, "then": 1} is allowed
+            elif isinstance(expression, str) and expression.strip():
+                try:
+                    Evaluator.check_syntax(expression)
+                except EvaluationError as e:
+                    raise ValueError(f"{where}: {e}") from None
+            else:
+                raise ValueError(f"{where}: the `{key}` condition must be a non-empty string")
+
+            conditions.append(
+                ConditionContext(
+                    expression=expression,
+                    then_expression=self._check_operand(item["then"], where + " (then)"),
+                    kind="if" if key == "if" else "elif",
+                )
+            )
+
+        return conditions
+
+    # ----------------------------------------------------------------------------------
+    # Evaluation (runs for every event)
+    # ----------------------------------------------------------------------------------
+    def get_event_rules(self, event_name: str) -> list[EventValueRule]:
+        return self.event_rules.get(event_name, [])
+
+    def evaluate_rules(self, rules: list[ConditionContext], context: Mapping[str, Any]) -> tuple[bool, Any]:
+        for rule in rules:
+            if rule.kind == "else":
+                return True, Evaluator.evaluate(rule.then_expression, context)
+            if Evaluator.evaluate_condition(rule.expression, context):
+                return True, Evaluator.evaluate(rule.then_expression, context)
+        return False, None
+
+    def evaluate_rule(self, rule: EventValueRule, context: Mapping[str, Any]) -> list[tuple[Operation, Any]]:
+        if not self.resolved:
+            raise RuntimeError("ValueResolver.resolve() must be called before evaluate()")
+
+        results: list[tuple[Operation, Any]] = []
+        for op in rule.operations:
+            if op.rules is None:
+                results.append((op.operation, Evaluator.evaluate(op.value, context)))
+                continue
+            matched, value = self.evaluate_rules(op.rules, context)
+            if matched:
+                results.append((op.operation, value))
+        return results
+
+    def evaluate(self, context: Mapping[str, Any], event_name: str) -> list[tuple[Operation, Any]]:
+        """Evaluate every rule block of `event_name` (convenience for tests / single-role stats)."""
+        results: list[tuple[Operation, Any]] = []
+        for rule in self.event_rules.get(event_name, []):
+            results.extend(self.evaluate_rule(rule, context))
+        return results

@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""
+One-off: import a pack file (games/css.json) into the *_defaults tables of a game.
+
+    python tools/import_pack_to_defaults.py --pack games/css.json --game css
+    python tools/import_pack_to_defaults.py --pack games/cssze.json --game cssze --prune
+    python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run
+
+Run it from your project folder (the one with pulsestats/ and config.json). It connects with the same environment
+variables as the daemon (PULSESTATS_DB_HOST / _PORT / _USER / _PASSWORD / _NAME) and needs the game row to exist already (pulsestats_games.short_name).
+
+What it does
+  1. VALIDATES the whole pack with the daemon's own classes before writing anything: field rules, value types,
+     every if/elif/else expression, roles, events, and that expressions only use names that exist (event, server,
+     config, now, this and the roles of THAT event). A typo is reported here instead of becoming a warning on every
+     server cloned from the defaults.
+  2. Creates the *_defaults tables if missing (tools/schema_defaults.sql).
+  3. Upserts everything in ONE transaction (all or nothing). Re-running it updates rows in place, same ids.
+  4. --prune also deletes default stats/infos/events that are no longer in the file (default: keep them).
+The built-in entity types 'player' and 'server' are added to the defaults automatically, stats need them.
+The built-in events player_connect / player_disconnect must NOT be in a pack: the daemon creates them per server.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pulsestats.entity.EntityType import EntityType                      # noqa: E402
+from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
+from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa: E402
+from pulsestats.event.Event import Event                                 # noqa: E402
+from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
+from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
+from pulsestats.utils.common import validate_data                        # noqa: E402
+
+BUILTIN_TYPES = {"player": "Players", "server": "Servers"}
+BASE_NAMES = {"event", "server", "config", "now", "this"}        # always available to rule expressions
+CONSTANT_NAMES = {"true", "false", "null"}
+
+
+# =============================================================================================== validation
+def names_used(expression) -> set[str]:
+    """Top-level variable names an expression reads (function names and true/false/null excluded)."""
+    if not isinstance(expression, str):
+        return set()
+    found = {n.id for n in ast.walk(ast.parse(expression.strip(), mode="eval")) if isinstance(n, ast.Name)}
+    return found - set(Evaluator.FUNCTIONS) - CONSTANT_NAMES
+
+
+def stat_refs(expression) -> list[tuple]:
+    """(base name or None, 'stats'|'infos', key) for things like attacker.stats.kills, this.infos.slot, or stats.kills."""
+    if not isinstance(expression, str):
+        return []
+    refs = []
+    for n in ast.walk(ast.parse(expression.strip(), mode="eval")):
+        if isinstance(n, ast.Attribute):
+            v = n.value
+            if isinstance(v, ast.Attribute) and v.attr in ("stats", "infos") and isinstance(v.value, ast.Name):
+                refs.append((v.value.id, v.attr, n.attr))
+            elif isinstance(v, ast.Name) and v.id in ("stats", "infos"):
+                refs.append((None, v.id, n.attr))          # formula style: stats.kills
+    return refs
+
+
+def rule_expressions(definition: EntityStatDefinition, rule) -> list:
+    """Every expression one rule block can evaluate (conditions, values, plain operands)."""
+    out = []
+    for op in rule.operations:
+        if op.rules is None:
+            out.append(op.value)
+        else:
+            for cond in op.rules:
+                out += [cond.expression, cond.then_expression]
+    return out
+
+
+def validate_pack(bundle: dict) -> list[str]:
+    errors: list[str] = []
+
+    def guard(label, fn):
+        try:
+            return fn()
+        except (ValueError, KeyError, TypeError) as e:
+            errors.append(f"{label}: {e}")
+            return None
+
+    # ---- entity types -------------------------------------------------------------------------------
+    types: dict[str, EntityType] = {code: EntityType(0, code, name) for code, name in BUILTIN_TYPES.items()}
+    for item in bundle.get("entity_types") or []:
+        label = f"entity_types[{item.get('code')}]"
+        def check(item=item):
+            validate_data(EntityType.FIELDS, item)
+            types[item["code"]] = EntityType(0, item["code"], item["display_name"], item.get("data"))
+        guard(label, check)
+
+    # ---- infos ----------------------------------------------------------------------------------------
+    seen = set()
+    for item in bundle.get("infos") or []:
+        label = f"infos[{item.get('entity_type')}.{item.get('info_key')}]"
+        def check(item=item):
+            validate_data(EntityInfoDefinition.FIELDS, item)
+            if "web_only" in item and not isinstance(item["web_only"], bool):
+                raise ValueError("web_only must be a boolean")
+            if item["entity_type"] not in types:
+                raise ValueError(f"unknown entity type '{item['entity_type']}'")
+            key = (item["entity_type"], item["info_key"])
+            if key in seen:
+                raise ValueError("duplicate")
+            seen.add(key)
+            EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
+                                 item["value_type"], item["default_value"], item.get("is_hidden", False))
+        guard(label, check)
+
+    # ---- events (first, stats are checked against them) ------------------------------------------------------
+    events: dict[str, Event] = {}
+    for d in BUILTIN_EVENTS:     # stats may react to the built-in events
+        ev = Event(0, d["event_name"], d["event_displayname"], event_data=d["event_data"])
+        ev.set_roles({k: types[t] for k, t in d["roles"].items()})
+        events[ev.event_name] = ev
+    for item in bundle.get("events") or []:
+        label = f"events[{item.get('event_name')}]"
+        def check(item=item):
+            validate_data(Event.FIELDS, item)
+            name = item["event_name"]
+            if name in BUILTIN_EVENT_NAMES:
+                raise ValueError("built-in events are created by the daemon, remove it from the pack")
+            if name in events:
+                raise ValueError("duplicate")
+            if item.get("event_override_name") == name:
+                raise ValueError("an event cannot override itself")
+            roles = {}
+            for role_key, type_code in (item.get("roles") or {}).items():
+                if type_code not in types:
+                    raise ValueError(f"role '{role_key}' uses unknown entity type '{type_code}'")
+                roles[role_key] = types[type_code]
+            if item.get("event_entity_type") and item["event_entity_type"] not in types:
+                raise ValueError(f"unknown event_entity_type '{item['event_entity_type']}'")
+            ev = Event(0, name, item["event_displayname"], event_data=item.get("event_data"),
+                       event_override_name=item.get("event_override_name"))
+            ev.set_roles(roles)
+            events[name] = ev
+        guard(label, check)
+
+    # ---- stats ------------------------------------------------------------------------------------------------
+    # which stat/info keys exist per entity type (derived stats are not readable from `stats`, they are computed on read)
+    avail = {"stats": {}, "infos": {}}
+    for it in bundle.get("stats") or []:
+        if "formula" not in (it.get("value_config") or {}):
+            avail["stats"].setdefault(it.get("entity_type"), set()).add(it.get("stat_key"))
+    for it in bundle.get("infos") or []:
+        avail["infos"].setdefault(it.get("entity_type"), set()).add(it.get("info_key"))
+
+    def check_refs(expressions, own_type, roles, where):
+        for expression in expressions:
+            for base, kind, key in stat_refs(expression):
+                type_code = own_type if base in (None, "this") else "server" if base == "server" else (roles[base].entity_type.code if base in roles else None)
+                if type_code is not None and key not in avail[kind].get(type_code, set()):
+                    raise ValueError(f"{where}: reads {kind[:-1]} '{key}' of '{type_code}', which does not exist in this pack")
+
+    seen = set()
+    for item in bundle.get("stats") or []:
+        label = f"stats[{item.get('entity_type')}.{item.get('stat_key')}]"
+        def check(item=item):
+            validate_data(EntityStatDefinition.FIELDS, item)
+            et_code = item["entity_type"]
+            if et_code not in types:
+                raise ValueError(f"unknown entity type '{et_code}'")
+            key = (et_code, item["stat_key"])
+            if key in seen:
+                raise ValueError("duplicate")
+            seen.add(key)
+            d = EntityStatDefinition(0, item["stat_key"], item["display_name"], item.get("description"), item["value_config"],
+                                     item.get("is_main", False), item.get("is_leaderboard", False), item.get("is_hidden", False))
+            if d.is_derived:
+                if d.is_leaderboard:
+                    raise ValueError("a derived stat cannot be a leaderboard stat")
+                bad = names_used(d.formula) - {"stats", "infos", "config", "this"}
+                if bad:
+                    raise ValueError(f"formula uses unknown names {sorted(bad)}")
+                check_refs([d.formula], et_code, {}, "formula")
+                return
+            for event_name, rules in d.value_resolver.event_rules.items():
+                ev = events.get(event_name)
+                if ev is None:
+                    raise ValueError(f"reacts to unknown event '{event_name}'")
+                allowed = BASE_NAMES | set(ev.roles)
+                for rule in rules:
+                    if rule.role is None:
+                        keys = [k for k, r in ev.roles.items() if r.entity_type.code == et_code]
+                        if len(keys) != 1:
+                            raise ValueError(f"event '{event_name}' has {len(keys)} '{et_code}' roles ({keys}); add \"role\"")
+                    else:
+                        role = ev.roles.get(rule.role)
+                        if role is None:
+                            raise ValueError(f"event '{event_name}' has no role '{rule.role}'")
+                        if role.entity_type.code != et_code:
+                            raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
+                    used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
+                    for limit in (d.min_expression, d.max_expression):
+                        used |= names_used(limit)
+                    bad = used - allowed
+                    if bad:
+                        raise ValueError(f"event '{event_name}': unknown names {sorted(bad)} (available: {sorted(allowed)})")
+                    check_refs([*rule_expressions(d, rule), d.min_expression, d.max_expression], et_code, ev.roles, f"event '{event_name}'")
+        guard(label, check)
+
+    # ---- [NEW] period types ---------------------------------------------------------------------------------------
+    kinds: dict[str, dict] = {}
+    for item in bundle.get("period_types") or []:
+        label = f"period_types[{item.get('kind')}]"
+        def check(item=item):
+            for key in ("kind", "display_name"):
+                if not isinstance(item.get(key), str) or not item[key]:
+                    raise ValueError(f"'{key}' is required")
+            if item["kind"] in kinds:
+                raise ValueError("duplicate")
+            days, open_e, close_e = item.get("interval_days"), item.get("open_event"), item.get("close_event")
+            if days is not None:
+                if not isinstance(days, int) or isinstance(days, bool) or days < 1:
+                    raise ValueError("interval_days must be an integer >= 1")
+                if open_e or close_e:
+                    raise ValueError("a fixed-window period has no open/close event")
+            else:
+                for name in (open_e, close_e):
+                    if name not in events:
+                        raise ValueError(f"event '{name}' is not defined (a period needs open_event and close_event, or interval_days)")
+                role = item.get("scope_role")
+                if role is not None and role not in events[open_e].roles:
+                    raise ValueError(f"scope_role '{role}' is not a role of '{open_e}'")
+            kinds[item["kind"]] = item
+        guard(label, check)
+
+    # ---- [NEW] award definitions ---------------------------------------------------------------------------------
+    numeric = {(it.get("entity_type"), it.get("stat_key")) for it in bundle.get("stats") or []
+               if (it.get("value_config") or {}).get("type") in ("int", "float") and "formula" not in (it.get("value_config") or {})}
+    seen_awards = set()
+    for item in bundle.get("awards") or []:
+        label = f"awards[{item.get('period_kind')}.{item.get('award_key')}]"
+        def check(item=item):
+            if item.get("period_kind") not in kinds:
+                raise ValueError(f"unknown period kind '{item.get('period_kind')}'")
+            if not isinstance(item.get("award_key"), str) or not item["award_key"].isidentifier():
+                raise ValueError("award_key must be an identifier")
+            if not isinstance(item.get("display_name"), str) or not item["display_name"]:
+                raise ValueError("display_name is required")
+            if item.get("entity_type") not in types:
+                raise ValueError(f"unknown entity type '{item.get('entity_type')}'")
+            expression = item.get("value_expression")
+            if not isinstance(expression, str) or not 0 < len(expression) <= 512:
+                raise ValueError("value_expression must be a string (max 512)")
+            Evaluator.check_syntax(expression)
+            bad = [n for n in names_used(expression) if (item["entity_type"], n) not in numeric]
+            if bad:
+                raise ValueError(f"value_expression reads {sorted(bad)}: not numeric stored stats of '{item['entity_type']}' in this pack")
+            if item.get("sort_order", "desc") not in ("asc", "desc"):
+                raise ValueError("sort_order must be asc or desc")
+            if not isinstance(item.get("top_n", 1), int) or item.get("top_n", 1) < 1:
+                raise ValueError("top_n must be an integer >= 1")
+            if not isinstance(item.get("min_value", 1), (int, float)):
+                raise ValueError("min_value must be a number")
+            key = (item["period_kind"], item["award_key"], item.get("scope_target", ""))
+            if key in seen_awards:
+                raise ValueError("duplicate")
+            seen_awards.add(key)
+        guard(label, check)
+
+    # ---- [NEW] default server config -------------------------------------------------------------------------------
+    from pulsestats.server.ServerConfig import ServerConfig
+    config = bundle.get("server_config") or {}
+    if not isinstance(config, dict):
+        errors.append("server_config must be an object {'section.key': value}")
+    else:
+        for key, value in config.items():
+            if not ServerConfig.valid_key(key) or not isinstance(value, (str, int, float, bool)):
+                errors.append(f"server_config[{key}]: key must be dotted identifiers and the value a string, number or boolean")
+    return errors
+
+
+# =============================================================================================== writing
+def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
+    """Write a VALIDATED bundle through `store`. Returns counts."""
+    type_ids: dict[str, int] = {}
+    wanted = dict(BUILTIN_TYPES)
+    types_by_code = {t["code"]: t for t in bundle.get("entity_types") or []}
+    for code in list(wanted) + [c for c in types_by_code if c not in wanted]:
+        t = types_by_code.get(code, {})
+        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), t.get("data") or {})
+    keep = {"infos": [], "stats": [], "events": []}
+
+    for i in bundle.get("infos") or []:
+        keep["infos"].append(store.upsert_info(game_id, type_ids[i["entity_type"]], i))
+    for s in bundle.get("stats") or []:
+        keep["stats"].append(store.upsert_stat(game_id, type_ids[s["entity_type"]], s))
+    for e in bundle.get("events") or []:
+        et = e.get("event_entity_type")
+        event_id = store.upsert_event(game_id, e, type_ids[et] if et else None)
+        store.replace_roles(event_id, [(k, type_ids[t]) for k, t in (e.get("roles") or {}).items()])
+        keep["events"].append(event_id)
+
+    for p in bundle.get("period_types") or []:
+        store.upsert_period_type(game_id, p)
+    for a in bundle.get("awards") or []:
+        store.upsert_award(game_id, type_ids[a["entity_type"]], a)
+    for key, value in (bundle.get("server_config") or {}).items():
+        store.upsert_server_config(game_id, key, value)
+
+    pruned = {}
+    if prune:
+        for kind, ids in keep.items():
+            pruned[kind] = store.prune(game_id, kind, ids)
+    return {"entity_types": len(type_ids), "infos": len(keep["infos"]), "stats": len(keep["stats"]),
+            "events": len(keep["events"]), "period_types": len(bundle.get("period_types") or []),
+            "awards": len(bundle.get("awards") or []), "server_config": len(bundle.get("server_config") or {}), "pruned": pruned}
+
+
+class MemoryStore:
+    """Same interface as MysqlStore, in dicts: used for --dry-run and by the tests."""
+
+    def __init__(self):
+        self.types, self.infos, self.stats, self.events, self.roles = {}, {}, {}, {}, {}
+        self.period_types, self.awards, self.server_config = {}, {}, {}
+        self._n = 0
+
+    def _id(self):
+        self._n += 1
+        return self._n
+
+    def _up(self, table, key, row):
+        existing = table.get(key)
+        row = {**row, "id": existing["id"] if existing else self._id()}
+        table[key] = row
+        return row["id"]
+
+    def upsert_entity_type(self, game_id, code, display_name, data):
+        return self._up(self.types, (game_id, code), {"code": code, "display_name": display_name, "data": data})
+    def upsert_period_type(self, game_id, d):
+        return self._up(self.period_types, (game_id, d["kind"]), {**d})
+    def upsert_award(self, game_id, type_id, d):
+        return self._up(self.awards, (game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")), {**d, "entity_type_id": type_id})
+    def upsert_server_config(self, game_id, key, value):
+        self.server_config[(game_id, key)] = value
+    def upsert_info(self, game_id, type_id, d):
+        return self._up(self.infos, (type_id, d["info_key"]), {**d})
+    def upsert_stat(self, game_id, type_id, d):
+        return self._up(self.stats, (type_id, d["stat_key"]), {**d})
+    def upsert_event(self, game_id, d, type_id):
+        return self._up(self.events, (game_id, d["event_name"]), {**d, "event_entity_type_id": type_id})
+    def replace_roles(self, event_id, roles):
+        self.roles[event_id] = list(roles)
+    def prune(self, game_id, kind, keep_ids):
+        table = {"infos": self.infos, "stats": self.stats, "events": self.events}[kind]
+        drop = [k for k, v in table.items() if v["id"] not in keep_ids]
+        for k in drop:
+            del table[k]
+        return len(drop)
+
+
+class MysqlStore:
+    """The real thing. `cur` is a dictionary cursor inside ONE transaction (DatabaseHandler.transaction())."""
+
+    def __init__(self, cur):
+        self.cur = cur
+
+    def upsert_entity_type(self, game_id, code, display_name, data):
+        self.cur.execute(
+            "INSERT INTO pulsestats_entity_types_defaults (game_id, code, display_name, data) VALUES (%s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), data = VALUES(data), "
+            "id = LAST_INSERT_ID(id)", (game_id, code, display_name, json.dumps(data)))
+        return int(self.cur.lastrowid)
+
+    def upsert_period_type(self, game_id, d):
+        self.cur.execute(
+            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
+            "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), is_active = VALUES(is_active)",
+            (game_id, d["kind"], d["display_name"], d.get("open_event"), d.get("close_event"), d.get("scope_role"),
+             d.get("interval_days"), int(d.get("is_active", True))))
+
+    def upsert_award(self, game_id, type_id, d):
+        self.cur.execute(
+            "INSERT INTO pulsestats_award_definitions_defaults (game_id, period_kind, award_key, display_name, description, entity_type_id, "
+            "value_expression, sort_order, min_value, top_n, scope_target, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), entity_type_id = VALUES(entity_type_id), "
+            "value_expression = VALUES(value_expression), sort_order = VALUES(sort_order), min_value = VALUES(min_value), top_n = VALUES(top_n), "
+            "is_active = VALUES(is_active)",
+            (game_id, d["period_kind"], d["award_key"], d["display_name"], d.get("description"), type_id, d["value_expression"],
+             d.get("sort_order", "desc"), d.get("min_value", 1), d.get("top_n", 1), d.get("scope_target", ""), int(d.get("is_active", True))))
+
+    def upsert_server_config(self, game_id, key, value):
+        self.cur.execute(
+            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)", (game_id, key, json.dumps(value)))
+
+    def upsert_info(self, game_id, type_id, d):
+        self.cur.execute(
+            "INSERT INTO pulsestats_info_definitions_defaults "
+            "(game_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden, web_only) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), value_type = VALUES(value_type), "
+            "default_value = VALUES(default_value), is_hidden = VALUES(is_hidden), web_only = VALUES(web_only), id = LAST_INSERT_ID(id)",
+            (game_id, type_id, d["info_key"], d["display_name"], d.get("description"), d["value_type"], json.dumps(d["default_value"]),
+             int(d.get("is_hidden", False)), int(d.get("web_only", False))))
+        return int(self.cur.lastrowid)
+
+    def upsert_stat(self, game_id, type_id, d):
+        self.cur.execute(
+            "INSERT INTO pulsestats_stat_definitions_defaults "
+            "(game_id, entity_type_id, stat_key, display_name, description, value_config, is_main, is_leaderboard, is_hidden) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), value_config = VALUES(value_config), "
+            "is_main = VALUES(is_main), is_leaderboard = VALUES(is_leaderboard), is_hidden = VALUES(is_hidden), id = LAST_INSERT_ID(id)",
+            (game_id, type_id, d["stat_key"], d["display_name"], d.get("description"), json.dumps(d["value_config"]),
+             int(d.get("is_main", False)), int(d.get("is_leaderboard", False)), int(d.get("is_hidden", False))))
+        return int(self.cur.lastrowid)
+
+    def upsert_event(self, game_id, d, type_id):
+        self.cur.execute(
+            "INSERT INTO pulsestats_event_types_defaults "
+            "(game_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), event_entity_type_id = VALUES(event_entity_type_id), "
+            "event_data = VALUES(event_data), event_override_name = VALUES(event_override_name), description = VALUES(description), "
+            "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+            (game_id, d["event_name"], d["event_displayname"], type_id, json.dumps(d.get("event_data") or {}),
+             d.get("event_override_name"), d.get("description"), int(d.get("is_active", True))))
+        return int(self.cur.lastrowid)
+
+    def replace_roles(self, event_id, roles):
+        self.cur.execute("DELETE FROM pulsestats_event_roles_defaults WHERE event_type_id = %s", (event_id,))
+        if roles:
+            self.cur.executemany(
+                "INSERT INTO pulsestats_event_roles_defaults (event_type_id, role_key, role_entity_type_id) VALUES (%s, %s, %s)",
+                [(event_id, key, type_id) for key, type_id in roles])
+
+    def prune(self, game_id, kind, keep_ids):
+        table = {"infos": "pulsestats_info_definitions_defaults", "stats": "pulsestats_stat_definitions_defaults",
+                 "events": "pulsestats_event_types_defaults"}[kind]
+        self.cur.execute(f"SELECT id FROM {table} WHERE game_id = %s", (game_id,))
+        drop = [r["id"] for r in self.cur.fetchall() if r["id"] not in set(keep_ids)]
+        for row_id in drop:
+            self.cur.execute(f"DELETE FROM {table} WHERE id = %s", (row_id,))
+        return len(drop)
+
+
+# =============================================================================================== command line
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pack", default="games/css.json")
+    ap.add_argument("--game", default="css", help="short_name of the game row in pulsestats_games")
+    ap.add_argument("--prune", action="store_true", help="delete default stats/infos/events missing from the file")
+    ap.add_argument("--dry-run", action="store_true", help="validate and show what would be written, change nothing")
+    args = ap.parse_args()
+
+    bundle = json.loads(Path(args.pack).read_text(encoding="utf-8"))
+    errors = validate_pack(bundle)
+    if errors:
+        print(f"{len(errors)} problem(s) in {args.pack}, nothing written:")
+        for e in errors:
+            print("  -", e)
+        return 1
+    print(f"{args.pack}: valid")
+
+    if args.dry_run:
+        counts = import_pack(MemoryStore(), 0, bundle)
+        print("dry run, would write:", counts)
+        return 0
+
+    from pulsestats.core.Config import Config, ConfigError
+    from pulsestats.core.DatabaseHandler import DatabaseHandler
+
+    try:
+        config = Config.from_env()          # PULSESTATS_DB_HOST / _PORT / _USER / _PASSWORD / _NAME
+    except ConfigError as e:
+        print(f"Configuration error: {e}")
+        return 1
+    db = DatabaseHandler(config)
+    db.apply_schema()                       # makes sure every table (including the *_defaults ones) exists
+    row = db.fetch_one("SELECT id FROM pulsestats_games WHERE short_name = %s", (args.game,))
+    if row is None:
+        print(f"No game with short_name '{args.game}' in pulsestats_games. Insert it first.")
+        return 1
+    with db.transaction() as cur:
+        counts = import_pack(MysqlStore(cur), int(row["id"]), bundle, prune=args.prune)
+    print(f"imported into the defaults of game '{args.game}':", counts)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

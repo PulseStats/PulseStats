@@ -1,0 +1,38 @@
+"""
+core/Batch.py
+
+Plain data objects describing "what has to be written to the database".
+Instead of writing any action directly to the database, they are written to a batch.
+When the server gets flushed, the batch successfully writes the data to the database.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from pulsestats.Constants import ValueType
+
+
+@dataclass
+class BufferedEvent:
+    """One raw event waiting to be inserted into `pulsestats_events`."""
+    server_id: int
+    event_type_id: int
+    seq: int | None
+    data: dict[str, Any]
+    occurred_at: datetime
+    participants: dict[str, int] = field(default_factory=dict)
+
+  
+@dataclass
+class FlushBatch:
+    stat_values: list[tuple[int, int, ValueType, Any]] = field(default_factory=list)  # entity_id, stat_id, type, value
+    info_values: list[tuple[int, int, Any]] = field(default_factory=list)             # entity_id, info_id, value
+    events: list[BufferedEvent] = field(default_factory=list)
+    server_seqs: dict[int, int] = field(default_factory=dict)                         # server_id -> last seq
+    period_stats: list[tuple[int, int, int, float]] = field(default_factory=list)    # period_id, entity_id, stat_id, value
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.stat_values or self.info_values or self.events or self.server_seqs or self.period_stats)

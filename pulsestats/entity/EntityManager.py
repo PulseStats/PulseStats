@@ -1,0 +1,224 @@
+"""
+entity/EntityManager.py
+
+One EntityManager per SERVER. It owns the entity
+types of that server, their definitions (through the stat/info managers) and the in-memory entity cache.
+Two servers never share definitions or entities, even when they run the same game.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any, Mapping, TYPE_CHECKING
+
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
+from pulsestats.entity.Entity import Entity
+from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity.info.manager import EntityInfoManager
+from pulsestats.entity.stat.manager import EntityStatManager
+from pulsestats.player.Player import Player
+from pulsestats.utils.common import validate_data
+
+if TYPE_CHECKING:
+    from pulsestats.core.Batch import FlushBatch
+    from pulsestats.core.Repository import Repository
+    from pulsestats.server.Server import Server
+
+_MAX_TARGET_NAME = 128
+
+
+class EntityManager:
+    def __init__(self, server: Server, repository: Repository):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.server = server
+        self.repository = repository
+
+        self.entity_types: dict[int, EntityType] = {}
+        self._types_by_code: dict[str, EntityType] = {}
+
+        self.info_manager = EntityInfoManager(self)
+        self.stat_manager = EntityStatManager(self)
+
+        self.dirty_entities: set[Entity] = set()
+        # (type_id, target_name) -> Task currently loading that entity (see get_or_create_entity)
+        self._loading: dict[tuple[int, str], asyncio.Future] = {}
+
+    # ----------------------------------------------------------------------------------
+    # Startup (synchronous, runs before the event loop serves anyone)
+    # ----------------------------------------------------------------------------------
+    def load(self) -> None:
+        for row in self.repository.load_entity_types(self.server.id):
+            self._apply_entity_type(row["id"], row["code"], row["display_name"], row["data"])
+        self._ensure_builtin_types()
+        self.info_manager.fetch_definitions()
+        self.stat_manager.fetch_definitions()
+        self.logger.info("[%s] %d entity types loaded", self.server.short_name, len(self.entity_types))
+
+    def _ensure_builtin_types(self) -> None:
+        """Every game has a 'player' and a 'server' type, created automatically (and persisted)."""
+        for code, display_name in ((PLAYER_ENTITY_TYPE, "Players"), (SERVER_ENTITY_TYPE, "Servers")):
+            if code not in self._types_by_code:
+                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, {})   # [FIX] stale target_key argument
+                self._apply_entity_type(type_id, code, display_name, {})
+
+    # ----------------------------------------------------------------------------------
+    # Entity types
+    # ----------------------------------------------------------------------------------
+    def _apply_entity_type(
+        self, id: int, code: str, display_name: str, data: dict[str, Any] | None
+    ) -> EntityType:
+        """Memory-only part of "add or update an entity type". Keeps stats/entities of an existing type."""
+        existing = self._types_by_code.get(code)
+        if existing is not None:
+            existing.id = id
+            existing.update(display_name=display_name, data=data if data is not None else existing.data)
+            self.entity_types[id] = existing
+            return existing
+
+        entity_type = EntityType(
+            id=id, code=code, display_name=display_name, data=data,
+            # the player type creates Player objects (profile fields), every other type plain Entity
+            entity_class=Player if code == PLAYER_ENTITY_TYPE else Entity,
+        )
+        entity_type.dirty_callback = self.mark_dirty
+        self.entity_types[id] = entity_type
+        self._types_by_code[code] = entity_type
+        return entity_type
+
+    def get_entity_type(self, id: int | None = None, code: str | None = None) -> EntityType | None:
+        if code is not None:
+            return self._types_by_code.get(code)
+        if id is not None:
+            return self.entity_types.get(id)
+        return None
+
+    def get_entity_type_by_code(self, code: str) -> EntityType | None:
+        return self._types_by_code.get(code)
+
+    @property
+    def player_entity_type(self) -> EntityType:
+        return self._types_by_code[PLAYER_ENTITY_TYPE]
+
+    @property
+    def server_entity_type(self) -> EntityType:
+        return self._types_by_code[SERVER_ENTITY_TYPE]
+
+    async def register_entity_type(
+        self, code: str, display_name: str, data: dict[str, Any] | None = None
+    ) -> EntityType:
+        existing = self._types_by_code.get(code)
+        # re-registering without `data` keeps what is stored (an admin may have set auto_create=false)
+        new_data = dict(data) if data is not None else (dict(existing.data) if existing else {})
+        type_id = await asyncio.to_thread(
+            self.repository.upsert_entity_type, self.server.id, code, display_name, new_data
+        )
+        return self._apply_entity_type(type_id, code, display_name, new_data)
+
+    async def manage_entity_type_registry(self, data: Mapping[str, Any]) -> int:
+        validate_data(EntityType.FIELDS, data)
+        entity_type = await self.register_entity_type(
+            data["code"], data["display_name"], data.get("data")
+        )
+        return entity_type.id
+
+    # ----------------------------------------------------------------------------------
+    # Entities
+    # ----------------------------------------------------------------------------------
+    @staticmethod
+    def _valid_target_name(name: Any) -> str | None:
+        if isinstance(name, bool) or not isinstance(name, (str, int)):
+            return None
+        name = str(name).strip()
+        if not name or len(name) > _MAX_TARGET_NAME or any(ord(c) < 32 for c in name):
+            return None
+        return name
+
+    async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any) -> Entity | None:
+        """
+        Return the (cached) entity, creating it in the database on first sight.
+        Returns None for an invalid name, or for an unknown name when the type has
+        auto_create disabled.
+        """
+        if isinstance(entity_type, str):
+            resolved = self._types_by_code.get(entity_type)
+            if resolved is None:
+                return None
+            entity_type = resolved
+
+        name = self._valid_target_name(target_name)
+        if name is None:
+            return None
+
+        cached = entity_type.get_entity_by_targetname(name)
+        if cached is not None:
+            return cached
+
+        # Two events can ask for the same new entity at the same time. They share ONE
+        # loading task, otherwise both would create it and one of them would use an entity whose
+        # stats are not loaded yet.
+        key = (entity_type.id, name)
+        task = self._loading.get(key)
+        if task is None:
+            task = asyncio.ensure_future(self._load_entity(entity_type, name))
+            self._loading[key] = task
+            task.add_done_callback(lambda _t, k=key: self._loading.pop(k, None))
+        return await task
+
+    async def _load_entity(self, entity_type: EntityType, name: str) -> Entity | None:
+        if entity_type.auto_create:
+            entity_id = await asyncio.to_thread(self.repository.get_or_create_entity, self.server.id, entity_type.id, name)
+        else:
+            entity_id = await asyncio.to_thread(self.repository.find_entity, entity_type.id, name)
+            if entity_id is None:
+                return None
+
+        stat_rows, info_rows = await asyncio.to_thread(self._load_value_rows, entity_id)
+        entity = entity_type.create_entity(entity_id, name)
+        self.stat_manager.populate_entity(entity, stat_rows)
+        self.info_manager.populate_entity(entity, info_rows)
+        return entity
+
+    def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
+        return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+
+    # ----------------------------------------------------------------------------------
+    # Dirty tracking, flushing
+    # ----------------------------------------------------------------------------------
+    def mark_dirty(self, entity: Entity) -> None:
+        self.dirty_entities.add(entity)
+
+    def collect_dirty(self, batch: FlushBatch) -> list[tuple[Entity, set[str], set[str]]]:
+        """
+        Move every modified value into `batch` and clear the dirty flags. Runs in the event-loop
+        thread, so it is a consistent snapshot. Returns what is needed to undo it if the database
+        write fails (see restore_dirty).
+        """
+        restore: list[tuple[Entity, set[str], set[str]]] = []
+        entities = list(self.dirty_entities)
+        self.dirty_entities.clear()
+
+        for entity in entities:
+            stat_keys, info_keys = entity.dirty_stats, entity.dirty_infos
+            entity.dirty_stats, entity.dirty_infos = set(), set()
+            for key in stat_keys:
+                stat = entity.stats.get(key)
+                if stat is not None:
+                    batch.stat_values.append((entity.id, stat.stat.id, stat.stat.stat_type, stat.value))
+            for key in info_keys:
+                info = entity.infos.get(key)
+                if info is not None:
+                    batch.info_values.append((entity.id, info.info.id, info.value))
+            restore.append((entity, stat_keys, info_keys))
+        return restore
+
+    def restore_dirty(self, restore: list[tuple[Entity, set[str], set[str]]]) -> None:
+        """The DB write failed: mark everything dirty again so the next flush retries it."""
+        for entity, stat_keys, info_keys in restore:
+            entity.dirty_stats |= stat_keys
+            entity.dirty_infos |= info_keys
+            self.dirty_entities.add(entity)
+
+    @property
+    def cached_entity_count(self) -> int:
+        return sum(len(t.entities) for t in self.entity_types.values())

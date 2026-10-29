@@ -1,0 +1,142 @@
+"""
+core/PulseStatsHandler.py
+
+The composition root: it creates the managers and runs the background tasks.
+
+- Managers/Handlers:
+`database_handler`  => The DatabaseHandler object
+`repository`        => The repository object to handle database upserting/updating.
+`game_manager`      => The Game Manager object.
+`server_manager`    => The Server Manager object.
+`request_manager`   => The Game API request manager.
+`api`               => The Game API main object.
+`server`            => The main socket server that accepts game servers connections and requests.
+ 
+- Background tasks: 
+* periodic flush (memory -> DB, FlushIntervalSeconds)
+* old-event cleanup (CleanupTimeDays setting)
+* web API
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+import logging
+from typing import Any
+
+from pulsestats.api.game.API import API
+from pulsestats.api.game.Request import GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
+from pulsestats.api.game.RequestManager import RequestManager
+from pulsestats.core.Config import Config
+from pulsestats.core.StatsServer import StatsServer
+from pulsestats.game.GameManager import GameManager
+from pulsestats.server.ServerManager import ServerManager
+
+
+class PulseStatsHandler:
+    def __init__(self, config: Config, repository: Any | None = None):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.config = config
+
+        # ---- database ------------------------------------------------------------------------
+        self.database_handler = None
+        if repository is None:
+            # imported here so the rest of the project (and the tests) never need mysql-connector
+            from pulsestats.core.DatabaseHandler import DatabaseHandler
+            from pulsestats.core.Repository import Repository
+
+            self.database_handler = DatabaseHandler(config)
+            self.database_handler.apply_schema()
+            repository = Repository(self.database_handler)
+        self.repository = repository
+
+        if not config.settings_loaded:
+            config.load_settings(repository)
+        self._flush_interval_seconds = float(self.config.get("PulseStats.FlushIntervalSeconds", 5))
+        self._cleanup_time_days = float(self.config.get("CleanupTimeDays", 0) or 0)
+
+        # ---- managers ----------------------------------------------------------------------------
+        self.game_manager = GameManager(self)
+        self.server_manager = ServerManager(self)
+        self.request_manager = RequestManager(self)
+        self.api = API(self)
+        self.server = StatsServer(self)
+
+        for method, request_type in (
+            ("register", RegisterRequest), ("push", PushRequest), ("get", GetRequest),
+            ("trigger", TriggerRequest), ("ping", PingRequest),
+        ):
+            self.request_manager.register(method, request_type)
+
+        self.game_manager.fetch_games()
+        self.server_manager.fetch_servers()
+
+        self._tasks: list[asyncio.Task] = []
+        self._started = False
+
+    # ----------------------------------------------------------------------------------
+    async def start(self) -> None:
+        # After a crash the DB still says "online" for servers that are not connected.
+        await asyncio.to_thread(self.repository.reset_servers_online)
+        await self.server_manager.prepare_servers()
+        for server in self.server_manager.servers.values():
+            # Tick the period/session manager for all servers
+            await server.period_manager.tick()
+
+        self._tasks = [
+            asyncio.create_task(self._flush_loop(), name="flush-loop"),
+            asyncio.create_task(self._cleanup_loop(), name="cleanup-loop"),
+        ]
+        await self.server.start()
+        self._started = True
+
+    async def serve_forever(self) -> None:
+        await self.server.serve_forever()
+
+    async def shutdown(self) -> None:
+        """Before we shut down, we make sure that all data are written to the database."""
+        self.logger.info("Shutting down...")
+        await self.server.stop()
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks.clear()
+        await self.game_manager.flush_all()
+        if self.database_handler is not None:
+            self.database_handler.close()
+        self.logger.info("Bye.")
+
+    # ----------------------------------------------------------------------------------
+    # Background tasks
+    # ----------------------------------------------------------------------------------
+    async def _flush_loop(self) -> None:
+        interval = self._flush_interval_seconds
+        last_heartbeat = 0.0
+        while True:
+            await asyncio.sleep(interval)
+            await self.game_manager.flush_all()
+            # [NEW] fixed-window periods roll over, and open player sessions get their heartbeat (about once a minute)
+            beat = time.monotonic() - last_heartbeat >= 60
+            for server in self.server_manager.servers.values():
+                try:
+                    await server.period_manager.tick()
+                    if beat and server.is_online:
+                        await server.player_manager.heartbeat()
+                except Exception:
+                    self.logger.exception("[%s] period tick / heartbeat failed", server.short_name)
+            if beat:
+                last_heartbeat = time.monotonic()
+
+    async def _cleanup_loop(self) -> None:
+        days = self._cleanup_time_days
+        if days <= 0:
+            return
+        await asyncio.sleep(60)   # not during startup
+        while True:
+            try:
+                deleted = await asyncio.to_thread(self.repository.cleanup_events, days)
+                if deleted:
+                    self.logger.info("Cleanup: deleted %d events older than %s days", deleted, days)
+            except Exception:
+                self.logger.exception("Cleanup failed")
+            await asyncio.sleep(24 * 3600)

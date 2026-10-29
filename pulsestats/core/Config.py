@@ -1,0 +1,218 @@
+"""
+core/Config.py
+
+  1. The ENVIRONMENT, only for what is needed before the database can be reached ("bootstrap"):
+         PULSESTATS_DB_HOST        (default 127.0.0.1)
+         PULSESTATS_DB_PORT        (default 3306)
+         PULSESTATS_DB_USER        (default pulsestats)
+         PULSESTATS_DB_PASSWORD    (no default)
+         PULSESTATS_DB_NAME        (default pulsestats)
+         PULSESTATS_DB_POOL_SIZE   (default 5)
+         PULSESTATS_SCHEMA         path of schema.sql      (default: next to the pulsestats/ folder)
+         PULSESTATS_MIGRATIONS     folder of migrations    (default: ./migrations next to it)
+         PULSESTATS_LOG_LEVEL      log level until the database settings are loaded (default INFO)
+     Any single database setting can also be forced from the environment with PULSESTATS__<Section>__<key>,
+     e.g. PULSESTATS__PulseStats__host=0.0.0.0 (this is what the Docker image uses). The environment wins over
+     the database, the database wins over the built-in defaults.
+
+  2. The table `pulsestats_settings` (setting_key, setting_value JSON, description): EVERYTHING else.
+     On the first start every missing setting is inserted with its default value, so your panel can list and edit
+     them. Keys are dotted: `PulseStats.port`, `Logging.level`, `ServerConfig_Default.Disable`.
+     Settings are read once at startup (restart the daemon after changing them).
+
+Per-server settings live in `pulsestats_servers_config` (see server/ServerConfig.py).
+
+Kept from the earlier version: get("A.B.C", default), path(), config["Section"], ConfigError.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Mapping
+
+from pulsestats.utils.common import deep_merge, flatten_dict, unflatten_dict
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]      # the folder that contains pulsestats/ and schema.sql
+
+
+class ConfigError(KeyError):
+    """Raised for every configuration problem. (KeyError so `config[...]` behaves like a dict.)"""
+
+    def __str__(self) -> str:  # KeyError would wrap the message in quotes
+        return str(self.args[0]) if self.args else ""
+
+
+class Config:
+    # ---- the settings that live in the database, with their built-in defaults --------------------------
+    DEFAULTS: dict[str, Any] = {
+        "CleanupTimeDays": 28,                   # raw events older than this are deleted (0 = keep forever)
+        "Logging": {
+            "level": "INFO",
+            "output": "default",                 # "default" = console, anything else = a log file path
+            "format": "%(asctime)s | %(levelname)s | %(message)s",
+            "datefmt": "%Y-%m-%dT%H:%M:%S%z",
+        },
+        "PulseStats": {
+            "host": "127.0.0.1",
+            "port": 27132,
+            "WhitelistedIPs": [],
+            "FlushIntervalSeconds": 5,           # how often memory is written to the database
+            "MaxMessagesPerSecond": 500,         # per game-server connection
+            "IdleTimeoutSeconds": 120,           # drop a connection that says nothing for this long
+            "TLS": {"certfile": "", "keyfile": ""},
+        },
+        # fallback for every server; a server's own rows in pulsestats_servers_config win
+        "ServerConfig_Default": {"Disable": False, "MinPlayers": 0, "IncludeBots": False},
+    }
+
+    DESCRIPTIONS: dict[str, str] = {
+        "CleanupTimeDays": "Delete raw events older than this many days (0 = never).",
+        "Logging.level": "DEBUG, INFO, WARNING or ERROR.",
+        "Logging.output": "'default' (console) or a log file path.",
+        "PulseStats.host": "Address the daemon listens on (0.0.0.0 for all interfaces).",
+        "PulseStats.port": "TCP port game servers connect to.",
+        "PulseStats.WhitelistedIPs": "List of IPs / CIDR ranges allowed to connect (loopback is always allowed).",
+        "PulseStats.FlushIntervalSeconds": "Seconds between database writes.",
+        "PulseStats.MaxMessagesPerSecond": "Rate limit per game-server connection.",
+        "PulseStats.IdleTimeoutSeconds": "Disconnect a server that is silent this long (it should ping).",
+        "PulseStats.TLS.certfile": "Certificate file for TLS (empty = plain TCP).",
+        "PulseStats.TLS.keyfile": "Private key file for TLS.",
+        "ServerConfig_Default.Disable": "Ignore all events of a server.",
+        "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online.",
+        "ServerConfig_Default.IncludeBots": "Count events that involve bots.",
+    }
+
+    def __init__(self, bootstrap: Mapping[str, Any] | None = None, overrides: Mapping[str, Any] | None = None):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.bootstrap: dict[str, Any] = dict(bootstrap or {})
+        self.overrides: dict[str, Any] = dict(overrides or {})      # flat dotted keys, highest priority
+        self.settings_loaded = False
+        self._stored: dict[str, Any] = {}
+        self.config: dict[str, Any] = {}
+        self._rebuild()
+
+    # ----------------------------------------------------------------------------------------------
+    # Construction
+    # ----------------------------------------------------------------------------------------------
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> "Config":
+        env = os.environ if environ is None else environ
+
+        def get_int(name: str, default: int) -> int:
+            raw = env.get(name)
+            if raw in (None, ""):
+                return default
+            try:
+                return int(raw)
+            except ValueError:
+                raise ConfigError(f"{name} must be a number, got {raw!r}") from None
+
+        bootstrap = {
+            "Database": {
+                "host": env.get("PULSESTATS_DB_HOST", "127.0.0.1"),
+                "port": get_int("PULSESTATS_DB_PORT", 3306),
+                "user": env.get("PULSESTATS_DB_USER", "pulsestats"),
+                "password": env.get("PULSESTATS_DB_PASSWORD", ""),
+                "database": env.get("PULSESTATS_DB_NAME", "pulsestats"),
+                "pool_size": get_int("PULSESTATS_DB_POOL_SIZE", 5),
+            },
+            "sql_schema": env.get("PULSESTATS_SCHEMA", str(_PROJECT_ROOT / "schema.sql")),
+            "sql_migrations": env.get("PULSESTATS_MIGRATIONS", str(_PROJECT_ROOT / "migrations")),
+            "log_level": env.get("PULSESTATS_LOG_LEVEL", "INFO"),
+        }
+        overrides: dict[str, Any] = {}
+        for name, raw in env.items():                      # PULSESTATS__PulseStats__port=27133
+            if name.startswith("PULSESTATS__") and len(name) > len("PULSESTATS__"):
+                key = name[len("PULSESTATS__"):].replace("__", ".")
+                try:
+                    overrides[key] = json.loads(raw)       # numbers, true/false, lists, "quoted"
+                except ValueError:
+                    overrides[key] = raw                   # a plain string
+        return cls(bootstrap, overrides)
+
+    @classmethod
+    def from_dict(cls, overrides: Mapping[str, Any] | None = None, database: Mapping[str, Any] | None = None) -> "Config":
+        """For tests and scripts: built-in defaults plus nested overrides, no environment, no database."""
+        bootstrap = {"Database": dict(database or {}), "sql_schema": str(_PROJECT_ROOT / "schema.sql"),
+                     "sql_migrations": str(_PROJECT_ROOT / "migrations"), "log_level": "INFO"}
+        config = cls(bootstrap, flatten_dict(overrides or {}))
+        config.settings_loaded = True        # nothing to read from a database
+        return config
+
+    # ----------------------------------------------------------------------------------------------
+    # Database settings
+    # ----------------------------------------------------------------------------------------------
+    @classmethod
+    def flat_defaults(cls) -> dict[str, Any]:
+        return flatten_dict(cls.DEFAULTS)
+
+    def load_settings(self, repository: Any) -> None:
+        """
+        Read `pulsestats_settings` through the repository: first insert every default that is missing (so the panel
+        can list/edit them), then layer  defaults < database < environment.
+        """
+        stored = repository.load_settings()
+        missing = {k: (v, self.DESCRIPTIONS.get(k)) for k, v in self.flat_defaults().items() if k not in stored}
+        if missing:
+            repository.seed_settings(missing)
+            stored = {**{k: v for k, (v, _d) in missing.items()}, **stored}
+        self._stored = dict(stored)
+        self._rebuild()
+        self.settings_loaded = True
+        self.validate()
+
+    def _rebuild(self) -> None:
+        merged = deep_merge(self.DEFAULTS, unflatten_dict(self._stored))
+        merged = deep_merge(merged, unflatten_dict(self.overrides))
+        merged["Database"] = dict(self.bootstrap.get("Database", {}))
+        merged["sql_schema"] = self.bootstrap.get("sql_schema", str(_PROJECT_ROOT / "schema.sql"))
+        merged["sql_migrations"] = self.bootstrap.get("sql_migrations", str(_PROJECT_ROOT / "migrations"))
+        self.config = merged
+
+    def set(self, dotted: str, value: Any) -> None:
+        """Override one setting in memory (tests, scripts)."""
+        self.overrides[dotted] = value
+        self._rebuild()
+
+    def validate(self) -> None:
+        ps = self.config["PulseStats"]
+        if not isinstance(ps.get("port"), int) or isinstance(ps.get("port"), bool) or not (0 <= ps["port"] <= 65535):
+            raise ConfigError("PulseStats.port must be an integer between 0 and 65535")
+        if not isinstance(ps.get("WhitelistedIPs"), list) or not all(isinstance(x, str) for x in ps["WhitelistedIPs"]):
+            raise ConfigError("PulseStats.WhitelistedIPs must be a list of strings")
+        level = str(self.config["Logging"].get("level", "INFO")).upper()
+        if level not in logging.getLevelNamesMapping():
+            raise ConfigError(f"Logging.level {level!r} is not a valid log level")
+        days = self.config["CleanupTimeDays"]
+        if not isinstance(days, (int, float)) or isinstance(days, bool) or days < 0:
+            raise ConfigError("CleanupTimeDays must be a number >= 0")
+        for key in ("FlushIntervalSeconds", "MaxMessagesPerSecond", "IdleTimeoutSeconds"):
+            value = ps.get(key)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"PulseStats.{key} must be a number > 0")
+
+    # ----------------------------------------------------------------------------------------------
+    # Reading
+    # ----------------------------------------------------------------------------------------------
+    def __getitem__(self, key: str) -> Any:
+        if key not in self.config:
+            raise ConfigError(f"Missing config key: {key!r}")
+        return self.config[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.config
+
+    def get(self, dotted: str, default: Any = None) -> Any:
+        """config.get("PulseStats.port", 27132)"""
+        node: Any = self.config
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
+
+    def path(self, key: str) -> Path:
+        """The bootstrap paths: 'sql_schema' and 'sql_migrations'."""
+        return Path(str(self.get(key, "")))

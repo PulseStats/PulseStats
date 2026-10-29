@@ -1,0 +1,296 @@
+"""
+resolvers/Evaluator.py
+"""
+from __future__ import annotations
+
+import ast
+import math
+import operator
+from functools import lru_cache
+from typing import Any, Mapping
+
+
+class EvaluationError(ValueError):
+    """
+    """
+
+
+MAX_EXPRESSION_LENGTH = 512
+MAX_POW_EXPONENT = 64
+MAX_INT_BITS = 4096
+MAX_SEQUENCE_LENGTH = 10_000
+
+
+def _floor(x: Any) -> int:
+    return math.floor(x)
+
+
+def _ceil(x: Any) -> int:
+    return math.ceil(x)
+
+
+@lru_cache(maxsize=2048)
+def _parse(expression: str) -> ast.expr:
+    if len(expression) > MAX_EXPRESSION_LENGTH:
+        raise EvaluationError(f"Expression is longer than {MAX_EXPRESSION_LENGTH} characters")
+    try:
+        return ast.parse(expression.strip(), mode="eval").body
+    except SyntaxError as e:
+        raise EvaluationError(f"Syntax error in expression {expression!r}: {e.msg}") from None
+
+
+class Evaluator:
+    BIN_OPS = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.BitAnd: operator.and_,
+        ast.BitOr: operator.or_,
+    }
+
+    UNARY_OPS = {
+        ast.UAdd: operator.pos,
+        ast.USub: operator.neg,
+        ast.Not: operator.not_,
+    }
+
+    COMP_OPS = {
+        ast.Eq: operator.eq,
+        ast.NotEq: operator.ne,
+        ast.Lt: operator.lt,
+        ast.LtE: operator.le,
+        ast.Gt: operator.gt,
+        ast.GtE: operator.ge,
+        ast.In: lambda a, b: a in b,
+        ast.NotIn: lambda a, b: a not in b,
+        # [NEW] `x is None` / `x is not None`
+        ast.Is: operator.is_,
+        ast.IsNot: operator.is_not,
+    }
+
+    FUNCTIONS = {
+        "min": min,
+        "max": max,
+        "abs": abs,
+        "int": int,
+        "float": float,
+        "str": str,
+        "bool": bool,
+        "len": len,
+        "round": round,
+        "floor": _floor,
+        "ceil": _ceil,
+    }
+
+    NAME_CONSTANTS = {"true": True, "false": False, "null": None}
+
+    ALLOWED_NODES: tuple[type, ...] = (
+        ast.Constant, ast.Name, ast.Load, ast.Attribute, ast.Subscript,
+        ast.UnaryOp, ast.UAdd, ast.USub, ast.Not,
+        ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+        ast.BitAnd, ast.BitOr,
+        ast.BoolOp, ast.And, ast.Or,
+        ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE,
+        ast.In, ast.NotIn, ast.Is, ast.IsNot,
+        ast.IfExp, ast.Call, ast.List, ast.Tuple,
+    )
+
+    # ----------------------------------------------------------------------------------
+    # Public API
+    # ----------------------------------------------------------------------------------
+    @staticmethod
+    def evaluate(expression: Any, context: Mapping[str, Any] | None = None) -> Any:
+        """
+        Evaluate `expression` against `context` (a nested dict, see ContextResolver).
+        """
+        if isinstance(expression, (bool, int, float)):
+            return expression
+        if not isinstance(expression, str):
+            raise EvaluationError(f"Unsupported expression type: {type(expression).__name__}")
+
+        tree = _parse(expression)
+        try:
+            return Evaluator._eval_node(tree, context or {})
+        except EvaluationError:
+            raise
+        except (TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError) as e:
+            # e.g. `None > 5`, `1 / 0`, `int("abc")` -> one consistent error type
+            raise EvaluationError(f"Error evaluating {expression!r}: {e}") from e
+
+    @staticmethod
+    def evaluate_condition(expression: Any, context: Mapping[str, Any] | None = None) -> bool:
+        return bool(Evaluator.evaluate(expression, context))
+
+    @staticmethod
+    def check_syntax(expression: Any) -> None:
+        """
+        Validate an expression WITHOUT evaluating it. ValueResolver calls this when a
+        stat is registered, so a typo is reported to the plugin at registration time
+        instead of silently failing on every event.
+        """
+        if isinstance(expression, (bool, int, float)):
+            return
+        if not isinstance(expression, str):
+            raise EvaluationError(f"Unsupported expression type: {type(expression).__name__}")
+
+        tree = _parse(expression)
+        for node in ast.walk(tree):
+            if not isinstance(node, Evaluator.ALLOWED_NODES):
+                raise EvaluationError(
+                    f"Unsupported syntax '{type(node).__name__}' in expression {expression!r}"
+                )
+            if isinstance(node, ast.Name) and node.id.startswith("_"):
+                raise EvaluationError(f"Names starting with '_' are not allowed: {node.id}")
+            if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+                raise EvaluationError(f"Attributes starting with '_' are not allowed: {node.attr}")
+            if isinstance(node, ast.Call):
+                if (
+                    not isinstance(node.func, ast.Name)
+                    or node.func.id not in Evaluator.FUNCTIONS
+                    or node.keywords
+                ):
+                    raise EvaluationError(f"Only these functions can be called: {sorted(Evaluator.FUNCTIONS)}")
+            if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, str, bool, type(None))):
+                raise EvaluationError(f"Unsupported literal in expression {expression!r}")
+
+    # ----------------------------------------------------------------------------------
+    # Internals
+    # ----------------------------------------------------------------------------------
+    @staticmethod
+    def _eval_node(node: ast.expr, context: Mapping[str, Any]) -> Any:
+        # ---- literals ---------------------------------------------------------------
+        if isinstance(node, ast.Constant):
+            if not isinstance(node.value, (int, float, str, bool, type(None))):
+                raise EvaluationError("Unsupported literal")
+            return node.value
+
+        # ---- variables: `attacker` ---------------------------------------------------
+        if isinstance(node, ast.Name):
+            if node.id.startswith("_"):
+                raise EvaluationError(f"Names starting with '_' are not allowed: {node.id}")
+            if node.id in context:
+                return context[node.id]
+            if node.id in Evaluator.NAME_CONSTANTS:
+                return Evaluator.NAME_CONSTANTS[node.id]
+            raise EvaluationError(f"Undefined variable key: {node.id}")
+
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("_"):
+                raise EvaluationError(f"Attributes starting with '_' are not allowed: {node.attr}")
+            base = Evaluator._eval_node(node.value, context)
+            if isinstance(base, Mapping):
+                if node.attr in base:
+                    return base[node.attr]
+                raise EvaluationError(f"Key '{node.attr}' not found")
+            raise EvaluationError(f"Cannot read '.{node.attr}' of a {type(base).__name__}")
+
+        # ---- subscript: `event.weapons[0]`, `config["x"]` ----------------------------
+        if isinstance(node, ast.Subscript):
+            base = Evaluator._eval_node(node.value, context)
+            index = Evaluator._eval_node(node.slice, context)
+            if isinstance(base, Mapping):
+                if index in base:
+                    return base[index]
+                raise EvaluationError(f"Key {index!r} not found")
+            if isinstance(base, (list, tuple, str)) and isinstance(index, int) and not isinstance(index, bool):
+                return base[index]
+            raise EvaluationError("Unsupported subscript")
+
+        # ---- unary: -x, not y ---------------------------------------------------------
+        if isinstance(node, ast.UnaryOp):
+            op_type = type(node.op)
+            if op_type not in Evaluator.UNARY_OPS:
+                raise EvaluationError(f"Unsupported unary operator: {op_type.__name__}")
+            return Evaluator.UNARY_OPS[op_type](Evaluator._eval_node(node.operand, context))
+
+        # ---- binary: + - * / // % ** & | ------------------------------------------------
+        if isinstance(node, ast.BinOp):
+            op_type = type(node.op)
+            if op_type not in Evaluator.BIN_OPS:
+                raise EvaluationError(f"Unsupported binary operator: {op_type.__name__}")
+            left = Evaluator._eval_node(node.left, context)
+            right = Evaluator._eval_node(node.right, context)
+            Evaluator._guard_binop(op_type, left, right)
+            return Evaluator.BIN_OPS[op_type](left, right)
+
+        # ---- boolean: and / or (short-circuit like python) -----------------------------
+        if isinstance(node, ast.BoolOp):
+            if isinstance(node.op, ast.And):
+                last: Any = True
+                for value in node.values:
+                    last = Evaluator._eval_node(value, context)
+                    if not last:
+                        return last
+                return last
+            # [FIX] The original had no `else` here: for an unknown BoolOp the function fell
+            # through and silently returned None. Or is the only other BoolOp python has.
+            last = False
+            for value in node.values:
+                last = Evaluator._eval_node(value, context)
+                if last:
+                    return last
+            return last
+
+        # ---- comparisons (chained: 1 < x <= 10) -----------------------------------------
+        if isinstance(node, ast.Compare):
+            left = Evaluator._eval_node(node.left, context)
+            for op, comparator in zip(node.ops, node.comparators):
+                op_type = type(op)
+                if op_type not in Evaluator.COMP_OPS:
+                    # [FIX] original message had a typo: f"...: f{op_type.__name__}"
+                    raise EvaluationError(f"Unsupported comparison operator: {op_type.__name__}")
+                right = Evaluator._eval_node(comparator, context)
+                if not Evaluator.COMP_OPS[op_type](left, right):
+                    return False
+                left = right
+            return True
+
+        # ---- [NEW] ternary: `2 if event.headshot else 1` -----------------------------------
+        if isinstance(node, ast.IfExp):
+            if Evaluator._eval_node(node.test, context):
+                return Evaluator._eval_node(node.body, context)
+            return Evaluator._eval_node(node.orelse, context)
+
+        # ---- [NEW] whitelisted function calls: min(a, b), floor(x / 10) -------------------
+        if isinstance(node, ast.Call):
+            if (
+                not isinstance(node.func, ast.Name)
+                or node.func.id not in Evaluator.FUNCTIONS
+                or node.keywords
+            ):
+                raise EvaluationError(f"Only these functions can be called: {sorted(Evaluator.FUNCTIONS)}")
+            args = [Evaluator._eval_node(arg, context) for arg in node.args]
+            return Evaluator.FUNCTIONS[node.func.id](*args)
+
+        # ---- [NEW] list / tuple literals so `x in ("a", "b")` works --------------------------
+        if isinstance(node, ast.List):
+            return [Evaluator._eval_node(e, context) for e in node.elts]
+        if isinstance(node, ast.Tuple):
+            return tuple(Evaluator._eval_node(e, context) for e in node.elts)
+
+        raise EvaluationError(f"Unsupported expression node: {type(node).__name__}")
+
+    @staticmethod
+    def _guard_binop(op_type: type, left: Any, right: Any) -> None:
+        """[NEW] Resource guards (see the limits at the top of this file)."""
+        if op_type is ast.Pow:
+            if isinstance(right, (int, float)) and not isinstance(right, bool) and abs(right) > MAX_POW_EXPONENT:
+                raise EvaluationError(f"Exponent is too large (max {MAX_POW_EXPONENT})")
+            if (
+                isinstance(left, int) and isinstance(right, int)
+                and right > 0 and left.bit_length() * right > MAX_INT_BITS
+            ):
+                raise EvaluationError("Result of ** is too large")
+        if op_type is ast.Mult:
+            # "ab" * 10**9 would allocate gigabytes
+            for seq, num in ((left, right), (right, left)):
+                if (
+                    isinstance(seq, (str, list, tuple))
+                    and isinstance(num, int)
+                    and len(seq) * max(num, 0) > MAX_SEQUENCE_LENGTH
+                ):
+                    raise EvaluationError("Result of * is too large")

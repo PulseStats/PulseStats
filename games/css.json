@@ -1,0 +1,217 @@
+{
+    "_comment": "Example game pack for the game with short_name 'css'. Loaded at startup (config: games_config_folder). The if / elif / else lists are YOUR format; 'role' and the per-role list are the only additions.",
+
+    "entity_types": [
+        {
+            "code": "weapon",
+            "display_name": "Weapons",
+            "target_key": "weapon",
+            "data": 
+            { 
+                "auto_create": true
+            }
+        },
+        {
+            "code": "map",
+            "display_name": "Maps",
+            "target_key": "map",
+            "data":
+            {
+                "auto_create": true 
+            }
+        }
+    ],
+
+    "infos": [
+        {
+            "entity_type": "weapon",
+            "info_key": "slot",
+            "display_name": "Slot",
+            "description": "Weapon slot",
+            "value_type": "string",
+            "default_value": "unknown"
+        },
+        {
+            "entity_type": "weapon",
+            "info_key": "multiplier",
+            "display_name": "Multiplier",
+            "description": "Multiplier value",
+            "value_type": "float",
+            "default_value": 1.0
+        }
+    ],
+
+    "stats": [
+        {
+            "entity_type": "weapon",
+            "stat_key": "kills",
+            "display_name": "Kills",
+            "description": "Kills",
+            "is_main": true,
+            "is_leaderboard": true,
+            "value_config":
+            {
+                "type": "int",
+                "initial": 0,
+                "events":
+                {
+                    "player_death":
+                    {
+                        "role": "weapon",
+                        "increment": [
+                            {
+                                "if": "event.weapon.target_name == this.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    
+    "events": [
+        {
+            "event_name": "player_death",
+            "event_displayname": "Player death",
+            "event_entity_type": "player",
+            "roles":
+            {
+                "attacker": "player",
+                "victim": "player",
+                "weapon": "weapon"
+            },
+            "event_data":
+            {
+                "headshot": 
+                {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "player_hurt", "event_displayname": "Player hurt",
+            "roles": { "attacker": "player", "victim": "player" },
+            "event_data": { "damage": { "type": "int", "required": true } }
+        },
+        {
+            "event_name": "player_infect", "event_displayname": "Zombie infected a human",
+            "roles": { "attacker": "player", "victim": "player" }
+        },
+        {
+            "event_name": "round_end", "event_displayname": "Round end",
+            "roles": { "srv": "server" },
+            "event_data": { "winner": { "type": "string", "default": "none" } }
+        }
+    ],
+
+    "stats": [
+        {
+            "entity_type": "player", "stat_key": "kills", "display_name": "Kills",
+            "description": "Kills (suicides don't count)", "is_main": true, "is_leaderboard": true,
+            "value_config": {
+                "type": "int", "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            { "if": "attacker.target_name != victim.target_name", "then": 1 },
+                            { "else": 0 }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player", "stat_key": "deaths", "display_name": "Deaths", "is_leaderboard": true,
+            "value_config": { "type": "int", "initial": 0, "events": { "player_death": { "role": "victim", "increment": 1 } } }
+        },
+        {
+            "entity_type": "player", "stat_key": "headshots", "display_name": "Headshots",
+            "value_config": {
+                "type": "int", "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [ { "if": "event.headshot and attacker.target_name != victim.target_name", "then": 1 } ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player", "stat_key": "skill", "display_name": "Skill", "is_leaderboard": true,
+            "description": "Rating. Both sides are computed from the values BEFORE the kill.",
+            "value_config": {
+                "type": "int", "initial": 1000, "min": 0,
+                "events": {
+                    "player_death": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                { "if": "attacker.target_name == victim.target_name", "then": 0 },
+                                { "elif": "victim.stats.skill > attacker.stats.skill",
+                                  "then": "6 + (victim.stats.skill - attacker.stats.skill) // 100" },
+                                { "else": 3 }
+                            ]
+                        },
+                        {
+                            "role": "victim",
+                            "decrement": [
+                                { "if": "attacker.target_name == victim.target_name", "then": 0 },
+                                { "else": 3 }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "weapon", "stat_key": "kills", "display_name": "Kills with this weapon",
+            "description": "No role needed: the event has exactly one 'weapon' role",
+            "value_config": { "type": "int", "initial": 0, "events": { "player_death": { "increment": 1 } } }
+        },
+        {
+            "entity_type": "player", "stat_key": "damage_total", "display_name": "Damage dealt",
+            "value_config": {
+                "type": "int", "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [ { "if": "attacker.target_name != victim.target_name", "then": "event.damage" } ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player", "stat_key": "damage_points", "display_name": "Damage points",
+            "description": "DERIVED: 1 point per 'human_damage_required' damage (config.json css_zescape section)",
+            "value_config": {
+                "type": "int", "initial": 0,
+                "formula": "stats.damage_total // config.css_zescape.human_damage_required * config.css_zescape.human_damage_points"
+            }
+        },
+        {
+            "entity_type": "player", "stat_key": "infect_points", "display_name": "Infection points",
+            "description": "Capped by a per-server config value",
+            "value_config": {
+                "type": "int", "initial": 0, "max": "config.css_zescape.zombie_infect_points_max_normal",
+                "events": { "player_infect": { "role": "attacker", "increment": "config.css_zescape.zombie_infect_points_normal" } }
+            }
+        },
+        {
+            "entity_type": "player", "stat_key": "connections", "display_name": "Connections",
+            "description": "Uses the BUILT-IN player_connect event (role 'player' is inferred)",
+            "value_config": { "type": "int", "initial": 0, "events": { "player_connect": { "increment": 1 } } }
+        },
+        {
+            "entity_type": "player", "stat_key": "playtime", "display_name": "Play time (seconds)",
+            "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
+            "value_config": { "type": "int", "initial": 0, "events": { "player_disconnect": { "increment": "event.playtime" } } }
+        },
+        {
+            "entity_type": "server", "stat_key": "rounds_played", "display_name": "Rounds played",
+            "value_config": { "type": "int", "initial": 0, "events": { "round_end": { "increment": 1 } } }
+        }
+    ]
+}

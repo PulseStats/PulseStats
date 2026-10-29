@@ -1,0 +1,45 @@
+{
+ "_note": "target_name = the value your plugin sends as the 'hitgroup' role",
+ "hitgroups": {
+  "head": {
+   "display_name": "Head",
+   "multiplier": 4.0,
+   "image": "hitgroups/svg/head.svg"
+  },
+  "chest": {
+   "display_name": "Chest",
+   "multiplier": 1.0,
+   "image": "hitgroups/svg/chest.svg"
+  },
+  "stomach": {
+   "display_name": "Stomach",
+   "multiplier": 1.25,
+   "image": "hitgroups/svg/stomach.svg"
+  },
+  "left_arm": {
+   "display_name": "Left arm",
+   "multiplier": 1.0,
+   "image": "hitgroups/svg/left_arm.svg"
+  },
+  "right_arm": {
+   "display_name": "Right arm",
+   "multiplier": 1.0,
+   "image": "hitgroups/svg/right_arm.svg"
+  },
+  "left_leg": {
+   "display_name": "Left leg",
+   "multiplier": 0.75,
+   "image": "hitgroups/svg/left_leg.svg"
+  },
+  "right_leg": {
+   "display_name": "Right leg",
+   "multiplier": 0.75,
+   "image": "hitgroups/svg/right_leg.svg"
+  },
+  "generic": {
+   "display_name": "Generic",
+   "multiplier": 1.0,
+   "image": "hitgroups/svg/generic.svg"
+  }
+ }
+}

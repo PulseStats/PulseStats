@@ -1,0 +1,398 @@
+"""
+End-to-end tests: the real StatsServer on a real TCP socket, a fake game server speaking the protocol,
+the real managers/rule engine/game pack, and an in-memory database (tests/MemoryRepository.py).
+"""
+import asyncio
+import json
+import unittest
+from pathlib import Path
+
+from pulsestats.core.Config import Config
+from pulsestats.core.PulseStatsHandler import PulseStatsHandler
+from tests.MemoryRepository import MemoryRepository
+
+ROOT = Path(__file__).resolve().parent.parent
+PACK = json.loads((ROOT / "games" / "css.json").read_text(encoding="utf-8"))
+ZE_CONFIG = {"css_zescape.zombie_infect_points_normal": 2, "css_zescape.zombie_infect_points_max_normal": 25,
+             "css_zescape.zombie_infect_points_nemesis": 2, "css_zescape.zombie_infect_points_max_nemesis": 25,
+             "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1}
+A, B, C = "76561198000000001", "76561198000000002", "76561198000000003"
+
+
+class FakeGameServer:
+    """What the SourceMod plugin does: length-prefixed JSON over TCP."""
+
+    def __init__(self, reader, writer):
+        self.reader, self.writer, self._rid = reader, writer, 0
+
+    @classmethod
+    async def connect(cls, port, token="secret-token", handshake=True):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        client = cls(reader, writer)
+        client.hello = None
+        if handshake:
+            await client.send({"token": token})
+            client.hello = await client.recv()
+        return client
+
+    async def send(self, obj):
+        payload = json.dumps(obj).encode()
+        self.writer.write(len(payload).to_bytes(4, "big") + payload)
+        await self.writer.drain()
+
+    async def recv(self, timeout=5):
+        header = await asyncio.wait_for(self.reader.readexactly(4), timeout)
+        return json.loads(await asyncio.wait_for(self.reader.readexactly(int.from_bytes(header, "big")), timeout))
+
+    async def request(self, obj):
+        self._rid += 1
+        await self.send({"request_id": self._rid, **obj})
+        response = await self.recv()
+        assert response["request_id"] == self._rid
+        return response
+
+    async def push_events(self, *events):
+        return await self.request({"method": "push", "push": {"type": "event", "events": list(events)}})
+
+    async def connect_player(self, unique_id, name="p", userid=None, bot=False):
+        return await self.request({"method": "push", "push": {
+            "type": "player", "action": "connect",
+            "player": {"unique_id": unique_id, "name": name, "ip": "1.2.3.4:27005", "userid": userid, "bot": bot}}})
+
+    async def get_entity(self, entity_type, target):
+        return await self.request({"method": "get", "get": {"type": "entity", "entity_type": entity_type, "target_name": target}})
+
+    async def close(self):
+        self.writer.close()
+        try:
+            await self.writer.wait_closed()
+        except Exception:
+            pass
+
+
+def death(seq, attacker, victim, weapon="ak47", headshot=False):
+    return {"name": "player_death", "seq": seq,
+            "data": {"attacker": attacker, "victim": victim, "weapon": weapon, "headshot": headshot}}
+
+
+class IntegrationBase(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.repo = MemoryRepository()
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.clients = []
+
+    async def make_handler(self, repo):
+        # [CHANGED] no config.json: built-in defaults + overrides; the per-server values live in the (memory) database
+        config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})   # free port; tests flush explicitly
+        for server_id in {srv["id"] for srv in repo.servers}:
+            repo.server_config.setdefault(server_id, dict(ZE_CONFIG))
+        handler = PulseStatsHandler(config, repository=repo)
+        await handler.start()
+        # [CHANGED] packs are no longer loaded by the daemon; the tests install the pack like a clone of the defaults would
+        for server in handler.server_manager.servers.values():
+            await server.apply_schema_bundle(PACK)
+        self.addAsyncCleanup(handler.shutdown)
+        return handler
+
+    async def client(self, **kwargs):
+        c = await FakeGameServer.connect(self.handler.server.bound_port, **kwargs)
+        self.clients.append(c)
+        self.addAsyncCleanup(c.close)
+        return c
+
+    def logged(self, events, name="player_death"):
+        """Only the logged events of one type (connect events are logged too now)."""
+        type_id = self.server.event_manager.get_event_by_name(name).id
+        return [e for e in events if (e["event_type_id"] if isinstance(e, dict) else e.event_type_id) == type_id]
+
+    def stat(self, entity_type, target, key):
+        entity = self.server.entity_manager.get_entity_type(code=entity_type).get_entity_by_targetname(target)
+        return entity.get_stat_value(key)
+
+
+class HandshakeTests(IntegrationBase):
+    async def test_good_token(self):
+        c = await self.client()
+        self.assertTrue(c.hello["success"])
+        self.assertEqual(c.hello["id"], 1)               # the field your plugin already reads
+        self.assertEqual(c.hello["last_seq"], 0)
+        self.assertTrue(self.server.is_online)
+
+    async def test_bad_token_is_refused(self):
+        c = await self.client(token="wrong", handshake=True)
+        self.assertFalse(c.hello["success"])
+        self.assertFalse(self.server.is_online)
+
+    async def test_non_json_packet_gets_an_error_and_a_clean_close(self):
+        c = await self.client(handshake=False)
+        await c.send({"token": "secret-token"})
+        await c.recv()
+        c.writer.write((5).to_bytes(4, "big") + b"nope!")
+        await c.writer.drain()
+        reply = await c.recv()
+        self.assertFalse(reply["success"])
+        with self.assertRaises(asyncio.IncompleteReadError):
+            await c.recv()
+
+    async def test_reconnect_does_not_tear_down_the_new_connection(self):
+        # original bug: the OLD connection's cleanup closed the NEW socket and set is_online False
+        first = await self.client()
+        second = await self.client()
+        await asyncio.sleep(0.2)                         # let the old loop run its cleanup
+        self.assertTrue(self.server.is_online)
+        reply = await second.request({"method": "ping"})
+        self.assertTrue(reply["success"])
+        with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+            await first.recv()
+
+
+class SchemaTests(IntegrationBase):
+    async def test_game_pack_is_loaded_and_persisted(self):
+        em = self.server.entity_manager
+        self.assertIsNotNone(em.get_entity_type(code="weapon"))
+        self.assertIn("skill", em.player_entity_type.stats)
+        self.assertIn("rounds_played", em.server_entity_type.stats)
+        self.assertEqual(len(self.repo.stat_defs), 11)
+        self.assertEqual(self.server.event_manager.get_event_by_name("player_death").roles["weapon"].entity_type.code, "weapon")
+        self.assertEqual(self.server.entity.target_name, "test1")      # the server IS an entity too
+
+    async def test_schema_survives_a_restart_and_register_is_idempotent(self):
+        before = dict(self.repo.next if hasattr(self.repo, "next") else self.repo._next)
+        handler2 = await self.make_handler(self.repo)    # a "restart" on the same database
+        server2 = handler2.server_manager.get_server_by_id(1)
+        self.assertEqual(len(server2.entity_manager.player_entity_type.stats), len(self.server.entity_manager.player_entity_type.stats))
+        self.assertEqual(before, self.repo._next)         # same definitions again -> no new rows
+
+    async def test_register_over_the_wire(self):
+        c = await self.client()
+        r = await c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "assists", "display_name": "Assists",
+            "value_config": {"type": "int", "initial": 0, "events": {"player_assist": {"increment": 1}}}}}})
+        self.assertTrue(r["success"], r)
+        r = await c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "bad", "display_name": "Bad",
+            "value_config": {"type": "int", "initial": 0, "events": {"e": {"increment": [{"else": 1}]}}}}}})
+        self.assertFalse(r["success"])
+        self.assertIn("else", r["error"]["message"])
+        r = await c.request({"method": "register", "register": {"type": "config", "config": {"key": "my.setting", "default": 4}}})
+        self.assertTrue(r["success"])
+        self.assertEqual(self.server.config.get("my.setting"), 4)
+
+    async def test_unknown_request_and_missing_data_get_error_replies(self):
+        c = await self.client()
+        self.assertFalse((await c.request({"method": "nope"}))["success"])
+        self.assertFalse((await c.request({"method": "push"}))["success"])
+        self.assertFalse((await c.request({"method": "get", "get": {"type": "x"}}))["success"])
+
+
+class StatsTests(IntegrationBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+
+    async def test_kill_updates_every_stat_of_every_role(self):
+        r = await self.c.push_events(death(1, A, B, headshot=True))
+        self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": []})
+        self.assertEqual(self.stat("player", A, "kills"), 1)
+        self.assertEqual(self.stat("player", A, "headshots"), 1)
+        self.assertEqual(self.stat("player", B, "deaths"), 1)
+        self.assertEqual(self.stat("player", B, "kills"), 0)
+        self.assertEqual(self.stat("weapon", "ak47", "kills"), 1)       # role inferred (only one weapon role)
+        self.assertEqual(self.stat("player", A, "skill"), 1003)         # same stat, attacker AND victim rules
+        self.assertEqual(self.stat("player", B, "skill"), 997)
+
+    async def test_both_sides_use_the_value_before_the_event(self):
+        await self.c.push_events(death(1, A, B))                        # A 1003, B 997
+        await self.c.push_events(death(2, B, A))                        # victim (A) is higher -> +6 for B
+        self.assertEqual(self.stat("player", B, "skill"), 1003)
+        self.assertEqual(self.stat("player", A, "skill"), 1000)
+
+    async def test_suicide_counts_a_death_but_no_kill(self):
+        await self.c.push_events(death(1, A, A))
+        self.assertEqual(self.stat("player", A, "kills"), 0)
+        self.assertEqual(self.stat("player", A, "deaths"), 1)
+        self.assertEqual(self.stat("player", A, "skill"), 1000)
+
+    async def test_players_can_be_referenced_by_userid(self):
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 11, "victim": 12, "weapon": "awp"}})
+        self.assertEqual(self.stat("player", A, "kills"), 1)
+
+    async def test_duplicate_seq_is_ignored(self):
+        await self.c.push_events(death(5, A, B))
+        r = await self.c.push_events(death(5, A, B), death(4, A, B), death(6, A, B))
+        self.assertEqual(r["data"]["duplicates"], 2)                    # replay of seq 5 and an older 4
+        self.assertEqual(r["data"]["processed"], 1)
+        self.assertEqual(self.stat("player", A, "kills"), 2)
+
+    async def test_bad_events_are_reported_but_do_not_stop_the_batch(self):
+        r = await self.c.push_events(
+            {"name": "nope", "seq": 1, "data": {}},
+            {"name": "player_hurt", "seq": 2, "data": {"attacker": A, "victim": B}},     # missing required 'damage'
+            death(3, A, B),
+        )
+        self.assertEqual(r["data"]["processed"], 1)
+        self.assertEqual([e["seq"] for e in r["data"]["errors"]], [1, 2])
+
+    async def test_derived_stat_and_config_in_expressions(self):
+        await self.c.push_events({"name": "player_hurt", "data": {"attacker": A, "victim": B, "damage": 600}},
+                                 {"name": "player_hurt", "data": {"attacker": A, "victim": B, "damage": 600}})
+        reply = await self.c.get_entity("player", A)
+        self.assertEqual(reply["data"]["stats"]["damage_total"], 1200)
+        self.assertEqual(reply["data"]["stats"]["damage_points"], 1)     # 1200 // 1000 * 1
+        # a per-server config override changes the derived value without touching the stat
+        self.server.config.set_override("css_zescape.human_damage_required", 400)
+        reply = await self.c.get_entity("player", A)
+        self.assertEqual(reply["data"]["stats"]["damage_points"], 3)
+
+    async def test_max_clamp_from_config(self):
+        events = [{"name": "player_infect", "data": {"attacker": A, "victim": B}} for _ in range(20)]
+        await self.c.push_events(*events)                                # 20 * 2 = 40, capped at 25
+        self.assertEqual(self.stat("player", A, "infect_points"), 25)
+
+    async def test_server_is_an_entity_with_its_own_stats(self):
+        await self.c.push_events({"name": "round_end", "data": {"winner": "humans"}}, {"name": "round_end", "data": {}})
+        self.assertEqual(self.server.entity.get_stat_value("rounds_played"), 2)
+
+    async def test_bots_are_ignored_unless_enabled(self):
+        await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
+        self.assertEqual(self.stat("player", A, "deaths"), 0)           # IncludeBots is off: whole event ignored
+        self.server.config.set_overrides({"IncludeBots": True})
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
+        self.assertEqual(self.stat("player", A, "deaths"), 1)
+
+    async def test_disable_and_min_players(self):
+        self.server.config.set_overrides({"Disable": True})
+        await self.c.push_events(death(1, A, B))
+        self.assertIsNone(self.server.entity_manager.player_entity_type.get_entity_by_targetname(A).stats.get("kills"))
+        self.server.config.set_overrides({"MinPlayers": 5})              # only 2 humans online
+        await self.c.push_events(death(2, A, B))
+        self.assertEqual(self.stat("player", A, "kills"), 0)
+        self.assertEqual(len(self.logged(self.server.event_buffer)), 1)  # still logged, just no stats
+        self.server.config.set_overrides({})
+        await self.c.push_events(death(3, A, B))
+        self.assertEqual(self.stat("player", A, "kills"), 1)
+
+    async def test_trigger_returns_the_changes(self):
+        r = await self.c.request({"method": "trigger", "trigger": {"event": "player_death",
+                                  "data": {"attacker": A, "victim": B, "weapon": "m4a1"}}})
+        changes = {(c["target_name"], c["stat_key"]): c["new"] for c in r["data"]["changes"]}
+        self.assertEqual(changes[(A, "kills")], 1)
+        self.assertEqual(changes[(B, "deaths")], 1)
+
+    async def test_push_entity_stat_and_server_info(self):
+        r = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "points", "display_name": "Points",
+            "value_config": {"type": "int", "initial": 0, "max": 10}}}})
+        self.assertTrue(r["success"], r)
+        r = await self.c.request({"method": "push", "push": {"type": "entity_stat", "entity_type": "player",
+                                  "target_name": A, "stat_key": "points", "operation": "increment", "value": 7}})
+        self.assertEqual(r["data"], {"old": 0, "new": 7})
+        r = await self.c.request({"method": "push", "push": {"type": "entity_stat", "entity_type": "player",
+                                  "target_name": A, "stat_key": "points", "operation": "increment", "value": 7}})
+        self.assertEqual(r["data"]["new"], 10)                           # clamped by "max": 10
+        r = await self.c.request({"method": "push", "push": {"type": "entity_stat", "entity_type": "player",
+                                  "target_name": A, "stat_key": "points", "operation": "multiply", "value": 1}})
+        self.assertFalse(r["success"])
+        r = await self.c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_test", "max_players": 64}}})
+        self.assertTrue(r["success"])
+        self.assertEqual(self.server.max_players_count, 64)       # [CHANGED] the current map is no longer kept on the Server (maps are entities/periods)
+        info = await self.c.request({"method": "get", "get": {"type": "server"}})
+        self.assertEqual(info["data"]["players"], 2)
+
+    async def test_no_ack_means_no_reply(self):
+        await self.c.send({"method": "push", "ack": False, "push": {"type": "event", "events": [death(1, A, B)]}})
+        pong = await self.c.request({"method": "ping"})                 # the next reply belongs to the ping
+        self.assertTrue(pong["success"])
+        self.assertEqual(self.stat("player", A, "kills"), 1)
+
+
+class PersistenceTests(IntegrationBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+
+    async def test_flush_writes_stats_events_participants_and_seq(self):
+        await self.c.push_events(death(1, A, B), death(2, A, B))
+        written = await self.server.flush()
+        self.assertGreater(written, 0)
+        death_events = self.logged(self.repo.events)
+        self.assertEqual(len(death_events), 2)
+        self.assertEqual(len(self.repo.events), 4)                      # + the two built-in player_connect events
+        death_ids = {e["id"] for e in death_events}
+        self.assertEqual({role for eid, role, _ in self.repo.participants if eid in death_ids},
+                         {"attacker", "victim", "weapon"})
+        self.assertEqual(self.repo.servers[0]["last_event_seq"], 2)
+        self.assertEqual(await self.server.flush(), 0)                    # nothing dirty any more -> nothing written
+
+    async def test_stats_are_reloaded_after_a_restart(self):
+        await self.c.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+        handler2 = await self.make_handler(self.repo)
+        server2 = handler2.server_manager.get_server_by_id(1)
+        entity = await server2.entity_manager.get_or_create_entity("player", A)   # lazy load from the "database"
+        self.assertEqual(entity.get_stat_value("kills"), 2)
+        self.assertEqual(entity.get_stat_value("skill"), 1006)
+        self.assertEqual(server2.last_seq, 2)
+
+    async def test_a_failed_flush_loses_nothing(self):
+        await self.c.push_events(death(1, A, B))
+        good_write = self.repo.write_batch
+        self.repo.write_batch = lambda batch: (_ for _ in ()).throw(RuntimeError("database is down"))
+        with self.assertRaises(RuntimeError):
+            await self.server.flush()
+        self.repo.write_batch = good_write                              # database is back
+        written = await self.server.flush()
+        self.assertGreater(written, 0)
+        self.assertEqual(len(self.logged(self.repo.events)), 1)         # written once, not zero, not twice
+        self.assertEqual(len(self.repo.events), 3)                      # (+ the two player_connect events)
+        self.assertEqual(self.repo.stat_values and any(v.get("value_int") == 1 for v in self.repo.stat_values.values()), True)
+
+    async def test_disconnect_flushes_and_aliases_are_recorded(self):
+        await self.c.push_events(death(1, A, B))
+        await self.c.close()
+        for _ in range(50):                                             # wait for the server side cleanup
+            if not self.server.is_online:
+                break
+            await asyncio.sleep(0.05)
+        self.assertFalse(self.server.is_online)
+        self.assertEqual(self.server.player_manager.sessions, {})
+        self.assertGreater(len(self.repo.events), 0)                    # flushed by disconnect()
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 0)
+        names = {k[2] for k in self.repo.changes if k[1] == "name"}
+        ips = {k[2] for k in self.repo.changes if k[1] == "ip"}
+        self.assertEqual(names, {"Alice", "Bob"})
+        self.assertEqual(ips, {"1.2.3.4"})                              # "1.2.3.4:27005" -> port stripped
+
+    async def test_leaderboard_orders_numerically(self):
+        await self.c.connect_player(C, "Carl", userid=13)
+        for seq in range(1, 11):                                        # A gets 10 kills, B only 9: '9' > '10' as text!
+            await self.c.push_events(death(seq, A, C))
+        for seq in range(11, 20):
+            await self.c.push_events(death(seq, B, C))
+        r = await self.c.request({"method": "get", "get": {"type": "leaderboard", "entity_type": "player",
+                                                           "stat_key": "kills", "limit": 5}})
+        rows = r["data"]["rows"]
+        self.assertEqual([(x["target_name"], x["value"]) for x in rows[:2]], [(A, 10), (B, 9)])
+
+
+class SecurityTests(IntegrationBase):
+    async def test_untrackable_ids_are_rejected(self):
+        c = await self.client()
+        r = await c.connect_player("STEAM_ID_PENDING", "x")
+        self.assertEqual(r["data"]["accepted"], 0)
+
+    async def test_rate_limit(self):
+        self.handler.server.max_per_second = 3
+        c = await self.client()
+        replies = [await c.request({"method": "ping"}) for _ in range(6)]
+        self.assertTrue(any(not r["success"] for r in replies))
+
+
+if __name__ == "__main__":
+    unittest.main()

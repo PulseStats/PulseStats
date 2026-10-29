@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" width="480" height="180">
+<g transform="translate(10 -18)">
+<rect x="130" y="70" width="22" height="6" rx="0" fill="#7D879A"/>
+<line x1="130" y1="70" x2="70" y2="70" stroke="#7D879A" stroke-width="5" stroke-linecap="round"/>
+<line x1="70" y1="70" x2="70" y2="120" stroke="#7D879A" stroke-width="5" stroke-linecap="round"/>
+<line x1="70" y1="120" x2="132" y2="104" stroke="#7D879A" stroke-width="5" stroke-linecap="round"/>
+<polygon points="214,96 246,96 238,164 206,164" fill="#A9B3C4"/>
+<rect x="300" y="74" width="78" height="18" rx="4" fill="#7D879A"/>
+<rect x="372" y="72" width="20" height="22" rx="4" fill="#A9B3C4"/>
+<polygon points="190,98 232,98 230,132 200,132" fill="#A9B3C4"/>
+<line x1="262" y1="100" x2="264" y2="118" stroke="#7D879A" stroke-width="4" stroke-linecap="round"/>
+<line x1="264" y1="118" x2="286" y2="118" stroke="#7D879A" stroke-width="4" stroke-linecap="round"/>
+<line x1="286" y1="118" x2="288" y2="100" stroke="#7D879A" stroke-width="4" stroke-linecap="round"/>
+<rect x="130" y="58" width="176" height="48" rx="8" fill="#E6EAF2"/>
+<rect x="150" y="66" width="52" height="10" rx="3" fill="#A9B3C4"/>
+<rect x="286" y="52" width="12" height="10" rx="2" fill="#E6EAF2"/>
+</g>
+</svg>

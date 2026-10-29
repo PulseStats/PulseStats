@@ -1,0 +1,36 @@
+# Local stack: MySQL + the daemon.   cp .env.example .env   &&   docker compose up --build
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${PULSESTATS_DB_NAME:-pulsestats}
+      MYSQL_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      MYSQL_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  pulsestats:
+    build: .
+    image: pulsestats:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PULSESTATS_DB_HOST: db
+      PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
+      PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD}
+    ports:
+      - "${PULSESTATS_PORT:-27132}:27132"
+
+volumes:
+  db-data:

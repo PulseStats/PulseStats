@@ -1,0 +1,399 @@
+"""
+event/EventManager.py
+
+One EventManager per SERVER: the registry of that
+server's event types + THE place where an incoming event turns into stat changes (process_event).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+from typing import Any, Mapping, TYPE_CHECKING
+
+from pulsestats.Constants import SERVER_ENTITY_TYPE
+from pulsestats.core.Batch import BufferedEvent
+from pulsestats.event.Event import Event, StatChange
+from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
+from pulsestats.resolvers.ContextResolver import ContextResolver
+from pulsestats.resolvers.Evaluator import EvaluationError
+from pulsestats.utils.common import from_unix, now_ts, validate_data
+
+if TYPE_CHECKING:
+    from pulsestats.core.Repository import Repository
+    from pulsestats.entity.Entity import Entity
+    from pulsestats.event.Event import EventRole
+    from pulsestats.server.Server import Server
+
+
+class EventManager:
+    def __init__(self, server: Server, repository: Repository):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.server = server
+        self.repository = repository
+        self.events: dict[int, Event] = {}
+        self._events_by_name: dict[str, Event] = {}
+
+        self._warned: set[tuple] = set()
+
+    # ----------------------------------------------------------------------------------
+    # Loading (startup, synchronous)
+    # ----------------------------------------------------------------------------------
+    def fetch_event_types(self) -> None:
+        entity_manager = self.server.entity_manager
+        roles_by_event: dict[int, dict[str, Any]] = {}
+        for row in self.repository.load_event_roles(self.server.id):
+            entity_type = entity_manager.get_entity_type(code=row["role_entity_type_code"])
+            if entity_type is not None:
+                roles_by_event.setdefault(row["event_type_id"], {})[row["role_key"]] = entity_type
+
+        for row in self.repository.load_event_types(self.server.id):
+            try:
+                event = Event(
+                    id=row["id"], event_name=row["event_name"], event_displayname=row["event_displayname"],
+                    event_entity_type=entity_manager.get_entity_type(code=row["event_entity_type_code"])
+                    if row["event_entity_type_code"] else None,
+                    event_data=row["event_data"], event_override_name=row["event_override_name"],
+                    description=row["description"], is_active=row["is_active"],
+                )
+            except ValueError as e:
+                self.logger.error("Skipping invalid event '%s': %s", row["event_name"], e)
+                continue
+            event.set_roles(roles_by_event.get(event.id, {}))
+            self._add_event(event)
+
+        self._ensure_builtin_events()
+        self._resolve_overrides()
+        self.logger.info("[%s] %d event types loaded", self.server.short_name, len(self.events))
+
+    def _ensure_builtin_events(self) -> None:
+        """Every server has player_connect/player_disconnect. Created (and persisted) when missing."""
+        for definition in BUILTIN_EVENTS:
+            existing = self._events_by_name.get(definition["event_name"])
+            prepared = self._prepare(definition, allow_builtin=True)
+            if existing is not None and existing.persisted_fields() != prepared["candidate"].persisted_fields():
+                self.repository.upsert_event_type(
+                    self.server.id, prepared["name"], prepared["fields"]["event_displayname"],
+                    prepared["event_entity_type"].id if prepared["event_entity_type"] else None,
+                    prepared["fields"]["event_data"], prepared["fields"]["event_override_name"],
+                    prepared["fields"]["description"], prepared["fields"]["is_active"])
+
+                existing.event_displayname, existing.event_data = prepared["fields"]["event_displayname"], prepared["fields"]["event_data"]
+                existing.description = prepared["fields"]["description"]
+                existing.set_roles(prepared["roles"])
+
+            if existing is None:
+                event_id = self.repository.upsert_event_type(
+                    self.server.id, prepared["name"], prepared["fields"]["event_displayname"],
+                    prepared["event_entity_type"].id if prepared["event_entity_type"] else None,
+                    prepared["fields"]["event_data"], prepared["fields"]["event_override_name"],
+                    prepared["fields"]["description"], prepared["fields"]["is_active"],
+                )
+                self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in prepared["roles"].items()])
+                event = Event(event_id, prepared["name"], event_entity_type=prepared["event_entity_type"], **prepared["fields"])
+                event.set_roles(prepared["roles"])
+                self._add_event(event)
+
+        for name in BUILTIN_EVENT_NAMES:
+            self._events_by_name[name].builtin = True
+
+    def _add_event(self, event: Event) -> None:
+        self.events[event.id] = event
+        self._events_by_name[event.event_name] = event
+
+    def get_event_by_name(self, event_name: str) -> Event | None:
+        return self._events_by_name.get(event_name)
+
+    def get_event_by_id(self, event_id: int) -> Event | None:
+        return self.events.get(event_id)
+
+    # ----------------------------------------------------------------------------------
+    # event_override_name
+    # ----------------------------------------------------------------------------------
+    def _resolve_overrides(self) -> None:
+        """
+        Link overriding and overridden events. Runs after every registration, so it does not matter whether
+        the mod registers its event before or after the game's event exists.
+        """
+        for event in self.events.values():
+            event.event_override = None
+            event.overridden_by = None
+        for event in self.events.values():
+            target = self._events_by_name.get(event.event_override_name) if event.event_override_name else None
+            if target is not None and target is not event:
+                event.event_override = target
+                target.overridden_by = event
+
+    def is_overridden(self, event: Event) -> bool:
+        """
+        True when another ACTIVE event declares `event_override_name == event.event_name`.
+        Example: a zombie-escape mod registers `ze_player_death` with event_override_name "player_death".
+        From then on a pushed `player_death` does not fire on this server (no rules, no log); only
+        `ze_player_death` does. Set the mod's event inactive (or remove it) and player_death fires again.
+        """
+        overrider = event.overridden_by
+        return overrider is not None and overrider.is_active
+
+    # ----------------------------------------------------------------------------------
+    # Registry
+    # ----------------------------------------------------------------------------------
+    @staticmethod
+    def normalize(data: Mapping[str, Any]) -> dict[str, Any]:
+        data = dict(data)
+        if "event_entity_type" not in data and "event_entity_type_code" in data:
+            data["event_entity_type"] = data.pop("event_entity_type_code")
+        return data
+
+    def _prepare(self, data: Mapping[str, Any], allow_builtin: bool = False) -> dict[str, Any]:
+        """Validate a registration and build a throw-away Event from it (nothing is stored yet)."""
+        data = self.normalize(data)
+        validate_data(Event.FIELDS, data)
+        name = data["event_name"]
+
+        if name in BUILTIN_EVENT_NAMES and not allow_builtin:
+            raise ValueError(f"'{name}' is a built-in event and cannot be registered or changed")
+
+        entity_manager = self.server.entity_manager
+        roles: dict[str, Any] = {}
+        for role_key, type_code in (data.get("roles") or {}).items():
+            entity_type = entity_manager.get_entity_type(code=type_code)
+            if entity_type is None:
+                raise ValueError(f"Role '{role_key}' uses unknown entity type '{type_code}'")
+            roles[role_key] = entity_type
+
+        type_code = data.get("event_entity_type")
+        event_entity_type = entity_manager.get_entity_type(code=type_code) if type_code else None
+        if type_code and event_entity_type is None:
+            raise ValueError(f"Unknown event_entity_type '{type_code}'")
+
+        override_name = data.get("event_override_name")
+        if override_name:
+            if override_name == name:
+                raise ValueError("An event cannot override itself")
+            target = self._events_by_name.get(override_name)
+            if target is not None and target.event_override_name == name:
+                raise ValueError(f"'{override_name}' already overrides '{name}' (circular override)")
+
+        fields = {
+            "event_displayname": data["event_displayname"],
+            "event_data": data.get("event_data") or {},
+            "event_override_name": override_name,
+            "description": data.get("description"),
+            "is_active": data.get("is_active", True),
+        }
+        candidate = Event(0, name, event_entity_type=event_entity_type, **fields)
+        candidate.set_roles(roles)
+        return {"name": name, "fields": fields, "roles": roles, "event_entity_type": event_entity_type, "candidate": candidate}
+
+    async def manage_event_registry(self, data: Mapping[str, Any]) -> int:
+        prepared = self._prepare(data)
+        name, fields, roles = prepared["name"], prepared["fields"], prepared["roles"]
+        event_entity_type = prepared["event_entity_type"]
+
+        existing = self._events_by_name.get(name)
+        if existing is not None and existing.persisted_fields() == prepared["candidate"].persisted_fields():
+            return existing.id   # same plugin reconnecting: nothing to do
+
+        event_id = await asyncio.to_thread(
+            self.repository.upsert_event_type, self.server.id, name, fields["event_displayname"],
+            event_entity_type.id if event_entity_type else None, fields["event_data"],
+            fields["event_override_name"], fields["description"], fields["is_active"],
+        )
+        await asyncio.to_thread(
+            self.repository.replace_event_roles, event_id, [(key, t.id) for key, t in roles.items()]
+        )
+
+        if existing is not None:
+            event = existing
+            event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
+            event.event_override_name, event.description = fields["event_override_name"], fields["description"]
+            event.is_active, event.event_entity_type = fields["is_active"], event_entity_type
+        else:
+            event = Event(event_id, name, event_entity_type=event_entity_type, **fields)
+            self._add_event(event)
+        event.set_roles(roles)
+        self._resolve_overrides()
+        return event_id
+
+    # ----------------------------------------------------------------------------------
+    # Processing
+    # ----------------------------------------------------------------------------------
+    def _warn_once(self, key: tuple, message: str, *args: Any) -> None:
+        if key in self._warned:
+            return
+        if len(self._warned) > 5000:
+            self._warned.clear()
+        self._warned.add(key)
+        self.logger.warning(message, *args)
+
+    async def _resolve_role(self, role: EventRole, raw: Any) -> tuple[Entity | None, bool]:
+        """Find the entity a role value points to. Returns (entity or None, involves_a_bot)."""
+        server = self.server
+        entity_manager = server.entity_manager
+        include_bots = bool(server.config.get("IncludeBots", False))
+
+        if role.entity_type.is_player:
+            session = server.player_manager.find(raw)
+            if session is not None:
+                if session.is_bot and not include_bots:
+                    return None, True
+                return session.player, session.is_bot
+            if isinstance(raw, str):
+                from pulsestats.player.PlayerManager import is_bot_id
+                if is_bot_id(raw) and not include_bots:
+                    return None, True
+                # player not connected through this server right now (late event): resolve by SteamID anyway
+                return await entity_manager.get_or_create_entity(role.entity_type, raw), False
+            return None, False  # an unknown userid cannot be resolved
+
+        return await entity_manager.get_or_create_entity(role.entity_type, raw), False
+
+    async def fire_builtin(self, event_name: str, data: Mapping[str, Any]) -> list[StatChange]:
+        """
+        Fire one of the daemon's own events (player_connect / player_disconnect). Never raises:
+        a failing stat rule must not make a player's join fail.
+        """
+        try:
+            return await self.process_event(event_name, data, internal=True)
+        except Exception:
+            self.logger.exception("[%s] built-in event '%s' failed", self.server.short_name, event_name)
+            return []
+
+    async def process_event(
+        self,
+        event_name: str,
+        data: Mapping[str, Any],
+        seq: int | None = None,
+        occurred_at: datetime | None = None,
+        internal: bool = False,
+    ) -> list[StatChange]:
+        """
+        The whole pipeline of one event:
+            validate -> resolve roles to entities -> buffer the raw event -> evaluate the stat rules
+            (against a snapshot) -> apply the changes.
+        Returns the stat changes (empty when nothing applied). Raises ValueError for an unknown event
+        or an invalid payload; the caller reports that to the plugin.
+        """
+        server = self.server
+        event = self._events_by_name.get(event_name)
+        if event is None:
+            raise ValueError(f"Unknown event '{event_name}'")
+        if event.builtin and not internal:
+            raise ValueError(f"'{event_name}' is fired automatically by `push player`, do not push it")
+        if not event.is_active:
+            return []
+        if self.is_overridden(event):
+            return []   # [NEW] a mod's event replaces this one on this server
+
+        config = server.config
+        if server.disabled or config.get("Disable", False):
+            return []
+
+        payload = event.validate_payload(data)
+
+        # ---- roles -> entities --------------------------------------------------------------
+        participants: dict[str, Entity] = {}
+        involves_bot = False
+        for key, role in event.roles.items():
+            if role.entity_type.code == SERVER_ENTITY_TYPE:
+                # a role of type 'server' is always THIS server (the server is an entity too)
+                if server.entity is not None:
+                    participants[key] = server.entity
+                continue
+            raw = payload.get(key)
+            if raw is None:
+                continue
+            entity, is_bot = await self._resolve_role(role, raw)
+            involves_bot = involves_bot or is_bot
+            if entity is not None:
+                participants[key] = entity
+
+        if involves_bot and not config.get("IncludeBots", False):
+            return []
+
+        # ---- raw event log --------------------------------------------------------------------
+        occurred = occurred_at or from_unix(None)
+        server.buffer_event(
+            BufferedEvent(
+                server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
+                participants={key: entity.id for key, entity in participants.items()},
+            )
+        )
+
+        # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
+        below_minimum = server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
+        changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+
+        # ---- [NEW] periods: count the stat changes, then open/close the periods bound to this event ------------------
+        for change in changes:
+            server.period_manager.count_change(change.entity, change.stat_key, change.old_value, change.new_value)
+        await server.period_manager.handle_event(event.event_name, participants, occurred)
+        return changes
+
+    def _apply_rules(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> list[StatChange]:
+        server = self.server
+        rules = server.entity_manager.stat_manager.rules_for_event(event.event_name)
+        if not rules:
+            return []
+
+        # Context every expression sees: event.*, <role>.* (attacker.stats.kills ...), server.*, config.*, now
+        resolver = ContextResolver({"now": now_ts()})
+        resolver.add_object("event", {"name": event.event_name, **payload})
+        for key, entity in participants.items():
+            resolver.add_object(key, entity)
+        resolver.add_object("server", server)
+        resolver.add_object("config", server.config.to_context())
+        context = resolver.build()
+
+        # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
+        # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
+        # computed from the values BEFORE the event, whatever order the stats are in.
+        pending: list[tuple[Entity, Any, Any, Any, dict]] = []
+        for definition, rule in rules:
+            try:
+                role_key = rule.role or event.infer_role(definition.entity_type)
+            except ValueError as e:
+                self._warn_once((event.event_name, definition.stat_key, "role"), "Stat '%s': %s", definition.stat_key, e)
+                continue
+            if role_key is None:
+                continue  # event has no participant of this stat's entity type
+            role = event.roles.get(role_key)
+            if role is None or role.entity_type is not definition.entity_type:
+                self._warn_once(
+                    (event.event_name, definition.stat_key, "badrole"),
+                    "Stat '%s' uses role '%s' that event '%s' does not have for type '%s'",
+                    definition.stat_key, role_key, event.event_name, definition.entity_type.code,
+                )
+                continue
+            entity = participants.get(role_key)
+            if entity is None:
+                continue
+
+            # [FIX] `this` is set PER RULE (it was set once, so every later stat saw the first entity) and the context
+            # argument was missing (evaluate_rule(rule) raised TypeError on every rule).
+            rule_context = {**context, "this": entity.to_context()}
+            try:
+                operations = definition.value_resolver.evaluate_rule(rule, rule_context)
+            except EvaluationError as e:
+                self._warn_once((event.event_name, definition.stat_key, str(e)), "Stat '%s' on '%s': %s",
+                                definition.stat_key, event.event_name, e)
+                continue
+            for operation, operand in operations:
+                pending.append((entity, definition, operation, operand, rule_context))
+
+        # ---- phase 2: apply -------------------------------------------------------------------------------
+        changes: list[StatChange] = []
+        for entity, definition, operation, operand, rule_context in pending:
+            old = entity.get_stat_value(definition.stat_key)
+            try:
+                new = definition.handle_operation(operation, old, operand)
+                new = definition.apply_limits(new, rule_context)
+            except (ValueError, EvaluationError, TypeError) as e:
+                self._warn_once((event.event_name, definition.stat_key, str(e)), "Stat '%s' on '%s': %s",
+                                definition.stat_key, event.event_name, e)
+                continue
+            if new == old and definition.stat_key in entity.stats:
+                continue
+            entity.set_stat_value(definition.stat_key, new)
+            changes.append(StatChange(entity, definition.stat_key, old, new))
+        return changes

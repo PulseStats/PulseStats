@@ -1,0 +1,253 @@
+"""Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
+import asyncio
+import json
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from pulsestats.core.Config import Config, ConfigError
+from pulsestats.core.PulseStatsHandler import PulseStatsHandler
+from pulsestats.period.PeriodManager import window_start
+from pulsestats.utils.common import utcnow
+from tests.MemoryRepository import MemoryRepository
+from tests.test_integration import FakeGameServer, IntegrationBase, death, A, B, C, ZE_CONFIG, PACK
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class ConfigTests(unittest.TestCase):
+    def test_environment_is_the_bootstrap_and_overrides_settings(self):
+        env = {"PULSESTATS_DB_HOST": "db", "PULSESTATS_DB_PORT": "3307", "PULSESTATS_DB_PASSWORD": "pw",
+               "PULSESTATS__PulseStats__port": "27999", "PULSESTATS__PulseStats__host": "0.0.0.0",
+               "PULSESTATS__CleanupTimeDays": "7"}
+        config = Config.from_env(env)
+        self.assertEqual((config["Database"]["host"], config["Database"]["port"], config["Database"]["password"]), ("db", 3307, "pw"))
+        repo = MemoryRepository()
+        repo.settings["PulseStats.port"] = 1111                      # the database says 1111 ...
+        config.load_settings(repo)
+        self.assertEqual(config.get("PulseStats.port"), 27999)       # ... the environment wins
+        self.assertEqual(config.get("PulseStats.host"), "0.0.0.0")
+        self.assertEqual(config.get("CleanupTimeDays"), 7)
+
+    def test_missing_defaults_are_seeded_and_edits_are_kept(self):
+        repo = MemoryRepository()
+        repo.settings["PulseStats.FlushIntervalSeconds"] = 9          # an operator edit in the database
+        config = Config.from_env({})
+        config.load_settings(repo)
+        self.assertEqual(config.get("PulseStats.FlushIntervalSeconds"), 9)         # edit kept, not overwritten by the default
+        self.assertEqual(repo.settings["PulseStats.port"], 27132)                  # missing default inserted for the panel
+        self.assertEqual(repo.settings["ServerConfig_Default.MinPlayers"], 0)
+        self.assertIn("PulseStats.WhitelistedIPs", repo.settings)
+        self.assertEqual(config.get("ServerConfig_Default.IncludeBots"), False)
+
+    def test_invalid_settings_are_reported(self):
+        for key, value in (("PulseStats.port", "abc"), ("PulseStats.WhitelistedIPs", "1.2.3.4"), ("Logging.level", "LOUD"),
+                           ("PulseStats.FlushIntervalSeconds", 0), ("CleanupTimeDays", -1)):
+            repo = MemoryRepository(); repo.settings[key] = value
+            with self.assertRaises(ConfigError, msg=key):
+                Config.from_env({}).load_settings(repo)
+
+    def test_bad_environment_number(self):
+        with self.assertRaises(ConfigError):
+            Config.from_env({"PULSESTATS_DB_PORT": "abc"})
+
+    def test_the_daemon_reads_its_settings_from_the_database(self):
+        repo = MemoryRepository()
+        repo.settings["PulseStats.FlushIntervalSeconds"] = 42
+        handler = PulseStatsHandler(Config.from_env({}), repository=repo)
+        self.assertEqual(handler._flush_interval_seconds, 42)
+
+
+class SessionTests(IntegrationBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+
+    def row(self):
+        return next(iter(self.repo.sessions.values()))
+
+    async def test_connect_opens_a_session_row(self):
+        row = self.row()
+        self.assertIsNone(row["disconnected_at"])
+        self.assertEqual((row["server_id"], row["state"]), (1, "active"))
+
+    async def test_afk_and_spec_time_are_added_up_and_stored_on_disconnect(self):
+        pm = self.server.player_manager
+        session = pm.sessions[A]
+        session.connected_at -= 600; session.state_since = session.connected_at           # a 10 minute session
+        session.state_since -= 0
+        r = await self.c.request({"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": A, "state": "afk"}}})
+        self.assertEqual(r["data"]["accepted"], 1)
+        session.state_since -= 100                                                          # afk for 100s
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "state", "player": {"userid": 11, "state": "spec"}}})
+        self.assertEqual(self.row()["state"], "spec")
+        session.state_since -= 50                                                           # spec for 50s
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": A}}})
+        seconds = self.row()["session_seconds"]
+        self.assertGreaterEqual(seconds["total"], 600)
+        self.assertEqual((seconds["afk"], seconds["spec"]), (100, 50))
+        self.assertEqual(seconds["active"], seconds["total"] - 150)
+        self.assertIsNotNone(self.row()["disconnected_at"])
+        # the built-in event carries them, and the stat counts ONLY active time
+        self.assertEqual(self.stat("player", A, "playtime"), seconds["active"])
+
+    async def test_invalid_state_is_rejected(self):
+        r = await self.c.request({"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": A, "state": "sleeping"}}})
+        self.assertEqual(r["data"]["accepted"], 0)
+
+    async def test_heartbeat_and_crash_recovery(self):
+        old = utcnow() - timedelta(minutes=5)
+        self.row()["last_seen"] = old
+        await self.server.player_manager.heartbeat()
+        self.assertGreater(self.row()["last_seen"], old)
+        # a "crash": the session stays open; the next start closes it at its last heartbeat
+        self.row()["last_seen"] = self.row()["connected_at"] + timedelta(seconds=90)
+        handler2 = await self.make_handler(self.repo)
+        row = self.row()
+        self.assertEqual(row["disconnected_at"], row["last_seen"])
+        self.assertEqual(row["session_seconds"], {"total": 90, "aborted": True})
+
+    async def test_bots_get_no_session_row(self):
+        await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
+        self.assertEqual(len(self.repo.sessions), 1)
+
+
+class PeriodTests(IntegrationBase):
+    """A 'map' period opened by map_start and closed by map_end, with per-map award overrides."""
+
+    async def asyncSetUp(self):
+        self.clients = []
+        self.repo = MemoryRepository()
+        self.setup_definitions(self.repo)
+        self.handler = await self.make_handler(self.repo)
+        self.server = self.handler.server_manager.get_server_by_id(1)
+        self.c = await self.client()
+        for uid, name, userid in ((A, "Alice", 1), (B, "Bob", 2), (C, "Carl", 3)):
+            await self.c.connect_player(uid, name, userid)
+
+    def setup_definitions(self, repo):
+        # entity types must exist for the award definitions: created by the daemon, so we register them in the pack step.
+        repo.period_types.append({"server_id": 1, "kind": "map", "display_name": "Map session", "open_event": "map_start",
+                                  "close_event": "map_end", "scope_role": "map", "interval_days": None, "is_active": True})
+        repo.period_types.append({"server_id": 1, "kind": "week", "display_name": "Week", "open_event": None, "close_event": None,
+                                  "scope_role": None, "interval_days": 7, "is_active": True})
+        def award(key, expr, kind="map", scope="", top=1, minimum=1, order="desc"):
+            repo.award_defs.append({"server_id": 1, "period_kind": kind, "award_key": key, "display_name": key, "description": None,
+                                    "entity_type_code": "player", "value_expression": expr, "sort_order": order, "min_value": minimum,
+                                    "top_n": top, "scope_target": scope, "is_active": True})
+        award("best_killer", "kills", top=2)
+        award("best_infector", "infect_points * 2", scope="")
+        award("best_killer", "kills * 10", scope="ze_special", top=1)       # this map has its OWN version of the award
+        award("weekly_killer", "kills", kind="week")
+
+    async def make_handler(self, repo):
+        # the award definitions reference stats, so the pack must be there BEFORE the period manager loads them:
+        # emulate "cloned defaults": put the pack's types/stats into the memory database first
+        from pulsestats.core.Config import Config
+        config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})
+        pre = PulseStatsHandler(config, repository=repo)
+        for server in pre.server_manager.servers.values():
+            await server.apply_schema_bundle(PACK)
+            await server.apply_schema_bundle({"entity_types": [{"code": "map", "display_name": "Maps"}],
+                "events": [{"event_name": "map_start", "event_displayname": "Map start", "roles": {"map": "map"}},
+                           {"event_name": "map_end", "event_displayname": "Map end", "roles": {"map": "map"}}]})
+        repo.server_config.setdefault(1, dict(ZE_CONFIG))
+        handler = PulseStatsHandler(Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}}), repository=repo)
+        await handler.start()
+        self.addAsyncCleanup(handler.shutdown)
+        return handler
+
+    def awards(self, period_id):
+        names = {eid: t for (_, t), eid in self.repo.entities.items()}
+        return sorted((key, names[e], rank, value) for p, key, e, rank, value in self.repo.awards if p == period_id)
+
+    async def test_map_session_awards(self):
+        self.assertEqual(sorted(self.server.period_manager.types), ["map", "week"])
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_mako_reactor"}})
+        pid = self.server.period_manager.open["map"].id
+        self.assertEqual(self.repo.periods[pid]["scope_entity_id"], self.repo.entities[(self.server.entity_manager.get_entity_type(code="map").id, "ze_mako_reactor")])
+        await self.c.push_events(*[death(i, A, C) for i in range(1, 4)], *[death(i, B, C) for i in range(4, 6)],
+                                 {"name": "player_infect", "data": {"attacker": B, "victim": C}},
+                                 {"name": "player_infect", "data": {"attacker": B, "victim": A}})
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako_reactor"}})
+        self.assertNotIn("map", self.server.period_manager.open)
+        period = self.repo.periods[pid]
+        self.assertIsNotNone(period["ended_at"])
+        self.assertEqual((period["data"]["participants"], period["data"]["scope"]), (2, "ze_mako_reactor"))   # entities with counters: Alice and Bob (Carl only died)
+        got = self.awards(pid)
+        self.assertEqual([g for g in got if g[0] == "best_killer"], [("best_killer", "76561198000000001", 1, 3.0), ("best_killer", "76561198000000002", 2, 2.0)])
+        self.assertEqual([g for g in got if g[0] == "best_infector"], [("best_infector", "76561198000000002", 1, 8.0)])   # infect_points 4 * 2
+
+    async def test_counters_only_count_inside_the_period_and_survive_a_restart(self):
+        await self.c.push_events(death(1, A, C))                      # BEFORE the map starts: not counted
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}}, death(2, A, C), death(3, A, C))
+        await self.server.flush()
+        pid = self.server.period_manager.open["map"].id
+        self.assertEqual(sum(v for (p, e, s), v in self.repo.period_stats.items() if p == pid), 2.0)
+        # the daemon restarts in the middle of the map: the period is resumed with its counters
+        handler2 = await self.make_handler(self.repo)
+        server2 = handler2.server_manager.get_server_by_id(1)
+        self.assertEqual(server2.period_manager.open["map"].id, pid)
+        self.assertEqual(sum(server2.period_manager.open["map"].counters.values()), 2.0)
+
+    async def test_a_map_can_override_a_global_award(self):
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_special"}}, death(1, A, C), death(2, A, C),
+                                 {"name": "map_end", "data": {"map": "ze_special"}})
+        pid = max(self.repo.periods)
+        killer = [g for g in self.awards(pid) if g[0] == "best_killer"]
+        self.assertEqual(killer, [("best_killer", "76561198000000001", 1, 20.0)])          # kills * 10, only 1 rank (scoped definition)
+
+    async def test_a_new_map_start_closes_a_period_whose_end_was_missed(self):
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}}, death(1, A, C))
+        first = self.server.period_manager.open["map"].id
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_b"}})
+        self.assertIsNotNone(self.repo.periods[first]["ended_at"])
+        self.assertTrue(self.repo.periods[first]["data"]["replaced"])
+        self.assertNotEqual(self.server.period_manager.open["map"].id, first)
+        self.assertEqual([g for g in self.awards(first) if g[0] == "best_killer"][0][1], "76561198000000001")
+
+    async def test_minimum_value_and_no_participants(self):
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_empty"}}, {"name": "map_end", "data": {"map": "ze_empty"}})
+        self.assertEqual(self.awards(max(self.repo.periods)), [])
+
+    async def test_fixed_window_period(self):
+        self.assertIn("week", self.server.period_manager.open)                              # opened by the startup tick
+        week = self.server.period_manager.open["week"]
+        self.assertEqual(week.started_at, window_start(utcnow(), 7))
+        await self.c.push_events(death(1, A, C))
+        await self.server.period_manager.tick(week.started_at + timedelta(days=7, hours=1))  # next window
+        self.assertIsNotNone(self.repo.periods[week.id]["ended_at"])
+        self.assertEqual([g for g in self.awards(week.id) if g[0] == "weekly_killer"], [("weekly_killer", A, 1, 1.0)])
+        self.assertNotEqual(self.server.period_manager.open["week"].id, week.id)
+
+    def test_window_start_is_aligned(self):
+        self.assertEqual(window_start(datetime(2026, 10, 25, 13, 0), 1), datetime(2026, 10, 25))
+        start = window_start(datetime(2026, 10, 25, 13, 0), 7)
+        self.assertEqual(start.time().hour, 0)
+        self.assertEqual((datetime(2026, 10, 25) - start).days < 7, True)
+        self.assertEqual(window_start(start + timedelta(days=6, hours=23), 7), start)
+
+    async def test_bad_award_definitions_are_ignored_with_a_log_not_a_crash(self):
+        self.repo.award_defs.append({"server_id": 1, "period_kind": "map", "award_key": "bad", "display_name": "x", "description": None,
+                                     "entity_type_code": "player", "value_expression": "no_such_stat + 1", "sort_order": "desc",
+                                     "min_value": 1, "top_n": 1, "scope_target": "", "is_active": True})
+        handler2 = await self.make_handler(self.repo)
+        keys = {d.award_key for d in handler2.server_manager.get_server_by_id(1).period_manager.awards["map"]}
+        self.assertNotIn("bad", keys)
+        self.assertIn("best_killer", keys)
+
+    async def test_a_failed_flush_keeps_the_counters_dirty(self):
+        await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}}, death(1, A, C))
+        good = self.repo.write_batch
+        self.repo.write_batch = lambda batch: (_ for _ in ()).throw(RuntimeError("db down"))
+        with self.assertRaises(RuntimeError):
+            await self.server.flush()
+        self.repo.write_batch = good
+        await self.server.flush()
+        pid = self.server.period_manager.open["map"].id
+        self.assertEqual(sum(v for (p, e, s), v in self.repo.period_stats.items() if p == pid), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

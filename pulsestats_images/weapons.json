@@ -1,0 +1,311 @@
+{
+ "_note": "Matches the info keys of games/css.json (display_name, category, slot, price, team, kill_award, image). Prices/awards are CS:S defaults written from memory: please double-check them.",
+ "weapons": {
+  "knife": {
+   "display_name": "Knife",
+   "category": "knife",
+   "slot": "knife",
+   "price": 0,
+   "team": "any",
+   "kill_award": 1500,
+   "image": "weapons/light/svg/knife.svg"
+  },
+  "glock": {
+   "display_name": "Glock 18",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 400,
+   "team": "t",
+   "kill_award": 300,
+   "image": "weapons/light/svg/glock.svg"
+  },
+  "usp": {
+   "display_name": "USP .45 Tactical",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 500,
+   "team": "ct",
+   "kill_award": 300,
+   "image": "weapons/light/svg/usp.svg"
+  },
+  "p228": {
+   "display_name": "P228",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 600,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/p228.svg"
+  },
+  "deagle": {
+   "display_name": "Desert Eagle",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 650,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/deagle.svg"
+  },
+  "elite": {
+   "display_name": "Dual Berettas",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 800,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/elite.svg"
+  },
+  "fiveseven": {
+   "display_name": "Five-SeveN",
+   "category": "pistol",
+   "slot": "secondary",
+   "price": 750,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/fiveseven.svg"
+  },
+  "m3": {
+   "display_name": "Benelli M3 Super90",
+   "category": "shotgun",
+   "slot": "primary",
+   "price": 1700,
+   "team": "any",
+   "kill_award": 900,
+   "image": "weapons/light/svg/m3.svg"
+  },
+  "xm1014": {
+   "display_name": "Benelli XM1014",
+   "category": "shotgun",
+   "slot": "primary",
+   "price": 3000,
+   "team": "any",
+   "kill_award": 900,
+   "image": "weapons/light/svg/xm1014.svg"
+  },
+  "mac10": {
+   "display_name": "Ingram MAC-10",
+   "category": "smg",
+   "slot": "primary",
+   "price": 1400,
+   "team": "t",
+   "kill_award": 600,
+   "image": "weapons/light/svg/mac10.svg"
+  },
+  "tmp": {
+   "display_name": "Schmidt TMP",
+   "category": "smg",
+   "slot": "primary",
+   "price": 1250,
+   "team": "ct",
+   "kill_award": 600,
+   "image": "weapons/light/svg/tmp.svg"
+  },
+  "mp5navy": {
+   "display_name": "H&K MP5-Navy",
+   "category": "smg",
+   "slot": "primary",
+   "price": 1500,
+   "team": "any",
+   "kill_award": 600,
+   "image": "weapons/light/svg/mp5navy.svg"
+  },
+  "ump45": {
+   "display_name": "H&K UMP45",
+   "category": "smg",
+   "slot": "primary",
+   "price": 1700,
+   "team": "any",
+   "kill_award": 600,
+   "image": "weapons/light/svg/ump45.svg"
+  },
+  "p90": {
+   "display_name": "FN P90",
+   "category": "smg",
+   "slot": "primary",
+   "price": 2350,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/p90.svg"
+  },
+  "galil": {
+   "display_name": "IMI Galil",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 2000,
+   "team": "t",
+   "kill_award": 300,
+   "image": "weapons/light/svg/galil.svg"
+  },
+  "famas": {
+   "display_name": "Famas",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 2250,
+   "team": "ct",
+   "kill_award": 300,
+   "image": "weapons/light/svg/famas.svg"
+  },
+  "ak47": {
+   "display_name": "AK-47",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 2500,
+   "team": "t",
+   "kill_award": 300,
+   "image": "weapons/light/svg/ak47.svg"
+  },
+  "m4a1": {
+   "display_name": "M4A1 Carbine",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 3100,
+   "team": "ct",
+   "kill_award": 300,
+   "image": "weapons/light/svg/m4a1.svg"
+  },
+  "sg552": {
+   "display_name": "SG 552 Commando",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 3500,
+   "team": "t",
+   "kill_award": 300,
+   "image": "weapons/light/svg/sg552.svg"
+  },
+  "aug": {
+   "display_name": "Steyr AUG",
+   "category": "rifle",
+   "slot": "primary",
+   "price": 3500,
+   "team": "ct",
+   "kill_award": 300,
+   "image": "weapons/light/svg/aug.svg"
+  },
+  "scout": {
+   "display_name": "Schmidt Scout",
+   "category": "sniper",
+   "slot": "primary",
+   "price": 2750,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/scout.svg"
+  },
+  "awp": {
+   "display_name": "AWP",
+   "category": "sniper",
+   "slot": "primary",
+   "price": 4750,
+   "team": "any",
+   "kill_award": 100,
+   "image": "weapons/light/svg/awp.svg"
+  },
+  "sg550": {
+   "display_name": "SG 550 Sniper",
+   "category": "sniper",
+   "slot": "primary",
+   "price": 4200,
+   "team": "ct",
+   "kill_award": 300,
+   "image": "weapons/light/svg/sg550.svg"
+  },
+  "g3sg1": {
+   "display_name": "G3/SG-1 Sniper",
+   "category": "sniper",
+   "slot": "primary",
+   "price": 5000,
+   "team": "t",
+   "kill_award": 300,
+   "image": "weapons/light/svg/g3sg1.svg"
+  },
+  "m249": {
+   "display_name": "M249 Para",
+   "category": "machinegun",
+   "slot": "primary",
+   "price": 5750,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/m249.svg"
+  },
+  "hegrenade": {
+   "display_name": "HE Grenade",
+   "category": "grenade",
+   "slot": "grenade",
+   "price": 300,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/hegrenade.svg"
+  },
+  "flashbang": {
+   "display_name": "Flashbang",
+   "category": "grenade",
+   "slot": "grenade",
+   "price": 200,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/flashbang.svg"
+  },
+  "smokegrenade": {
+   "display_name": "Smoke Grenade",
+   "category": "grenade",
+   "slot": "grenade",
+   "price": 300,
+   "team": "any",
+   "kill_award": 300,
+   "image": "weapons/light/svg/smokegrenade.svg"
+  },
+  "c4": {
+   "display_name": "C4 Explosive",
+   "category": "equipment",
+   "slot": "equipment",
+   "price": 0,
+   "team": "t",
+   "kill_award": 0,
+   "image": "weapons/light/svg/c4.svg"
+  },
+  "kevlar": {
+   "display_name": "Kevlar Vest",
+   "category": "equipment",
+   "slot": "equipment",
+   "price": 650,
+   "team": "any",
+   "kill_award": 0,
+   "image": "weapons/light/svg/kevlar.svg"
+  },
+  "assaultsuit": {
+   "display_name": "Kevlar + Helmet",
+   "category": "equipment",
+   "slot": "equipment",
+   "price": 1000,
+   "team": "any",
+   "kill_award": 0,
+   "image": "weapons/light/svg/assaultsuit.svg"
+  },
+  "defuser": {
+   "display_name": "Defuse Kit",
+   "category": "equipment",
+   "slot": "equipment",
+   "price": 200,
+   "team": "ct",
+   "kill_award": 0,
+   "image": "weapons/light/svg/defuser.svg"
+  },
+  "nvgs": {
+   "display_name": "Night Vision Goggles",
+   "category": "equipment",
+   "slot": "equipment",
+   "price": 1250,
+   "team": "any",
+   "kill_award": 0,
+   "image": "weapons/light/svg/nvgs.svg"
+  },
+  "unknown": {
+   "display_name": "Unknown",
+   "category": "unknown",
+   "slot": "unknown",
+   "price": 0,
+   "team": "any",
+   "kill_award": 0,
+   "image": "weapons/light/svg/unknown.svg"
+  }
+ }
+}

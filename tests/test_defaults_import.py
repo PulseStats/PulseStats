@@ -1,0 +1,259 @@
+"""
+Tests for tools/import_pack_to_defaults.py and tools/clone_defaults.sql.
+
+The import logic runs against an in-memory store. The clone SQL runs for real against SQLite (plain INSERT ... SELECT with
+joins; only `INSERT IGNORE` and the @variables are translated): id re-mapping, idempotency, independent servers.
+The MySQL-specific upsert statements of MysqlStore can only be tested on MySQL (the CI job `mysql-integration` does).
+"""
+import copy
+import importlib.util
+import json
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+
+from pulsestats.utils.sql import split_sql_statements
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / "tools" / "import_pack_to_defaults.py")
+imp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(imp)
+
+# a small self-contained pack: types, infos, events (with roles), stats (one derived), periods, awards, server config
+MINI = {
+    "entity_types": [{"code": "map", "display_name": "Maps"}, {"code": "weapon", "display_name": "Weapons"}],
+    "infos": [{"entity_type": "weapon", "info_key": "slot", "display_name": "Slot", "value_type": "string", "default_value": "unknown"},
+              {"entity_type": "weapon", "info_key": "image", "display_name": "Image", "value_type": "string", "default_value": "", "web_only": True}],
+    "events": [
+        {"event_name": "player_death", "event_displayname": "Death", "roles": {"attacker": "player", "victim": "player", "weapon": "weapon"},
+         "event_data": {"headshot": {"type": "bool", "default": False}}},
+        {"event_name": "player_infect", "event_displayname": "Infect", "roles": {"attacker": "player", "victim": "player"}},
+        {"event_name": "map_start", "event_displayname": "Map start", "roles": {"map": "map"}},
+        {"event_name": "map_end", "event_displayname": "Map end", "roles": {"map": "map"}},
+    ],
+    "stats": [
+        {"entity_type": "player", "stat_key": "kills", "display_name": "Kills", "is_leaderboard": True,
+         "value_config": {"type": "int", "initial": 0, "events": {"player_death": {"role": "attacker", "increment": [
+             {"if": "attacker.target_name != victim.target_name", "then": 1}, {"else": 0}]}}}},
+        {"entity_type": "player", "stat_key": "deaths", "display_name": "Deaths",
+         "value_config": {"type": "int", "initial": 0, "events": {"player_death": {"role": "victim", "increment": 1}}}},
+        {"entity_type": "player", "stat_key": "infections", "display_name": "Infections",
+         "value_config": {"type": "int", "initial": 0, "events": {"player_infect": {"role": "attacker", "increment": 1}}}},
+        {"entity_type": "player", "stat_key": "kdr", "display_name": "K/D", "value_config": {"type": "float", "initial": 0.0,
+         "formula": "round(stats.kills / max(stats.deaths, 1), 2)"}},
+        {"entity_type": "weapon", "stat_key": "kills", "display_name": "Kills",
+         "value_config": {"type": "int", "initial": 0, "events": {"player_death": {"increment": 1}}}},
+    ],
+    "period_types": [
+        {"kind": "map", "display_name": "Map session", "open_event": "map_start", "close_event": "map_end", "scope_role": "map"},
+        {"kind": "week", "display_name": "Week", "interval_days": 7},
+    ],
+    "awards": [
+        {"period_kind": "map", "award_key": "best_killer", "display_name": "Best killer", "entity_type": "player", "value_expression": "kills", "top_n": 3},
+        {"period_kind": "map", "award_key": "best_infector", "display_name": "Best infector", "entity_type": "player", "value_expression": "infections * 2"},
+        {"period_kind": "map", "award_key": "best_infector", "display_name": "Best infector (mako)", "entity_type": "player",
+         "value_expression": "infections", "scope_target": "ze_mako_reactor"},
+    ],
+    "server_config": {"css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1},
+}
+
+
+def mini():
+    return copy.deepcopy(MINI)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_the_users_css_pack_is_valid(self):
+        pack = json.loads((ROOT / "games" / "css.json").read_text(encoding="utf-8"))
+        self.assertEqual(imp.validate_pack(pack), [])
+
+    def test_the_mini_pack_is_valid(self):
+        self.assertEqual(imp.validate_pack(mini()), [])
+
+    def problems(self, mutate):
+        bundle = mini()
+        mutate(bundle)
+        return " | ".join(imp.validate_pack(bundle))
+
+    def stat(self, bundle, entity_type, key):
+        return next(s for s in bundle["stats"] if s["entity_type"] == entity_type and s["stat_key"] == key)
+
+    def test_problems_are_reported_before_anything_is_written(self):
+        cases = {
+            "unknown role": (lambda b: self.stat(b, "player", "kills")["value_config"]["events"]["player_death"].update(role="nobody"), "no role 'nobody'"),
+            "typo in a name": (lambda b: self.stat(b, "player", "kills")["value_config"]["events"]["player_death"].update(
+                increment=[{"if": "attacker2.target_name != victim.target_name", "then": 1}]), "attacker2"),
+            "unknown event": (lambda b: self.stat(b, "player", "deaths")["value_config"]["events"].update(player_dead={"increment": 1}), "unknown event"),
+            "ambiguous role": (lambda b: self.stat(b, "player", "deaths")["value_config"]["events"].update(player_death={"increment": 1}), "has 2 'player' roles"),
+            "built-in event inside a pack": (lambda b: b["events"].append({"event_name": "player_connect", "event_displayname": "x"}), "built-in"),
+            "formula reads a missing stat": (lambda b: self.stat(b, "player", "kdr")["value_config"].update(formula="stats.nope / 2"), "stat 'nope'"),
+            "unknown period kind": (lambda b: b["awards"][0].update(period_kind="month"), "unknown period kind"),
+            "award reads a non-stat": (lambda b: b["awards"][0].update(value_expression="kills + nope"), "nope"),
+            "award reads a derived stat": (lambda b: b["awards"][0].update(value_expression="kdr"), "kdr"),
+            "bad sort order": (lambda b: b["awards"][0].update(sort_order="up"), "sort_order"),
+            "period with an unknown event": (lambda b: b["period_types"][0].update(close_event="map_finish"), "map_finish"),
+            "scope role that is not a role": (lambda b: b["period_types"][0].update(scope_role="town"), "scope_role"),
+            "fixed window with events": (lambda b: b["period_types"][1].update(open_event="map_start"), "no open/close"),
+            "bad server config key": (lambda b: b["server_config"].update({"bad key": 1}), "server_config"),
+            "duplicate award": (lambda b: b["awards"].append(dict(b["awards"][0])), "duplicate"),
+        }
+        for name, (mutate, expected) in cases.items():
+            self.assertIn(expected, self.problems(mutate), name)
+
+
+class MemoryImportTests(unittest.TestCase):
+    def test_counts_idempotency_and_prune(self):
+        store = imp.MemoryStore()
+        counts = imp.import_pack(store, 1, mini())
+        self.assertEqual((counts["entity_types"], counts["infos"], counts["stats"], counts["events"]), (4, 2, 5, 4))
+        self.assertEqual((counts["period_types"], counts["awards"], counts["server_config"]), (2, 3, 2))
+        ids = {k: v["id"] for k, v in store.stats.items()}
+        imp.import_pack(store, 1, mini())
+        self.assertEqual(ids, {k: v["id"] for k, v in store.stats.items()})
+        smaller = mini(); smaller["stats"] = [s for s in smaller["stats"] if s["stat_key"] != "deaths"]
+        imp.import_pack(store, 1, smaller)
+        self.assertEqual(len(store.stats), 5)
+        counts = imp.import_pack(store, 1, smaller, prune=True)
+        self.assertEqual((len(store.stats), counts["pruned"]["stats"]), (4, 1))
+
+
+# ------------------------------------------------------------------------------------------- SQLite round trip
+def table(name, cols, uniq):
+    return f"CREATE TABLE {name} (id INTEGER PRIMARY KEY AUTOINCREMENT, {cols}, UNIQUE({uniq}))"
+
+DDL = []
+for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
+    DDL += [
+        table(f"pulsestats_entity_types{suffix}", f"{owner} INT, code TEXT, display_name TEXT, data TEXT", f"{owner}, code"),
+        table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
+        table(f"pulsestats_stat_definitions{suffix}", f"{owner} INT, entity_type_id INT, stat_key TEXT, display_name TEXT, description TEXT, value_config TEXT, is_main INT, is_leaderboard INT, is_hidden INT", "entity_type_id, stat_key"),
+        table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, is_active INT", f"{owner}, event_name"),
+        table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
+        table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, is_active INT", f"{owner}, kind"),
+        table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
+        f"CREATE TABLE pulsestats_servers_config{suffix} ({owner} INT, config_key TEXT, config_value TEXT, PRIMARY KEY ({owner}, config_key))",
+    ]
+
+
+class SqliteStore:
+    """Same interface as MysqlStore, on SQLite (select-then-insert instead of ON DUPLICATE KEY)."""
+
+    def __init__(self, conn):
+        self.c = conn
+
+    def _upsert(self, table, key_cols, key_vals, values):
+        row = self.c.execute(f"SELECT id FROM {table} WHERE " + " AND ".join(f"{k} = ?" for k in key_cols), key_vals).fetchone()
+        if row:
+            self.c.execute(f"UPDATE {table} SET " + ", ".join(f"{k} = ?" for k in values) + " WHERE id = ?", [*values.values(), row[0]])
+            return row[0]
+        cols = {**dict(zip(key_cols, key_vals)), **values}
+        return self.c.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", list(cols.values())).lastrowid
+
+    def upsert_entity_type(self, game_id, code, display_name, data):
+        return self._upsert("pulsestats_entity_types_defaults", ["game_id", "code"], [game_id, code], {"display_name": display_name, "data": json.dumps(data)})
+
+    def upsert_info(self, game_id, type_id, d):
+        return self._upsert("pulsestats_info_definitions_defaults", ["entity_type_id", "info_key"], [type_id, d["info_key"]],
+                            {"game_id": game_id, "display_name": d["display_name"], "description": d.get("description"), "value_type": d["value_type"],
+                             "default_value": json.dumps(d["default_value"]), "is_hidden": int(d.get("is_hidden", False)), "web_only": int(d.get("web_only", False))})
+
+    def upsert_stat(self, game_id, type_id, d):
+        return self._upsert("pulsestats_stat_definitions_defaults", ["entity_type_id", "stat_key"], [type_id, d["stat_key"]],
+                            {"game_id": game_id, "display_name": d["display_name"], "description": d.get("description"), "value_config": json.dumps(d["value_config"]),
+                             "is_main": int(d.get("is_main", False)), "is_leaderboard": int(d.get("is_leaderboard", False)), "is_hidden": int(d.get("is_hidden", False))})
+
+    def upsert_event(self, game_id, d, type_id):
+        return self._upsert("pulsestats_event_types_defaults", ["game_id", "event_name"], [game_id, d["event_name"]],
+                            {"event_displayname": d["event_displayname"], "event_entity_type_id": type_id, "event_data": json.dumps(d.get("event_data") or {}),
+                             "event_override_name": d.get("event_override_name"), "description": d.get("description"), "is_active": int(d.get("is_active", True))})
+
+    def replace_roles(self, event_id, roles):
+        self.c.execute("DELETE FROM pulsestats_event_roles_defaults WHERE event_type_id = ?", (event_id,))
+        self.c.executemany("INSERT INTO pulsestats_event_roles_defaults (event_type_id, role_key, role_entity_type_id) VALUES (?, ?, ?)", [(event_id, k, t) for k, t in roles])
+
+    def upsert_period_type(self, game_id, d):
+        return self._upsert("pulsestats_period_types_defaults", ["game_id", "kind"], [game_id, d["kind"]],
+                            {"display_name": d["display_name"], "open_event": d.get("open_event"), "close_event": d.get("close_event"),
+                             "scope_role": d.get("scope_role"), "interval_days": d.get("interval_days"), "is_active": int(d.get("is_active", True))})
+
+    def upsert_award(self, game_id, type_id, d):
+        return self._upsert("pulsestats_award_definitions_defaults", ["game_id", "period_kind", "award_key", "scope_target"],
+                            [game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")],
+                            {"display_name": d["display_name"], "description": d.get("description"), "entity_type_id": type_id, "value_expression": d["value_expression"],
+                             "sort_order": d.get("sort_order", "desc"), "min_value": d.get("min_value", 1), "top_n": d.get("top_n", 1), "is_active": int(d.get("is_active", True))})
+
+    def upsert_server_config(self, game_id, key, value):
+        self.c.execute("INSERT OR REPLACE INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (?, ?, ?)", (game_id, key, json.dumps(value)))
+
+    def prune(self, game_id, kind, keep_ids):
+        table = {"infos": "pulsestats_info_definitions_defaults", "stats": "pulsestats_stat_definitions_defaults", "events": "pulsestats_event_types_defaults"}[kind]
+        ids = [r[0] for r in self.c.execute(f"SELECT id FROM {table} WHERE game_id = ?", (game_id,))]
+        drop = [i for i in ids if i not in set(keep_ids)]
+        for i in drop:
+            self.c.execute(f"DELETE FROM {table} WHERE id = ?", (i,))
+        return len(drop)
+
+
+class CloneTests(unittest.TestCase):
+    CLONE = [s for s in split_sql_statements((ROOT / "tools" / "clone_defaults.sql").read_text(encoding="utf-8")) if not s.startswith("SET @")]
+
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        for statement in DDL:
+            self.c.execute(statement)
+        imp.import_pack(SqliteStore(self.c), 1, mini())
+
+    def clone(self, server_id, game_id=1):
+        for statement in self.CLONE:
+            sql = statement.replace("INSERT IGNORE", "INSERT OR IGNORE").replace("@srv", ":srv").replace("@game", ":game")
+            self.c.execute(sql, {"srv": server_id, "game": game_id})
+
+    def count(self, table, server_id):
+        return self.c.execute(f"SELECT COUNT(*) FROM {table} WHERE server_id = ?", (server_id,)).fetchone()[0]
+
+    def test_clone_copies_everything_with_remapped_ids(self):
+        self.clone(10)
+        self.assertEqual([self.count(t, 10) for t in ("pulsestats_entity_types", "pulsestats_info_definitions", "pulsestats_stat_definitions", "pulsestats_event_types")], [4, 2, 5, 4])
+        self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions", "pulsestats_servers_config")], [2, 3, 2])
+        bad = self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
+                                WHERE s.server_id = 10 AND t.server_id != 10""").fetchone()[0]
+        self.assertEqual(bad, 0)
+        roles = dict(self.c.execute("""SELECT r.role_key, t.code FROM pulsestats_event_roles r
+            JOIN pulsestats_event_types e ON e.id = r.event_type_id AND e.server_id = 10 AND e.event_name = 'player_death'
+            JOIN pulsestats_entity_types t ON t.id = r.role_entity_type_id AND t.server_id = 10""").fetchall())
+        self.assertEqual(roles, {"attacker": "player", "victim": "player", "weapon": "weapon"})
+        # awards point at THIS server's entity type, with the scoped (per-map) variant kept
+        awards = self.c.execute("""SELECT a.award_key, a.scope_target, t.code, t.server_id FROM pulsestats_award_definitions a
+                                   JOIN pulsestats_entity_types t ON t.id = a.entity_type_id WHERE a.server_id = 10 ORDER BY a.award_key, a.scope_target""").fetchall()
+        self.assertEqual(awards, [("best_infector", "", "player", 10), ("best_infector", "ze_mako_reactor", "player", 10), ("best_killer", "", "player", 10)])
+        config = dict(self.c.execute("SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = 10").fetchall())
+        self.assertEqual({k: json.loads(v) for k, v in config.items()}, MINI["server_config"])
+        web = {r[0] for r in self.c.execute("SELECT info_key FROM pulsestats_info_definitions WHERE server_id = 10 AND web_only = 1")}
+        self.assertEqual(web, {"image"})
+
+    def test_running_it_again_only_adds_what_is_missing_and_keeps_server_edits(self):
+        self.clone(10)
+        self.c.execute("UPDATE pulsestats_servers_config SET config_value = '500' WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'")
+        self.c.execute("DELETE FROM pulsestats_award_definitions WHERE server_id = 10 AND award_key = 'best_killer'")
+        self.clone(10)
+        self.assertEqual(self.count("pulsestats_award_definitions", 10), 3)                       # restored, nothing duplicated
+        value = self.c.execute("SELECT config_value FROM pulsestats_servers_config WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'").fetchone()[0]
+        self.assertEqual(value, "500")                                                              # the server's own edit survived
+
+    def test_servers_and_games_are_independent(self):
+        ze = mini()
+        ze["stats"] = [s for s in ze["stats"] if not (s["entity_type"] == "player" and s["stat_key"] in ("kills", "kdr"))]
+        ze["awards"] = [a for a in ze["awards"] if a["award_key"] != "best_killer"]
+        self.assertEqual(imp.validate_pack(ze), [])
+        imp.import_pack(SqliteStore(self.c), 2, ze)
+        self.clone(10, game_id=1)
+        self.clone(20, game_id=2)
+        has_kills = lambda srv: self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
+                                                  WHERE s.server_id = ? AND t.code = 'player' AND s.stat_key = 'kills'""", (srv,)).fetchone()[0]
+        self.assertEqual((has_kills(10), has_kills(20)), (1, 0))
+        self.assertEqual((self.count("pulsestats_award_definitions", 10), self.count("pulsestats_award_definitions", 20)), (3, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

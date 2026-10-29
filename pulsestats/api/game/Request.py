@@ -1,0 +1,354 @@
+"""
+api/Request.py
+
+Request shapes (all keep your original wire format: {"method": ..., "<method>": {...}, "request_id": n}).
+
+Fixed from the original:
+  [FIX] Push/Get/Trigger returned None or did nothing, so the game server waited forever for an answer.
+  [FIX] RegisterRequest called the registry handlers synchronously (they now persist through worker threads, so
+        they are async and `run()` is async). The managers are the SERVER's own: server.entity_manager,
+        server.event_manager.
+  [FIX] The registry handler for `config` was called with the wrong arguments and one signature
+        (`manage_event_registry(entity_type_code, event_data)`) did not match the single argument it got.
+  [NEW] `register` accepts one object OR a list of objects, and a "bundle" (a whole schema in one frame).
+  [NEW] Implemented push (event / player / server / entity_stat), get (entity / leaderboard / server) and
+        trigger (process an event now and return the stat changes) and a ping for heartbeats.
+
+Messages and examples are documented in README.md ("Protocol").
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, TYPE_CHECKING
+
+from pulsestats.Constants import Operation
+from pulsestats.utils.common import from_unix
+
+if TYPE_CHECKING:
+    from pulsestats.server.Server import Server
+
+
+class RequestError(ValueError):
+    """A problem with the request itself; the message is sent back to the plugin."""
+
+
+class Response:
+    def __init__(self, request_id: int, success: bool, data: Any = None, error: Any = None):
+        self.request_id = request_id
+        self.success = success
+        self.data = data
+        self.error = error
+
+    def to_dict(self) -> dict:
+        result: dict[str, Any] = {"request_id": self.request_id, "success": self.success}
+        if self.success:
+            result["data"] = self.data
+        else:
+            result["error"] = self.error
+        return result
+
+
+class Request:
+    def __init__(self, request_id: int, server: Server, data: dict[str, Any]) -> None:
+        self.id = request_id
+        self.server = server
+        self.data = data
+        self.handler = server.pulsestats_handler
+
+    def ok(self, data: Any = None) -> Response:
+        return Response(self.id, True, data if data is not None else {})
+
+    def section(self, name: str) -> dict[str, Any]:
+        value = self.data.get(name)
+        if not isinstance(value, dict) or not value:
+            raise RequestError(f"Missing '{name}' data in request.")
+        return value
+
+    async def run(self) -> Response | None:
+        raise NotImplementedError
+
+
+def _as_list(value: Any) -> list:
+    return value if isinstance(value, list) else [value]
+
+
+# ======================================================================================
+# register
+# ======================================================================================
+class RegisterRequest(Request):
+    """
+    {"method":"register","register":{"type":"stat","stat":{...}}}
+    types: entity_type | info | stat | event | config | bundle
+    `register.<type>` may be one object or a list of them. Registry changes are idempotent: sending
+    the same definition again on every connect is expected and costs no database write.
+    """
+
+    async def run(self) -> Response | None:
+        register_data = self.section("register")
+        register_type = register_data.get("type")
+        if not isinstance(register_type, str) or not register_type:
+            raise RequestError("Missing 'type' in 'register' data.")
+        register_type = register_type.lower()
+
+        em = self.server.entity_manager
+        handlers = {
+            "entity_type": em.manage_entity_type_registry,
+            "info": em.info_manager.manage_info_registry,
+            "stat": em.stat_manager.manage_stat_registry,
+            "event": self.server.event_manager.manage_event_registry,
+        }
+
+        payload = register_data.get(register_type)
+        if not payload:
+            raise RequestError(f"Missing '{register_type}' data in 'register' data")
+
+        try:
+            if register_type == "bundle":
+                counts, errors = await self.server.apply_schema_bundle(payload)
+                if errors:
+                    raise RequestError("; ".join(errors[:5]))
+                return self.ok({"registered": counts})
+
+            if register_type == "config":
+                count = await self.handler.server_manager.manage_server_config_registry(payload, self.server)
+                return self.ok({"registered": count})
+
+            handler = handlers.get(register_type)
+            if handler is None:
+                raise RequestError(f"Unknown register type: {register_type}")
+
+            ids = [await handler(item) for item in _as_list(payload)]
+        except RequestError:
+            raise
+        except ValueError as e:
+            raise RequestError(f"Error managing {register_type} registry: {e}") from None
+
+        return self.ok({"ids": ids})
+
+
+# ======================================================================================
+# push
+# ======================================================================================
+class PushRequest(Request):
+    """
+    Things that HAPPENED on the game server.
+
+      {"method":"push","push":{"type":"event","events":[
+            {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
+      {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
+      {"method":"push","push":{"type":"server","server":{"map":"ze_x","max_players":64}}}
+      {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
+    """
+
+    async def run(self) -> Response | None:
+        push_data = self.section("push")
+        push_type = push_data.get("type")
+        if not isinstance(push_type, str) or not push_type:
+            raise RequestError("Missing 'type' in 'push' data.")
+
+        handlers = {
+            "event": self._push_events,
+            "player": self._push_players,
+            "server": self._push_server,
+            "entity_stat": self._push_entity_stat,
+        }
+        handler = handlers.get(push_type.lower())
+        if handler is None:
+            raise RequestError(f"Unknown push type: {push_type}")
+        return await handler(push_data)
+
+    # ---- events ------------------------------------------------------------------------------
+    async def _push_events(self, push: dict[str, Any]) -> Response:
+        items = push.get("events")
+        if items is None and isinstance(push.get("event"), dict):
+            items = [push["event"]]
+        if not isinstance(items, list) or not items:
+            raise RequestError("'events' must be a non-empty list")
+        if len(items) > 1000:
+            raise RequestError("Too many events in one push (max 1000)")
+
+        manager = self.server.event_manager
+        processed = duplicates = 0
+        errors: list[dict[str, Any]] = []
+        for item in items:
+            seq = item.get("seq") if isinstance(item, dict) else None
+            try:
+                if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                    raise ValueError("every event needs a 'name'")
+                if not self.server.accept_seq(seq):
+                    duplicates += 1          # already processed (replay after a reconnect)
+                    continue
+                await manager.process_event(
+                    item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
+                )
+                processed += 1
+            except ValueError as e:
+                # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
+                # otherwise a replay would resend the same broken event forever
+                errors.append({"seq": seq, "error": str(e)})
+        return self.ok({"processed": processed, "duplicates": duplicates, "errors": errors})
+
+    # ---- players -------------------------------------------------------------------------------
+    async def _push_players(self, push: dict[str, Any]) -> Response:
+        action = push.get("action")
+        players = push.get("players")
+        if players is None and isinstance(push.get("player"), dict):
+            players = [push["player"]]
+        if action not in ("connect", "disconnect", "state") or not isinstance(players, list) or not players:
+            raise RequestError("player push needs action 'connect', 'disconnect' or 'state' and a 'player'/'players' value")
+
+        pm = self.server.player_manager
+        accepted = 0
+        for info in players:
+            if not isinstance(info, dict):
+                raise RequestError("player entries must be objects")
+            if action == "connect":
+                session = await pm.add_player(
+                    info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False))
+                )
+                accepted += 1 if session else 0
+            elif action == "state":     # {"unique_id" or "userid", "state": "active" | "afk" | "spec"}
+                accepted += 1 if await pm.set_state(info.get("unique_id"), info.get("userid"), info.get("state")) else 0
+            else:
+                session = await pm.remove_player(info.get("unique_id"), info.get("userid"))
+                accepted += 1 if session else 0
+        return self.ok({"accepted": accepted, "online": pm.human_count})
+
+    # ---- server runtime ---------------------------------------------------------------------------
+    async def _push_server(self, push: dict[str, Any]) -> Response:
+        info = push.get("server")
+        if not isinstance(info, dict):
+            raise RequestError("Missing 'server' object")
+        max_players = info.get("max_players")
+        if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
+            self.server.max_players_count = max_players
+
+        if self.server.runtime_write_due():
+            await asyncio.to_thread(
+                self.handler.repository.update_server_runtime, self.server.id,
+                max_players_count=self.server.max_players_count,
+                current_players_count=self.server.current_players_count,
+            )
+        return self.ok()
+
+    # ---- direct stat change (the plugin computed it itself) ------------------------------------------
+    async def _push_entity_stat(self, push: dict[str, Any]) -> Response:
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=push.get("entity_type"))
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{push.get('entity_type')}'")
+        definition = entity_type.stats.get(push.get("stat_key"))
+        if definition is None or definition.is_derived:
+            raise RequestError(f"Unknown (or derived) stat '{push.get('stat_key')}'")
+        try:
+            operation = Operation(push.get("operation", "absolute"))
+        except ValueError:
+            raise RequestError("operation must be increment, decrement or absolute") from None
+
+        entity = await em.get_or_create_entity(entity_type, push.get("target_name"))
+        if entity is None:
+            raise RequestError("Invalid or unknown target_name")
+        try:
+            old = entity.get_stat_value(definition.stat_key)
+            new = definition.handle_operation(operation, old, push.get("value"))
+            new = definition.apply_limits(new, {"config": self.server.config.to_context()})
+        except ValueError as e:
+            raise RequestError(str(e)) from None
+        entity.set_stat_value(definition.stat_key, new)
+        return self.ok({"old": old, "new": new})
+
+
+# ======================================================================================
+# get
+# ======================================================================================
+class GetRequest(Request):
+    """
+      {"method":"get","get":{"type":"entity","entity_type":"player","target_name":"7656..."}}
+      {"method":"get","get":{"type":"leaderboard","entity_type":"player","stat_key":"kills","limit":10}}
+      {"method":"get","get":{"type":"server"}}
+    """
+
+    async def run(self) -> Response | None:
+        get_data = self.section("get")
+        get_type = get_data.get("type")
+        handlers = {
+            "entity": self._get_entity,
+            "leaderboard": self._get_leaderboard,
+            "server": self._get_server
+        }
+        handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
+        if handler is None:
+            raise RequestError("'type' must be one of: entity, leaderboard, server")
+        return await handler(get_data)
+
+    async def _get_entity(self, get: dict[str, Any]) -> Response:
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=get.get("entity_type"))
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
+        entity = await em.get_or_create_entity(entity_type, get.get("target_name"))
+        if entity is None:
+            raise RequestError("Unknown target_name")
+
+        config_context = self.server.config.to_context()
+        stats = {
+            key: em.stat_manager.read_value(entity, key, config_context)
+            for key, definition in entity_type.stats.items() if not definition.is_hidden
+        }
+        infos = {key: entity.get_info_value(key) for key, d in entity_type.infos.items() if not d.is_hidden}
+        return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
+                        "name": entity.display_name, "stats": stats, "infos": infos})
+
+    async def _get_leaderboard(self, get: dict[str, Any]) -> Response:
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=get.get("entity_type"))
+        definition = entity_type.stats.get(get.get("stat_key")) if entity_type else None
+        if definition is None or definition.is_derived or not definition.is_leaderboard:
+            raise RequestError("Unknown stat, or it is not a leaderboard stat")
+        limit = get.get("limit", 10)
+        offset = get.get("offset", 0)
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (limit, offset)) or limit > 100:
+            raise RequestError("limit must be 0-100 and offset >= 0")
+
+        # unsaved changes are not in the database yet: flush first so the ranking is current
+        await self.server.flush()
+        rows = await asyncio.to_thread(
+            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset
+        )
+        return self.ok({"stat_key": definition.stat_key, "rows": rows})
+
+    async def _get_server(self, get: dict[str, Any]) -> Response:
+        return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time()})
+
+
+# ======================================================================================
+# trigger
+# ======================================================================================
+class TriggerRequest(Request):
+    """
+    Process one event NOW and get the resulting stat changes back (e.g. to show "+2 points" in chat):
+      {"method":"trigger","trigger":{"event":"player_death","data":{...}}}
+    Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event.
+    """
+
+    async def run(self) -> Response | None:
+        trigger = self.section("trigger")
+        name = trigger.get("event")
+        if not isinstance(name, str):
+            raise RequestError("Missing 'event' name")
+        try:
+            changes = await self.server.event_manager.process_event(name, trigger.get("data") or {})
+        except ValueError as e:
+            raise RequestError(str(e)) from None
+        return self.ok({"changes": [c.to_dict() for c in changes]})
+
+
+# ======================================================================================
+# ping
+# ======================================================================================
+class PingRequest(Request):
+    """[NEW] Heartbeat: keeps the idle timeout from closing a quiet but healthy connection."""
+
+    async def run(self) -> Response | None:
+        return self.ok({"pong": time.time()})

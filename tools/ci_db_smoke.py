@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""
+End-to-end smoke test against a REAL MySQL/MariaDB (the CI job `mysql-integration` runs it; you can run it locally too):
+
+    PULSESTATS_DB_HOST=127.0.0.1 PULSESTATS_DB_USER=pulsestats PULSESTATS_DB_PASSWORD=... python tools/ci_db_smoke.py
+
+It checks everything the in-memory tests cannot: schema.sql is valid MySQL and can be applied twice, the Repository SQL,
+the defaults import (MysqlStore) and tools/clone_defaults.sql, the settings table, and a complete daemon run over TCP:
+players, AFK state, a map period with awards, flush, restart and reload. It creates fixture rows named smoke*/css1,
+so use a database you do not mind: in CI it is a throw-away container.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import importlib.util                                                         # noqa: E402
+
+from pulsestats.core.Config import Config                                     # noqa: E402
+from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
+from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
+from pulsestats.core.Repository import Repository                             # noqa: E402
+from pulsestats.utils.common import hash_token                                # noqa: E402
+from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
+from tests.test_defaults_import import MINI                                   # noqa: E402
+
+spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / "tools" / "import_pack_to_defaults.py")
+imp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(imp)
+
+TOKEN = "smoke-token-2"                       # belongs to the server 'css1' that the clone script fills
+A, B = "76561198000000001", "76561198000000002"
+failures: list[str] = []
+
+
+def check(name: str, condition: bool, detail: object = "") -> None:
+    print(f"  [{'PASS' if condition else 'FAIL'}] {name}" + ("" if condition else f"   {detail}"))
+    if not condition:
+        failures.append(name)
+
+
+class Client:
+    """The framing the plugin uses: 4 bytes big-endian length + JSON."""
+
+    def __init__(self, reader, writer):
+        self.reader, self.writer, self.rid = reader, writer, 0
+
+    @classmethod
+    async def connect(cls, port: int, token: str) -> tuple["Client", dict]:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        client = cls(reader, writer)
+        await client.send({"token": token})
+        return client, await client.recv()
+
+    async def send(self, obj: dict) -> None:
+        payload = json.dumps(obj).encode()
+        self.writer.write(struct.pack(">I", len(payload)) + payload)
+        await self.writer.drain()
+
+    async def recv(self) -> dict:
+        (length,) = struct.unpack(">I", await asyncio.wait_for(self.reader.readexactly(4), 10))
+        return json.loads(await asyncio.wait_for(self.reader.readexactly(length), 10))
+
+    async def request(self, method: str, **body) -> dict:
+        self.rid += 1
+        await self.send({"request_id": self.rid, "method": method, **body})
+        return await self.recv()
+
+    async def close(self) -> None:
+        self.writer.close()
+
+
+def one(db: DatabaseHandler, sql: str, params: tuple = ()):
+    row = db.fetch_one(sql, params)
+    return None if row is None else next(iter(row.values()))
+
+
+async def main() -> int:
+    print("1. schema")
+    config = Config.from_env()
+    config.set("PulseStats.port", 0)                     # any free port
+    config.set("PulseStats.FlushIntervalSeconds", 3600)  # the test flushes explicitly
+    db = DatabaseHandler(config)
+    db.apply_schema()
+    db.apply_schema()                                    # twice: every CREATE must be idempotent
+    check("schema applies twice", True)
+
+    print("2. fixtures + defaults import + clone")
+    db.execute("INSERT IGNORE INTO pulsestats_games (name, short_name) VALUES ('Smoke game', 'css')")
+    game_id = int(one(db, "SELECT id FROM pulsestats_games WHERE short_name = 'css'"))
+    for short, token, port in (("smoke1", "smoke-token-1", 27015), ("css1", TOKEN, 27016)):
+        db.execute("INSERT IGNORE INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port) VALUES (%s, %s, %s, %s, '127.0.0.1', %s)",
+                   (game_id, hash_token(token), short, short, port))
+    problems = imp.validate_pack(MINI)
+    check("the pack validates", not problems, problems)
+    with db.transaction() as cur:
+        counts = imp.import_pack(imp.MysqlStore(cur), game_id, MINI)
+    check("defaults imported", counts["stats"] == len(MINI["stats"]) and counts["awards"] == len(MINI["awards"]), counts)
+    clone = split_sql_statements((ROOT / "tools" / "clone_defaults.sql").read_text(encoding="utf-8"))
+    db._run_statements(clone)
+    db._run_statements(clone)                            # again: INSERT IGNORE must add nothing
+    srv = int(one(db, "SELECT id FROM pulsestats_servers WHERE short_name = 'css1'"))
+    n = lambda table: int(one(db, f"SELECT COUNT(*) FROM {table} WHERE server_id = %s", (srv,)))
+    check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
+    check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
+    check("awards cloned", n("pulsestats_award_definitions") == len(MINI["awards"]))
+    check("server config cloned", n("pulsestats_servers_config") == len(MINI["server_config"]))
+    check("event roles cloned", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id WHERE e.server_id = %s", (srv,)))
+          == sum(len(e["roles"]) for e in MINI["events"]))
+
+    print("3. the daemon over TCP")
+    repo = Repository(db)
+    handler = PulseStatsHandler(config, repository=repo)       # reads (and seeds) pulsestats_settings
+    check("settings seeded", int(one(db, "SELECT COUNT(*) FROM pulsestats_settings")) >= 10)
+    await handler.start()
+    server = handler.server_manager.get_server_by_id(srv)
+    check("cloned schema loaded by the daemon", "kills" in server.entity_manager.player_entity_type.stats)
+    check("built-in events created", server.event_manager.get_event_by_name("player_connect") is not None)
+
+    client, hello = await Client.connect(handler.server.bound_port, TOKEN)
+    check("handshake", hello.get("success") is True, hello)
+    seq = hello["last_seq"]
+    for uid, name, userid in ((A, "Alice", 1), (B, "Bob", 2)):
+        reply = await client.request("push", push={"type": "player", "action": "connect", "player": {"unique_id": uid, "name": name, "ip": "10.0.0.1", "userid": userid}})
+        check(f"{name} connected", reply["success"], reply)
+    await client.request("push", push={"type": "player", "action": "state", "player": {"unique_id": B, "state": "afk"}})
+
+    def ev(name, **data):
+        nonlocal seq
+        seq += 1
+        return {"name": name, "seq": seq, "data": data}
+
+    events = [ev("map_start", map="ze_smoke")] + [ev("player_death", attacker=A, victim=B, weapon="ak47") for _ in range(3)] \
+        + [ev("player_infect", attacker=A, victim=B) for _ in range(2)] + [ev("map_end", map="ze_smoke")]
+    reply = await client.request("push", push={"type": "event", "events": events})
+    check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
+    for uid in (A, B):
+        await client.request("push", push={"type": "player", "action": "disconnect", "player": {"unique_id": uid}})
+    await client.close()
+    await server.flush()
+
+    print("4. what is in MySQL")
+    value = lambda key, who: one(db, """SELECT v.value_int FROM pulsestats_stat_values v
+        JOIN pulsestats_stat_definitions d ON d.id = v.stat_id JOIN pulsestats_entity_types t ON t.id = d.entity_type_id
+        JOIN pulsestats_entities e ON e.id = v.entity_id
+        WHERE d.server_id = %s AND t.code = 'player' AND d.stat_key = %s AND e.target_name = %s""", (srv, key, who))
+    check("kills stored (3)", value("kills", A) == 3, value("kills", A))
+    check("deaths stored (3)", value("deaths", B) == 3, value("deaths", B))
+    check("infections stored (2)", value("infections", A) == 2, value("infections", A))
+    check("events logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_events WHERE server_id = %s", (srv,))) >= len(events))
+    check("participants logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_participants p JOIN pulsestats_events e ON e.id = p.event_id WHERE e.server_id = %s", (srv,))) > 0)
+    check("last_event_seq stored", int(one(db, "SELECT last_event_seq FROM pulsestats_servers WHERE id = %s", (srv,))) == seq)
+    check("aliases stored", int(one(db, "SELECT COUNT(*) FROM pulsestats_player_changes")) >= 2)
+    sessions = db.fetch_all("SELECT disconnected_at, session_seconds FROM pulsestats_player_sessions WHERE server_id = %s", (srv,))
+    check("two closed sessions", len(sessions) == 2 and all(s["disconnected_at"] is not None for s in sessions), sessions)
+    check("session seconds stored", all("total" in json.loads(s["session_seconds"]) for s in sessions if s["session_seconds"]))
+    period = db.fetch_one("SELECT id, ended_at, data FROM pulsestats_periods WHERE server_id = %s AND kind = 'map'", (srv,))
+    check("map period closed", period is not None and period["ended_at"] is not None, period)
+    awards = {(r["award_key"], r["rank_position"]): (r["target_name"], r["value"]) for r in db.fetch_all(
+        "SELECT a.award_key, a.rank_position, e.target_name, a.value FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id WHERE a.period_id = %s",
+        (period["id"],))} if period else {}
+    check("best killer awarded", awards.get(("best_killer", 1)) == (A, 3.0), awards)
+    check("best infector awarded (infections * 2)", awards.get(("best_infector", 1)) == (A, 4.0), awards)
+
+    print("5. restart: everything is reloaded from MySQL")
+    await handler.shutdown()
+    config2 = Config.from_env()
+    config2.set("PulseStats.port", 0)
+    handler2 = PulseStatsHandler(config2, repository=Repository(DatabaseHandler(config2)))
+    await handler2.start()
+    client, hello = await Client.connect(handler2.server.bound_port, TOKEN)
+    check("last_seq survives the restart", hello.get("last_seq") == seq, hello)
+    reply = await client.request("get", get={"type": "entity", "entity_type": "player", "target_name": A})
+    check("stats reload from MySQL", reply["success"] and reply["data"]["stats"].get("kills") == 3, reply)
+    await client.close()
+    await handler2.shutdown()
+
+    print()
+    print("ALL CHECKS PASSED" if not failures else f"{len(failures)} CHECK(S) FAILED: {failures}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

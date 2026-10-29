@@ -1,0 +1,42 @@
+# PulseStats images
+
+Everything the website needs for hit groups, CS:S weapons and country flags. File names match the keys your
+daemon and plugin already use, so `weapon = "ak47"` means `weapons/light/svg/ak47.svg`.
+
+## What is inside
+
+| Folder | Content |
+|---|---|
+| `hitgroups/` | 8 body images + an `overview`: `head chest stomach left_arm right_arm left_leg right_leg generic`. `png/` 256px, `png_64/`, `svg/`. Left/right is the PLAYER'S left/right (the viewer's opposite side). Works on light and dark backgrounds. |
+| `weapons/light/` | 34 silhouettes for DARK backgrounds: `png/` 480x180, `png_240/` 240x90, `svg/`. |
+| `weapons/dark/` | the same set for LIGHT backgrounds. |
+| `flags/h128` `h64` `h32` | 259 country/territory flags as PNG, named by lower-case ISO 3166-1 alpha-2 code (`us.png`, `ps.png`, `xk.png`...), plus `unknown.png` for "no GeoIP result". Height is 128 / 64 / 32 px. |
+| `countries.json` | `[{"code": "us", "name": "United States"}, ...]` sorted by name (for dropdowns and filters). |
+| `weapons.json` | per weapon: display_name, category, slot, price, team, kill_award, image: the values for the weapon infos in `games/css.json`. |
+| `hitgroups.json` | display name and damage multiplier per hit group. |
+| `previews/` | contact sheets so you can see everything at a glance. |
+| `tools/download_flat_flags.py` | optional: downloads rectangular flags (see below). |
+
+Weapon names are the CS:S event names without the `weapon_` prefix: knife glock usp p228 deagle elite fiveseven m3 xm1014
+mac10 tmp mp5navy ump45 p90 galil famas ak47 m4a1 sg552 aug scout awp sg550 g3sg1 m249 hegrenade flashbang smokegrenade c4,
+plus equipment `kevlar assaultsuit defuser nvgs` and a fallback `unknown` for anything else.
+
+## Using them
+
+```html
+<img src="flags/h32/ps.png" height="32" alt="Palestine">
+<img src="weapons/light/svg/ak47.svg" height="60" onerror="this.src='weapons/light/svg/unknown.svg'">
+<img src="hitgroups/svg/head.svg" height="96">
+```
+
+## Please read: what these images are
+
+* **Flags** were extracted from Google's Noto Color Emoji font (all 259 flag glyphs it contains, including territories,
+  `eu`, `un` and `xk` Kosovo). They are the glossy "waving" emoji style, not flat rectangles. License: Noto Color Emoji
+  is open source (SIL OFL 1.1 for the font, Apache 2.0 for the emoji images); keep a credit line such as
+  "Flag images: Google Noto Color Emoji". For flat flags run `tools/download_flat_flags.py` on a machine with internet
+  (it uses flagcdn.com and the MIT-licensed flag-icons project; I could not test it from my environment).
+* **Weapons and hit groups are drawings I made from scratch** as simplified silhouettes. They are recognisable, but they
+  are not exact replicas and they are not Valve's artwork (that is copyrighted, so I did not use or copy it). If you want
+  the real look, replace the files keeping the same names.
+* `weapons.json` prices and kill awards are the CS:S defaults from memory, check them before relying on them.

@@ -1,0 +1,29 @@
+# keep the build context (and the image) small and free of secrets
+.git
+.github
+.gitignore
+.gitattributes
+.dockerignore
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.venv
+venv
+*.log
+
+# not needed at runtime
+tests
+tools
+pulsestats_images
+pulsestats_test_client.py
+games
+docs
+*.md
+*.zip
+docker-compose*.yml
+Dockerfile

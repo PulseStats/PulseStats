@@ -1,0 +1,213 @@
+"""
+player/PlayerManager.py
+
+One PlayerManager per SERVER: it knows who is online RIGHT NOW on that server (sessions).
+The persistent part (stats, profile) is the Player entity, shared by the whole game.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, TYPE_CHECKING
+
+from pulsestats.player.Player import Player
+from pulsestats.utils.common import utcnow
+
+if TYPE_CHECKING:
+    from pulsestats.server.Server import Server
+
+# SourceMod reports these instead of a real id; they are NOT unique per person, so never track them.
+_UNTRACKABLE_IDS = {"STEAM_ID_PENDING", "STEAM_ID_LAN", "STEAM_ID_STOP_IGNORING_RETVALS", "", "0"}
+
+
+def is_bot_id(unique_id: str) -> bool:
+    """Bots send a unique_id starting with BOT (SourceMod's auth id for bots is "BOT")."""
+    return unique_id.upper().startswith("BOT")
+
+
+@dataclass
+class PlayerSession:
+    """A player connected to ONE server right now (connection data, not persistent)."""
+    unique_id: str
+    name: str
+    ip: str
+    userid: int | None
+    is_bot: bool
+    player: Player | None          # None for a bot while IncludeBots is off (bots have no entity then)
+    connected_at: float
+    # [NEW] session bookkeeping (see pulsestats_player_sessions)
+    db_id: int | None = None                                   # row id in pulsestats_player_sessions
+    state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
+    state_since: float = 0.0                                   # monotonic time the current state began
+    seconds: dict = field(default_factory=lambda: {"active": 0.0, "afk": 0.0, "spec": 0.0})
+
+    def totals(self, now: float) -> dict[str, int]:
+        """Seconds per state INCLUDING the state the player is in right now. `active` is whatever is not afk/spec."""
+        seconds = dict(self.seconds)
+        seconds[self.state] += max(0.0, now - self.state_since)
+        total = max(0, int(now - self.connected_at))
+        afk, spec = int(seconds["afk"]), int(seconds["spec"])
+        return {"total": total, "active": max(0, total - afk - spec), "afk": afk, "spec": spec}
+
+
+class PlayerManager:
+    def __init__(self, server: Server):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.server = server
+        self.sessions: dict[str, PlayerSession] = {}
+        self._by_userid: dict[int, str] = {}
+
+    # ----------------------------------------------------------------------------------
+    @property
+    def human_count(self) -> int:
+        return sum(1 for s in self.sessions.values() if not s.is_bot)
+
+    def find(self, raw: Any) -> PlayerSession | None:
+        """`raw` is a unique_id (str) or a userid (int), as events may send either."""
+        if isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            unique_id = self._by_userid.get(raw)
+            return self.sessions.get(unique_id) if unique_id else None
+        if isinstance(raw, str):
+            return self.sessions.get(raw)
+        return None
+
+    def get_player(self, unique_id: str) -> Player | None:
+        session = self.sessions.get(unique_id)
+        return session.player if session else None
+
+    # ----------------------------------------------------------------------------------
+    async def add_player(
+        self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False
+    ) -> PlayerSession | None:
+        """Called when the plugin reports a client as connected+authorized. Returns None if rejected."""
+        if not isinstance(unique_id, str):
+            unique_id = str(unique_id) if isinstance(unique_id, int) and not isinstance(unique_id, bool) else ""
+        unique_id = unique_id.strip()
+        if unique_id in _UNTRACKABLE_IDS or len(unique_id) > 64:
+            self.logger.debug("Ignoring untrackable player id %r", unique_id)
+            return None
+
+        name = "".join(c for c in str(name or "") if ord(c) >= 32)[:128] or unique_id
+        try:
+            ip = str(ipaddress.ip_address(str(ip or "").split(":")[0] if str(ip).count(":") == 1 else str(ip or "")))
+        except ValueError:
+            ip = ""
+        if isinstance(userid, bool) or not isinstance(userid, int):
+            userid = None
+        is_bot = bool(is_bot) or is_bot_id(unique_id)
+
+        # a reconnect before the old disconnect was processed: drop the old session first
+        if unique_id in self.sessions:
+            await self.remove_player(unique_id)
+
+        include_bots = bool(self.server.config.get("IncludeBots", False))
+        player: Player | None = None
+        if not is_bot or include_bots:
+            entity_manager = self.server.entity_manager
+            entity = await entity_manager.get_or_create_entity(entity_manager.player_entity_type, unique_id)
+            if not isinstance(entity, Player):
+                return None
+            player = entity
+            await self._sync_profile(player, name, ip)
+
+        session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
+        session.state_since = session.connected_at
+        if player is not None:                                  # [NEW] one row per connection (humans only)
+            try:
+                session.db_id = await asyncio.to_thread(self.server.repository.open_player_session, self.server.id, player.id, utcnow())
+            except Exception:
+                self.logger.exception("Could not write the session of %s", unique_id)
+        self.sessions[unique_id] = session
+        if userid is not None:
+            self._by_userid[userid] = unique_id
+
+        # [NEW] the built-in player_connect event (the session exists now, so the role resolves)
+        await self.server.event_manager.fire_builtin(
+            "player_connect", {"player": unique_id, "name": name, "is_bot": is_bot}
+        )
+        return session
+
+    async def _sync_profile(self, player: Player, name: str, ip: str) -> None:
+        """Update the profile row and the alias history (all database work in ONE worker-thread call)."""
+        repo = self.server.repository
+        entity_id, known_name, known_ip = player.id, player.current_name, player.current_ip
+
+        def work() -> dict[str, Any] | None:
+            profile = repo.load_player_profile(entity_id) if not known_name else None
+            # ORDER MATTERS: the alias rows have a foreign key to the profile row, so the profile must
+            # exist first (a first-time player would otherwise fail the foreign key).
+            repo.upsert_player_profile(entity_id, name, ip or known_ip or (profile or {}).get("current_ip", "") or "")
+            # alias history: every connect counts (times_used + 1), new names/ips create a row
+            repo.record_player_change(entity_id, "name", name)
+            if ip:
+                repo.record_player_change(entity_id, "ip", ip)
+            return profile
+
+        profile = await asyncio.to_thread(work)
+        player.apply_profile(profile)
+        player.current_name = name
+        if ip:
+            player.current_ip = ip
+
+    async def remove_player(self, unique_id: Any = None, userid: int | None = None) -> PlayerSession | None:
+        if unique_id is None and userid is not None:
+            unique_id = self._by_userid.get(userid)
+        session = self.sessions.get(unique_id) if isinstance(unique_id, str) else None
+        if session is None:
+            return None
+
+        # [NEW] the built-in player_disconnect event, fired while the session still exists. `playtime` is the
+        # length of this session in seconds, so a "playtime" stat is just `increment: event.playtime`.
+        totals = session.totals(time.monotonic())
+        await self.server.event_manager.fire_builtin(
+            "player_disconnect",
+            {"player": session.unique_id, "name": session.name, "playtime": totals["active"], "session_time": totals["total"],
+             "afk_time": totals["afk"], "spec_time": totals["spec"]},
+        )
+        if self.sessions.get(session.unique_id) is not session:
+            return session    # already removed by a concurrent call while the event was processed
+        del self.sessions[session.unique_id]
+        if session.userid is not None and self._by_userid.get(session.userid) == session.unique_id:
+            del self._by_userid[session.userid]
+        if session.player is not None:
+            player_id = session.player.id
+            try:
+                await asyncio.to_thread(self.server.repository.touch_player, player_id)
+                if session.db_id is not None:
+                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
+            except Exception:
+                self.logger.exception("Could not close the session of player %s", unique_id)
+        return session
+
+    async def set_state(self, unique_id: Any = None, userid: Any = None, state: str = "active") -> bool:
+        """
+        [NEW] The plugin reports what a player is doing: active, afk (no input) or spec (spectating). The daemon adds up
+        the seconds per state, so a plugin reload or a missed message cannot lose the totals.
+        """
+        if state not in ("active", "afk", "spec"):
+            return False
+        session = self.find(unique_id if unique_id is not None else userid)
+        if session is None:
+            return False
+        if session.state != state:
+            now = time.monotonic()
+            session.seconds[session.state] += max(0.0, now - session.state_since)
+            session.state, session.state_since = state, now
+            if session.db_id is not None:
+                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
+        return True
+
+    async def heartbeat(self) -> None:
+        """Refresh last_seen of every open session (one UPDATE). After a crash the sessions are closed at this time."""
+        if any(s.db_id is not None for s in self.sessions.values()):
+            await asyncio.to_thread(self.server.repository.touch_sessions, self.server.id, utcnow())
+
+    async def clear(self) -> None:
+        """The server disconnected: nobody is online on it any more (their stats stay in memory until flushed)."""
+        for unique_id in list(self.sessions):
+            await self.remove_player(unique_id)
