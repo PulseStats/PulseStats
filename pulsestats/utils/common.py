@@ -8,6 +8,7 @@ Every function here is either fixed from your original or new.  Tags used in com
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import ipaddress
@@ -200,6 +201,29 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
         else:
             result[key] = value
     return result
+
+
+def merge_patch(target: Any, patch: Any) -> Any:
+    """
+    JSON Merge Patch (RFC 7386), used by the `edit` request: objects are merged recursively, a null value removes the
+    key, anything else (numbers, strings, lists) replaces it. Returns a new value; `target` is not modified.
+    """
+    if not isinstance(patch, Mapping):
+        return copy.deepcopy(patch)
+    result: dict[str, Any] = copy.deepcopy(dict(target)) if isinstance(target, Mapping) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = merge_patch(result.get(key), value)
+    return result
+
+
+def check_patch_keys(patch: Mapping[str, Any], allowed: tuple[str, ...] | set[str], what: str) -> None:
+    """The top-level keys an `edit` may change; keys that identify the definition can never change."""
+    unknown = sorted(k for k in patch if k not in allowed)
+    if unknown:
+        raise ValueError(f"cannot edit {', '.join(unknown)} of a {what} (editable: {', '.join(sorted(allowed))})")
 
 # [REMOVED] tuple_to_dict(): DatabaseHandler now returns dict rows (cursor(dictionary=True)),
 #           so converting tuples with a list of column names is no longer needed.

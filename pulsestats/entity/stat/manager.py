@@ -12,7 +12,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.resolvers.ValueResolver import EventValueRule
-from pulsestats.utils.common import validate_data
+from pulsestats.utils.common import check_patch_keys, merge_patch, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
@@ -93,6 +93,22 @@ class EntityStatManager:
         entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=stat_key, **fields)
         self.rebuild_index()
         return definition_id
+
+    async def edit_stat(self, entity_type_code: Any, stat_key: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """
+        Change part of an existing stat definition (`edit` request): `patch` is a JSON Merge Patch over its stored
+        fields, then the result is validated and saved like a `register`. Returns (id, the fields after the edit).
+        """
+        entity_type = self.entity_manager.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{entity_type_code}'")
+        existing = entity_type.stats.get(stat_key)
+        if existing is None:
+            raise ValueError(f"Unknown stat '{entity_type.code}.{stat_key}' (use register to create it)")
+        check_patch_keys(patch, EntityStatDefinition.UPDATABLE, "stat")
+        merged = merge_patch(existing.persisted_fields(), patch)
+        definition_id = await self.manage_stat_registry({"entity_type": entity_type.code, "stat_key": existing.stat_key, **merged})
+        return definition_id, entity_type.stats[existing.stat_key].persisted_fields()
 
     # ----------------------------------------------------------------------------------
     # Entity values

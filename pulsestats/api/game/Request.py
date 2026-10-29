@@ -352,3 +352,76 @@ class PingRequest(Request):
 
     async def run(self) -> Response | None:
         return self.ok({"pong": time.time()})
+
+
+# ======================================================================================
+# edit
+# ======================================================================================
+class EditRequest(Request):
+    """
+    Change part of something that exists, instead of registering it again with every field.
+
+    For a definition, `fields` is a JSON Merge Patch (RFC 7386) over what is stored: objects are merged, null removes
+    a key, anything else replaces it. So the same request can modify a field and extend one (add an event rule, a
+    payload field, a role). The result is validated and saved like a `register`, all or nothing.
+      {"method":"edit","edit":{"type":"stat","entity_type":"player","stat_key":"kills","fields":{"display_name":"Frags"}}}
+      {"method":"edit","edit":{"type":"stat","entity_type":"player","stat_key":"deaths",
+                               "fields":{"value_config":{"events":{"player_infect":{"role":"victim","increment":1}}}}}}
+      {"method":"edit","edit":{"type":"info","entity_type":"weapon","info_key":"slot","fields":{"default_value":"primary"}}}
+      {"method":"edit","edit":{"type":"event","event_name":"player_death","fields":{"event_data":{"noscope":{"type":"bool","default":false}}}}}
+    For one entity, `stats` and `infos` set values (absolute):
+      {"method":"edit","edit":{"type":"entity","entity_type":"weapon","target_name":"ak47","infos":{"slot":"primary"},"stats":{"kills":10}}}
+    """
+
+    async def run(self) -> Response | None:
+        edit = self.section("edit")
+        edit_type = edit.get("type")
+        handlers = {
+            "stat": self._edit_stat,
+            "info": self._edit_info,
+            "event": self._edit_event,
+            "entity": self._edit_entity,
+        }
+        handler = handlers.get(edit_type.lower()) if isinstance(edit_type, str) else None
+        if handler is None:
+            raise RequestError("'type' must be one of: stat, info, event, entity")
+        try:
+            return await handler(edit)
+        except RequestError:
+            raise
+        except ValueError as e:
+            raise RequestError(f"Error editing {edit_type}: {e}") from None
+
+    @staticmethod
+    def _patch(edit: dict[str, Any]) -> dict[str, Any]:
+        fields = edit.get("fields")
+        if not isinstance(fields, dict) or not fields:
+            raise RequestError("'fields' must be a non-empty object")
+        return fields
+
+    async def _edit_stat(self, edit: dict[str, Any]) -> Response:
+        stat_manager = self.server.entity_manager.stat_manager
+        definition_id, fields = await stat_manager.edit_stat(edit.get("entity_type"), edit.get("stat_key"), self._patch(edit))
+        return self.ok({"id": definition_id, "stat_key": edit["stat_key"], "fields": fields})
+
+    async def _edit_info(self, edit: dict[str, Any]) -> Response:
+        info_manager = self.server.entity_manager.info_manager
+        definition_id, fields = await info_manager.edit_info(edit.get("entity_type"), edit.get("info_key"), self._patch(edit))
+        return self.ok({"id": definition_id, "info_key": edit["info_key"], "fields": fields})
+
+    async def _edit_event(self, edit: dict[str, Any]) -> Response:
+        event_id, fields = await self.server.event_manager.edit_event(edit.get("event_name"), self._patch(edit))
+        return self.ok({"id": event_id, "event_name": edit["event_name"], "fields": fields})
+
+    async def _edit_entity(self, edit: dict[str, Any]) -> Response:
+        stats, infos = edit.get("stats") or {}, edit.get("infos") or {}
+        if not isinstance(stats, dict) or not isinstance(infos, dict) or not (stats or infos):
+            raise RequestError("an entity edit needs 'stats' and/or 'infos' objects")
+        em = self.server.entity_manager
+        entity = await em.edit_values(edit.get("entity_type"), edit.get("target_name"), stats, infos,
+                                      self.server.config.to_context())
+        return self.ok({
+            "entity_type": entity.type.code, "target_name": entity.target_name,
+            "stats": {key: entity.get_stat_value(key) for key in stats},
+            "infos": {key: entity.get_info_value(key) for key in infos},
+        })

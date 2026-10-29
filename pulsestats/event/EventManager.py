@@ -17,7 +17,7 @@ from pulsestats.event.Event import Event, StatChange
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError
-from pulsestats.utils.common import from_unix, now_ts, validate_data
+from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.core.Repository import Repository
@@ -214,6 +214,24 @@ class EventManager:
         event.set_roles(roles)
         self._resolve_overrides()
         return event_id
+
+    # everything `register` accepts for an event, except its name
+    EDITABLE = ("event_displayname", "event_entity_type", "event_data", "event_override_name", "description", "is_active", "roles")
+
+    async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """
+        Change part of an existing event type (`edit` request), e.g. add one payload field or one role. `patch` is a
+        JSON Merge Patch over the stored fields; the result is validated and saved like a `register`.
+        """
+        existing = self._events_by_name.get(event_name) if isinstance(event_name, str) else None
+        if existing is None:
+            raise ValueError(f"Unknown event '{event_name}' (use register to create it)")
+        if existing.builtin:
+            raise ValueError(f"'{event_name}' is a built-in event and cannot be changed")
+        check_patch_keys(patch, self.EDITABLE, "event")
+        merged = merge_patch(existing.persisted_fields(), patch)
+        event_id = await self.manage_event_registry({"event_name": existing.event_name, **merged})
+        return event_id, self._events_by_name[existing.event_name].persisted_fields()
 
     # ----------------------------------------------------------------------------------
     # Processing
