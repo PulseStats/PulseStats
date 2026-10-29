@@ -10,7 +10,6 @@ import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.entity.stat.stat import EntityStatDefinition
-from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.resolvers.ValueResolver import EventValueRule
 from pulsestats.utils.common import validate_data
 
@@ -132,7 +131,7 @@ class EntityStatManager:
                 "infos": context["infos"],
                 "config": dict(config_context or {})
             })
-        except EvaluationError as e:
+        except ValueError as e:     # EvaluationError, or a result that does not fit the stat's type
             self.logger.warning("Formula of '%s' failed: %s", stat_key, e)
             return None
 
