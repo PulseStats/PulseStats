@@ -1,10 +1,7 @@
 """
 utils/common.py
 
-Every function here is either fixed from your original or new.  Tags used in comments:
-  [FIX]     a bug in the original, with the reason
-  [NEW]     something that did not exist
-  [REMOVED] something I deleted (and why)
+Small helpers: data validation, IP whitelist, tokens, JSON and time, dotted dicts, identifiers.
 """
 from __future__ import annotations
 
@@ -23,18 +20,12 @@ from typing import Any, Callable, Mapping
 
 def validate_data(fields: dict[str, dict], data: Mapping[str, Any]) -> None:
     """
-    Validate `data` against a FIELDS description like the ones in your classes:
+    Validate `data` against a FIELDS description like the ones of the definition classes:
 
         {"key": {"essential": True, "validator": callable, "error_msg": "..."}}
 
-    [FIX] The original called the validator even when an OPTIONAL key was missing.
-    `validator(None)` is False for things like `isinstance(x, bool)`, so registering a
-    stat without the optional `is_hidden` raised "Invalid value for key".  Optional keys
-    are now only validated when they are present.
-
-    [FIX] A validator that raises (e.g. `ValueType(x) in ValueType` raises ValueError for
-    an unknown string) is now treated as "invalid" and reported with the field's own
-    error message, instead of leaking a confusing traceback.
+    A missing essential key is an error; an optional key is only validated when it is present.
+    A validator that raises counts as "invalid" and is reported with the field's own error message.
     """
     for key, config in fields.items():
         if key not in data:
@@ -61,16 +52,8 @@ def validate_data(fields: dict[str, dict], data: Mapping[str, Any]) -> None:
 
 def is_ip_in_cidr(ip: str, network: str) -> bool:
     """
-    True when `ip` is inside `network` ("10.0.0.0/8") or equals it ("1.2.3.4").
-
-    [FIX] Original bugs, all of them security relevant:
-      * an entry WITHOUT "/" returned True -> a whitelist entry like "1.2.3.4" allowed
-        EVERY address;
-      * `cidr <= 0` returned True as well;
-      * `int(parts[0])` was called on a dotted string -> ValueError on the first real
-        entry, and ipv4_to_int() was then called with an int;
-      * IPv6 was not supported at all.
-    The stdlib `ipaddress` module does all of this correctly, so ipv4_to_int() is gone.
+    True when `ip` is inside `network` ("10.0.0.0/8", IPv4 or IPv6) or equals it ("1.2.3.4").
+    A malformed entry or address never matches.
     """
     try:
         address = ipaddress.ip_address(ip)
@@ -85,7 +68,7 @@ def is_ip_in_cidr(ip: str, network: str) -> bool:
 
 
 def is_ip_whitelisted(ip: str, whitelist: list[str]) -> bool:
-    """[NEW] Loopback is always allowed (as in your original); everything else must match."""
+    """Loopback is always allowed; any other address must match an entry of the whitelist."""
     try:
         address = ipaddress.ip_address(ip)
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
@@ -103,7 +86,7 @@ def is_ip_whitelisted(ip: str, whitelist: list[str]) -> bool:
 
 def hash_token(token: str) -> str:
     """
-    [NEW] Server tokens are stored HASHED (sha256 hex, 64 chars) in
+    Server tokens are stored HASHED (sha256 hex, 64 chars) in
     `pulsestats_servers.token_hash`.  The panel shows the raw token once when the server
     is created.  If the database leaks, the attacker still cannot connect as your servers.
     Tokens are long random strings, so a fast hash is fine (no need for bcrypt here).
@@ -112,7 +95,7 @@ def hash_token(token: str) -> str:
 
 
 def tokens_equal(a: str, b: str) -> bool:
-    """[NEW] Constant-time comparison (the original used `==` in a linear scan)."""
+    """Constant-time comparison of two tokens."""
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
@@ -122,8 +105,7 @@ def tokens_equal(a: str, b: str) -> bool:
 
 def json_loads_maybe(value: Any, default: Any = None) -> Any:
     """
-    [NEW] mysql.connector returns JSON columns as str/bytes (not dict).  The original code
-    used them as dicts directly (`value_config.get("type")`), which would crash.
+    mysql.connector returns JSON columns as str/bytes, not as dicts: decode them (`default` for NULL or invalid JSON).
     """
     if value is None:
         return default
@@ -139,7 +121,7 @@ def json_loads_maybe(value: Any, default: Any = None) -> Any:
 
 def utcnow() -> datetime:
     """
-    [NEW] Naive UTC datetime. The DB connection is set to time_zone '+00:00' so everything
+    Naive UTC datetime. The DB connection is set to time_zone '+00:00' so everything
     is stored in UTC. (datetime.utcnow() is deprecated since Python 3.12.)
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -150,7 +132,7 @@ def now_ts() -> float:
 
 
 def from_unix(ts: float | int | None) -> datetime:
-    """[NEW] Convert the `time` the plugin sends (unix seconds, may be fractional)."""
+    """Convert the `time` the plugin sends (unix seconds, may be fractional)."""
     if ts is None:
         return utcnow()
     try:
@@ -192,7 +174,7 @@ def unflatten_dict(flat: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
-    """[NEW] Used by Config to merge built-in defaults with config.json."""
+    """Recursive merge, used by Config: built-in defaults < database settings < environment."""
     result: dict[str, Any] = dict(base)
     for key, value in override.items():
         if isinstance(value, Mapping) and isinstance(result.get(key), Mapping):
@@ -201,17 +183,13 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
             result[key] = value
     return result
 
-# [REMOVED] tuple_to_dict(): DatabaseHandler now returns dict rows (cursor(dictionary=True)),
-#           so converting tuples with a list of column names is no longer needed.
-# [REMOVED] ipv4_to_int(): replaced by the `ipaddress` module (see is_ip_in_cidr).
-
 
 # --------------------------------------------------------------------------------------
 # Identifiers
 # --------------------------------------------------------------------------------------
 import re as _re
 
-# [NEW] Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
+# Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
 # keyed by name, so they must be plain identifiers. They also must NOT start with '_'
 # because the Evaluator refuses names/attributes starting with an underscore.
 IDENTIFIER_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")

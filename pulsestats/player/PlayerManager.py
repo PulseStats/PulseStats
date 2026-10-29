@@ -2,7 +2,7 @@
 player/PlayerManager.py
 
 One PlayerManager per SERVER: it knows who is online RIGHT NOW on that server (sessions).
-The persistent part (stats, profile) is the Player entity, shared by the whole game.
+The persistent part (stats, profile) is the Player entity of this server.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class PlayerSession:
     is_bot: bool
     player: Player | None          # None for a bot while IncludeBots is off (bots have no entity then)
     connected_at: float
-    # [NEW] session bookkeeping (see pulsestats_player_sessions)
+    # session bookkeeping (see pulsestats_player_sessions)
     db_id: int | None = None                                   # row id in pulsestats_player_sessions
     state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
     state_since: float = 0.0                                   # monotonic time the current state began
@@ -117,7 +117,7 @@ class PlayerManager:
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
-        if player is not None:                                  # [NEW] one row per connection (humans only)
+        if player is not None:                                  # one row per connection (humans only)
             try:
                 session.db_id = await asyncio.to_thread(self.server.repository.open_player_session, self.server.id, player.id, utcnow())
             except Exception:
@@ -126,7 +126,7 @@ class PlayerManager:
         if userid is not None:
             self._by_userid[userid] = unique_id
 
-        # [NEW] the built-in player_connect event (the session exists now, so the role resolves)
+        # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(
             "player_connect", {"player": unique_id, "name": name, "is_bot": is_bot}
         )
@@ -161,7 +161,7 @@ class PlayerManager:
         if session is None:
             return None
 
-        # [NEW] the built-in player_disconnect event, fired while the session still exists. `playtime` is the
+        # the built-in player_disconnect event, fired while the session still exists. `playtime` is the
         # length of this session in seconds, so a "playtime" stat is just `increment: event.playtime`.
         totals = session.totals(time.monotonic())
         await self.server.event_manager.fire_builtin(
@@ -186,7 +186,7 @@ class PlayerManager:
 
     async def set_state(self, unique_id: Any = None, userid: Any = None, state: str = "active") -> bool:
         """
-        [NEW] The plugin reports what a player is doing: active, afk (no input) or spec (spectating). The daemon adds up
+        The plugin reports what a player is doing: active, afk (no input) or spec (spectating). The daemon adds up
         the seconds per state, so a plugin reload or a missed message cannot lose the totals.
         """
         if state not in ("active", "afk", "spec"):

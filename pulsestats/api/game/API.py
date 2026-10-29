@@ -1,14 +1,11 @@
 """
-api/API.py
+api/game/API.py
 
-[FIX] handle_server_request() returned `request.run()` directly and the caller only answered when it
-returned something -> requests that returned None (push/get/trigger) never got a reply. Now EVERY request
-gets a reply (success or error) unless the plugin explicitly sends `"ack": false` (fire-and-forget).
-[FIX] If request_id was present but negative, `request_id` stayed -1 and no auto id was generated.
-[FIX] Unexpected exceptions leaked their text to the game server ("{e}"). Now only RequestError/ValueError
-messages are sent back; anything else is logged with a traceback and answered with a generic message.
-[CHANGED] async (requests touch the database through worker threads).
-[KEPT] your auto-increment id (`server.last_request_id`) for requests that don't carry a request_id.
+Entry point of every request a game server sends after the handshake.
+* Every request gets a reply (success or error), unless the plugin sends `"ack": false` (fire-and-forget).
+* Only RequestError/ValueError messages are sent back; any other exception is logged with its traceback and answered
+  with a generic message.
+* A request without a non-negative `request_id` gets the next number of `server.last_request_id`.
 """
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 """
-tests/MemoryRepository.py  [NEW]
+tests/MemoryRepository.py
 
 An in-memory stand-in for core/Repository.py (same method names, same return shapes) so the whole
 daemon can be tested - including the real TCP server - without a MySQL server.

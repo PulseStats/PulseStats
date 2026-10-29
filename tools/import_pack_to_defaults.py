@@ -6,7 +6,7 @@ One-off: import a pack file (games/css.json) into the *_defaults tables of a gam
     python tools/import_pack_to_defaults.py --pack games/cssze.json --game cssze --prune
     python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run
 
-Run it from your project folder (the one with pulsestats/ and config.json). It connects with the same environment
+Run it from the repository folder (the one with pulsestats/ and schema.sql). It connects with the same environment
 variables as the daemon (PULSESTATS_DB_HOST / _PORT / _USER / _PASSWORD / _NAME) and needs the game row to exist already (pulsestats_games.short_name).
 
 What it does
@@ -14,7 +14,7 @@ What it does
      every if/elif/else expression, roles, events, and that expressions only use names that exist (event, server,
      config, now, this and the roles of THAT event). A typo is reported here instead of becoming a warning on every
      server cloned from the defaults.
-  2. Creates the *_defaults tables if missing (tools/schema_defaults.sql).
+  2. Creates the *_defaults tables if missing (they are in schema.sql).
   3. Upserts everything in ONE transaction (all or nothing). Re-running it updates rows in place, same ids.
   4. --prune also deletes default stats/infos/events that are no longer in the file (default: keep them).
 The built-in entity types 'player' and 'server' are added to the defaults automatically, stats need them.
@@ -209,7 +209,7 @@ def validate_pack(bundle: dict) -> list[str]:
                     check_refs([*rule_expressions(d, rule), d.min_expression, d.max_expression], et_code, ev.roles, f"event '{event_name}'")
         guard(label, check)
 
-    # ---- [NEW] period types ---------------------------------------------------------------------------------------
+    # ---- period types ---------------------------------------------------------------------------------------
     kinds: dict[str, dict] = {}
     for item in bundle.get("period_types") or []:
         label = f"period_types[{item.get('kind')}]"
@@ -235,7 +235,7 @@ def validate_pack(bundle: dict) -> list[str]:
             kinds[item["kind"]] = item
         guard(label, check)
 
-    # ---- [NEW] award definitions ---------------------------------------------------------------------------------
+    # ---- award definitions ---------------------------------------------------------------------------------
     numeric = {(it.get("entity_type"), it.get("stat_key")) for it in bundle.get("stats") or []
                if (it.get("value_config") or {}).get("type") in ("int", "float") and "formula" not in (it.get("value_config") or {})}
     seen_awards = set()
@@ -269,7 +269,7 @@ def validate_pack(bundle: dict) -> list[str]:
             seen_awards.add(key)
         guard(label, check)
 
-    # ---- [NEW] default server config -------------------------------------------------------------------------------
+    # ---- default server config -------------------------------------------------------------------------------
     from pulsestats.server.ServerConfig import ServerConfig
     config = bundle.get("server_config") or {}
     if not isinstance(config, dict):

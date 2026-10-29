@@ -17,8 +17,7 @@ class ContextResolver:
         self.objects: dict[str, Any] = {}
 
     def add_object(self, key: str, obj: Any) -> bool:
-        """Register an object under `key`. Returns False when the key is already taken
-        (same behaviour as your original, but the caller can now see it)."""
+        """Register an object under `key`. Returns False when the key is already taken."""
         if key in self.objects or key in self.context:
             return False
         self.objects[key] = obj

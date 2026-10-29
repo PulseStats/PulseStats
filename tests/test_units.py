@@ -169,7 +169,7 @@ class DefinitionTests(unittest.TestCase):
 class ServerConfigTests(unittest.TestCase):
     def test_layers(self):
         c = ServerConfig({"MinPlayers": 0, "css_zescape": {"human_damage_points": 1}})
-        c.add_definition("css_zescape.human_damage_points", 99)    # config.json beats the plugin default
+        c.add_definition("css_zescape.human_damage_points", 99)    # the ServerConfig_Default settings beat the plugin default
         c.add_definition("plugin_only.key", 7)
         self.assertEqual(c.get("css_zescape.human_damage_points"), 1)
         self.assertEqual(c.get("plugin_only.key"), 7)

@@ -1,25 +1,22 @@
 -- ============================================================================
 -- PulseStats schema  (MySQL 8.0+ / MariaDB 10.6+)
 --
--- Tags:  [FIX] bug in the original   [CHANGED] design change   [NEW] added   [REMOVED]
---
 -- General notes
 --  * Every statement is `CREATE TABLE IF NOT EXISTS`, so this file can run on every start. It can NOT
 --    alter existing tables: put later changes in migrations/NNN_name.sql (applied once, tracked in
 --    pulsestats_schema_migrations).
---  * [REMOVED] `SET FOREIGN_KEY_CHECKS = 0/1`. Tables are already created in dependency order, and if a
---    statement failed the "= 1" never ran, leaving foreign keys disabled on the connection.
---  * [CHANGED] Identifier-like columns (codes, keys, target names, SteamIDs) use utf8mb4_bin: the default
---    collation is case-insensitive, so the database treated 'AbC' and 'abc' as the same key while the
---    python code treats them as different.
---  * [CHANGED] ON DELETE: RESTRICT for things that own history (games, servers, entity types), CASCADE only
---    for leaf rows that make no sense without their parent (values, aliases, participants). The original
---    cascaded everywhere, so deleting a game or a server silently wiped all stats.
+--  * No `SET FOREIGN_KEY_CHECKS = 0/1`: tables are created in dependency order (and a failure between the two
+--    statements would leave foreign keys disabled on the connection).
+--  * Identifier-like columns (codes, keys, target names, SteamIDs) use utf8mb4_bin: the default collation is
+--    case-insensitive, it would treat 'AbC' and 'abc' as the same key while the python code treats them as different.
+--  * ON DELETE: RESTRICT for things that own history (games, servers, entity types), CASCADE only for leaf rows
+--    that make no sense without their parent (values, aliases, participants): deleting a game or a server must
+--    not silently wipe its stats.
 -- ============================================================================
 
 
 -- ============================================================================
--- Global settings   [NEW] replaces config.json. Keys are dotted (PulseStats.port, Logging.level,
+-- Global settings (there is no config file). Keys are dotted (PulseStats.port, Logging.level,
 -- ServerConfig_Default.MinPlayers). The daemon inserts every missing default on its first start; edit the
 -- values here (restart the daemon to apply). An environment variable PULSESTATS__<Section>__<key> wins over it.
 -- ============================================================================
@@ -49,8 +46,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_games (
 CREATE TABLE IF NOT EXISTS pulsestats_servers (
     id                    INT AUTO_INCREMENT PRIMARY KEY,
     game_id               INT NOT NULL,
-    -- [CHANGED] was `token VARCHAR(64) UNIQUE` (plaintext). Now sha256(token) as 64 hex chars:
-    -- your panel generates the token, shows it ONCE, and stores only the hash.
+    -- sha256(token) as 64 hex chars: the panel generates the token, shows it ONCE, and stores only the hash.
     token_hash            CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
     name                  VARCHAR(128) NOT NULL,
     short_name            VARCHAR(32) COLLATE utf8mb4_bin NOT NULL UNIQUE,
@@ -63,11 +59,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     max_players_count     INT NOT NULL DEFAULT 0,
     current_map           VARCHAR(64) NOT NULL DEFAULT '',
     last_connected        DATETIME NULL,
-    -- [NEW] highest event sequence number that is safely stored. The plugin resends everything after it
+    -- highest event sequence number that is safely stored. The plugin resends everything after it
     -- when it reconnects (at-least-once delivery) and the daemon drops duplicates.
     last_event_seq        BIGINT UNSIGNED NOT NULL DEFAULT 0,
 
-    -- [REMOVED] `INDEX idx_server_lookup (ip, port)`: the UNIQUE key below already is that index.
     UNIQUE KEY uq_server_identifier (ip, port),
 
     FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT
@@ -75,7 +70,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
 
 
 -- ============================================================================
--- Entity types   (per SERVER: every server owns its own schema, as in your original design)
+-- Entity types   (per SERVER: every server owns its own schema)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_entity_types (
     id           INT AUTO_INCREMENT PRIMARY KEY,
@@ -90,7 +85,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_entity_types (
 
 
 -- ============================================================================
--- Entities   [CHANGED] players, weapons, maps and the server itself are ALL rows here (per server).
+-- Entities: players, weapons, maps and the server itself are ALL rows here (per server).
 -- target_name is the natural key: SteamID64 for players, "ak47" for a weapon, the server short_name
 -- for the 'server' entity.
 -- ============================================================================
@@ -111,9 +106,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_entities (
 
 
 -- ============================================================================
--- Players   [FIX] the original had `server_id` AND a GLOBAL `unique_id UNIQUE`: a SteamID could only
--- ever exist on the first server it joined, which contradicts per-server players.
--- [CHANGED] A player is now an entity of type 'player' (so unique per server by (type_id, target_name));
+-- Players: a player is an entity of type 'player' (unique per server by (type_id, target_name));
 -- this table only holds the profile.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_players (
@@ -138,9 +131,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_changes (
     changed_value VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     first_seen    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    times_used    INT UNSIGNED NOT NULL DEFAULT 1,       -- [NEW] like HLstatsX's alias counters
+    times_used    INT UNSIGNED NOT NULL DEFAULT 1,       -- like HLstatsX's alias counters
 
-    -- [FIX] the original unique key ignored `changed_key`
     UNIQUE KEY uq_player_change (player_id, changed_key, changed_value),
     INDEX idx_player_history (player_id, last_seen),
 
@@ -149,12 +141,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_changes (
 
 -- ============================================================================
 -- Player sessions: one row per connection of a player to a server (written on connect and disconnect).
--- [FIX] the CREATE had no IF NOT EXISTS, so the SECOND daemon start failed with "table already exists".
--- [NEW] last_seen = heartbeat (the daemon refreshes it every minute); after a crash open sessions are closed at it.
+-- last_seen = heartbeat (the daemon refreshes it every minute); after a crash open sessions are closed at it.
 --       state = what the player is doing right now: active / afk / spec (the plugin pushes state changes).
 -- session_seconds (JSON, set on disconnect): {"total": 1800, "active": 1500, "afk": 200, "spec": 100}
 -- The website's live view: rows with disconnected_at IS NULL; it only needs connected_at + UTC_TIMESTAMP().
--- If you already created the old version of this table (no last_seen/state), DROP it once: it holds no data yet.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -173,8 +163,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
--- Stat definitions   [CHANGED] the entity type is a real foreign key
--- (the original stored the type as a string `entity_type_code`, nothing checked it)
+-- Stat definitions (the entity type is a foreign key)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_stat_definitions (
     id             INT AUTO_INCREMENT PRIMARY KEY,
@@ -206,7 +195,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions (
     display_name   VARCHAR(128) NOT NULL,
     description    VARCHAR(256) NULL DEFAULT NULL,
     value_type     VARCHAR(10) NOT NULL,
-    default_value  JSON NOT NULL,          -- [CHANGED] typed JSON (0 stays a number, false stays a bool)
+    default_value  JSON NOT NULL,          -- typed JSON (0 stays a number, false stays a bool)
     is_hidden      TINYINT(1) NOT NULL DEFAULT 0,
     web_only       BOOLEAN NULL DEFAULT FALSE,
 
@@ -218,13 +207,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions (
 
 
 -- ============================================================================
--- Stat values   [CHANGED] ONE table for every entity type (players, weapons, servers...), typed columns.
---
--- [FIX] The original had `stat_value VARCHAR(32)` and an index `stat_value DESC`: numbers sorted as
--- TEXT ('9' ranked above '10000'), long strings were truncated or rejected, and every leaderboard
--- would have been wrong. Now: value_int (ints and bools as 0/1), value_real, value_text. Exactly one
--- of them is used per stat, chosen by the stat's type.
--- [REMOVED] `server_id` in the key: the entity already belongs to one server, so the key is (entity, stat).
+-- Stat values: ONE table for every entity type (players, weapons, servers...), with typed columns so numbers sort
+-- as numbers: value_int (ints and bools as 0/1), value_real, value_text. Exactly one of them is used per stat,
+-- chosen by the stat's type. The key is (entity, stat): the entity already belongs to one server.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
     entity_id  BIGINT UNSIGNED NOT NULL,
@@ -246,10 +231,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
 
 
 -- ============================================================================
--- Info values   [FIX] the original `DEFAULT SELECT default_value FROM ...` is not valid SQL (a column
--- default can't be a subquery) and its leaderboard index referenced a column (`player_id`) that the
--- entity table does not have. Infos are descriptive, nobody ranks by them, so no index either.
--- The daemon fills the definition's default when it creates a row.
+-- Info values. Infos are descriptive and nobody ranks by them, so there is no value index. A missing row means
+-- the definition's default value.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_info_values (
     entity_id  BIGINT UNSIGNED NOT NULL,
@@ -264,8 +247,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_values (
 
 
 -- ============================================================================
--- Server config overrides (config.json "ServerConfig_Default" < these rows)
--- [CHANGED] config_value is JSON (typed) instead of TEXT: 0 / false / "0" are different things.
+-- Server config overrides (the ServerConfig_Default.* settings < these rows)
+-- config_value is JSON (typed): 0 / false / "0" are different things.
 -- Key is dotted: 'css_zescape.human_damage_points'.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_servers_config (
@@ -279,7 +262,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers_config (
 
 
 -- ============================================================================
--- Event types   [CHANGED] the entity type is a foreign key
+-- Event types (the entity type is a foreign key)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_event_types (
     id                   INT AUTO_INCREMENT PRIMARY KEY,
@@ -294,7 +277,6 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types (
     created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
-    -- [REMOVED] idx_event_type_name / idx_event_entity_code: the unique key covers lookups by name
     UNIQUE KEY uq_event_types (server_id, event_name),
 
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE RESTRICT,
@@ -304,7 +286,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types (
 
 -- ============================================================================
 -- Event roles (attacker / victim / weapon ...) -> which entity type plays each role
--- [REMOVED] server_id: roles belong to the event type, which already belongs to one server.
+-- No server_id: roles belong to the event type, which already belongs to one server.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_event_roles (
     id                  INT AUTO_INCREMENT PRIMARY KEY,
@@ -322,8 +304,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_roles (
 -- ============================================================================
 -- Raw event log   (append-only: lets you recompute stats after changing a rule)
 --
--- [CHANGED] occurred_at (game server clock) is separate from received_at; DATETIME instead of TIMESTAMP
--- (which stops in 2038). server_seq + UNIQUE(server_id, server_seq) = idempotent inserts.
+-- occurred_at (game server clock) is separate from received_at; DATETIME, not TIMESTAMP (which stops in 2038). server_seq + UNIQUE(server_id, server_seq) = idempotent inserts.
 -- Volume tip: this is the biggest table. Cleanup deletes rows older than `CleanupTimeDays` in small
 -- batches. If you outgrow that, partition by week and DROP PARTITION instead - but MySQL cannot combine
 -- partitioning with foreign keys, so you would drop the FKs of this table (and event_participants).
@@ -347,7 +328,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_events (
 
 
 -- ============================================================================
--- Who took part in an event   [NEW] "show me this player's kills / deaths" without scanning JSON.
+-- Who took part in an event: "show me this player's kills / deaths" without scanning JSON.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_event_participants (
     event_id  BIGINT UNSIGNED NOT NULL,
@@ -363,7 +344,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_participants (
 
 
 -- ============================================================================
--- PERIODS AND AWARDS   [NEW]
+-- PERIODS AND AWARDS
 --
 -- A period is a time window of one server, optionally tied to an entity (a map, for example). Which events open and
 -- close it is DATA, so the daemon never needs to know what a "map" is:
@@ -551,8 +532,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_roles_defaults (
 
 
 -- ============================================================================
--- Defaults for server config, period types and award definitions   [NEW]
--- (cloned to a server like the other *_defaults tables, see defaults_import/tools/clone_defaults.sql)
+-- Defaults for server config, period types and award definitions
+-- (cloned to a server like the other *_defaults tables, see tools/clone_defaults.sql)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_servers_config_defaults (
     game_id      INT NOT NULL,

@@ -1,13 +1,8 @@
 """
 server/ServerManager.py
 
-Fixed from the original:
-  [FIX] `set_server_config(id)` was missing `self`; `manage_server_config_registry` had an empty body
-        (SyntaxError). Implemented.
-  [FIX] authenticate() was a linear scan comparing plaintext tokens with `==`. Tokens are stored hashed
-        and looked up in a dict.
-  [FIX] connect()/disconnect() worked on a raw socket, see server/Connection.py for the reconnect race.
-  [NEW] The "server" entity is created for every server (answer to "should server be an entity?").
+Loads the servers, authenticates connections (tokens are stored hashed and looked up in a dict) and owns the
+connect / disconnect lifecycle. Every server also gets its "server" entity.
 """
 from __future__ import annotations
 
@@ -64,7 +59,7 @@ class ServerManager:
                 disabled=bool(row["disabled"]), last_event_seq=row["last_event_seq"],
             )
             self.add_server(server)
-            server.load()   # [FIX] explicit, after construction (the original loaded inside __init__)
+            server.load()   # after construction: building a Server has no side effect
         self.logger.info("%d server(s) loaded", len(self.servers))
 
     def add_server(self, server: Server) -> None:
@@ -75,7 +70,6 @@ class ServerManager:
     async def prepare_servers(self) -> None:
         """
         Create the 'server' entity of every server (needs the event loop because entities load lazily).
-        Pinned, so the cache never evicts it.
         """
         for server in self.servers.values():
             await self.ensure_server_entity(server)
@@ -124,7 +118,7 @@ class ServerManager:
 
     async def disconnect(self, server: Server, connection: Connection) -> None:
         """
-        [FIX] Only tears down state when `connection` is still the server's CURRENT connection. If the
+        Only tears down state when `connection` is still the server's CURRENT connection. If the
         server already reconnected, this is the old loop cleaning up and must not touch the new one.
         """
         await connection.close()

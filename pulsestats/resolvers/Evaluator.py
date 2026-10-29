@@ -1,5 +1,9 @@
 """
 resolvers/Evaluator.py
+
+The expression language of the rules (`attacker.stats.kills < 10`, `2 if event.headshot else 1`). Expressions are
+parsed with `ast` and walked by hand: only the syntax and the functions listed below exist, names and attributes
+starting with "_" are refused, and size guards stop huge powers, products and strings.
 """
 from __future__ import annotations
 
@@ -11,8 +15,7 @@ from typing import Any, Mapping
 
 
 class EvaluationError(ValueError):
-    """
-    """
+    """An expression is invalid, or failed on the given context (unknown name, wrong type, size guard...)."""
 
 
 MAX_EXPRESSION_LENGTH = 512
@@ -67,7 +70,7 @@ class Evaluator:
         ast.GtE: operator.ge,
         ast.In: lambda a, b: a in b,
         ast.NotIn: lambda a, b: a not in b,
-        # [NEW] `x is None` / `x is not None`
+        # `x is None` / `x is not None`
         ast.Is: operator.is_,
         ast.IsNot: operator.is_not,
     }
@@ -226,8 +229,7 @@ class Evaluator:
                     if not last:
                         return last
                 return last
-            # [FIX] The original had no `else` here: for an unknown BoolOp the function fell
-            # through and silently returned None. Or is the only other BoolOp python has.
+            # Or, the only other BoolOp
             last = False
             for value in node.values:
                 last = Evaluator._eval_node(value, context)
@@ -241,7 +243,6 @@ class Evaluator:
             for op, comparator in zip(node.ops, node.comparators):
                 op_type = type(op)
                 if op_type not in Evaluator.COMP_OPS:
-                    # [FIX] original message had a typo: f"...: f{op_type.__name__}"
                     raise EvaluationError(f"Unsupported comparison operator: {op_type.__name__}")
                 right = Evaluator._eval_node(comparator, context)
                 if not Evaluator.COMP_OPS[op_type](left, right):
@@ -249,13 +250,13 @@ class Evaluator:
                 left = right
             return True
 
-        # ---- [NEW] ternary: `2 if event.headshot else 1` -----------------------------------
+        # ---- ternary: `2 if event.headshot else 1` -----------------------------------
         if isinstance(node, ast.IfExp):
             if Evaluator._eval_node(node.test, context):
                 return Evaluator._eval_node(node.body, context)
             return Evaluator._eval_node(node.orelse, context)
 
-        # ---- [NEW] whitelisted function calls: min(a, b), floor(x / 10) -------------------
+        # ---- whitelisted function calls: min(a, b), floor(x / 10) -------------------
         if isinstance(node, ast.Call):
             if (
                 not isinstance(node.func, ast.Name)
@@ -266,7 +267,7 @@ class Evaluator:
             args = [Evaluator._eval_node(arg, context) for arg in node.args]
             return Evaluator.FUNCTIONS[node.func.id](*args)
 
-        # ---- [NEW] list / tuple literals so `x in ("a", "b")` works --------------------------
+        # ---- list / tuple literals so `x in ("a", "b")` works --------------------------
         if isinstance(node, ast.List):
             return [Evaluator._eval_node(e, context) for e in node.elts]
         if isinstance(node, ast.Tuple):
@@ -276,7 +277,7 @@ class Evaluator:
 
     @staticmethod
     def _guard_binop(op_type: type, left: Any, right: Any) -> None:
-        """[NEW] Resource guards (see the limits at the top of this file)."""
+        """Resource guards (see the limits at the top of this file)."""
         if op_type is ast.Pow:
             if isinstance(right, (int, float)) and not isinstance(right, bool) and abs(right) > MAX_POW_EXPONENT:
                 raise EvaluationError(f"Exponent is too large (max {MAX_POW_EXPONENT})")

@@ -1,68 +1,303 @@
 # PulseStats
 
-Real-time player statistics for Source engine servers. A game server (SourceMod plugin) sends events over TCP/JSON;
-PulseStats turns them into stats, rankings, sessions and awards, stored in MySQL.
+Real-time player statistics for Source engine servers.
+
+A SourceMod plugin on each game server sends what happens (players joining, kills, damage, map changes...) to the
+**PulseStats daemon** over TCP. The daemon turns these events into **stats** with rules you write as data, and stores
+them in MySQL with rankings, player sessions, periods (map, day, week...) and **awards**. A website reads the same database.
+
+```
+ game server                       PulseStats daemon (python -m pulsestats)                 MySQL
+ ┌──────────────────┐  TCP/JSON   ┌───────────────────────────────────────────────┐        ┌──────────────┐
+ │ pulsestats_core  │ ──────────▶ │ handshake (token) → requests → rule engine     │ ─────▶ │ stats, infos │
+ │ + pulsestats_css │ ◀────────── │ entities in memory, flushed every few seconds  │        │ events, ...  │
+ └──────────────────┘   replies   └───────────────────────────────────────────────┘        └──────────────┘
+```
+
+Nothing about a game is hard-coded in the daemon. Entity types (players, weapons, maps...), stats, infos, events and
+periods are all **definitions** that a plugin registers or that you load from a game pack (`games/css.json`).
+
+## Contents
+
+- [Run it](#run-it)
+- [Configuration](#configuration)
+- [Add a game and a server](#add-a-game-and-a-server)
+- [Concepts](#concepts)
+- [Rules and expressions](#rules-and-expressions)
+- [Periods and awards](#periods-and-awards)
+- [Player sessions](#player-sessions)
+- [Game packs and defaults](#game-packs-and-defaults)
+- [Protocol](#protocol)
+- [SourceMod plugins](#sourcemod-plugins)
+- [Development](#development)
 
 ## Run it
 
 ```bash
 cp .env.example .env            # set the two passwords
-docker compose up --build       # MySQL + the daemon (listens on 27132)
+docker compose up --build       # MySQL 8 + the daemon, listening on 27132
 ```
-Without Docker: `pip install -r requirements.txt`, export the `PULSESTATS_DB_*` variables below, then `python -m pulsestats`.
-Run it from the folder that contains `pulsestats/` and `schema.sql`.
 
-## Configuration: environment + database, no config file
+Without Docker (Python 3.11+): `pip install -r requirements.txt`, export the `PULSESTATS_DB_*` variables below, and run
+`python -m pulsestats` from the folder that contains `pulsestats/` and `schema.sql`.
+
+On every start the daemon applies `schema.sql` (only `CREATE TABLE IF NOT EXISTS`), then the numbered files of
+`migrations/` that were not applied yet, then reads its settings and the servers. Ctrl+C / SIGTERM write everything
+that is still in memory before exiting.
+
+## Configuration
+
+There is no configuration file.
 
 | Where | What |
 |---|---|
-| **Environment** (needed before the database is reachable) | `PULSESTATS_DB_HOST` `_PORT` `_USER` `_PASSWORD` `_NAME` `_POOL_SIZE`, optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
-| **Table `pulsestats_settings`** | everything else: `PulseStats.host/port/WhitelistedIPs/FlushIntervalSeconds/...`, `Logging.*`, `CleanupTimeDays`, `ServerConfig_Default.*`. Missing defaults are inserted on the first start so your panel can list and edit them. Read at startup. |
-| **`PULSESTATS__Section__key`** | forces one setting from the environment (wins over the database), e.g. `PULSESTATS__PulseStats__host=0.0.0.0` (the Docker image sets it) |
-| **Table `pulsestats_servers_config`** | per-server values (`css_zescape.human_damage_points` ...), exposed to rules as `config.css_zescape.human_damage_points`. Layers: server rows > `ServerConfig_Default.*` > defaults a plugin registers. |
+| **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
+| **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change. |
+| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. |
+| **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the defaults a plugin registers. |
 
-## Defaults per game (templates a new server is cloned from)
+Settings (`pulsestats_settings`):
 
-`*_defaults` tables (entity types, infos, stats, events + roles, period types, award definitions, server config) are keyed by
-`game_id`. `tools/import_pack_to_defaults.py` validates a pack file and imports it once; `tools/clone_defaults.sql` copies a
-game's defaults into one server (edit the two `SET` lines). Running the clone again only adds what is missing.
-`python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run` first.
+| Key | Default | |
+|---|---|---|
+| `PulseStats.host` / `PulseStats.port` | `127.0.0.1` / `27132` | Where the daemon listens. |
+| `PulseStats.WhitelistedIPs` | `[]` | IPs or CIDR ranges allowed to connect. Loopback is always allowed. |
+| `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
+| `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
+| `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
+| `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
+| `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
+| `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
+| `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
+| `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged). |
+| `ServerConfig_Default.IncludeBots` | `false` | Count events that involve bots. |
 
-## Sessions, periods and awards
-
-* **Sessions** (`pulsestats_player_sessions`): a row per connection (live view = rows with `disconnected_at IS NULL`).
-  The plugin pushes `{"type":"player","action":"state","player":{"unique_id":"...","state":"afk"}}` (`active` / `afk` / `spec`);
-  the daemon adds up the seconds. `player_disconnect` carries `playtime` (active only), `session_time`, `afk_time`, `spec_time`.
-  A heartbeat keeps `last_seen` fresh; after a crash open sessions are closed at it.
-* **Period types** (`pulsestats_period_types`): data that says what a period is. `kind='map'`, `open_event='map_start'`,
-  `close_event='map_end'`, `scope_role='map'` (the map entity), or `interval_days=7` for fixed windows. The daemon never needs
-  to know what a map is.
-* **Award definitions** (`pulsestats_award_definitions`): an expression over stat keys evaluated on the period's counters
-  (`infections * 2 + damage_total // 1000`), `top_n`, `min_value`, `sort_order`. `scope_target = 'ze_mako_reactor'` makes the
-  award apply to that map only and replace the global one with the same key.
-* While a period is open, changes of the stats an award uses are also counted per period (`pulsestats_period_stats`). When it
-  closes, the awards are written to `pulsestats_awards` and the period gets its `ended_at` and a `data` summary. Open periods
-  survive a restart; a missed close event is handled by the next open event.
+## Add a game and a server
 
 ```sql
-INSERT INTO pulsestats_period_types (server_id, kind, display_name, open_event, close_event, scope_role)
-VALUES (1, 'map', 'Map session', 'map_start', 'map_end', 'map');
-INSERT INTO pulsestats_award_definitions (server_id, period_kind, award_key, display_name, entity_type_id, value_expression, top_n)
-VALUES (1, 'map', 'best_infector', 'Best infector',
-        (SELECT id FROM pulsestats_entity_types WHERE server_id = 1 AND code = 'player'), 'infections', 3);
+INSERT INTO pulsestats_games (name, short_name) VALUES ('Counter-Strike: Source', 'css');
+
+-- the token is a long random string; only its SHA-256 is stored
+INSERT INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port)
+VALUES ((SELECT id FROM pulsestats_games WHERE short_name = 'css'), SHA2('the-server-token', 256),
+        'My CS:S server', 'css1', '203.0.113.10', 27015);
 ```
-(`map_start` / `map_end` are normal events with a `map` role; they must be registered like any event.)
 
-## Tests and CI
+Then restart the daemon (servers are read at startup), add the game server's IP to `PulseStats.WhitelistedIPs` if it
+is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in the plugin's config.
 
-* `python -m unittest discover -s tests -t .`: unit + end-to-end tests (real TCP server, in-memory database).
-* `tools/ci_db_smoke.py`: the same flow against a real MySQL (schema twice, defaults import, clone, daemon, restart).
-* `.github/workflows/ci.yml`: tests on Python 3.11-3.13, the MySQL smoke test, then the Docker image is built for
-  amd64+arm64 and pushed to `ghcr.io/<owner>/<repo>` on main and `v*` tags. Add a badge:
-  `![CI](https://github.com/<owner>/<repo>/actions/workflows/ci.yml/badge.svg)`
+A new server starts with only the built-in types and events. Give it a schema in one of two ways:
+- the plugin registers the pack on connect: copy `games/css.json` to `addons/sourcemod/configs/pulsestats/css.json` (see [SourceMod plugins](#sourcemod-plugins));
+- or clone the game's defaults into the server: [Game packs and defaults](#game-packs-and-defaults).
 
-## Layout
+## Concepts
 
-`pulsestats/` core (config, repository, TCP server), `api/`, `server/`, `entity/`, `event/`, `player/`, `period/`, `resolvers/`,
-`utils/` · `schema.sql` + `migrations/` · `games/` seed pack files · `tools/` import/clone/smoke · `tests/` ·
-`Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` · `pulsestats_images/` (not part of the image).
+Everything belongs to **one server**: two servers never share definitions or entities, even when they run the same game.
+
+| | |
+|---|---|
+| **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. |
+| **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
+| **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main`, `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
+| **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` sets values. |
+| **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
+| **Built-in events** | `player_connect` and `player_disconnect` are fired by the daemon itself from `push player`. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`. A plugin cannot push them. |
+| **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
+
+Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
+floats must be finite and string stats are limited to 255 characters, so that one value cannot block the writes.
+
+## Rules and expressions
+
+A stat says what each event does to it:
+
+```json
+{
+  "entity_type": "player", "stat_key": "kills", "display_name": "Kills", "is_leaderboard": true,
+  "value_config": {
+    "type": "int", "initial": 0,
+    "events": {
+      "player_death": {
+        "role": "attacker",
+        "increment": [
+          { "if": "attacker.target_name != victim.target_name", "then": 1 },
+          { "else": 0 }
+        ]
+      }
+    }
+  }
+}
+```
+
+- Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, or an
+  `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change).
+- `role` says which participant the stat belongs to. It can be left out when the event has exactly one role of the
+  stat's entity type. A list of blocks lets a stat react once per role (`skill` in `games/css.json`: the attacker gains,
+  the victim loses).
+- All rules of an event are computed from the values **before** the event, then applied: `attacker.stats.skill` and
+  `victim.stats.skill` are fair whatever order the stats are in.
+- `"min": 0`, `"max": "config.css_zescape.zombie_infect_points_max_normal"` clamp the result.
+- `"formula": "stats.damage_total // config.css_zescape.human_damage_required"` makes a derived stat (it cannot have `events`).
+
+What an expression can read:
+
+| Name | |
+|---|---|
+| `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
+| `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` |
+| `this` | the entity the rule applies to |
+| `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.map`, `.stats.<key>`, `.infos.<key>` |
+| `config` | the server config: `config.css_zescape.human_damage_points` |
+| `now` | unix time (seconds) |
+| formulas | `stats`, `infos`, `this`, `config` |
+
+Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **`, `& |`, comparisons (also chained: `1 < x <= 10`),
+`in`, `not in`, `is`, `is not`, `and` / `or` / `not`, `a if cond else b`, lists and tuples, `x[0]`, and the functions
+`min max abs int float str bool len round floor ceil`. Names and attributes starting with `_` are refused, an expression
+is at most 512 characters, and powers / products / strings are size-limited. Syntax errors are reported when the stat
+is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and are logged once.
+
+## Periods and awards
+
+A **period** is a time window of a server. What opens and closes it is data (`pulsestats_period_types`), so the daemon
+never needs to know what a map is:
+
+| kind | definition | scope |
+|---|---|---|
+| `map` | `open_event = 'map_start'`, `close_event = 'map_end'`, `scope_role = 'map'` | the map entity of the event |
+| `round` | `open_event = 'round_start'`, `close_event = 'round_end'` | none |
+| `day` | `interval_days = 1` | none: calendar days, 00:00 UTC |
+| `week` | `interval_days = 7` | none: ISO weeks, Monday 00:00 UTC |
+
+A period does **not** need an entity: a daily or weekly period, or an event period without `scope_role`, has none.
+
+While a period is open, every change of a stat that one of its awards uses is also counted for that period
+(`pulsestats_period_stats`). When it closes, each **award definition** (`pulsestats_award_definitions`) is computed on
+those counters: `value_expression` is an expression over stat keys (`kills + headshots`, `infections * 2 + damage_total // 1000`),
+the `top_n` best (`sort_order` desc or asc, at least `min_value`) are written to `pulsestats_awards`, and the period
+gets `ended_at` and a `data` summary.
+
+```sql
+INSERT INTO pulsestats_period_types (server_id, kind, display_name, interval_days) VALUES (1, 'day', 'Day', 1);
+INSERT INTO pulsestats_award_definitions (server_id, period_kind, award_key, display_name, entity_type_id, value_expression, top_n)
+VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
+        (SELECT id FROM pulsestats_entity_types WHERE server_id = 1 AND code = 'player'), 'kills + headshots', 3);
+```
+
+- A definition with `scope_target = 'ze_mako_reactor'` applies to that map only and replaces the global award with the same key.
+- Award definitions are checked again whenever stats are registered, so an award may use a stat the plugin registers after the daemon started.
+- Open periods survive a restart. A new `open_event` closes a period whose close event was missed. A close that
+  cannot be written is retried; if the daemon stops first, the restart closes the older period and resumes the newest.
+- Period types and award definitions are read at startup.
+
+## Player sessions
+
+`pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
+pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
+`last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
+
+## Game packs and defaults
+
+A pack (`games/css.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `events`, and `period_types`,
+`awards` and `server_config` for the defaults.
+
+```bash
+python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run   # validate only
+python tools/import_pack_to_defaults.py --pack games/css.json --game css             # write the *_defaults of game 'css'
+mysql pulsestats < tools/clone_defaults.sql                                          # copy them into one server
+```
+
+- The import validates everything with the daemon's own classes first (field rules, types, every expression, roles, and
+  that expressions only use names that exist), then writes it in one transaction. A key written twice in the JSON is an error.
+- `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
+  so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
+- `--prune` deletes default stats / infos / events that are no longer in the file.
+
+## Protocol
+
+TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB).
+
+**Handshake.** The first frame is the token; a wrong token closes the connection (5 failures in a minute block the IP for a minute).
+
+```json
+→ {"token": "the-server-token", "version": 1}
+← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1}}
+```
+
+**Requests.** `{"request_id": n, "method": "<method>", "<method>": {...}}`. Every request gets a reply
+`{"request_id": n, "success": true, "data": {...}}` or `{"request_id": n, "success": false, "error": {"message": "..."}}`,
+unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` seconds.
+
+| Method | Body | Reply `data` |
+|---|---|---|
+| `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
+| `push` | `event`, `player`, `server` or `entity_stat`, see below | depends on the type |
+| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name` |
+| | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `rows` |
+| | `{"type": "server"}` | the server, its config, the time |
+| `trigger` | `{"event": "player_death", "data": {...}}`: process one event now (no `seq`) | `changes`: old and new value of each stat |
+| `edit` | change part of a definition or set values, see below | `id` and `fields` / the values |
+| `ping` | none | `{"pong": <time>}` |
+
+Registering the same definition again is free (nothing is written), so a plugin registers its schema on every connection.
+
+```json
+{"method": "push", "push": {"type": "event", "events": [
+    {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
+{"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
+{"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
+{"method": "push", "push": {"type": "server", "server": {"map": "ze_mako_reactor_v5_3", "max_players": 64}}}
+{"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
+```
+
+- **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
+  and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
+  name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad
+  event is reported in `errors` without stopping the others.
+- **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
+  `player_disconnect` itself. Ids starting with `BOT` are bots.
+
+**edit** changes part of something that exists (`register` creates). For a definition, `fields` is a
+[JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386): objects are merged, `null` removes a key, anything else
+replaces it. The result is validated and saved like a `register`; keys cannot change, and built-in events cannot be edited.
+
+```json
+{"method": "edit", "edit": {"type": "stat", "entity_type": "player", "stat_key": "kills", "fields": {"display_name": "Frags"}}}
+{"method": "edit", "edit": {"type": "stat", "entity_type": "player", "stat_key": "deaths",
+                            "fields": {"value_config": {"events": {"player_infect": {"role": "victim", "increment": 1}}}}}}
+{"method": "edit", "edit": {"type": "info", "entity_type": "weapon", "info_key": "slot", "fields": {"default_value": "primary"}}}
+{"method": "edit", "edit": {"type": "event", "event_name": "player_death", "fields": {"event_data": {"noscope": {"type": "bool", "default": false}}}}}
+{"method": "edit", "edit": {"type": "event", "event_name": "player_hurt", "fields": {"roles": {"weapon": null}}}}
+{"method": "edit", "edit": {"type": "entity", "entity_type": "weapon", "target_name": "ak47", "infos": {"slot": "primary"}, "stats": {"kills": 10}}}
+```
+
+`pulsestats_test_client.py` plays a game server from the command line (`python pulsestats_test_client.py --token ...`)
+and checks that the daemon tracks it.
+
+## SourceMod plugins
+
+In [`sourcemod/`](sourcemod/README.md): `pulsestats_core` (the connection, the event queue, players), `pulsestats_css`
+(Counter-Strike: Source) and `pulsestats_css_ze` (CS:S Zombie Escape with zombiereloaded). The README there explains how
+to build them, how to test them on a CS:S server step by step, and how to write a plugin for another game.
+
+## Development
+
+```bash
+python -m unittest discover -s tests -t .     # unit and end-to-end tests: a real TCP server, an in-memory database
+ruff check .                                  # lint (settings in pyproject.toml)
+python tools/ci_db_smoke.py                   # the whole flow against a real MySQL (PULSESTATS_DB_* variables)
+```
+
+CI (`.github/workflows/`):
+- `ci.yml`: ruff and validation of every `games/*.json`, the tests on Python 3.11 / 3.12 / 3.13, the MySQL smoke test,
+  then the Docker image (amd64 + arm64), pushed to `ghcr.io/<owner>/<repo>` from `main` and `v*` tags;
+- `sourcemod.yml`: compiles the plugins with SourceMod 1.12 and keeps the `.smx` files as an artifact.
+
+Schema changes: `schema.sql` can only create tables. Change an existing table with a numbered file in `migrations/`
+(`001_add_column.sql`), applied once in name order and recorded in `pulsestats_schema_migrations`.
+
+Layout: `pulsestats/` the daemon (`core/` config, database, repository, TCP server · `api/game/` the requests ·
+`server/` · `entity/` · `event/` · `player/` · `period/` · `resolvers/` the rule engine · `utils/`) · `schema.sql` and
+`migrations/` · `games/` packs · `tools/` import, clone, smoke test · `tests/` · `sourcemod/` the plugins ·
+`pulsestats_images/` flags, weapons and hitgroup pictures for the website (not part of the image).

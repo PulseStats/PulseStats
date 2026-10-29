@@ -1,5 +1,5 @@
 """
-event/builtin.py  [NEW]
+event/builtin.py
 
 Events every server has by default, fired by the DAEMON (not pushed by the plugin):
 

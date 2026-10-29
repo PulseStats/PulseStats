@@ -1,9 +1,7 @@
 """
-api/RequestManager.py
+api/game/RequestManager.py
 
-[FIX] Nothing ever called `register()`, so create() always returned None and every request was
-"Unknown request". The handler now registers the request types (see PulseStatsHandler.__init__).
-[FIX] `from src2.pulsestats...` imports (package root typo) -> `pulsestats`.
+Maps the "method" of a request to its Request class (PulseStatsHandler registers them).
 """
 from __future__ import annotations
 

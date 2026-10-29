@@ -1,4 +1,4 @@
-"""Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
+"""Tests for: settings in the database, player sessions with AFK/spec time, periods and awards."""
 import asyncio
 import json
 import unittest

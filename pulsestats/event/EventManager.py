@@ -283,7 +283,7 @@ class EventManager:
         if not event.is_active:
             return []
         if self.is_overridden(event):
-            return []   # [NEW] a mod's event replaces this one on this server
+            return []   # a mod's event replaces this one on this server
 
         config = server.config
         if server.disabled or config.get("Disable", False):
@@ -324,7 +324,7 @@ class EventManager:
         below_minimum = server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
         changes = [] if below_minimum else self._apply_rules(event, payload, participants)
 
-        # ---- [NEW] periods: count the stat changes, then open/close the periods bound to this event ------------------
+        # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
             server.period_manager.count_change(change.entity, change.stat_key, change.old_value, change.new_value)
         await server.period_manager.handle_event(event.event_name, participants, occurred)
@@ -369,8 +369,7 @@ class EventManager:
             if entity is None:
                 continue
 
-            # [FIX] `this` is set PER RULE (it was set once, so every later stat saw the first entity) and the context
-            # argument was missing (evaluate_rule(rule) raised TypeError on every rule).
+            # `this` is the entity of THIS rule
             rule_context = {**context, "this": entity.to_context()}
             try:
                 operations = definition.value_resolver.evaluate_rule(rule, rule_context)

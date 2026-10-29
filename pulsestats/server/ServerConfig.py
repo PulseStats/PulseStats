@@ -6,12 +6,9 @@ Per-server settings (Disable, MinPlayers, IncludeBots and any game-specific sect
     "then": "config.css_zescape.zombie_infect_points_normal"
 so you tune point values per server without touching the stat definitions.
 
-Fixed: `ServerConfigDefinition.__init__` had no colon/body (SyntaxError), ServerManager's
-`set_server_config(id)` was missing `self`, and `manage_server_config_registry` had an empty body.
-
 Layers, strongest first (the answer to "where does this value come from?"):
     1. overrides      rows of `pulsestats_servers_config` (set from your panel, JSON typed)
-    2. defaults       config.json -> "ServerConfig_Default"
+    2. defaults       the ServerConfig_Default.* settings (table pulsestats_settings)
     3. definitions    defaults a game-server plugin registered with {"method":"register","register":{"type":"config",...}}
 """
 from __future__ import annotations
@@ -91,6 +88,5 @@ class ServerConfig:
     def to_context(self) -> dict[str, Any]:
         """
         Nested {"css_zescape": {"human_damage_points": 1}}: what expressions read (`config.css_zescape.human_damage_points`).
-        [FIX] this returned the FLAT dict, so every `config.section.key` expression failed.
         """
         return unflatten_dict(self.merged())
