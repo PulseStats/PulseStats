@@ -831,14 +831,14 @@ void GetReplyError(JSON_Object reply, char[] buffer, int maxlen)
 }
 
 /** A JSON number can arrive as an int (40) or a float (40.0). */
-float GetJsonFloat(JSON_Object object, const char[] key, float defaultValue)
+float GetJsonFloat(JSON_Object source, const char[] key, float defaultValue)
 {
-	if (!object.HasKey(key))
+	if (!source.HasKey(key))
 		return defaultValue;
-	JSONCellType type = object.GetType(key);
+	JSONCellType type = source.GetType(key);
 	if (type == JSON_Type_Float)
-		return object.GetFloat(key);
+		return source.GetFloat(key);
 	if (type == JSON_Type_Int)
-		return float(object.GetInt(key));
+		return float(source.GetInt(key));
 	return defaultValue;
 }

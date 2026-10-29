@@ -53,13 +53,15 @@ jobs:
       - name: Compile
         run: |
           mkdir -p build
+          failed=0
           for plugin in sourcemod/scripting/*.sp; do
             name="$(basename "${plugin%.sp}")"
             echo "::group::$name"
-            "$SPCOMP" "$plugin" -i"$SM_INCLUDE" -i"sourcemod/scripting/include" -o"build/$name.smx" -v2
+            "$SPCOMP" "$plugin" -i"$SM_INCLUDE" -i"sourcemod/scripting/include" -o"build/$name.smx" -v2 || failed=1
             echo "::endgroup::"
           done
           ls -l build
+          exit $failed
 
       - uses: actions/upload-artifact@v4
         with:
