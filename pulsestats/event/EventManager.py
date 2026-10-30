@@ -388,7 +388,7 @@ class EventManager:
             try:
                 new = definition.handle_operation(operation, old, operand)
                 new = definition.apply_limits(new, rule_context)
-            except (ValueError, EvaluationError, TypeError) as e:
+            except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
                 self._warn_once((event.event_name, definition.stat_key, str(e)), "Stat '%s' on '%s': %s",
                                 definition.stat_key, event.event_name, e)
                 continue
