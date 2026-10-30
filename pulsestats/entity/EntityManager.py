@@ -11,7 +11,7 @@ import asyncio
 import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -181,6 +181,45 @@ class EntityManager:
 
     def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
         return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+
+    async def edit_values(
+        self, entity_type_code: Any, target_name: Any, stats: Mapping[str, Any], infos: Mapping[str, Any],
+        config_context: Mapping[str, Any],
+    ) -> Entity:
+        """
+        Set stat and info values of one entity (`edit` request, type "entity"). Everything is checked before anything
+        changes: one invalid value and nothing is applied. Stats keep their min/max limits. These are corrections, not
+        gameplay: no event is logged and the period counters do not change.
+        """
+        entity_type = self.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{entity_type_code}'")
+        entity = await self.get_or_create_entity(entity_type, target_name)
+        if entity is None:
+            raise ValueError("Invalid or unknown target_name")
+
+        new_stats: dict[str, Any] = {}
+        for key, value in stats.items():
+            definition = entity_type.stats.get(key)
+            if definition is None or definition.is_derived:
+                raise ValueError(f"Unknown (or derived) stat '{key}'")
+            new = definition.handle_operation(Operation.ABSOLUTE, entity.get_stat_value(key), value)
+            new_stats[key] = definition.apply_limits(new, {"config": dict(config_context)})
+        new_infos: dict[str, Any] = {}
+        for key, value in infos.items():
+            definition = entity_type.infos.get(key)
+            if definition is None:
+                raise ValueError(f"Unknown info '{key}'")
+            try:
+                new_infos[key] = definition.value_type.coerce(value)
+            except ValueError:
+                raise ValueError(f"info '{key}' must be a {definition.value_type.value}") from None
+
+        for key, value in new_stats.items():
+            entity.set_stat_value(key, value)
+        for key, value in new_infos.items():
+            entity.set_info_value(key, value)
+        return entity
 
     # ----------------------------------------------------------------------------------
     # Dirty tracking, flushing
