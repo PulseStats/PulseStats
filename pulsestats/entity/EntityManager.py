@@ -40,8 +40,8 @@ class EntityManager:
         self.stat_manager = EntityStatManager(self)
 
         self.dirty_entities: set[Entity] = set()
-        # (type_id, target_name) -> Task currently loading that entity (see get_or_create_entity)
-        self._loading: dict[tuple[int, str], asyncio.Future] = {}
+        # (type_id, target_name, create) -> Task currently loading that entity (see get_or_create_entity)
+        self._loading: dict[tuple[int, str, bool], asyncio.Future] = {}
 
     # ----------------------------------------------------------------------------------
     # Startup (synchronous, runs before the event loop serves anyone)
@@ -133,11 +133,11 @@ class EntityManager:
             return None
         return name
 
-    async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any) -> Entity | None:
+    async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any, create: bool = True) -> Entity | None:
         """
         Return the (cached) entity, creating it in the database on first sight.
         Returns None for an invalid name, or for an unknown name when the type has
-        auto_create disabled.
+        auto_create disabled or `create` is False (reads must not create rows).
         """
         if isinstance(entity_type, str):
             resolved = self._types_by_code.get(entity_type)
@@ -156,16 +156,17 @@ class EntityManager:
         # Two events can ask for the same new entity at the same time. They share ONE
         # loading task, otherwise both would create it and one of them would use an entity whose
         # stats are not loaded yet.
-        key = (entity_type.id, name)
+        create = create and entity_type.auto_create
+        key = (entity_type.id, name, create)
         task = self._loading.get(key)
         if task is None:
-            task = asyncio.ensure_future(self._load_entity(entity_type, name))
+            task = asyncio.ensure_future(self._load_entity(entity_type, name, create))
             self._loading[key] = task
             task.add_done_callback(lambda _t, k=key: self._loading.pop(k, None))
         return await task
 
-    async def _load_entity(self, entity_type: EntityType, name: str) -> Entity | None:
-        if entity_type.auto_create:
+    async def _load_entity(self, entity_type: EntityType, name: str, create: bool) -> Entity | None:
+        if create:
             entity_id = await asyncio.to_thread(self.repository.get_or_create_entity, self.server.id, entity_type.id, name)
         else:
             entity_id = await asyncio.to_thread(self.repository.find_entity, entity_type.id, name)
