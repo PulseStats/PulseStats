@@ -1,5 +1,5 @@
 """
-core/Repository.py  [NEW]
+core/Repository.py
 
 ALL SQL of the project lives in this one class.
 
@@ -58,7 +58,7 @@ class Repository:
             self.db.update_table("pulsestats_servers", data, "id = %s", (server_id,))
 
     def reset_servers_online(self) -> None:
-        """[NEW] After a daemon crash the table still says is_online = 1 for everyone."""
+        """After a daemon crash the table still says is_online = 1 for everyone."""
         self.db.execute("UPDATE pulsestats_servers SET is_online = 0 WHERE is_online = 1")
 
     # ======================================================================================
@@ -77,7 +77,7 @@ class Repository:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) "
-                "VALUES (%s, %s, %s, %s) "          # [FIX] was 5 placeholders for 4 columns (left over from removing target_key)
+                "VALUES (%s, %s, %s, %s) "
                 "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), "
                 "data = VALUES(data), id = LAST_INSERT_ID(id)",
                 (server_id, code, display_name, json.dumps(data)),
@@ -120,7 +120,7 @@ class Repository:
             "SELECT d.id, t.code AS entity_type_code, d.info_key, d.display_name, d.description, d.value_type, "
             "d.default_value, d.is_hidden "
             "FROM pulsestats_info_definitions d JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
-            "WHERE d.server_id = %s AND (d.web_only IS NULL OR d.web_only = FALSE)",   # [FIX] NULL is not = FALSE
+            "WHERE d.server_id = %s AND (d.web_only IS NULL OR d.web_only = FALSE)",   # web_only may be NULL
             (server_id,),
         )
         for row in rows:
@@ -250,7 +250,7 @@ class Repository:
         self.db.execute("UPDATE pulsestats_players SET last_seen = %s WHERE entity_id = %s", (utcnow(), entity_id))
 
     def record_player_change(self, entity_id: int, key: str, value: str) -> None:
-        """key is 'ip' or 'name'. Seen again -> times_used + 1 (the original UNIQUE key made a repeat an error)."""
+        """key is 'ip' or 'name'. Seen again -> times_used + 1."""
         now = utcnow()
         self.db.execute(
             "INSERT INTO pulsestats_player_changes (player_id, changed_key, changed_value, first_seen, last_seen) "

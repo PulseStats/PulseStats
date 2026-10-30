@@ -142,7 +142,7 @@ class StatsServer:
                 await connection.close()
 
     async def _handshake(self, connection: Connection) -> Server | None:
-        """The first packet must be {"token": "..."} (as in your original)."""
+        """The first packet must be {"token": "...", "version": 1}."""
         try:
             hello = await asyncio.wait_for(connection.read_message(), HANDSHAKE_TIMEOUT_SECONDS)
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, ProtocolError):

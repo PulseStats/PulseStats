@@ -73,7 +73,7 @@ JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
 WHERE d.game_id = @game;
 
--- 8. server config (the values that used to live in config.json: css_zescape.* ...)
+-- 8. server config (css_zescape.* ...)
 INSERT IGNORE INTO pulsestats_servers_config (server_id, config_key, config_value)
 SELECT @srv, config_key, config_value
 FROM pulsestats_servers_config_defaults

@@ -81,7 +81,6 @@ class Entity:
     # Infos
     # ----------------------------------------------------------------------------------
     def add_info(self, definition: EntityInfoDefinition, value: Any) -> bool:
-        # [FIX] original: `if info.stat_key in self.infos` -> AttributeError
         if definition.info_key in self.infos:
             return False
         self.infos[definition.info_key] = EntityInfo(definition, value)
@@ -92,7 +91,6 @@ class Entity:
         return self.infos.pop(info_key, None) is not None
 
     def get_info_value(self, info_key: str) -> Any:
-        # [FIX] this is the method the duplicate get_stat_value() was supposed to be.
         info = self.infos.get(info_key)
         if info is not None:
             return info.value
@@ -118,7 +116,7 @@ class Entity:
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:
         """
-        [NEW] The plain dict the Evaluator reads (`attacker.stats.kills`, `weapon.infos.slot`).
+        The plain dict the Evaluator reads (`attacker.stats.kills`, `weapon.infos.slot`).
         Every non-derived stat of the type is present (value or initial value), so an
         expression never fails just because this entity has no row yet.
         Derived stats are excluded on purpose: they are computed from this very dict.

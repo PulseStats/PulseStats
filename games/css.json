@@ -165,7 +165,7 @@
         },
         {
             "entity_type": "player", "stat_key": "damage_points", "display_name": "Damage points",
-            "description": "DERIVED: 1 point per 'human_damage_required' damage (config.json css_zescape section)",
+            "description": "DERIVED: 1 point per 'human_damage_required' damage (server config css_zescape.*)",
             "value_config": {
                 "type": "int", "initial": 0,
                 "formula": "stats.damage_total // config.css_zescape.human_damage_required * config.css_zescape.human_damage_points"

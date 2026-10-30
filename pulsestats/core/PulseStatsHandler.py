@@ -117,7 +117,7 @@ class PulseStatsHandler:
         while True:
             await asyncio.sleep(interval)
             await self.game_manager.flush_all()
-            # [NEW] fixed-window periods roll over, and open player sessions get their heartbeat (about once a minute)
+            # fixed-window periods roll over, and open player sessions get their heartbeat (about once a minute)
             beat = time.monotonic() - last_heartbeat >= 60
             for server in self.server_manager.servers.values():
                 try:

@@ -58,7 +58,7 @@ class EntityManager:
         """Every game has a 'player' and a 'server' type, created automatically (and persisted)."""
         for code, display_name in ((PLAYER_ENTITY_TYPE, "Players"), (SERVER_ENTITY_TYPE, "Servers")):
             if code not in self._types_by_code:
-                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, {})   # [FIX] stale target_key argument
+                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, {})
                 self._apply_entity_type(type_id, code, display_name, {})
 
     # ----------------------------------------------------------------------------------
