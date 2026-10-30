@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE

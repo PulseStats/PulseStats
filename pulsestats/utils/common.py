@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
@@ -209,12 +210,10 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
 # --------------------------------------------------------------------------------------
 # Identifiers
 # --------------------------------------------------------------------------------------
-import re as _re
-
 # [NEW] Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
 # keyed by name, so they must be plain identifiers. They also must NOT start with '_'
 # because the Evaluator refuses names/attributes starting with an underscore.
-IDENTIFIER_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 
 def is_identifier(value: Any) -> bool:
