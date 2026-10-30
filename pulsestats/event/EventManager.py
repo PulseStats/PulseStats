@@ -15,9 +15,10 @@ from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.core.Batch import BufferedEvent
 from pulsestats.event.Event import Event, StatChange
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
+from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError
-from pulsestats.utils.common import from_unix, now_ts, validate_data
+from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.core.Repository import Repository
@@ -67,32 +68,36 @@ class EventManager:
         self.logger.info("[%s] %d event types loaded", self.server.short_name, len(self.events))
 
     def _ensure_builtin_events(self) -> None:
-        """Every server has player_connect/player_disconnect. Created (and persisted) when missing."""
+        """
+        Every server has player_connect/player_disconnect, created (and persisted) when missing. On every start the
+        fields the daemon owns (display name, payload fields, description, roles) follow the code; `is_active` and
+        `event_override_name` stay as an admin set them in the database.
+        """
         for definition in BUILTIN_EVENTS:
             existing = self._events_by_name.get(definition["event_name"])
             prepared = self._prepare(definition, allow_builtin=True)
-            if existing is not None and existing.persisted_fields() != prepared["candidate"].persisted_fields():
-                self.repository.upsert_event_type(
-                    self.server.id, prepared["name"], prepared["fields"]["event_displayname"],
-                    prepared["event_entity_type"].id if prepared["event_entity_type"] else None,
-                    prepared["fields"]["event_data"], prepared["fields"]["event_override_name"],
-                    prepared["fields"]["description"], prepared["fields"]["is_active"])
+            name, fields, roles = prepared["name"], dict(prepared["fields"]), prepared["roles"]
+            event_entity_type = prepared["event_entity_type"]
+            if existing is not None:
+                fields["is_active"], fields["event_override_name"] = existing.is_active, existing.event_override_name
+                wanted = {**prepared["candidate"].persisted_fields(),
+                          "is_active": existing.is_active, "event_override_name": existing.event_override_name}
+                if existing.persisted_fields() == wanted:
+                    continue
 
-                existing.event_displayname, existing.event_data = prepared["fields"]["event_displayname"], prepared["fields"]["event_data"]
-                existing.description = prepared["fields"]["description"]
-                existing.set_roles(prepared["roles"])
-
+            event_id = self.repository.upsert_event_type(
+                self.server.id, name, fields["event_displayname"], event_entity_type.id if event_entity_type else None,
+                fields["event_data"], fields["event_override_name"], fields["description"], fields["is_active"],
+            )
+            self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in roles.items()])
             if existing is None:
-                event_id = self.repository.upsert_event_type(
-                    self.server.id, prepared["name"], prepared["fields"]["event_displayname"],
-                    prepared["event_entity_type"].id if prepared["event_entity_type"] else None,
-                    prepared["fields"]["event_data"], prepared["fields"]["event_override_name"],
-                    prepared["fields"]["description"], prepared["fields"]["is_active"],
-                )
-                self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in prepared["roles"].items()])
-                event = Event(event_id, prepared["name"], event_entity_type=prepared["event_entity_type"], **prepared["fields"])
-                event.set_roles(prepared["roles"])
+                event = Event(event_id, name, event_entity_type=event_entity_type, **fields)
                 self._add_event(event)
+            else:
+                event = existing
+                event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
+                event.description, event.event_entity_type = fields["description"], event_entity_type
+            event.set_roles(roles)
 
         for name in BUILTIN_EVENT_NAMES:
             self._events_by_name[name].builtin = True
@@ -215,6 +220,24 @@ class EventManager:
         self._resolve_overrides()
         return event_id
 
+    # everything `register` accepts for an event, except its name
+    EDITABLE = ("event_displayname", "event_entity_type", "event_data", "event_override_name", "description", "is_active", "roles")
+
+    async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """
+        Change part of an existing event type (`edit` request), e.g. add one payload field or one role. `patch` is a
+        JSON Merge Patch over the stored fields; the result is validated and saved like a `register`.
+        """
+        existing = self._events_by_name.get(event_name) if isinstance(event_name, str) else None
+        if existing is None:
+            raise ValueError(f"Unknown event '{event_name}' (use register to create it)")
+        if existing.builtin:
+            raise ValueError(f"'{event_name}' is a built-in event and cannot be changed")
+        check_patch_keys(patch, self.EDITABLE, "event")
+        merged = merge_patch(existing.persisted_fields(), patch)
+        event_id = await self.manage_event_registry({"event_name": existing.event_name, **merged})
+        return event_id, self._events_by_name[existing.event_name].persisted_fields()
+
     # ----------------------------------------------------------------------------------
     # Processing
     # ----------------------------------------------------------------------------------
@@ -239,11 +262,13 @@ class EventManager:
                     return None, True
                 return session.player, session.is_bot
             if isinstance(raw, str):
-                from pulsestats.player.PlayerManager import is_bot_id
-                if is_bot_id(raw) and not include_bots:
+                unique_id = normalize_unique_id(raw)
+                if unique_id is None:
+                    return None, False          # STEAM_ID_PENDING / STEAM_ID_LAN / "0": would become one shared fake player
+                if is_bot_id(unique_id) and not include_bots:
                     return None, True
                 # player not connected through this server right now (late event): resolve by SteamID anyway
-                return await entity_manager.get_or_create_entity(role.entity_type, raw), False
+                return await entity_manager.get_or_create_entity(role.entity_type, unique_id), False
             return None, False  # an unknown userid cannot be resolved
 
         return await entity_manager.get_or_create_entity(role.entity_type, raw), False
@@ -387,7 +412,7 @@ class EventManager:
             try:
                 new = definition.handle_operation(operation, old, operand)
                 new = definition.apply_limits(new, rule_context)
-            except (ValueError, EvaluationError, TypeError) as e:
+            except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
                 self._warn_once((event.event_name, definition.stat_key, str(e)), "Stat '%s' on '%s': %s",
                                 definition.stat_key, event.event_name, e)
                 continue

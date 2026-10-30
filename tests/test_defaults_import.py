@@ -9,7 +9,6 @@ import copy
 import importlib.util
 import json
 import sqlite3
-import sys
 import unittest
 from pathlib import Path
 
@@ -147,7 +146,7 @@ class SqliteStore:
         if row:
             self.c.execute(f"UPDATE {table} SET " + ", ".join(f"{k} = ?" for k in values) + " WHERE id = ?", [*values.values(), row[0]])
             return row[0]
-        cols = {**dict(zip(key_cols, key_vals)), **values}
+        cols = {**dict(zip(key_cols, key_vals, strict=True)), **values}
         return self.c.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", list(cols.values())).lastrowid
 
     def upsert_entity_type(self, game_id, code, display_name, data):

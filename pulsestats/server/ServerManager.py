@@ -12,7 +12,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.server.Connection import Connection
 from pulsestats.server.Server import Server
-from pulsestats.utils.common import hash_token, validate_data
+from pulsestats.utils.common import hash_token, utcnow, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.core.PulseStatsHandler import PulseStatsHandler
@@ -111,7 +111,7 @@ class ServerManager:
         try:
             overrides = await asyncio.to_thread(repo.load_server_config, server.id)
             server.config.set_overrides(overrides)
-            await asyncio.to_thread(repo.update_server_runtime, server.id, is_online=1)
+            await asyncio.to_thread(repo.update_server_runtime, server.id, is_online=1, last_connected=utcnow())
         except Exception:
             self.logger.exception("Could not refresh server %s from the database", server)
         await self.ensure_server_entity(server)

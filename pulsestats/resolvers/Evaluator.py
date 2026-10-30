@@ -240,7 +240,7 @@ class Evaluator:
         # ---- comparisons (chained: 1 < x <= 10) -----------------------------------------
         if isinstance(node, ast.Compare):
             left = Evaluator._eval_node(node.left, context)
-            for op, comparator in zip(node.ops, node.comparators):
+            for op, comparator in zip(node.ops, node.comparators, strict=True):
                 op_type = type(op)
                 if op_type not in Evaluator.COMP_OPS:
                     raise EvaluationError(f"Unsupported comparison operator: {op_type.__name__}")

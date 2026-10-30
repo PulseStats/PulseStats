@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import Operation, ValueType
+from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier
@@ -153,6 +153,8 @@ class EntityStatDefinition:
     def _check_initial(stat_type: ValueType, value: Any) -> Any:
         if not stat_type.check(value):
             raise ValueError(f"Invalid initial value {value!r} for a {stat_type.value} stat")
+        if stat_type is ValueType.STRING and len(value) > MAX_STRING_LENGTH:
+            raise ValueError(f"Initial value is longer than {MAX_STRING_LENGTH} characters")
         return float(value) if stat_type is ValueType.FLOAT else value
 
     # ----------------------------------------------------------------------------------
@@ -221,7 +223,10 @@ class EntityStatDefinition:
         else:  # pragma: no cover - the enum has only three members
             raise ValueError(f"Unknown operation {operation!r}")
 
-        return self.stat_type.coerce(result)
+        result = self.stat_type.coerce(result)
+        if self.stat_type is ValueType.STRING and len(result) > MAX_STRING_LENGTH:
+            raise ValueError(f"'{self.stat_key}' would be longer than {MAX_STRING_LENGTH} characters")
+        return result
 
     def apply_limits(self, value: Any, context: Mapping[str, Any]) -> Any:
         if self.stat_type not in (ValueType.INT, ValueType.FLOAT):

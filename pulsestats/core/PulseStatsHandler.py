@@ -11,8 +11,8 @@ The composition root: it creates the managers and runs the background tasks.
 `request_manager`   => The Game API request manager.
 `api`               => The Game API main object.
 `server`            => The main socket server that accepts game servers connections and requests.
- 
-- Background tasks: 
+
+- Background tasks:
 * periodic flush (memory -> DB, FlushIntervalSeconds)
 * old-event cleanup (CleanupTimeDays setting)
 * web API
@@ -25,7 +25,7 @@ import logging
 from typing import Any
 
 from pulsestats.api.game.API import API
-from pulsestats.api.game.Request import GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
+from pulsestats.api.game.Request import EditRequest, GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
 from pulsestats.api.game.RequestManager import RequestManager
 from pulsestats.core.Config import Config
 from pulsestats.core.StatsServer import StatsServer
@@ -64,7 +64,7 @@ class PulseStatsHandler:
 
         for method, request_type in (
             ("register", RegisterRequest), ("push", PushRequest), ("get", GetRequest),
-            ("trigger", TriggerRequest), ("ping", PingRequest),
+            ("trigger", TriggerRequest), ("ping", PingRequest), ("edit", EditRequest),
         ):
             self.request_manager.register(method, request_type)
 
@@ -101,6 +101,8 @@ class PulseStatsHandler:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        for server in self.server_manager.servers.values():
+            await server.period_manager.retry_closes()         # a period close that failed earlier
         await self.game_manager.flush_all()
         if self.database_handler is not None:
             self.database_handler.close()

@@ -28,6 +28,18 @@ def is_bot_id(unique_id: str) -> bool:
     return unique_id.upper().startswith("BOT")
 
 
+def normalize_unique_id(raw: Any) -> str | None:
+    """The player id as a string (a SteamID64 may come as a number), or None when it cannot identify one person."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        raw = str(raw)
+    if not isinstance(raw, str):
+        return None
+    unique_id = raw.strip()
+    if unique_id in _UNTRACKABLE_IDS or len(unique_id) > 64:
+        return None
+    return unique_id
+
+
 @dataclass
 class PlayerSession:
     """A player connected to ONE server right now (connection data, not persistent)."""
@@ -85,11 +97,9 @@ class PlayerManager:
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False
     ) -> PlayerSession | None:
         """Called when the plugin reports a client as connected+authorized. Returns None if rejected."""
-        if not isinstance(unique_id, str):
-            unique_id = str(unique_id) if isinstance(unique_id, int) and not isinstance(unique_id, bool) else ""
-        unique_id = unique_id.strip()
-        if unique_id in _UNTRACKABLE_IDS or len(unique_id) > 64:
-            self.logger.debug("Ignoring untrackable player id %r", unique_id)
+        raw_id, unique_id = unique_id, normalize_unique_id(unique_id)
+        if unique_id is None:
+            self.logger.debug("Ignoring untrackable player id %r", raw_id)
             return None
 
         name = "".join(c for c in str(name or "") if ord(c) >= 32)[:128] or unique_id
@@ -157,7 +167,8 @@ class PlayerManager:
     async def remove_player(self, unique_id: Any = None, userid: int | None = None) -> PlayerSession | None:
         if unique_id is None and userid is not None:
             unique_id = self._by_userid.get(userid)
-        session = self.sessions.get(unique_id) if isinstance(unique_id, str) else None
+        unique_id = normalize_unique_id(unique_id)          # the same id as add_player() stored (a number becomes a string)
+        session = self.sessions.get(unique_id) if unique_id is not None else None
         if session is None:
             return None
 

@@ -3,16 +3,13 @@ game/GameManager.py
 """
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pulsestats.game.Game import Game
 
 if TYPE_CHECKING:
     from pulsestats.core.PulseStatsHandler import PulseStatsHandler
-    from pulsestats.server.Server import Server
 
 
 class GameManager:

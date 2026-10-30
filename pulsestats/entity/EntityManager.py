@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -41,8 +40,8 @@ class EntityManager:
         self.stat_manager = EntityStatManager(self)
 
         self.dirty_entities: set[Entity] = set()
-        # (type_id, target_name) -> Task currently loading that entity (see get_or_create_entity)
-        self._loading: dict[tuple[int, str], asyncio.Future] = {}
+        # (type_id, target_name, create) -> Task currently loading that entity (see get_or_create_entity)
+        self._loading: dict[tuple[int, str, bool], asyncio.Future] = {}
 
     # ----------------------------------------------------------------------------------
     # Startup (synchronous, runs before the event loop serves anyone)
@@ -134,11 +133,11 @@ class EntityManager:
             return None
         return name
 
-    async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any) -> Entity | None:
+    async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any, create: bool = True) -> Entity | None:
         """
         Return the (cached) entity, creating it in the database on first sight.
         Returns None for an invalid name, or for an unknown name when the type has
-        auto_create disabled.
+        auto_create disabled or `create` is False (reads must not create rows).
         """
         if isinstance(entity_type, str):
             resolved = self._types_by_code.get(entity_type)
@@ -157,16 +156,17 @@ class EntityManager:
         # Two events can ask for the same new entity at the same time. They share ONE
         # loading task, otherwise both would create it and one of them would use an entity whose
         # stats are not loaded yet.
-        key = (entity_type.id, name)
+        create = create and entity_type.auto_create
+        key = (entity_type.id, name, create)
         task = self._loading.get(key)
         if task is None:
-            task = asyncio.ensure_future(self._load_entity(entity_type, name))
+            task = asyncio.ensure_future(self._load_entity(entity_type, name, create))
             self._loading[key] = task
             task.add_done_callback(lambda _t, k=key: self._loading.pop(k, None))
         return await task
 
-    async def _load_entity(self, entity_type: EntityType, name: str) -> Entity | None:
-        if entity_type.auto_create:
+    async def _load_entity(self, entity_type: EntityType, name: str, create: bool) -> Entity | None:
+        if create:
             entity_id = await asyncio.to_thread(self.repository.get_or_create_entity, self.server.id, entity_type.id, name)
         else:
             entity_id = await asyncio.to_thread(self.repository.find_entity, entity_type.id, name)
@@ -181,6 +181,45 @@ class EntityManager:
 
     def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
         return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+
+    async def edit_values(
+        self, entity_type_code: Any, target_name: Any, stats: Mapping[str, Any], infos: Mapping[str, Any],
+        config_context: Mapping[str, Any],
+    ) -> Entity:
+        """
+        Set stat and info values of one entity (`edit` request, type "entity"). Everything is checked before anything
+        changes: one invalid value and nothing is applied. Stats keep their min/max limits. These are corrections, not
+        gameplay: no event is logged and the period counters do not change.
+        """
+        entity_type = self.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{entity_type_code}'")
+        entity = await self.get_or_create_entity(entity_type, target_name)
+        if entity is None:
+            raise ValueError("Invalid or unknown target_name")
+
+        new_stats: dict[str, Any] = {}
+        for key, value in stats.items():
+            definition = entity_type.stats.get(key)
+            if definition is None or definition.is_derived:
+                raise ValueError(f"Unknown (or derived) stat '{key}'")
+            new = definition.handle_operation(Operation.ABSOLUTE, entity.get_stat_value(key), value)
+            new_stats[key] = definition.apply_limits(new, {"config": dict(config_context)})
+        new_infos: dict[str, Any] = {}
+        for key, value in infos.items():
+            definition = entity_type.infos.get(key)
+            if definition is None:
+                raise ValueError(f"Unknown info '{key}'")
+            try:
+                new_infos[key] = definition.value_type.coerce(value)
+            except ValueError:
+                raise ValueError(f"info '{key}' must be a {definition.value_type.value}") from None
+
+        for key, value in new_stats.items():
+            entity.set_stat_value(key, value)
+        for key, value in new_infos.items():
+            entity.set_info_value(key, value)
+        return entity
 
     # ----------------------------------------------------------------------------------
     # Dirty tracking, flushing

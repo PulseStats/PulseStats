@@ -5,7 +5,6 @@ An Entity is "anything that can have stats": a player, a weapon, a map, the serv
 """
 from __future__ import annotations
 
-import time
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.entity.info.info import EntityInfo, EntityInfoDefinition

@@ -1,0 +1,90 @@
+/**
+ * PulseStats (CS:S)
+ *
+ * Counter-Strike: Source events for PulseStats. Needs pulsestats_core.
+ *   player_death   attacker, victim, weapon, headshot
+ *   player_hurt    attacker, victim, damage (health damage)
+ *   round_end      winner: "t", "ct" or "none"
+ *   map_start / map_end    map (opens and closes the "map" period)
+ *
+ * Schema: copy games/css.json of the PulseStats repository to addons/sourcemod/configs/pulsestats/css.json and the
+ * plugin registers the whole pack (stats, events, config defaults) on every connection. Without it only the events
+ * below are registered.
+ */
+
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <json>
+#include <pulsestats>
+#include <pulsestats_game>
+
+#define TEAM_T  2
+#define TEAM_CT 3
+
+// the entity types and events this plugin pushes; the same definitions as games/css.json
+#define FALLBACK_SCHEMA "{\"entity_types\":[{\"code\":\"weapon\",\"display_name\":\"Weapons\",\"data\":{\"auto_create\":true}},{\"code\":\"map\",\"display_name\":\"Maps\",\"data\":{\"auto_create\":true}}],\"events\":[{\"event_name\":\"player_death\",\"event_displayname\":\"Player death\",\"event_entity_type\":\"player\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\",\"weapon\":\"weapon\"},\"event_data\":{\"headshot\":{\"type\":\"bool\",\"default\":false}}},{\"event_name\":\"player_hurt\",\"event_displayname\":\"Player hurt\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\"},\"event_data\":{\"damage\":{\"type\":\"int\",\"required\":true}}},{\"event_name\":\"round_end\",\"event_displayname\":\"Round end\",\"roles\":{\"srv\":\"server\"},\"event_data\":{\"winner\":{\"type\":\"string\",\"default\":\"none\"}}},{\"event_name\":\"map_start\",\"event_displayname\":\"Map started\",\"roles\":{\"map\":\"map\"}},{\"event_name\":\"map_end\",\"event_displayname\":\"Map ended\",\"roles\":{\"map\":\"map\"}}]}"
+
+public Plugin myinfo =
+{
+	name        = "PulseStats (CS:S)",
+	author      = "Dolly",
+	description = "Counter-Strike: Source events for PulseStats",
+	version     = "1.0.0",
+	url         = "https://github.com/Dolly132/PulseStats"
+};
+
+ConVar g_cvPack;
+char g_sMap[PLATFORM_MAX_PATH];
+
+public void OnPluginStart()
+{
+	g_cvPack = CreateConVar("sm_pulsestats_css_pack", "css.json", "Pack file in addons/sourcemod/configs/pulsestats/ registered on connect.");
+	AutoExecConfig(true, "pulsestats_css");
+
+	HookEvent("player_death", Event_PlayerDeath);
+	HookEvent("player_hurt", Event_PlayerHurt);
+	HookEvent("round_end", Event_RoundEnd);
+}
+
+public void PulseStats_OnStart(int server_id)
+{
+	char pack[PLATFORM_MAX_PATH];
+	g_cvPack.GetString(pack, sizeof(pack));
+	PulseStats_RegisterSchema(pack, FALLBACK_SCHEMA);
+}
+
+public void OnMapStart()
+{
+	GetCurrentMap(g_sMap, sizeof(g_sMap));
+	PulseStats_PushMapEvent("map_start", g_sMap);
+}
+
+public void OnMapEnd()
+{
+	PulseStats_PushMapEvent("map_end", g_sMap);
+}
+
+public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	PulseStats_PushDeath(event);
+}
+
+public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
+{
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+	PulseStats_PushHurt(attacker, victim, event.GetInt("dmg_health"));
+}
+
+public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	int winner = event.GetInt("winner");
+	if (winner == TEAM_T)
+		PulseStats_PushRoundEnd("t");
+	else if (winner == TEAM_CT)
+		PulseStats_PushRoundEnd("ct");
+	else
+		PulseStats_PushRoundEnd("none");
+}

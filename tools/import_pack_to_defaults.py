@@ -44,6 +44,21 @@ CONSTANT_NAMES = {"true", "false", "null"}
 
 
 # =============================================================================================== validation
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    """json `object_pairs_hook`: a key written twice in one object would silently keep only the last value."""
+    result: dict = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_pack(path) -> dict:
+    """Read a pack file. Raises ValueError for invalid JSON and for a key that appears twice in the same object."""
+    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
+
+
 def names_used(expression) -> set[str]:
     """Top-level variable names an expression reads (function names and true/false/null excluded)."""
     if not isinstance(expression, str):
@@ -259,8 +274,8 @@ def validate_pack(bundle: dict) -> list[str]:
                 raise ValueError(f"value_expression reads {sorted(bad)}: not numeric stored stats of '{item['entity_type']}' in this pack")
             if item.get("sort_order", "desc") not in ("asc", "desc"):
                 raise ValueError("sort_order must be asc or desc")
-            if not isinstance(item.get("top_n", 1), int) or item.get("top_n", 1) < 1:
-                raise ValueError("top_n must be an integer >= 1")
+            if not isinstance(item.get("top_n", 1), int) or not 1 <= item.get("top_n", 1) <= 255:
+                raise ValueError("top_n must be an integer between 1 and 255")
             if not isinstance(item.get("min_value", 1), (int, float)):
                 raise ValueError("min_value must be a number")
             key = (item["period_kind"], item["award_key"], item.get("scope_target", ""))
@@ -456,7 +471,11 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="validate and show what would be written, change nothing")
     args = ap.parse_args()
 
-    bundle = json.loads(Path(args.pack).read_text(encoding="utf-8"))
+    try:
+        bundle = load_pack(args.pack)
+    except ValueError as e:                 # json.JSONDecodeError is a ValueError too
+        print(f"{args.pack}: {e}")
+        return 1
     errors = validate_pack(bundle)
     if errors:
         print(f"{len(errors)} problem(s) in {args.pack}, nothing written:")

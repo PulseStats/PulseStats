@@ -62,8 +62,9 @@ class StatsServer:
         return context
 
     async def start(self) -> None:
-        self._server = await asyncio.start_server(self._on_client, self.host, self.port, ssl=self._ssl_context())
-        self.logger.info("Listening on %s:%d%s", self.host, self.bound_port, " (TLS)" if self._ssl_context() else "")
+        ssl_context = self._ssl_context()          # loads the certificate: once
+        self._server = await asyncio.start_server(self._on_client, self.host, self.port, ssl=ssl_context)
+        self.logger.info("Listening on %s:%d%s", self.host, self.bound_port, " (TLS)" if ssl_context else "")
 
     @property
     def bound_port(self) -> int:

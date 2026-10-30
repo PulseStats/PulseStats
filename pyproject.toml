@@ -1,0 +1,27 @@
+# Tool settings only. PulseStats runs from the repository (python -m pulsestats), it is not an installed package.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 140
+extend-exclude = [
+    "pulsestats/api/web",   # the web API is being written; it gets linted once it is done
+    "pulsestats_images",    # assets for the web panel, not part of the daemon
+]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes: unused imports/variables, undefined names
+    "W",      # whitespace
+    "B",      # bugbear: likely bugs (loop variables in closures, mutable defaults...)
+    "ASYNC",  # asyncio mistakes (blocking calls in coroutines...)
+]
+ignore = [
+    "E501",      # long lines are accepted (SQL strings, aligned comments)
+    "ASYNC109",  # `timeout=` parameters are passed to asyncio.wait_for on purpose
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E702", "E731"]   # compact fixtures: `a = 1; b = 2`, small lambdas
+"tools/**" = ["E731"]
+"pulsestats_test_client.py" = ["E731"]

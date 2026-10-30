@@ -1,11 +1,10 @@
 {
-    "_comment": "Example game pack for the game with short_name 'css'. Loaded at startup (config: games_config_folder). The if / elif / else lists are YOUR format; 'role' and the per-role list are the only additions.",
+    "_comment": "Example pack for Counter-Strike: Source, including the Zombie Escape stats (infections, damage points). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css.json --game css",
 
     "entity_types": [
         {
             "code": "weapon",
             "display_name": "Weapons",
-            "target_key": "weapon",
             "data": 
             { 
                 "auto_create": true
@@ -14,7 +13,6 @@
         {
             "code": "map",
             "display_name": "Maps",
-            "target_key": "map",
             "data":
             {
                 "auto_create": true 
@@ -41,35 +39,6 @@
         }
     ],
 
-    "stats": [
-        {
-            "entity_type": "weapon",
-            "stat_key": "kills",
-            "display_name": "Kills",
-            "description": "Kills",
-            "is_main": true,
-            "is_leaderboard": true,
-            "value_config":
-            {
-                "type": "int",
-                "initial": 0,
-                "events":
-                {
-                    "player_death":
-                    {
-                        "role": "weapon",
-                        "increment": [
-                            {
-                                "if": "event.weapon.target_name == this.target_name",
-                                "then": 1
-                            }
-                        ]
-                    }
-                }
-            }
-        }
-    ],
-    
     "events": [
         {
             "event_name": "player_death",
@@ -97,12 +66,23 @@
         },
         {
             "event_name": "player_infect", "event_displayname": "Zombie infected a human",
-            "roles": { "attacker": "player", "victim": "player" }
+            "roles": { "attacker": "player", "victim": "player" },
+            "event_data": { "mother": { "type": "bool", "default": false } }
         },
         {
             "event_name": "round_end", "event_displayname": "Round end",
             "roles": { "srv": "server" },
             "event_data": { "winner": { "type": "string", "default": "none" } }
+        },
+        {
+            "event_name": "map_start", "event_displayname": "Map started",
+            "description": "Opens the 'map' period. The map role is the map name, e.g. {\"map\": \"de_dust2\"}",
+            "roles": { "map": "map" }
+        },
+        {
+            "event_name": "map_end", "event_displayname": "Map ended",
+            "description": "Closes the 'map' period and gives its awards",
+            "roles": { "map": "map" }
         }
     ],
 
@@ -213,5 +193,33 @@
             "entity_type": "server", "stat_key": "rounds_played", "display_name": "Rounds played",
             "value_config": { "type": "int", "initial": 0, "events": { "round_end": { "increment": 1 } } }
         }
-    ]
+    ],
+
+    "period_types": [
+        { "kind": "map", "display_name": "Map", "open_event": "map_start", "close_event": "map_end", "scope_role": "map" },
+        { "kind": "day", "display_name": "Day", "interval_days": 1 },
+        { "kind": "week", "display_name": "Week", "interval_days": 7 }
+    ],
+
+    "awards": [
+        { "period_kind": "map", "award_key": "best_killer", "display_name": "Best killer", "entity_type": "player",
+          "value_expression": "kills", "top_n": 3 },
+        { "period_kind": "map", "award_key": "best_infector", "display_name": "Best infector", "entity_type": "player",
+          "value_expression": "infect_points" },
+        { "period_kind": "map", "award_key": "most_damage", "display_name": "Most damage", "entity_type": "player",
+          "value_expression": "damage_total", "min_value": 1000 },
+        { "period_kind": "day", "award_key": "player_of_the_day", "display_name": "Player of the day", "entity_type": "player",
+          "value_expression": "kills + headshots", "top_n": 3 },
+        { "period_kind": "week", "award_key": "weekly_killer", "display_name": "Killer of the week", "entity_type": "player",
+          "value_expression": "kills", "top_n": 3 },
+        { "period_kind": "week", "award_key": "weekly_climber", "display_name": "Most skill gained this week", "entity_type": "player",
+          "value_expression": "skill" }
+    ],
+
+    "server_config": {
+        "css_zescape.zombie_infect_points_normal": 2,
+        "css_zescape.zombie_infect_points_max_normal": 25,
+        "css_zescape.human_damage_required": 1000,
+        "css_zescape.human_damage_points": 1
+    }
 }

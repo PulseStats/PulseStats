@@ -89,6 +89,7 @@ class Server:
 
         # ---- runtime info reported by the plugin -------------------------------------------------
         self.max_players_count: int = 0
+        self.current_map: str = ""
         # -inf, not 0: time.monotonic() can be < 30s on a freshly booted machine, which would skip the first write
         self._runtime_written_at: float = float("-inf")
 
@@ -227,6 +228,7 @@ class Server:
             "short_name": self.short_name,
             "players": self.player_manager.human_count,
             "max_players": self.max_players_count,
+            "map": self.current_map,
         }
         if self.entity is not None:
             entity_context = self.entity.to_context()

@@ -5,10 +5,12 @@ Small helpers: data validation, IP whitelist, tokens, JSON and time, dotted dict
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import ipaddress
 import json
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
@@ -184,15 +186,40 @@ def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str
     return result
 
 
+def merge_patch(target: Any, patch: Any) -> Any:
+    """
+    JSON Merge Patch (RFC 7386), used by the `edit` request: objects are merged recursively, a null value removes the
+    key, anything else (numbers, strings, lists) replaces it. Returns a new value; `target` is not modified.
+    """
+    if not isinstance(patch, Mapping):
+        return copy.deepcopy(patch)
+    result: dict[str, Any] = copy.deepcopy(dict(target)) if isinstance(target, Mapping) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = merge_patch(result.get(key), value)
+    return result
+
+
+def check_patch_keys(patch: Mapping[str, Any], allowed: tuple[str, ...] | set[str], what: str) -> None:
+    """The top-level keys an `edit` may change; keys that identify the definition can never change."""
+    unknown = sorted(k for k in patch if k not in allowed)
+    if unknown:
+        raise ValueError(f"cannot edit {', '.join(unknown)} of a {what} (editable: {', '.join(sorted(allowed))})")
+
+# [REMOVED] tuple_to_dict(): DatabaseHandler now returns dict rows (cursor(dictionary=True)),
+#           so converting tuples with a list of column names is no longer needed.
+# [REMOVED] ipv4_to_int(): replaced by the `ipaddress` module (see is_ip_in_cidr).
+
+
 # --------------------------------------------------------------------------------------
 # Identifiers
 # --------------------------------------------------------------------------------------
-import re as _re
-
-# Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
+# [NEW] Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
 # keyed by name, so they must be plain identifiers. They also must NOT start with '_'
 # because the Evaluator refuses names/attributes starting with an underscore.
-IDENTIFIER_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 
 def is_identifier(value: Any) -> bool:
