@@ -20,7 +20,7 @@ from pulsestats.core.DatabaseHandler import DatabaseHandler
 from pulsestats.utils.common import json_loads_maybe, utcnow
 
 # Columns of pulsestats_servers that update_server_runtime() may write.
-_SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "last_connected"}
+_SERVER_RUNTIME_COLUMNS = {"is_online", "current_players_count", "max_players_count", "current_map", "last_connected"}
 
 
 def _db_value(value_type: ValueType, value: Any) -> Any:

@@ -223,12 +223,18 @@ class PushRequest(Request):
         max_players = info.get("max_players")
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
+        map_changed = False
+        map_name = info.get("map")
+        if isinstance(map_name, str) and 0 < len(map_name.strip()) <= 64 and map_name.strip() != self.server.current_map:
+            self.server.current_map, map_changed = map_name.strip(), True       # pulsestats_servers.current_map is VARCHAR(64)
 
-        if self.server.runtime_write_due():
+        # a new map is written at once; player counts change often and are throttled
+        if map_changed or self.server.runtime_write_due():
             await asyncio.to_thread(
                 self.handler.repository.update_server_runtime, self.server.id,
                 max_players_count=self.server.max_players_count,
                 current_players_count=self.server.current_players_count,
+                current_map=self.server.current_map,
             )
         return self.ok()
 
@@ -287,7 +293,7 @@ class GetRequest(Request):
         entity_type = em.get_entity_type(code=get.get("entity_type"))
         if entity_type is None:
             raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
-        entity = await em.get_or_create_entity(entity_type, get.get("target_name"))
+        entity = await em.get_or_create_entity(entity_type, get.get("target_name"), create=False)
         if entity is None:
             raise RequestError("Unknown target_name")
 
