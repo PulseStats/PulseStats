@@ -43,7 +43,7 @@ class Connection:
 
     async def read_message(self) -> dict:
         """
-        Read one frame: 4 bytes big-endian length + UTF-8 JSON object (same framing as your original).
+        Read one frame: 4 bytes big-endian length + UTF-8 JSON object.
         Raises asyncio.IncompleteReadError when the peer closed, ProtocolError for a bad frame.
         """
         header = await self.reader.readexactly(4)

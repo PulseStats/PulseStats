@@ -7,7 +7,7 @@ and checks that PulseStats tracks it. Standard library only.
     python pulsestats_test_client.py --host 127.0.0.1 --port 27132 --token test-token-1
 
 Run it against a daemon whose server row has token_hash = SHA2('<that token>', 256) and a game with
-short_name 'css' (so games/css.json is applied). Exit code 0 = everything tracked correctly.
+short_name 'css' whose defaults (games/css.json) are cloned to that server. Exit code 0 = everything tracked correctly.
 The two fake players use made-up SteamID64s; each run adds to their stats (the checks use differences).
 """
 import argparse
@@ -99,7 +99,7 @@ def main():
 
     before = {A: stats_of(c, A), B: stats_of(c, B)}
     if "kills" not in before[A]:
-        sys.exit("Stat 'kills' does not exist: is the game short_name 'css' and games/css.json present?")
+        sys.exit("Stat 'kills' does not exist: import games/css.json into the defaults and clone them to this server (README)")
 
     print("3. events (A kills B twice, B kills A once)")
 

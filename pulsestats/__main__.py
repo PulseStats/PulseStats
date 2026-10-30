@@ -1,14 +1,10 @@
 """
 __main__.py      run with:   python -m pulsestats
 
-[CHANGED] No --config-dir and no config.json: the database connection comes from environment variables
+There is no config file: the database connection comes from environment variables
 (PULSESTATS_DB_HOST / _PORT / _USER / _PASSWORD / _NAME, see core/Config.py) and every other setting is read from the
 table `pulsestats_settings`. Logging starts with PULSESTATS_LOG_LEVEL and is re-configured from the database settings.
-
-[FIX] `run()` executed at import time (no `if __name__ == "__main__"` guard) and the imports used a
-`src2.pulsestats` root that does not match the package name.
-[CHANGED] asyncio.run() + try/finally instead of new_event_loop()/run_forever(): Ctrl+C / SIGTERM now
-flush all stats and close everything before exiting (the original just stopped).
+Ctrl+C and SIGTERM flush all stats and close everything before exiting.
 """
 from __future__ import annotations
 

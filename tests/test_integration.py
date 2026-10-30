@@ -83,13 +83,13 @@ class IntegrationBase(unittest.IsolatedAsyncioTestCase):
         self.clients = []
 
     async def make_handler(self, repo):
-        # [CHANGED] no config.json: built-in defaults + overrides; the per-server values live in the (memory) database
+        # built-in defaults + overrides; the per-server values live in the (memory) database
         config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})   # free port; tests flush explicitly
         for server_id in {srv["id"] for srv in repo.servers}:
             repo.server_config.setdefault(server_id, dict(ZE_CONFIG))
         handler = PulseStatsHandler(config, repository=repo)
         await handler.start()
-        # [CHANGED] packs are no longer loaded by the daemon; the tests install the pack like a clone of the defaults would
+        # the daemon does not load packs: the tests install the pack like a clone of the defaults would
         for server in handler.server_manager.servers.values():
             await server.apply_schema_bundle(PACK)
         self.addAsyncCleanup(handler.shutdown)
@@ -299,7 +299,7 @@ class StatsTests(IntegrationBase):
         self.assertFalse(r["success"])
         r = await self.c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_test", "max_players": 64}}})
         self.assertTrue(r["success"])
-        self.assertEqual(self.server.max_players_count, 64)       # [CHANGED] the current map is no longer kept on the Server (maps are entities/periods)
+        self.assertEqual(self.server.max_players_count, 64)
         info = await self.c.request({"method": "get", "get": {"type": "server"}})
         self.assertEqual(info["data"]["players"], 2)
 

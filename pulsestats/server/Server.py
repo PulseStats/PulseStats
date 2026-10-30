@@ -2,22 +2,17 @@
 server/Server.py
 
 The Server object = the INFRASTRUCTURE side of a game server (token, connection, config, who is online,
-unsaved events) and the owner of ITS OWN entity manager and event manager, as in your original design:
+unsaved events) and the owner of ITS OWN managers:
     server.entity_manager   entity types, stat/info definitions and entities of THIS server
     server.event_manager    event types and event processing of THIS server
     server.player_manager   who is online on this server right now
+    server.period_manager   periods, period counters and awards of this server
 Servers never share definitions or entities, even when they run the same game.
 
-Its STATS side is a separate Entity of type "server" (`self.entity`). So: is a server an entity? Yes -
-through composition, not inheritance. If Server extended Entity it would also own the EntityManager that
-owns entities, a cycle.
+Its STATS side is a separate Entity of type "server" (`self.entity`): composition, not inheritance. If Server
+extended Entity it would also own the EntityManager that owns entities, a cycle.
 
-Fixed from the original:
-  [FIX] The managers ran database queries INSIDE __init__ (and EventManager depended on a flag that is only
-        set after the servers are constructed). Construction is now side-effect free; ServerManager calls
-        `server.load()` once the server exists.
-  [FIX] It stored a raw socket and disconnect() closed it (reconnect race, see Connection).
-  [REMOVED] `max_clients` hardcoded to 10 for PlayerManager.
+Building a Server has no side effect: ServerManager calls `server.load()` once the server exists.
 """
 from __future__ import annotations
 
@@ -40,7 +35,7 @@ if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
     from pulsestats.game.Game import Game
 
-# [NEW] Safety valve: if the database is down for a long time, raw events pile up in memory.
+# Safety valve: if the database is down for a long time, raw events pile up in memory.
 MAX_BUFFERED_EVENTS = 50_000
 
 
@@ -74,18 +69,18 @@ class Server:
         self.repository = pulsestats_handler.repository
         self.config = ServerConfig(pulsestats_handler.config["ServerConfig_Default"])
 
-        # [CHANGED] per-server managers (they were per game in my first rewrite, which you did not want)
+        # every server has its own managers: servers never share definitions or entities
         self.entity_manager = EntityManager(self, self.repository)
         self.event_manager = EventManager(self, self.repository)
         self.player_manager = PlayerManager(self)
-        self.period_manager = PeriodManager(self, self.repository)      # [NEW] periods + awards
+        self.period_manager = PeriodManager(self, self.repository)      # periods + awards
 
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()
         self.connection: Connection | None = None
         self.entity: Entity | None = None   # the "server" entity, created by ServerManager.prepare_servers()
 
-        self.last_request_id: int = 0      # your original auto-id counter for requests that send no id
+        self.last_request_id: int = 0      # auto-id for requests that send no request_id
 
         # ---- event sequence / dedupe ---------------------------------------------------------
         self.last_seq: int = int(last_event_seq or 0)        # highest seq accepted
@@ -105,7 +100,7 @@ class Server:
         """Startup: read this server's schema (types, definitions, events) from the database."""
         self.entity_manager.load()
         self.event_manager.fetch_event_types()
-        # [NEW] after a crash: sessions that were open are closed at their last heartbeat, open periods are resumed
+        # after a crash: sessions that were open are closed at their last heartbeat, open periods are resumed
         closed = self.repository.close_stale_sessions(self.id)
         if closed:
             self.logger.info("[%s] closed %d stale player session(s)", self.short_name, closed)
@@ -157,7 +152,7 @@ class Server:
         async with self._flush_lock:
             batch = FlushBatch()
             restore = self.entity_manager.collect_dirty(batch)
-            period_restore = self.period_manager.collect_dirty(batch)      # [NEW] counters of the open periods
+            period_restore = self.period_manager.collect_dirty(batch)      # counters of the open periods
             events = self.take_buffered_events()
             batch.events.extend(events)
             if self.last_seq > self.flushed_seq:

@@ -1,19 +1,12 @@
 """
-api/Request.py
+api/game/Request.py
 
-Request shapes (all keep your original wire format: {"method": ..., "<method>": {...}, "request_id": n}).
-
-Fixed from the original:
-  [FIX] Push/Get/Trigger returned None or did nothing, so the game server waited forever for an answer.
-  [FIX] RegisterRequest called the registry handlers synchronously (they now persist through worker threads, so
-        they are async and `run()` is async). The managers are the SERVER's own: server.entity_manager,
-        server.event_manager.
-  [FIX] The registry handler for `config` was called with the wrong arguments and one signature
-        (`manage_event_registry(entity_type_code, event_data)`) did not match the single argument it got.
-  [NEW] `register` accepts one object OR a list of objects, and a "bundle" (a whole schema in one frame).
-  [NEW] Implemented push (event / player / server / entity_stat), get (entity / leaderboard / server) and
-        trigger (process an event now and return the stat changes) and a ping for heartbeats.
-
+The requests a game server can send. Wire format: {"method": ..., "<method>": {...}, "request_id": n}.
+    register   entity_type / info / stat / event / config / bundle (one object or a list)
+    push       event / player / server / entity_stat
+    get        entity / leaderboard / server
+    trigger    process one event now and return the stat changes
+    ping       heartbeat
 Messages and examples are documented in README.md ("Protocol").
 """
 from __future__ import annotations
@@ -354,7 +347,7 @@ class TriggerRequest(Request):
 # ping
 # ======================================================================================
 class PingRequest(Request):
-    """[NEW] Heartbeat: keeps the idle timeout from closing a quiet but healthy connection."""
+    """Heartbeat: keeps the idle timeout from closing a quiet but healthy connection."""
 
     async def run(self) -> Response | None:
         return self.ok({"pong": time.time()})

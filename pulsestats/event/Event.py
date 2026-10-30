@@ -3,20 +3,13 @@ event/Event.py
 
 An Event is a TYPE of event ("player_death"): its display name, the ROLES that take part
 (attacker, victim, weapon, each one an entity of some type) and the schema of the extra payload
-fields (headshot, damage...).
+fields: {"headshot": {"type": "bool", "default": false}, "damage": {"type": "int", "required": true}}.
 
-Fixed from the original:
-  [FIX] `created_at: int = int(time.time())` with `from time import time` -> `time.time()` is an
-        AttributeError at IMPORT time (the whole module failed to load). Even with the import fixed,
-        a default argument is evaluated once, so every event would have had the startup time.
-        Timestamps are set where the event happens (EventManager.process_event).
-  [FIX] event_data was required but never stored or defined. It is now the schema of the payload
-        fields: {"headshot": {"type": "bool", "default": false}, "damage": {"type": "int"}}.
-  [FIX] The roles table existed but Event had no roles at all. Roles are first-class now.
-  [NEW] `event_override_name` is implemented: a mod's event (e.g. "ze_player_death") that declares
-        event_override_name = "player_death" REPLACES the game's player_death on this server. While the
-        overriding event is registered and active, a `player_death` never fires (no rules, no log).
-        See EventManager.is_overridden().
+`event_override_name`: a mod's event (e.g. "ze_player_death") that declares event_override_name = "player_death"
+REPLACES the game's player_death on this server. While the overriding event is registered and active, a pushed
+`player_death` does not fire (no rules, no log). See EventManager.is_overridden().
+
+Timestamps are set where an event happens (EventManager.process_event), not here.
 """
 from __future__ import annotations
 
@@ -63,7 +56,7 @@ class EventRole:
 
 @dataclass
 class StatChange:
-    """[NEW] What an event did to one stat (returned by `trigger` and used for logging)."""
+    """What an event did to one stat (returned by `trigger` and used for logging)."""
     entity: Entity
     stat_key: str
     old_value: Any
@@ -107,7 +100,7 @@ class Event:
             "error_msg": "roles must be an object {role_key: entity_type_code} (role keys can't be: "
                          + ", ".join(sorted(RESERVED_NAMES)) + ")",
         },
-        # [CHANGED] was essential. A bare event with only roles is perfectly valid.
+        # optional: an event with only roles is valid
         "event_data": {
             "essential": False,
             "validator": check_fields_schema,

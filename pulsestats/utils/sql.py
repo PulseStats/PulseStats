@@ -1,10 +1,8 @@
 """
-utils/sql.py  [NEW]
+utils/sql.py
 
-[FIX] DatabaseHandler used `schema_sql.split(";")`.  That breaks as soon as a semicolon
-appears inside a string literal, a JSON default or a comment, and a failure half-way left
-the connection with FOREIGN_KEY_CHECKS = 0 forever.  This small state machine splits a SQL
-script into statements while respecting quotes and comments.
+Splits a SQL script into statements while respecting quotes and comments (a plain split(";") breaks on a
+semicolon inside a string literal, a JSON default or a comment).
 
 It intentionally does NOT support `DELIMITER` (stored procedures/triggers).  If you ever
 need those, keep them in their own migration file and run them with a different tool.
