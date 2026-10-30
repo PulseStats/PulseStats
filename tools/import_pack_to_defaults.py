@@ -274,8 +274,8 @@ def validate_pack(bundle: dict) -> list[str]:
                 raise ValueError(f"value_expression reads {sorted(bad)}: not numeric stored stats of '{item['entity_type']}' in this pack")
             if item.get("sort_order", "desc") not in ("asc", "desc"):
                 raise ValueError("sort_order must be asc or desc")
-            if not isinstance(item.get("top_n", 1), int) or item.get("top_n", 1) < 1:
-                raise ValueError("top_n must be an integer >= 1")
+            if not isinstance(item.get("top_n", 1), int) or not 1 <= item.get("top_n", 1) <= 255:
+                raise ValueError("top_n must be an integer between 1 and 255")
             if not isinstance(item.get("min_value", 1), (int, float)):
                 raise ValueError("min_value must be a number")
             key = (item["period_kind"], item["award_key"], item.get("scope_target", ""))

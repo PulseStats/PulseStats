@@ -101,6 +101,8 @@ class PulseStatsHandler:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        for server in self.server_manager.servers.values():
+            await server.period_manager.retry_closes()         # a period close that failed earlier
         await self.game_manager.flush_all()
         if self.database_handler is not None:
             self.database_handler.close()

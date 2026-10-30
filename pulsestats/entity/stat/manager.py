@@ -91,6 +91,7 @@ class EntityStatManager:
         # memory is modified here, in the event-loop thread (never from the worker thread)
         entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=stat_key, **fields)
         self.rebuild_index()
+        em.server.period_manager.refresh_awards()       # an award may be waiting for this stat
         return definition_id
 
     # ----------------------------------------------------------------------------------
