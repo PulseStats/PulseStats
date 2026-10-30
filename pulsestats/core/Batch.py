@@ -24,7 +24,7 @@ class BufferedEvent:
     occurred_at: datetime
     participants: dict[str, int] = field(default_factory=dict)
 
-  
+
 @dataclass
 class FlushBatch:
     stat_values: list[tuple[int, int, ValueType, Any]] = field(default_factory=list)  # entity_id, stat_id, type, value

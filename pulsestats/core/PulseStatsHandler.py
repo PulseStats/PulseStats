@@ -11,8 +11,8 @@ The composition root: it creates the managers and runs the background tasks.
 `request_manager`   => The Game API request manager.
 `api`               => The Game API main object.
 `server`            => The main socket server that accepts game servers connections and requests.
- 
-- Background tasks: 
+
+- Background tasks:
 * periodic flush (memory -> DB, FlushIntervalSeconds)
 * old-event cleanup (CleanupTimeDays setting)
 * web API
