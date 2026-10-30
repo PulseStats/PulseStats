@@ -11,7 +11,7 @@ import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.entity.info.info import EntityInfoDefinition
-from pulsestats.utils.common import validate_data
+from pulsestats.utils.common import check_patch_keys, merge_patch, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
@@ -76,6 +76,19 @@ class EntityInfoManager:
         )
         entity_type.add_or_modify_entity_info(id=definition_id, info_key=info_key, **fields)
         return definition_id
+
+    async def edit_info(self, entity_type_code: Any, info_key: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Same as EntityStatManager.edit_stat() for an info definition."""
+        entity_type = self.entity_manager.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{entity_type_code}'")
+        existing = entity_type.infos.get(info_key)
+        if existing is None:
+            raise ValueError(f"Unknown info '{entity_type.code}.{info_key}' (use register to create it)")
+        check_patch_keys(patch, EntityInfoDefinition.UPDATABLE, "info")
+        merged = merge_patch(existing.persisted_fields(), patch)
+        definition_id = await self.manage_info_registry({"entity_type": entity_type.code, "info_key": existing.info_key, **merged})
+        return definition_id, entity_type.infos[existing.info_key].persisted_fields()
 
     def populate_entity(self, entity: Entity, rows: list[dict[str, Any]]) -> None:
         for row in rows:

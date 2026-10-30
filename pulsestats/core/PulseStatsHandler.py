@@ -25,7 +25,7 @@ import logging
 from typing import Any
 
 from pulsestats.api.game.API import API
-from pulsestats.api.game.Request import GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
+from pulsestats.api.game.Request import EditRequest, GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
 from pulsestats.api.game.RequestManager import RequestManager
 from pulsestats.core.Config import Config
 from pulsestats.core.StatsServer import StatsServer
@@ -64,7 +64,7 @@ class PulseStatsHandler:
 
         for method, request_type in (
             ("register", RegisterRequest), ("push", PushRequest), ("get", GetRequest),
-            ("trigger", TriggerRequest), ("ping", PingRequest),
+            ("trigger", TriggerRequest), ("ping", PingRequest), ("edit", EditRequest),
         ):
             self.request_manager.register(method, request_type)
 
