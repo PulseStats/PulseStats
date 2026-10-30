@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import ValueType
+from pulsestats.Constants import MAX_STRING_LENGTH, ValueType
 from pulsestats.utils.common import is_identifier
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 # Role names are exposed to expressions next to these objects, so they can't be used as role keys.
 RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this"}
 
-_MAX_STRING_VALUE = 256
+_MAX_STRING_VALUE = MAX_STRING_LENGTH       # a payload string must fit in a string stat
 _MAX_PAYLOAD_FIELDS = 64
 
 
