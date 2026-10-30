@@ -1,0 +1,70 @@
+name: SourceMod plugins
+
+on:
+  push:
+    branches: [main]
+    paths: ["sourcemod/**", ".github/workflows/sourcemod.yml"]
+  pull_request:
+    paths: ["sourcemod/**", ".github/workflows/sourcemod.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcemod-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Compile the plugins (SourceMod 1.12)
+    runs-on: ubuntu-latest
+    env:
+      SOURCEMOD: "1.12.0-git7259"
+      SM_JSON: "v5.0.2"                    # https://github.com/clugg/sm-json
+      SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
+      ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler and includes
+        run: |
+          curl -sSfL "https://sm.alliedmods.net/smdrop/1.12/sourcemod-${SOURCEMOD}-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          SP="$RUNNER_TEMP/addons/sourcemod/scripting"
+          INC="$SP/include"
+
+          curl -sSfL "https://github.com/clugg/sm-json/archive/refs/tags/${SM_JSON}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          cp -r "$RUNNER_TEMP/sm-json-${SM_JSON#v}/addons/sourcemod/scripting/include/." "$INC/"
+
+          curl -sSfLo "$INC/socket.inc" "https://raw.githubusercontent.com/srcdslab/sm-ext-socket/${SOCKET}/scripting/include/socket.inc"
+
+          ZR="https://raw.githubusercontent.com/srcdslab/sm-plugin-zombiereloaded/${ZOMBIERELOADED}/src/addons/sourcemod/scripting/include"
+          mkdir -p "$INC/zr"
+          curl -sSfLo "$INC/zombiereloaded.inc" "$ZR/zombiereloaded.inc"
+          for part in class infect knockback napalm respawn; do
+            curl -sSfLo "$INC/zr/${part}.zr.inc" "$ZR/zr/${part}.zr.inc"
+          done
+
+          SPCOMP="$SP/spcomp64"
+          [ -x "$SPCOMP" ] || SPCOMP="$SP/spcomp"
+          chmod +x "$SPCOMP"
+          echo "SPCOMP=$SPCOMP" >> "$GITHUB_ENV"
+          echo "SM_INCLUDE=$INC" >> "$GITHUB_ENV"
+
+      - name: Compile
+        run: |
+          mkdir -p build
+          failed=0
+          for plugin in sourcemod/scripting/*.sp; do
+            name="$(basename "${plugin%.sp}")"
+            echo "::group::$name"
+            "$SPCOMP" "$plugin" -i"$SM_INCLUDE" -i"sourcemod/scripting/include" -o"build/$name.smx" -v2 || failed=1
+            echo "::endgroup::"
+          done
+          ls -l build
+          exit $failed
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulsestats-plugins
+          path: build/*.smx
+          if-no-files-found: error
