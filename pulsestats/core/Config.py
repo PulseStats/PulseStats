@@ -32,6 +32,8 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
+from dotenv import load_dotenv
+
 from pulsestats.utils.common import deep_merge, flatten_dict, unflatten_dict
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]      # the folder that contains pulsestats/ and schema.sql
@@ -98,7 +100,11 @@ class Config:
     # ----------------------------------------------------------------------------------------------
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Config":
-        env = os.environ if environ is None else environ
+        if os.environ is None:
+            load_dotenv()
+            env = os.environ
+        else:
+            env = environ
 
         def get_int(name: str, default: int) -> int:
             raw = env.get(name)
