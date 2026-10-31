@@ -100,7 +100,7 @@ class Config:
     # ----------------------------------------------------------------------------------------------
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Config":
-        if os.environ is None:
+        if environ is None:
             load_dotenv()
             env = os.environ
         else:
