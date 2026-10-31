@@ -13,8 +13,6 @@ import logging
 import signal
 import sys
 
-from dotenv import load_dotenv
-
 from pulsestats.core.Config import Config, ConfigError
 from pulsestats.core.DatabaseHandler import DatabaseError
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler
@@ -48,8 +46,6 @@ async def run(config: Config) -> None:
 
 
 def main() -> int:
-    load_dotenv()
-
     try:
         config = Config.from_env()
     except ConfigError as e:
