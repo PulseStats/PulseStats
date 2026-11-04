@@ -31,11 +31,18 @@ class EntityInfoManager:
                 self.logger.warning("Info '%s' belongs to unknown entity type '%s'", row["info_key"], row["entity_type_code"])
                 continue
             try:
+                candidate = EntityInfoDefinition(
+                    id=row["id"], info_key=row["info_key"], display_name=row["display_name"],
+                    description=row["description"], value_type=row["value_type"],
+                    default_value=row["default_value"], is_hidden=row["is_hidden"],
+                )
+                self._bind_value_entity_type(candidate)
                 entity_type.add_or_modify_entity_info(
                     id=row["id"], info_key=row["info_key"], display_name=row["display_name"],
                     description=row["description"], value_type=row["value_type"],
                     default_value=row["default_value"], is_hidden=row["is_hidden"],
                 )
+                entity_type.infos[row["info_key"]].set_value_entity_type(candidate.value_entity_type)
             except ValueError as e:
                 self.logger.error("Skipping invalid info definition '%s': %s", row["info_key"], e)
 
@@ -65,17 +72,28 @@ class EntityInfoManager:
         }
 
         candidate = EntityInfoDefinition(0, info_key, entity_type=None, **fields)
+        self._bind_value_entity_type(candidate)
         existing = entity_type.infos.get(info_key)
         if existing is not None and existing.persisted_fields() == candidate.persisted_fields():
             return existing.id
 
         definition_id = await asyncio.to_thread(
             em.repository.upsert_info_definition, em.server.id, entity_type.id, info_key,
-            fields["display_name"], fields["description"], candidate.value_type.value,
+            fields["display_name"], fields["description"], candidate.value_type_str,
             candidate.default_value, fields["is_hidden"],
         )
         entity_type.add_or_modify_entity_info(id=definition_id, info_key=info_key, **fields)
+        entity_type.infos[info_key].set_value_entity_type(candidate.value_entity_type)
         return definition_id
+
+    def _bind_value_entity_type(self, definition: EntityInfoDefinition) -> None:
+        code = definition.value_entity_type_code
+        if code is None:
+            return
+        entity_type = self.entity_manager.get_entity_type(code=code)
+        if entity_type is None:
+            raise ValueError(f"Unknown entity type '{code}' referenced by info value type")
+        definition.set_value_entity_type(entity_type)
 
     async def edit_info(self, entity_type_code: Any, info_key: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         """Same as EntityStatManager.edit_stat() for an info definition."""
@@ -102,3 +120,9 @@ class EntityInfoManager:
                 except ValueError:
                     value = definition.default_value
             entity.add_info(definition, value)
+
+    def get_info_value(self, entity: Entity, info_key: str) -> Any:
+        definition = entity.type.infos.get(info_key)
+        if definition is None:
+            raise ValueError(f"Unknown info '{entity.type.code}.{info_key}'")
+        return entity.get_info_value(info_key)

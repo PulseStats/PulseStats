@@ -11,7 +11,7 @@ import asyncio
 import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -210,10 +210,15 @@ class EntityManager:
             definition = entity_type.infos.get(key)
             if definition is None:
                 raise ValueError(f"Unknown info '{key}'")
-            try:
-                new_infos[key] = definition.value_type.coerce(value)
-            except ValueError:
-                raise ValueError(f"info '{key}' must be a {definition.value_type.value}") from None
+            if definition.value_type is ValueType.ENTITY:
+                if not definition.check_value(value):
+                    raise ValueError(f"info '{key}' must be a {definition.value_type_str}")
+                new_infos[key] = value
+            else:
+                try:
+                    new_infos[key] = definition.value_type.coerce(value)
+                except ValueError:
+                    raise ValueError(f"info '{key}' must be a {definition.value_type_str}") from None
 
         for key, value in new_stats.items():
             entity.set_stat_value(key, value)

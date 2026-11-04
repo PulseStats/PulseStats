@@ -14,6 +14,29 @@ if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
 
 
+def _parse_value_type(value_type: str) -> tuple[ValueType, str | None]:
+    if not isinstance(value_type, str):
+        raise ValueError(f"Invalid info value type {value_type!r}")
+    scalar_types = {value.value for value in ValueType if value is not ValueType.ENTITY}
+    if value_type in scalar_types:
+        return ValueType(value_type), None
+    if value_type.startswith("entity_"):
+        entity_type_code = value_type[len("entity_"):]
+        if is_identifier(entity_type_code):
+            return ValueType.ENTITY, entity_type_code
+    raise ValueError(f"Invalid info value type {value_type!r}")
+
+
+def _is_valid_value_type(value_type: Any) -> bool:
+    if not isinstance(value_type, str):
+        return False
+    try:
+        _parse_value_type(value_type)
+        return True
+    except ValueError:
+        return False
+
+
 class EntityInfoDefinition:
     # Fields Validation
     FIELDS = {
@@ -39,13 +62,13 @@ class EntityInfoDefinition:
         },
         "value_type": {
             "essential": True,
-            "validator": lambda x: isinstance(x, str) and x in {v.value for v in ValueType},
-            "error_msg": "value_type must be one of: int, float, bool, string",
+            "validator": _is_valid_value_type,
+            "error_msg": "value_type must be int, float, bool, string, or entity_<entity_type_code>",
         },
         "default_value": {
             "essential": True,
             "validator": lambda x: isinstance(x, (str, int, float, bool)),
-            "error_msg": "default_value must be a string, number or boolean matching value_type",
+            "error_msg": "default_value must match value_type (entity defaults must be strings)",
         },
         "is_hidden": {
             "essential": False,
@@ -76,46 +99,60 @@ class EntityInfoDefinition:
         self.entity_type: EntityType | None = entity_type
 
         self.value_type_str: str = value_type
-        self.value_type: ValueType = self._check_value_type(value_type)
+        self.value_type, self.value_entity_type_code = self._check_value_type(value_type)
+        self.value_entity_type: EntityType | None = None
         self.default_value: Any = self._check_default(self.value_type, default_value)
 
     @staticmethod
-    def _check_value_type(value_type: str) -> ValueType:
-        try:
-            return ValueType(value_type)
-        except ValueError:
-            raise ValueError(f"Invalid info value type {value_type!r}") from None
+    def _check_value_type(value_type: str) -> tuple[ValueType, str | None]:
+        return _parse_value_type(value_type)
 
-    @staticmethod
-    def _check_default(value_type: ValueType, default: Any) -> Any:
+    def _check_default(self, value_type: ValueType, default: Any, type_label: str | None = None) -> Any:
+        type_label = type_label or value_type.value
+        if value_type is ValueType.ENTITY and not isinstance(default, str):
+            raise ValueError(f"default_value {default!r} does not match type {type_label}")
         try:
             return value_type.coerce(default)
         except ValueError:
-            raise ValueError(f"default_value {default!r} does not match type {value_type.value}") from None
+            raise ValueError(f"default_value {default!r} does not match type {type_label}") from None
 
     def update(self, **fields: Any) -> None:
         unknown = [k for k in fields if k not in self.UPDATABLE]
         if unknown:
             raise ValueError(f"Cannot update fields: {', '.join(unknown)}")
 
-        new_type = self._check_value_type(fields["value_type"]) if "value_type" in fields else self.value_type
-        new_default = self._check_default(new_type, fields.get("default_value", self.default_value))
+        new_type_str = fields.get("value_type", self.value_type_str)
+        new_type, new_entity_type_code = self._check_value_type(new_type_str)
+        new_default = self._check_default(new_type, fields.get("default_value", self.default_value), new_type_str)
 
         for key, value in fields.items():
             if key not in ("value_type", "default_value"):
                 setattr(self, key, value)
         self.value_type = new_type
-        self.value_type_str = new_type.value
+        if new_entity_type_code != self.value_entity_type_code:
+            self.value_entity_type = None
+        self.value_entity_type_code = new_entity_type_code
+        self.value_type_str = new_type_str
         self.default_value = new_default
+
+    def set_default_value(self, new_default: Any) -> None:
+        self.default_value = self._check_default(self.value_type, new_default, self.value_type_str)
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type
+
+    def set_value_entity_type(self, entity_type: EntityType | None) -> None:
+        if entity_type is not None and entity_type.code != self.value_entity_type_code:
+            raise ValueError(
+                f"Info value type expects entity '{self.value_entity_type_code}', not '{entity_type.code}'"
+            )
+        self.value_entity_type = entity_type
 
     def persisted_fields(self) -> dict[str, Any]:
         return {
             "display_name": self.display_name,
             "description": self.description,
-            "value_type": self.value_type.value,
+            "value_type": self.value_type_str,
             "default_value": self.default_value,
             "is_hidden": self.is_hidden,
         }
@@ -124,7 +161,7 @@ class EntityInfoDefinition:
         return self.value_type.check(val)
 
     def __repr__(self) -> str:
-        return f"EntityInfoDefinition(#{self.id} {self.info_key} {self.value_type.value})"
+        return f"EntityInfoDefinition(#{self.id} {self.info_key} {self.value_type_str})"
 
 
 @dataclass
