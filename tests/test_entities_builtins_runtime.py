@@ -95,21 +95,56 @@ class BuiltinEventTests(IntegrationBase):
 
 
 class RuntimeTests(IntegrationBase):
-    async def test_the_current_map_is_saved_and_returned(self):
-        c = await self.client()
-        await c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_mako_reactor_v5_3", "max_players": 64}}})
-        self.assertEqual(self.repo.server_runtime[1]["current_map"], "ze_mako_reactor_v5_3")
-        # a map change right after is written at once (player counts are throttled, maps are not)
-        await c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_atix_panic"}}})
-        self.assertEqual(self.repo.server_runtime[1]["current_map"], "ze_atix_panic")
-        reply = await c.request({"method": "get", "get": {"type": "server"}})
-        self.assertEqual(reply["data"]["map"], "ze_atix_panic")
+    async def register_entity_info(self, info_key="active_region"):
+        em = self.server.entity_manager
+        await em.manage_entity_type_registry({"code": "region", "display_name": "Regions"})
+        await em.info_manager.manage_info_registry({
+            "entity_type": "server", "info_key": info_key, "display_name": "Active region",
+            "value_type": "entity_region", "default_value": "",
+        })
 
-    async def test_bad_map_values_are_ignored(self):
+    async def push_server_info(self, client, info_key, value):
+        return await client.request({"method": "push", "push": {
+            "type": "info", "entity_type": "server", "target_name": self.server.short_name,
+            "info_key": info_key, "value": value,
+        }})
+
+    async def test_server_push_updates_runtime_counts_without_special_info(self):
         c = await self.client()
-        for value in ("", "   ", "x" * 65, 42, None):
-            await c.request({"method": "push", "push": {"type": "server", "server": {"map": value}}})
-        self.assertEqual(self.server.current_map, "")
+        await c.request({"method": "push", "push": {"type": "server", "server": {"max_players": 64}}})
+        self.assertEqual(self.server.max_players_count, 64)
+        self.assertNotIn("map", self.repo.server_runtime.get(1, {}))
+
+    async def test_entity_typed_info_push_is_saved_and_returned(self):
+        await self.register_entity_info()
+        c = await self.client()
+        reply = await self.push_server_info(c, "active_region", "west")
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["new"], "west")
+        definition = self.server.entity_manager.server_entity_type.infos["active_region"]
+        self.assertEqual(self.server.entity.get_info_value("active_region"), "west")
+        await self.server.flush()
+        self.assertIn((self.server.entity.id, definition.id), self.repo.info_values)
+        self.assertEqual(self.repo.info_values[(self.server.entity.id, definition.id)], "west")
+        reply = await c.request({"method": "get", "get": {"type": "server"}})
+        self.assertEqual(reply["data"]["infos"]["active_region"], "west")
+
+    async def test_invalid_entity_info_target_is_rejected(self):
+        await self.register_entity_info()
+        c = await self.client()
+        for value in ("", "   ", "x" * 129, None):
+            reply = await self.push_server_info(c, "active_region", value)
+            self.assertFalse(reply["success"], reply)
+        self.assertEqual(self.server.entity.get_info_value("active_region"), "")
+
+    async def test_push_info_uses_the_declared_info_value_type(self):
+        c = await self.client()
+        reply = await c.request({"method": "push", "push": {
+            "type": "info", "entity_type": "weapon", "target_name": "ak47",
+            "info_key": "slot", "value": "primary",
+        }})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"], {"old": "unknown", "new": "primary"})
 
     async def test_connect_sets_last_connected(self):
         await self.client()

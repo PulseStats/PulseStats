@@ -56,12 +56,13 @@ def _is_finite(value: int | float) -> bool:
 
 
 class ValueType(Enum):
-    """The four value types a stat/info can have."""
+    """Storage types used by stats and infos; entity infos add their target type as a tag."""
 
     INT = "int"
     FLOAT = "float"
     STRING = "string"
     BOOL = "bool"
+    ENTITY = "entity"
 
     def check(self, value: Any) -> bool:
         """True when `value` already is the right python type for this ValueType."""
@@ -121,6 +122,7 @@ class ValueType(Enum):
             ValueType.BOOL: "value_int",  # booleans are stored as 0/1
             ValueType.FLOAT: "value_real",
             ValueType.STRING: "value_text",
+            ValueType.ENTITY: "value_text",  # entity target_name is stored as text
         }[self]
 
 

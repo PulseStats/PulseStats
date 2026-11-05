@@ -36,6 +36,14 @@
             "description": "Multiplier value",
             "value_type": "float",
             "default_value": 1.0
+        },
+        {
+            "entity_type": "server",
+            "info_key": "current_map",
+            "display_name": "Current map",
+            "description": "The map the game server is currently running",
+            "value_type": "entity_map",
+            "default_value": ""
         }
     ],
 

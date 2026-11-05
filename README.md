@@ -231,7 +231,7 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 | Method | Body | Reply `data` |
 |---|---|---|
 | `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
-| `push` | `event`, `player`, `server` or `entity_stat`, see below | depends on the type |
+| `push` | `event`, `player`, `server`, `entity_stat` or `info`, see below | depends on the type |
 | `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name` |
 | | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `rows` |
 | | `{"type": "server"}` | the server, its config, the time |
@@ -247,8 +247,9 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
-{"method": "push", "push": {"type": "server", "server": {"map": "ze_mako_reactor_v5_3", "max_players": 64}}}
+{"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
 {"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
+{"method": "push", "push": {"type": "info", "entity_type": "server", "target_name": "server1", "info_key": "region", "value": "west"}}
 ```
 
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,

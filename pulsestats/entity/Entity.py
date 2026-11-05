@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
 
+from pulsestats.Constants import ValueType
 from pulsestats.entity.info.info import EntityInfo, EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStat, EntityStatDefinition
 
@@ -114,23 +115,41 @@ class Entity:
     # ----------------------------------------------------------------------------------
     # Expression context
     # ----------------------------------------------------------------------------------
+    def _base_context(self) -> dict[str, Any]:
+        """Build this entity's context without expanding entity-valued infos."""
+        return {
+            "id": self.id,
+            "type": self.type.code,
+            "target_name": self.target_name,
+            "name": self.display_name,
+            "stats": {key: self.get_stat_value(key) for key, d in self.type.stats.items() if not d.is_derived},
+            "infos": {key: self.get_info_value(key) for key in self.type.infos},
+        }
+
     def to_context(self) -> dict[str, Any]:
         """
         The plain dict the Evaluator reads (`attacker.stats.kills`, `weapon.infos.slot`).
         Every non-derived stat of the type is present (value or initial value), so an
         expression never fails just because this entity has no row yet.
         Derived stats are excluded on purpose: they are computed from this very dict.
+        Entity-valued infos expand one referenced entity level; that entity's own infos
+        remain target names so shared references cannot recursively rebuild the graph.
         """
-        stats = {key: self.get_stat_value(key) for key, d in self.type.stats.items() if not d.is_derived}
-        infos = {key: self.get_info_value(key) for key in self.type.infos}
-        return {
-            "id": self.id,
-            "type": self.type.code,
-            "target_name": self.target_name,
-            "name": self.display_name,
-            "stats": stats,
-            "infos": infos,
-        }
+        context = self._base_context()
+        infos = context["infos"]
+        for info_key, definition in self.type.infos.items():
+            if definition.value_type is not ValueType.ENTITY:
+                continue
+            target_name = infos[info_key]
+            entity_type = definition.value_entity_type
+            referenced = (
+                entity_type.get_entity_by_targetname(target_name)
+                if entity_type is not None and isinstance(target_name, str)
+                else None
+            )
+            if referenced is not None:
+                infos[info_key] = referenced._base_context()
+        return context
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(#{self.id} {self.type.code}:{self.target_name})"
