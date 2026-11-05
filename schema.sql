@@ -57,7 +57,6 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     disabled              TINYINT(1) NOT NULL DEFAULT 0,
     current_players_count INT NOT NULL DEFAULT 0,
     max_players_count     INT NOT NULL DEFAULT 0,
-    current_map           VARCHAR(64) NOT NULL DEFAULT '',
     last_connected        DATETIME NULL,
     -- highest event sequence number that is safely stored. The plugin resends everything after it
     -- when it reconnects (at-least-once delivery) and the daemon drops duplicates.

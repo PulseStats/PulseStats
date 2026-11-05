@@ -95,21 +95,41 @@ class BuiltinEventTests(IntegrationBase):
 
 
 class RuntimeTests(IntegrationBase):
-    async def test_the_current_map_is_saved_and_returned(self):
+    async def test_the_current_map_is_saved_as_a_server_entity_info(self):
         c = await self.client()
         await c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_mako_reactor_v5_3", "max_players": 64}}})
-        self.assertEqual(self.repo.server_runtime[1]["current_map"], "ze_mako_reactor_v5_3")
-        # a map change right after is written at once (player counts are throttled, maps are not)
+        current_map = self.server.entity_manager.server_entity_type.infos["current_map"]
+        self.assertEqual(self.server.entity.get_info_value("current_map"), "ze_mako_reactor_v5_3")
+        self.assertEqual(current_map.value_type_str, "entity_map")
+        await self.server.flush()
+        self.assertIn((self.server.entity.id, current_map.id), self.repo.info_values)
+        self.assertEqual(self.repo.info_values[(self.server.entity.id, current_map.id)], "ze_mako_reactor_v5_3")
+        # map info updates immediately in memory; player counts are throttled before persistence
         await c.request({"method": "push", "push": {"type": "server", "server": {"map": "ze_atix_panic"}}})
-        self.assertEqual(self.repo.server_runtime[1]["current_map"], "ze_atix_panic")
+        self.assertEqual(self.server.entity.get_info_value("current_map"), "ze_atix_panic")
         reply = await c.request({"method": "get", "get": {"type": "server"}})
-        self.assertEqual(reply["data"]["map"], "ze_atix_panic")
+        self.assertEqual(reply["data"]["infos"]["current_map"]["target_name"], "ze_atix_panic")
 
     async def test_bad_map_values_are_ignored(self):
         c = await self.client()
         for value in ("", "   ", "x" * 65, 42, None):
             await c.request({"method": "push", "push": {"type": "server", "server": {"map": value}}})
-        self.assertEqual(self.server.current_map, "")
+        self.assertEqual(self.server.entity.get_info_value("current_map"), "")
+
+    async def test_push_info_uses_the_declared_info_value_type(self):
+        c = await self.client()
+        reply = await c.request({"method": "push", "push": {
+            "type": "info", "entity_type": "weapon", "target_name": "ak47",
+            "info_key": "slot", "value": "primary",
+        }})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"], {"old": "unknown", "new": "primary"})
+        reply = await c.request({"method": "push", "push": {
+            "type": "info", "entity_type": "server", "target_name": self.server.short_name,
+            "info_key": "current_map", "value": "ze_test",
+        }})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(self.server.entity.get_info_value("current_map"), "ze_test")
 
     async def test_connect_sets_last_connected(self):
         await self.client()

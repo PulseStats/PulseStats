@@ -257,6 +257,8 @@ Registering the same definition again is free (nothing is written), so a plugin 
   event is reported in `errors` without stopping the others.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
+- **Server map**: `server.map` is stored as the `server.infos.current_map` entity reference (the CSS pack
+  declares it as `entity_map`), rather than as a special server runtime field.
 
 **edit** changes part of something that exists (`register` creates). For a definition, `fields` is a
 [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386): objects are merged, `null` removes a key, anything else
