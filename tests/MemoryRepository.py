@@ -97,8 +97,9 @@ class MemoryRepository:
 
     def load_stat_definitions(self, server_id):
         with self._lock:
+            # the key is (entity_type_id, stat_key): filter on the row's server, like the SQL does
             return [dict(r, entity_type_code=self._type_code(r["entity_type_id"]))
-                    for (g, _), r in self.stat_defs.items() if g == server_id]
+                    for r in self.stat_defs.values() if r["server_id"] == server_id]
 
     def upsert_stat_definition(self, server_id, entity_type_id, stat_key, display_name, description, value_config,
                                is_main, is_leaderboard, is_hidden):
@@ -179,6 +180,21 @@ class MemoryRepository:
     def load_info_values(self, entity_id):
         with self._lock:
             return [{"info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid == entity_id]
+
+    def load_entities(self, server_id, except_type_id):
+        with self._lock:
+            types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - {except_type_id}
+            return [{"id": eid, "type_id": tid, "target_name": name} for (tid, name), eid in self.entities.items() if tid in types]
+
+    def load_server_stat_values(self, server_id, except_type_id):
+        with self._lock:
+            ids = {row["id"] for row in self.load_entities(server_id, except_type_id)}
+            return [dict(v, entity_id=eid, stat_id=sid) for (eid, sid), v in self.stat_values.items() if eid in ids]
+
+    def load_server_info_values(self, server_id, except_type_id):
+        with self._lock:
+            ids = {row["id"] for row in self.load_entities(server_id, except_type_id)}
+            return [{"entity_id": eid, "info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid in ids]
 
     def load_player_profile(self, entity_id):
         with self._lock:

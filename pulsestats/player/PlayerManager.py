@@ -92,6 +92,9 @@ class PlayerManager:
         session = self.sessions.get(unique_id)
         return session.player if session else None
 
+    def is_online(self, unique_id: str) -> bool:
+        return unique_id in self.sessions
+
     # ----------------------------------------------------------------------------------
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False

@@ -216,6 +216,30 @@ class Repository:
         )
         return int(row["id"]) if row else None
 
+    # ---- every entity of a server at once (startup), except one type: the players ----------------
+    def load_entities(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT id, type_id, target_name FROM pulsestats_entities WHERE server_id = %s AND type_id <> %s",
+            (server_id, except_type_id),
+        )
+
+    def load_server_stat_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT v.entity_id, v.stat_id, v.value_int, v.value_real, v.value_text FROM pulsestats_stat_values v "
+            "JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND e.type_id <> %s",
+            (server_id, except_type_id),
+        )
+
+    def load_server_info_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT v.entity_id, v.info_id, v.info_value FROM pulsestats_info_values v "
+            "JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND e.type_id <> %s",
+            (server_id, except_type_id),
+        )
+        for row in rows:
+            row["info_value"] = json_loads_maybe(row["info_value"])
+        return rows
+
     def load_stat_values(self, entity_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
             "SELECT stat_id, value_int, value_real, value_text FROM pulsestats_stat_values WHERE entity_id = %s",

@@ -80,6 +80,11 @@ class EntityType:
         return bool(self.data.get("auto_create", True))
 
     def mark_dirty(self, entity: Entity) -> None:
+        if entity.id not in self.entities_by_id and entity.target_name not in self.entities:
+            # it was evicted (EntityManager.evict_offline_players) while something still used it: keep it, so the next
+            # lookup finds the object that has the change instead of loading an older copy from the database
+            self.entities[entity.target_name] = entity
+            self.entities_by_id[entity.id] = entity
         if self.dirty_callback is not None:
             self.dirty_callback(entity)
 

@@ -5,6 +5,7 @@ An Entity is "anything that can have stats": a player, a weapon, a map, the serv
 """
 from __future__ import annotations
 
+import time
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
@@ -28,6 +29,7 @@ class Entity:
 
         self.dirty_stats: set[str] = set()
         self.dirty_infos: set[str] = set()
+        self.last_used: float = time.monotonic()       # EntityManager.evict_offline_players() keeps recently used players
 
     @property
     def display_name(self) -> str:
