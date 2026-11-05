@@ -24,7 +24,7 @@ jobs:
       SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
       ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compiler and includes
         run: |
@@ -63,7 +63,7 @@ jobs:
           ls -l build
           exit $failed
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pulsestats-plugins
           path: build/*.smx
