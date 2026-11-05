@@ -17,15 +17,13 @@ from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
-from pulsestats.utils.common import validate_data
+from pulsestats.utils.common import valid_target_name, validate_data
 
 if TYPE_CHECKING:
     from pulsestats.core.Batch import FlushBatch
     from pulsestats.core.Repository import Repository
     from pulsestats.entity.info.info import EntityInfoDefinition
     from pulsestats.server.Server import Server
-
-_MAX_TARGET_NAME = 128
 
 
 class EntityManager:
@@ -127,12 +125,7 @@ class EntityManager:
     # ----------------------------------------------------------------------------------
     @staticmethod
     def _valid_target_name(name: Any) -> str | None:
-        if isinstance(name, bool) or not isinstance(name, (str, int)):
-            return None
-        name = str(name).strip()
-        if not name or len(name) > _MAX_TARGET_NAME or any(ord(c) < 32 for c in name):
-            return None
-        return name
+        return valid_target_name(name)
 
     async def get_or_create_entity(self, entity_type: EntityType | str, target_name: Any, create: bool = True) -> Entity | None:
         """

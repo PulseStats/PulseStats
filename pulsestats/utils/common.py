@@ -208,19 +208,27 @@ def check_patch_keys(patch: Mapping[str, Any], allowed: tuple[str, ...] | set[st
     if unknown:
         raise ValueError(f"cannot edit {', '.join(unknown)} of a {what} (editable: {', '.join(sorted(allowed))})")
 
-# [REMOVED] tuple_to_dict(): DatabaseHandler now returns dict rows (cursor(dictionary=True)),
-#           so converting tuples with a list of column names is no longer needed.
-# [REMOVED] ipv4_to_int(): replaced by the `ipaddress` module (see is_ip_in_cidr).
-
 
 # --------------------------------------------------------------------------------------
-# Identifiers
+# Identifiers and target names
 # --------------------------------------------------------------------------------------
-# [NEW] Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
+# Codes/keys end up inside expressions (`attacker.stats.kills`) and in SQL columns
 # keyed by name, so they must be plain identifiers. They also must NOT start with '_'
 # because the Evaluator refuses names/attributes starting with an underscore.
 IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
+MAX_TARGET_NAME = 128          # pulsestats_entities.target_name is a VARCHAR(128)
+
 
 def is_identifier(value: Any) -> bool:
     return isinstance(value, str) and IDENTIFIER_RE.match(value) is not None
+
+
+def valid_target_name(name: Any) -> str | None:
+    """An entity's target_name (a SteamID64 may come as a number), stripped; None when it cannot name an entity."""
+    if isinstance(name, bool) or not isinstance(name, (str, int)):
+        return None
+    name = str(name).strip()
+    if not name or len(name) > MAX_TARGET_NAME or any(ord(c) < 32 for c in name):
+        return None
+    return name
