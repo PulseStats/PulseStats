@@ -23,8 +23,8 @@
 #define TEAM_T  2
 #define TEAM_CT 3
 
-// the entity types and events this plugin pushes; the same definitions as games/css.json
-#define FALLBACK_SCHEMA "{\"entity_types\":[{\"code\":\"weapon\",\"display_name\":\"Weapons\",\"data\":{\"auto_create\":true}},{\"code\":\"map\",\"display_name\":\"Maps\",\"data\":{\"auto_create\":true}}],\"events\":[{\"event_name\":\"player_death\",\"event_displayname\":\"Player death\",\"event_entity_type\":\"player\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\",\"weapon\":\"weapon\"},\"event_data\":{\"headshot\":{\"type\":\"bool\",\"default\":false}}},{\"event_name\":\"player_hurt\",\"event_displayname\":\"Player hurt\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\"},\"event_data\":{\"damage\":{\"type\":\"int\",\"required\":true}}},{\"event_name\":\"round_end\",\"event_displayname\":\"Round end\",\"roles\":{\"srv\":\"server\"},\"event_data\":{\"winner\":{\"type\":\"string\",\"default\":\"none\"}}},{\"event_name\":\"map_start\",\"event_displayname\":\"Map started\",\"roles\":{\"map\":\"map\"}},{\"event_name\":\"map_end\",\"event_displayname\":\"Map ended\",\"roles\":{\"map\":\"map\"}}]}"
+// the entity types, the current_map info and the events this plugin pushes; the same definitions as games/css.json
+#define FALLBACK_SCHEMA "{\"entity_types\":[{\"code\":\"weapon\",\"display_name\":\"Weapons\",\"data\":{\"auto_create\":true}},{\"code\":\"map\",\"display_name\":\"Maps\",\"data\":{\"auto_create\":true}}],\"infos\":[{\"entity_type\":\"server\",\"info_key\":\"current_map\",\"display_name\":\"Current map\",\"description\":\"The map the game server is currently running\",\"value_type\":\"entity_map\",\"default_value\":\"\"}],\"events\":[{\"event_name\":\"player_death\",\"event_displayname\":\"Player death\",\"event_entity_type\":\"player\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\",\"weapon\":\"weapon\"},\"event_data\":{\"headshot\":{\"type\":\"bool\",\"default\":false}}},{\"event_name\":\"player_hurt\",\"event_displayname\":\"Player hurt\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\"},\"event_data\":{\"damage\":{\"type\":\"int\",\"required\":true}}},{\"event_name\":\"round_end\",\"event_displayname\":\"Round end\",\"roles\":{\"srv\":\"server\"},\"event_data\":{\"winner\":{\"type\":\"string\",\"default\":\"none\"}}},{\"event_name\":\"map_start\",\"event_displayname\":\"Map started\",\"roles\":{\"map\":\"map\"}},{\"event_name\":\"map_end\",\"event_displayname\":\"Map ended\",\"roles\":{\"map\":\"map\"}}]}"
 
 public Plugin myinfo =
 {
@@ -53,12 +53,14 @@ public void PulseStats_OnStart(int server_id)
 	char pack[PLATFORM_MAX_PATH];
 	g_cvPack.GetString(pack, sizeof(pack));
 	PulseStats_RegisterSchema(pack, FALLBACK_SCHEMA);
+	PulseStats_PushCurrentMap();          // after the schema: the daemon handles the requests in order
 }
 
 public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
 	PulseStats_PushMapEvent("map_start", g_sMap);
+	PulseStats_PushCurrentMap();
 }
 
 public void OnMapEnd()

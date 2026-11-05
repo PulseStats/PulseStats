@@ -117,6 +117,37 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data)
 	return PulseStats_PushEvent(name, encoded);
 }
 
+/**
+ * Set an info of this server's own entity: push {"type": "info", "entity_type": "server", "info_key": .., "value": ..}.
+ * The info must exist (in the pack or the fallback bundle). Does nothing while PulseStats is not connected.
+ */
+stock void PulseStats_SetServerInfo(const char[] info_key, const char[] value)
+{
+	if (!PulseStats_IsReady())
+		return;
+	JSON_Object push = new JSON_Object();
+	push.SetString("type", "info");
+	push.SetString("entity_type", "server");
+	push.SetString("info_key", info_key);
+	push.SetString("value", value);
+	int size = push.EncodeSize() + 1;
+	char[] encoded = new char[size];
+	push.Encode(encoded, size);
+	json_cleanup_and_delete(push);
+	RequestManager.Push(encoded);
+}
+
+/**
+ * The current map as the server's "current_map" info (an entity_map info: rules read server.infos.current_map).
+ * Call it on map start and from PulseStats_OnStart, after the schema is registered.
+ */
+stock void PulseStats_PushCurrentMap()
+{
+	char map[PLATFORM_MAX_PATH];
+	GetCurrentMap(map, sizeof(map));
+	PulseStats_SetServerInfo("current_map", map);
+}
+
 /** map_start / map_end with the map as the "map" role (the "map" period of the pack opens and closes on them). */
 stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 {
