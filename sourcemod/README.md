@@ -3,8 +3,8 @@
 | Plugin | What it does |
 |---|---|
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
-| `pulsestats_css` | Counter-Strike: Source: `player_death`, `player_hurt`, `round_end`, `map_start`, `map_end`, and the server's `current_map` info (on map start and after every connection). |
-| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Use it **instead of** `pulsestats_css`. |
+| `pulsestats_css` | Counter-Strike: Source: `player_death`, `player_hurt`, `round_end`, `map_start`, `map_end`, the server's `current_map` info, and player team entity infos (`ct`, `t`, `spec`). |
+| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Use it **instead of** `pulsestats_css`. |
 
 ## Build
 

@@ -17,10 +17,26 @@
             {
                 "auto_create": true 
             }
+        },
+        {
+            "code": "team",
+            "display_name": "Teams",
+            "data":
+            {
+                "auto_create": true
+            }
         }
     ],
 
     "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_team",
+            "display_name": "Current team",
+            "description": "The team the player is currently on",
+            "value_type": "entity_team",
+            "default_value": ""
+        },
         {
             "entity_type": "weapon",
             "info_key": "slot",
@@ -43,6 +59,22 @@
             "display_name": "Current map",
             "description": "The map the game server is currently running",
             "value_type": "entity_map",
+            "default_value": ""
+        },
+        {
+            "entity_type": "team",
+            "info_key": "color",
+            "display_name": "Team Color",
+            "description": "Hex or display color code representing the team",
+            "value_type": "string",
+            "default_value": "#FFFFFF"
+        },
+        {
+            "entity_type": "team",
+            "info_key": "name",
+            "display_name": "Team Name",
+            "description": "The display name of the team",
+            "value_type": "string",
             "default_value": ""
         }
     ],
@@ -79,7 +111,7 @@
         },
         {
             "event_name": "round_end", "event_displayname": "Round end",
-            "roles": { "srv": "server" },
+            "roles": { "srv": "server", "team": "team" },
             "event_data": { "winner": { "type": "string", "default": "none" } }
         },
         {
@@ -200,6 +232,11 @@
         {
             "entity_type": "server", "stat_key": "rounds_played", "display_name": "Rounds played",
             "value_config": { "type": "int", "initial": 0, "events": { "round_end": { "increment": 1 } } }
+        },
+        {
+            "entity_type": "team", "stat_key": "round_wins", "display_name": "Round Wins",
+            "description": "Total rounds won by the team",
+            "value_config": { "type": "int", "initial": 0, "events": { "round_end": { "role": "team", "increment": 1 } } }
         }
     ],
 

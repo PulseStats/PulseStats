@@ -24,7 +24,7 @@
 #define TEAM_CT 3
 
 // the entity types, the current_map info and the events this plugin pushes; the same definitions as games/css.json
-#define FALLBACK_SCHEMA "{\"entity_types\":[{\"code\":\"weapon\",\"display_name\":\"Weapons\",\"data\":{\"auto_create\":true}},{\"code\":\"map\",\"display_name\":\"Maps\",\"data\":{\"auto_create\":true}}],\"infos\":[{\"entity_type\":\"server\",\"info_key\":\"current_map\",\"display_name\":\"Current map\",\"description\":\"The map the game server is currently running\",\"value_type\":\"entity_map\",\"default_value\":\"\"}],\"events\":[{\"event_name\":\"player_death\",\"event_displayname\":\"Player death\",\"event_entity_type\":\"player\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\",\"weapon\":\"weapon\"},\"event_data\":{\"headshot\":{\"type\":\"bool\",\"default\":false}}},{\"event_name\":\"player_hurt\",\"event_displayname\":\"Player hurt\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\"},\"event_data\":{\"damage\":{\"type\":\"int\",\"required\":true}}},{\"event_name\":\"round_end\",\"event_displayname\":\"Round end\",\"roles\":{\"srv\":\"server\"},\"event_data\":{\"winner\":{\"type\":\"string\",\"default\":\"none\"}}},{\"event_name\":\"map_start\",\"event_displayname\":\"Map started\",\"roles\":{\"map\":\"map\"}},{\"event_name\":\"map_end\",\"event_displayname\":\"Map ended\",\"roles\":{\"map\":\"map\"}}]}"
+#define FALLBACK_SCHEMA "{\"entity_types\":[{\"code\":\"weapon\",\"display_name\":\"Weapons\",\"data\":{\"auto_create\":true}},{\"code\":\"map\",\"display_name\":\"Maps\",\"data\":{\"auto_create\":true}},{\"code\":\"team\",\"display_name\":\"Teams\",\"data\":{\"auto_create\":true}}],\"infos\":[{\"entity_type\":\"server\",\"info_key\":\"current_map\",\"display_name\":\"Current map\",\"description\":\"The map the game server is currently running\",\"value_type\":\"entity_map\",\"default_value\":\"\"}],\"events\":[{\"event_name\":\"player_death\",\"event_displayname\":\"Player death\",\"event_entity_type\":\"player\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\",\"weapon\":\"weapon\"},\"event_data\":{\"headshot\":{\"type\":\"bool\",\"default\":false}}},{\"event_name\":\"player_hurt\",\"event_displayname\":\"Player hurt\",\"roles\":{\"attacker\":\"player\",\"victim\":\"player\"},\"event_data\":{\"damage\":{\"type\":\"int\",\"required\":true}}},{\"event_name\":\"round_end\",\"event_displayname\":\"Round end\",\"roles\":{\"srv\":\"server\",\"team\":\"team\"},\"event_data\":{\"winner\":{\"type\":\"string\",\"default\":\"none\"}}},{\"event_name\":\"map_start\",\"event_displayname\":\"Map started\",\"roles\":{\"map\":\"map\"}},{\"event_name\":\"map_end\",\"event_displayname\":\"Map ended\",\"roles\":{\"map\":\"map\"}}]}"
 
 public Plugin myinfo =
 {
@@ -46,6 +46,7 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerDeath);
 	HookEvent("player_hurt", Event_PlayerHurt);
 	HookEvent("round_end", Event_RoundEnd);
+	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 }
 
 public void PulseStats_OnStart(int server_id)
@@ -53,6 +54,10 @@ public void PulseStats_OnStart(int server_id)
 	char pack[PLATFORM_MAX_PATH];
 	g_cvPack.GetString(pack, sizeof(pack));
 	PulseStats_RegisterSchema(pack, FALLBACK_SCHEMA);
+	PulseStats_RegisterTeamSchema();
+	PulseStats_SetTeamNames("Counter-Terrorist", "Terrorist", "Spectator");
+	for (int client = 1; client <= MaxClients; client++)
+		PushClientTeam(client);
 	PulseStats_PushCurrentMap();          // after the schema: the daemon handles the requests in order
 }
 
@@ -84,9 +89,31 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
 	int winner = event.GetInt("winner");
 	if (winner == TEAM_T)
-		PulseStats_PushRoundEnd("t");
+		PulseStats_PushRoundEnd("t", "t");
 	else if (winner == TEAM_CT)
-		PulseStats_PushRoundEnd("ct");
+		PulseStats_PushRoundEnd("ct", "ct");
 	else
 		PulseStats_PushRoundEnd("none");
+}
+
+public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0)
+		PushClientTeam(client, event.GetInt("team"));
+}
+
+void PushClientTeam(int client, int team = -1)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return;
+	if (team == -1)
+		team = GetClientTeam(client);
+
+	switch (team)
+	{
+		case TEAM_CT: PulseStats_SetClientInfo(client, "current_team", "ct");
+		case TEAM_T:  PulseStats_SetClientInfo(client, "current_team", "t");
+		case 1:       PulseStats_SetClientInfo(client, "current_team", "spec");
+	}
 }
