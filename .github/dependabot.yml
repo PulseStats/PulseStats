@@ -1,0 +1,25 @@
+# One weekly pull request per ecosystem, for releases at least a week old.
+version: 2
+updates:
+  # the actions used by the workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # the pinned tools of requirements-dev.txt; requirements.txt is left alone, its `>=` ranges already allow new releases
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
