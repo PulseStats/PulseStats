@@ -223,13 +223,7 @@ class PushRequest(Request):
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
 
-        # player counts change often and are throttled
-        if self.server.runtime_write_due():
-            await asyncio.to_thread(
-                self.handler.repository.update_server_runtime, self.server.id,
-                max_players_count=self.server.max_players_count,
-                current_players_count=self.server.current_players_count,
-            )
+        await self.server.save_runtime()           # only what changed since the last write
         return self.ok()
 
     # ---- direct stat change (the plugin computed it itself) ------------------------------------------

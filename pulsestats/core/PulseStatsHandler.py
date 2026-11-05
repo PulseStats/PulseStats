@@ -117,15 +117,18 @@ class PulseStatsHandler:
         while True:
             await asyncio.sleep(interval)
             await self.game_manager.flush_all()
-            # fixed-window periods roll over, and open player sessions get their heartbeat (about once a minute)
+            # fixed-window periods roll over, the player count is saved when it changed, and open player sessions get
+            # their heartbeat (about once a minute)
             beat = time.monotonic() - last_heartbeat >= 60
             for server in self.server_manager.servers.values():
                 try:
                     await server.period_manager.tick()
+                    if server.is_online:
+                        await server.save_runtime()
                     if beat and server.is_online:
                         await server.player_manager.heartbeat()
                 except Exception:
-                    self.logger.exception("[%s] period tick / heartbeat failed", server.short_name)
+                    self.logger.exception("[%s] period tick / player count / heartbeat failed", server.short_name)
             if beat:
                 last_heartbeat = time.monotonic()
 
