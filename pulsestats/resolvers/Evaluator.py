@@ -3,7 +3,8 @@ resolvers/Evaluator.py
 
 The expression language of the rules (`attacker.stats.kills < 10`, `2 if event.headshot else 1`). Expressions are
 parsed with `ast` and walked by hand: only the syntax and the functions listed below exist, names and attributes
-starting with "_" are refused, and size guards stop huge powers, products and strings.
+starting with "_" are refused, and size guards stop huge powers, products (of nested lists too) and round() digits.
+`%` is the modulo of numbers only: string formatting could build a string of any size.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ MAX_EXPRESSION_LENGTH = 512
 MAX_POW_EXPONENT = 64
 MAX_INT_BITS = 4096
 MAX_SEQUENCE_LENGTH = 10_000
+MAX_ROUND_DIGITS = 64
 
 
 def _floor(x: Any) -> int:
@@ -30,6 +32,22 @@ def _floor(x: Any) -> int:
 
 def _ceil(x: Any) -> int:
     return math.ceil(x)
+
+
+def _round(number: Any, ndigits: Any = None) -> Any:
+    # round(1, -10**9) computes 10 ** 10**9 first
+    if isinstance(ndigits, int) and abs(ndigits) > MAX_ROUND_DIGITS:
+        raise EvaluationError(f"round() takes at most {MAX_ROUND_DIGITS} digits")
+    return round(number, ndigits)
+
+
+def _size(value: Any) -> int:
+    """What a string or a list/tuple holds: its characters, or its items each counted with what it holds (at least 1)."""
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, (list, tuple)):
+        return sum(max(1, _size(item)) for item in value)
+    return 1
 
 
 @lru_cache(maxsize=2048)
@@ -84,7 +102,7 @@ class Evaluator:
         "str": str,
         "bool": bool,
         "len": len,
-        "round": round,
+        "round": _round,
         "floor": _floor,
         "ceil": _ceil,
     }
@@ -287,11 +305,14 @@ class Evaluator:
             ):
                 raise EvaluationError("Result of ** is too large")
         if op_type is ast.Mult:
-            # "ab" * 10**9 would allocate gigabytes
+            # "ab" * 10**9 would allocate gigabytes; [[0] * 10000] * 10000 passes a len() check (1 * 10000) but its str() is 300 MB
             for seq, num in ((left, right), (right, left)):
                 if (
                     isinstance(seq, (str, list, tuple))
                     and isinstance(num, int)
-                    and len(seq) * max(num, 0) > MAX_SEQUENCE_LENGTH
+                    and _size(seq) * max(num, 0) > MAX_SEQUENCE_LENGTH
                 ):
                     raise EvaluationError("Result of * is too large")
+        if op_type is ast.Mod and isinstance(left, str):
+            # '%0*d' % (10**9, 1) is a 1 GB string; text is built with + and str()
+            raise EvaluationError("% is the modulo of numbers, string formatting is not supported")

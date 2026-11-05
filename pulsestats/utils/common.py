@@ -113,9 +113,9 @@ def json_loads_maybe(value: Any, default: Any = None) -> Any:
         return default
     if isinstance(value, (dict, list, int, float, bool)):
         return value
-    if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8")
     try:
+        if isinstance(value, (bytes, bytearray)):
+            value = value.decode("utf-8")       # invalid UTF-8 is a UnicodeDecodeError, a ValueError
         return json.loads(value)
     except (TypeError, ValueError):
         return default
@@ -221,7 +221,8 @@ MAX_TARGET_NAME = 128          # pulsestats_entities.target_name is a VARCHAR(12
 
 
 def is_identifier(value: Any) -> bool:
-    return isinstance(value, str) and IDENTIFIER_RE.match(value) is not None
+    # fullmatch: with match(), `$` also matches before a final "\n", so "kills\n" passed
+    return isinstance(value, str) and IDENTIFIER_RE.fullmatch(value) is not None
 
 
 def valid_target_name(name: Any) -> str | None:
