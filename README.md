@@ -272,7 +272,9 @@ out: it is always the server that sends the request, and another name is refused
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
   name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad
-  event is reported in `errors` without stopping the others.
+  event is reported in `errors` without stopping the others. The reply is
+  `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
+  database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
 

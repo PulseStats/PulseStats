@@ -444,7 +444,7 @@ void HandleReply(JSON_Object reply, const char[] message)
 		return;
 	}
 
-	// an event push answers {"processed": n, "duplicates": n, "errors": [{"seq": n, "error": "..."}]}
+	// an event push answers {"processed": n, "duplicates": n, "errors": [{"seq": n, "error": "..."}], "stored_seq": n}
 	JSON_Object data = reply.GetObject("data");
 	JSON_Array errors = data != null ? view_as<JSON_Array>(data.GetObject("errors")) : null;
 	if (errors != null && errors.Length > 0)
@@ -455,6 +455,8 @@ void HandleReply(JSON_Object reply, const char[] message)
 			first.GetString("error", error, sizeof(error));
 		LogError("PulseStats refused %d event(s), the first one: %s", errors.Length, error);
 	}
+	if (data != null && data.HasKey("stored_seq"))
+		ForgetStoredEvents(data.GetInt("stored_seq", 0));
 }
 
 // ==================================================================================================
@@ -630,6 +632,25 @@ void AcknowledgeEvents(int lastSeq)
 	}
 	g_iSentEvents = 0;
 	g_bQueueFullWarned = false;
+}
+
+/**
+ * The daemon has written every event up to `storedSeq` to its database (stored_seq of an event push reply): they never
+ * need to be sent again. Without this the queue kept every event sent on the connection, filled up after
+ * sm_pulsestats_queue_size events, and then erased its first entry for every new event.
+ */
+void ForgetStoredEvents(int storedSeq)
+{
+	QueuedEvent event;
+	while (g_alEvents.Length > 0)
+	{
+		g_alEvents.GetArray(0, event);           // numbered events come first, in seq order
+		if (event.seq == 0 || event.seq > storedSeq)
+			break;
+		g_alEvents.Erase(0);
+		if (g_iSentEvents > 0)
+			g_iSentEvents--;
+	}
 }
 
 public Action Timer_SendEvents(Handle timer)
