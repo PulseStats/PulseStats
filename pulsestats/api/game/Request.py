@@ -15,7 +15,7 @@ import asyncio
 import time
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import SERVER_ENTITY_TYPE, Operation
+from pulsestats.Constants import MAX_EVENTS_PER_PUSH, SERVER_ENTITY_TYPE, Operation
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
@@ -161,8 +161,8 @@ class PushRequest(Request):
             items = [push["event"]]
         if not isinstance(items, list) or not items:
             raise RequestError("'events' must be a non-empty list")
-        if len(items) > 1000:
-            raise RequestError("Too many events in one push (max 1000)")
+        if len(items) > MAX_EVENTS_PER_PUSH:
+            raise RequestError(f"Too many events in one push (max {MAX_EVENTS_PER_PUSH})")
 
         manager = self.server.event_manager
         processed = duplicates = 0
