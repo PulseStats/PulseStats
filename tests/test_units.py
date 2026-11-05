@@ -106,6 +106,17 @@ class IdentifierAndTargetNameTests(unittest.TestCase):
         for bad in ("", "_x", "2a", "a-b", "a b", "a.b", "é", "a" * 65, None, 5, ["a"], "\nkills", "kills\r"):
             self.assertFalse(is_identifier(bad), repr(bad))
 
+    def test_a_final_newline_is_not_part_of_an_identifier(self):
+        # `$` matches before a final "\n": "kills\n" used to pass, as a stat key, an event name, an entity type...
+        from pulsestats.core.DatabaseHandler import DatabaseError, _check_identifier
+        from pulsestats.event.Event import Event
+        self.assertFalse(is_identifier("kills\n"))
+        self.assertFalse(Event.FIELDS["event_name"]["validator"]("player_death\n"))
+        self.assertEqual(_check_identifier("pulsestats_servers"), "pulsestats_servers")
+        for bad in ("pulsestats_servers\n", "a b", "a;b", ""):
+            with self.assertRaises(DatabaseError, msg=repr(bad)):
+                _check_identifier(bad)
+
     def test_target_names(self):
         self.assertEqual(valid_target_name(" 76561198000000000 "), "76561198000000000")
         self.assertEqual(valid_target_name(76561198000000000), "76561198000000000")     # a SteamID64 sent as a number
@@ -128,6 +139,11 @@ class JsonAndTimeTests(unittest.TestCase):
         self.assertIs(json_loads_maybe(bytearray(b"true")), True)
         self.assertEqual(json_loads_maybe("not json", "D"), "D")
         self.assertEqual(json_loads_maybe("", "D"), "D")
+
+    def test_invalid_utf8_is_invalid_json_not_an_exception(self):
+        # used to raise UnicodeDecodeError: the decode was outside the try
+        self.assertEqual(json_loads_maybe(b"\xff\xfe", "D"), "D")
+        self.assertEqual(json_loads_maybe(bytearray(b'"\xc3"'), "D"), "D")
 
     def test_from_unix(self):
         self.assertEqual(from_unix(0), datetime(1970, 1, 1))
