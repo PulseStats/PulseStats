@@ -19,7 +19,8 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 
 ## Test it on a CS:S server
 
-1. **The daemon.** Start it (`docker compose up --build` at the root of the repository) and add the game and the server:
+1. **The daemon.** Start it with its MySQL database (main README, "Run it": `docker compose up --build` at the root of the
+   repository runs the daemon only) and add the game and the server:
    ```sql
    INSERT INTO pulsestats_games (name, short_name) VALUES ('Counter-Strike: Source', 'css');
    INSERT INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port)

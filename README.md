@@ -33,17 +33,29 @@ periods are all **definitions** that a plugin registers or that you load from a 
 
 ## Run it
 
-```bash
-cp .env.example .env            # set the two passwords
-docker compose up --build       # MySQL 8 + the daemon, listening on 27132
+The daemon needs a MySQL 8 (or MariaDB 10.6+) database and a user that can create tables in it:
+
+```sql
+CREATE DATABASE pulsestats CHARACTER SET utf8mb4;
+CREATE USER 'pulsestats'@'%' IDENTIFIED BY 'change-me';
+GRANT ALL PRIVILEGES ON pulsestats.* TO 'pulsestats'@'%';
 ```
+
+```bash
+cp .env.example .env            # set PULSESTATS_DB_PASSWORD (and PULSESTATS_DB_HOST if MySQL is not on this machine)
+docker compose up --build       # the daemon only, listening on 27132
+```
+
+In the container, `127.0.0.1` is the container itself: the default `PULSESTATS_DB_HOST=host.docker.internal` reaches
+a MySQL running on the same machine (the compose file maps that name on Linux too). That MySQL must accept connections
+from the Docker network (`bind-address` other than `127.0.0.1`, and a user allowed from there).
 
 Without Docker (Python 3.11+): `pip install -r requirements.txt`, export the `PULSESTATS_DB_*` variables below, and run
 `python -m pulsestats` from the folder that contains `pulsestats/` and `schema.sql`.
 
 On every start the daemon applies `schema.sql` (only `CREATE TABLE IF NOT EXISTS`), then the numbered files of
-`migrations/` that were not applied yet, then reads its settings and the servers. Ctrl+C / SIGTERM write everything
-that is still in memory before exiting.
+`migrations/` that were not applied yet, then reads its settings and the servers. Ctrl+C / SIGTERM disconnect the
+players and write everything that is still in memory before exiting; the compose file gives it 30 seconds.
 
 ## Configuration
 
