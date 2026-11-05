@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
-from pulsestats.utils.common import is_identifier
+from pulsestats.utils.common import is_identifier, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -107,8 +107,11 @@ class EntityInfoDefinition:
 
     def _check_default(self, value_type: ValueType, default: Any, type_label: str | None = None) -> Any:
         type_label = type_label or value_type.value
-        if value_type is ValueType.ENTITY and not isinstance(default, str):
-            raise ValueError(f"default_value {default!r} does not match type {type_label}")
+        if value_type is ValueType.ENTITY:
+            # "" = no entity; anything else must be a target name as it is stored (" x " would never match one)
+            if not isinstance(default, str) or (default != "" and valid_target_name(default) != default):
+                raise ValueError(f"default_value {default!r} of a {type_label} info must be \"\" or a target name")
+            return default
         try:
             return value_type.coerce(default)
         except ValueError:

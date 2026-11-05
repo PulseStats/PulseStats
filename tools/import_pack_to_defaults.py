@@ -127,8 +127,11 @@ def validate_pack(bundle: dict) -> list[str]:
             if key in seen:
                 raise ValueError("duplicate")
             seen.add(key)
-            EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
-                                 item["value_type"], item["default_value"], item.get("is_hidden", False))
+            definition = EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
+                                              item["value_type"], item["default_value"], item.get("is_hidden", False))
+            target = definition.value_entity_type_code          # entity_<type>: the daemon skips it when <type> is missing
+            if target is not None and target not in types:
+                raise ValueError(f"value_type '{item['value_type']}' names an unknown entity type '{target}'")
         guard(label, check)
 
     # ---- events (first, stats are checked against them) ------------------------------------------------------
