@@ -2,7 +2,7 @@
 import unittest
 
 from pulsestats.resolvers.Evaluator import (
-    MAX_EXPRESSION_LENGTH, MAX_POW_EXPONENT, MAX_SEQUENCE_LENGTH, Evaluator, EvaluationError,
+    MAX_EXPRESSION_LENGTH, MAX_POW_EXPONENT, MAX_ROUND_DIGITS, MAX_SEQUENCE_LENGTH, Evaluator, EvaluationError,
 )
 
 CTX = {
@@ -208,6 +208,27 @@ class SizeGuardTests(unittest.TestCase):
         self.assertEqual(len(self.ev(f"[0] * {MAX_SEQUENCE_LENGTH}")), MAX_SEQUENCE_LENGTH)
         self.assertEqual(self.ev("'ab' * -5"), "")
         self.refused(f"'a' * {MAX_SEQUENCE_LENGTH + 1}", f"{MAX_SEQUENCE_LENGTH + 1} * 'a'", f"(1, 2) * {MAX_SEQUENCE_LENGTH}")
+
+    def test_a_product_counts_what_the_items_hold(self):
+        # used to pass: the guard counted len() only, 1 * 10000, and str() of the result is 300 MB
+        # (sizes that stay small if the guard breaks: the test must fail, not fill the memory)
+        self.refused("[[0] * 10000] * 10000", "[[0] * 10000] * 2", "('a' * 10000,) * 2", "[''] * 10001", "[[]] * 10001")
+        self.assertEqual(len(self.ev("[[0] * 100] * 100")), 100)                       # 100 * 100 = MAX_SEQUENCE_LENGTH
+        self.assertEqual(len(self.ev("['ab'] * 5000")), 5000)
+        self.refused("['ab'] * 5001")
+
+    def test_percent_is_the_modulo_of_numbers_only(self):
+        # used to pass: '%0*d' % (10**9, 1) builds a 1 GB string
+        self.refused("'%0*d' % (1000000, 1)", "'%d' % 5", "'%s' % event.weapon")
+        self.assertEqual(self.ev("7 % 3"), 1)
+        self.assertEqual(self.ev("7.5 % 2"), 1.5)
+
+    def test_round_digits_are_limited(self):
+        # used to pass: round(1, -10**9) computes 10 ** 10**9 first (10**5 here, quick even without the guard)
+        self.refused(f"round(1, -{MAX_ROUND_DIGITS + 1})", "round(1, -10**5)", f"round(1.5, {MAX_ROUND_DIGITS + 1})")
+        self.assertEqual(self.ev(f"round(123, -{MAX_ROUND_DIGITS})"), 0)
+        self.assertEqual(self.ev("round(1234, -2)"), 1200)
+        self.assertEqual(self.ev("round(2.675, 1)"), 2.7)
 
 
 if __name__ == "__main__":
