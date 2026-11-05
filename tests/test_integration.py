@@ -195,7 +195,7 @@ class StatsTests(IntegrationBase):
 
     async def test_kill_updates_every_stat_of_every_role(self):
         r = await self.c.push_events(death(1, A, B, headshot=True))
-        self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": []})
+        self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": [], "stored_seq": 0})
         self.assertEqual(self.stat("player", A, "kills"), 1)
         self.assertEqual(self.stat("player", A, "headshots"), 1)
         self.assertEqual(self.stat("player", B, "deaths"), 1)
