@@ -140,6 +140,15 @@ async def main() -> int:
         + [ev("player_infect", attacker=A, victim=B) for _ in range(2)] + [ev("map_end", map="ze_smoke")]
     reply = await client.request("push", push={"type": "event", "events": events})
     check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
+
+    # what a client can send (Python's json writes NaN, sm-json writes "\ud800" for some bytes): MySQL refuses these
+    # values, and one refused value would fail every later flush of the server
+    reply = await client.request("register", register={"type": "event", "event": {
+        "event_name": "smoke_free", "event_displayname": "Payload without declared fields", "roles": {"player": "player"}}})
+    check("event without declared fields registered", reply["success"], reply)
+    odd = ev("smoke_free", player=A, nan=float("nan"), text="\ud800", big=2**70, ok=1.5)
+    reply = await client.request("push", push={"type": "event", "events": [odd]})
+    check("odd payload processed", reply["success"] and reply["data"]["processed"] == 1, reply)
     for uid in (A, B):
         await client.request("push", push={"type": "player", "action": "disconnect", "player": {"unique_id": uid}})
     await client.close()
@@ -155,6 +164,9 @@ async def main() -> int:
     check("infections stored (2)", value("infections", A) == 2, value("infections", A))
     check("events logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_events WHERE server_id = %s", (srv,))) >= len(events))
     check("participants logged", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_participants p JOIN pulsestats_events e ON e.id = p.event_id WHERE e.server_id = %s", (srv,))) > 0)
+    stored = one(db, "SELECT event_data FROM pulsestats_events WHERE server_id = %s AND server_seq = %s", (srv, odd["seq"]))
+    stored = json.loads(stored) if stored is not None else None
+    check("odd payload stored without what MySQL refuses", stored == {"player": A, "text": "�", "ok": 1.5}, stored)
     check("last_event_seq stored", int(one(db, "SELECT last_event_seq FROM pulsestats_servers WHERE id = %s", (srv,))) == seq)
     check("aliases stored", int(one(db, "SELECT COUNT(*) FROM pulsestats_player_changes")) >= 2)
     sessions = db.fetch_all("SELECT disconnected_at, session_seconds FROM pulsestats_player_sessions WHERE server_id = %s", (srv,))

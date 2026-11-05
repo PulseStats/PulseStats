@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from pulsestats.Constants import ValueType
 from pulsestats.utils.common import flatten_dict, is_identifier, unflatten_dict
 
 
@@ -44,6 +45,12 @@ class ServerConfig:
             raise ValueError(f"Invalid config key {key!r} (use dotted identifiers like 'section.key')")
         if not isinstance(default_value, (str, int, float, bool)):
             raise ValueError(f"Config '{key}' default must be a string, number or boolean")
+        # the defaults are sent in the handshake: an int over 64 bits or a non-finite float is not something the
+        # plugin can read (json.dumps writes inf as `Infinity`, which is not JSON)
+        if isinstance(default_value, int) and not isinstance(default_value, bool) and not ValueType.INT.check(default_value):
+            raise ValueError(f"Config '{key}' default does not fit in a 64-bit integer")
+        if isinstance(default_value, float) and not ValueType.FLOAT.check(default_value):
+            raise ValueError(f"Config '{key}' default must be a finite number")
         definition = ServerConfigDefinition(key, default_value, description)
         self._definitions[key] = definition
         return definition
