@@ -147,7 +147,7 @@ class Server:
         raw events, last acknowledged seq). Returns the number of rows written.
 
         If the write fails, the snapshot is put back (dirty flags + buffered events) so the next flush retries
-        it; nothing is lost and nothing is written twice.
+        it; nothing is lost and nothing is written twice. After a successful write, offline players leave the cache.
         """
         async with self._flush_lock:
             batch = FlushBatch()
@@ -159,6 +159,7 @@ class Server:
                 batch.server_seqs[self.id] = self.last_seq
 
             if batch.is_empty:
+                self._evict_offline_players()
                 return 0
             try:
                 await asyncio.to_thread(self.repository.write_batch, batch)
@@ -170,7 +171,14 @@ class Server:
 
             if self.id in batch.server_seqs:
                 self.flushed_seq = batch.server_seqs[self.id]
+            self._evict_offline_players()
             return len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
+
+    def _evict_offline_players(self) -> None:
+        """Players are only kept in memory while they are online (the database has everything else)."""
+        evicted = self.entity_manager.evict_offline_players(self.player_manager.is_online)
+        if evicted:
+            self.logger.debug("[%s] %d offline player(s) left the cache", self.short_name, evicted)
 
     # ----------------------------------------------------------------------------------
     @property

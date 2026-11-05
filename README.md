@@ -106,6 +106,8 @@ Everything belongs to **one server**: two servers never share definitions or ent
 
 Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
 floats must be finite and string stats are limited to 255 characters, so that one value cannot block the writes.
+Players stay in memory while they are online: a minute after they leave, once their values are written, they are
+removed, and loaded again from the database when they come back or an event names them.
 
 ## Rules and expressions
 

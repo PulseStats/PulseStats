@@ -37,6 +37,10 @@ PLAYER_ENTITY_TYPE: str = "player"
 # round_end can have stats; the `Server` object stays the connection/infrastructure side.
 SERVER_ENTITY_TYPE: str = "server"
 
+# An offline player leaves the entity cache once everything it changed is written AND nothing used it for this long.
+# The delay keeps it while a late event or a connection that is still loading it has a reference to it.
+OFFLINE_PLAYER_TTL_SECONDS: float = 60.0
+
 # --------------------------------------------------------------------------------------
 # Storage limits. MySQL refuses a value outside them, and one refused value makes the
 # whole flush transaction fail (and fail again on every retry), so they are enforced

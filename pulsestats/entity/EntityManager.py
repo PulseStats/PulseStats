@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Mapping, TYPE_CHECKING
+import time
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
+from pulsestats.Constants import OFFLINE_PLAYER_TTL_SECONDS, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -151,6 +152,7 @@ class EntityManager:
 
         cached = entity_type.get_entity_by_targetname(name)
         if cached is not None:
+            cached.last_used = time.monotonic()
             return cached
 
         # Two events can ask for the same new entity at the same time. They share ONE
@@ -163,7 +165,10 @@ class EntityManager:
             task = asyncio.ensure_future(self._load_entity(entity_type, name, create))
             self._loading[key] = task
             task.add_done_callback(lambda _t, k=key: self._loading.pop(k, None))
-        return await task
+        entity = await task
+        if entity is not None:
+            entity.last_used = time.monotonic()
+        return entity
 
     async def _load_entity(self, entity_type: EntityType, name: str, create: bool) -> Entity | None:
         if create:
@@ -263,6 +268,23 @@ class EntityManager:
             entity.dirty_stats |= stat_keys
             entity.dirty_infos |= info_keys
             self.dirty_entities.add(entity)
+
+    def evict_offline_players(self, is_online: Callable[[str], bool], now: float | None = None) -> int:
+        """
+        Remove from the cache the players that are offline, have nothing left to write and were not used for
+        OFFLINE_PLAYER_TTL_SECONDS. Server.flush() calls it after a successful write, so the database has their values
+        and the next event or connection that needs them loads them again. Returns how many were removed.
+        """
+        now = time.monotonic() if now is None else now
+        players = self.player_entity_type
+        evicted = 0
+        for target_name, player in list(players.entities.items()):
+            if (is_online(target_name) or player in self.dirty_entities or player.dirty_stats or player.dirty_infos
+                    or now - player.last_used < OFFLINE_PLAYER_TTL_SECONDS):
+                continue
+            players.remove_entity(player)
+            evicted += 1
+        return evicted
 
     @property
     def cached_entity_count(self) -> int:
