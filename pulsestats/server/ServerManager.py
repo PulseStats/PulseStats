@@ -106,6 +106,11 @@ class ServerManager:
         if previous is not None and previous is not connection:
             self.logger.warning("Server %s reconnected, closing its previous connection", server)
             await previous.close()
+            # The old connection's own cleanup sees it was replaced and does nothing, and the plugin announces every
+            # player again after the handshake. So the sessions of the old connection end here: a player who left
+            # while the connection was down would otherwise stay online (and keep adding playtime) until the server
+            # disconnects for good.
+            await server.player_manager.clear()
 
         repo = self.pulsestats_handler.repository
         try:
@@ -128,7 +133,7 @@ class ServerManager:
         await server.player_manager.clear()
         try:
             await server.flush()
-            await asyncio.to_thread(self.pulsestats_handler.repository.update_server_runtime, server.id, is_online=0)
+            await server.save_runtime(is_online=0)             # nobody is online any more: the count is 0 too
         except Exception:
             self.logger.exception("Error while cleaning up server %s", server)
 
