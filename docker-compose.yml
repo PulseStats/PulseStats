@@ -1,14 +1,20 @@
-# Local stack: Pulsestats daemon only.   cp .env.example .env   &&   docker compose up --build
+# Local stack: Pulsestats daemon only (it needs a MySQL database, see README "Run it").
+#   cp .env.example .env   &&   docker compose up --build
 services:
   pulsestats:
     build: .
     image: pulsestats:local
     restart: unless-stopped
+    # on shutdown the daemon disconnects the players and writes what is in memory: give it more than Docker's 10 s
+    stop_grace_period: 30s
     environment:
-      PULSESTATS_DB_HOST: ${PULSESTATS_DB_HOST:-127.0.0.1}
+      # 127.0.0.1 would be the container itself; host.docker.internal is the machine that runs Docker
+      PULSESTATS_DB_HOST: ${PULSESTATS_DB_HOST:-host.docker.internal}
       PULSESTATS_DB_PORT: ${PULSESTATS_DB_PORT:-3306}
       PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
       PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
       PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"     # Docker Desktop has this name already; on Linux it needs this line
     ports:
       - "${PULSESTATS_PORT:-27132}:27132"
