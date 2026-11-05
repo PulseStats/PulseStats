@@ -15,7 +15,7 @@ import asyncio
 import time
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import Operation, ValueType
+from pulsestats.Constants import SERVER_ENTITY_TYPE, Operation
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
@@ -132,7 +132,8 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
       {"method":"push","push":{"type":"server","server":{"max_players":64}}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
-      {"method":"push","push":{"type":"info","entity_type":"server","target_name":"server1","info_key":"region","value":"west"}}
+      {"method":"push","push":{"type":"info","entity_type":"server","info_key":"current_map","value":"de_dust2"}}
+    For the `server` type, target_name is this server's own entity (it can be left out, another name is refused).
     """
 
     async def run(self) -> Response | None:
@@ -242,10 +243,8 @@ class PushRequest(Request):
         except ValueError:
             raise RequestError("operation must be increment, decrement or absolute") from None
 
-        entity = await em.get_or_create_entity(entity_type, push.get("target_name"))
-        if entity is None:
-            raise RequestError("Invalid or unknown target_name")
         try:
+            entity = await em.get_target_entity(entity_type, push.get("target_name"))
             old = entity.get_stat_value(definition.stat_key)
             new = definition.handle_operation(operation, old, push.get("value"))
             new = definition.apply_limits(new, {"config": self.server.config.to_context()})
@@ -270,18 +269,10 @@ class PushRequest(Request):
         if operation is not Operation.ABSOLUTE:
             raise RequestError("Info values only support the absolute operation")
 
-        entity = await em.get_or_create_entity(entity_type, push.get("target_name"))
-        if entity is None:
-            raise RequestError("Invalid or unknown target_name")
         try:
+            entity = await em.get_target_entity(entity_type, push.get("target_name"))
             old = entity.get_info_value(definition.info_key)
-            value = push.get("value")
-            if definition.value_type is ValueType.ENTITY:
-                new = em._valid_target_name(value)
-                if new is None:
-                    raise ValueError(f"info '{definition.info_key}' must be a valid target_name")
-            else:
-                new = definition.value_type.coerce(value)
+            new = await em.check_info_value(definition, push.get("value"))
         except ValueError as e:
             raise RequestError(str(e)) from None
         if not entity.set_info_value(definition.info_key, new):
@@ -316,7 +307,10 @@ class GetRequest(Request):
         entity_type = em.get_entity_type(code=get.get("entity_type"))
         if entity_type is None:
             raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
-        entity = await em.get_or_create_entity(entity_type, get.get("target_name"), create=False)
+        if entity_type.code == SERVER_ENTITY_TYPE and get.get("target_name") is None:
+            entity = self.server.entity                       # this server's own entity
+        else:
+            entity = await em.get_or_create_entity(entity_type, get.get("target_name"), create=False)
         if entity is None:
             raise RequestError("Unknown target_name")
 

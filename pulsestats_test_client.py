@@ -95,7 +95,9 @@ def main():
         r = c.request("push", push={"type": "player", "action": "connect",
                                     "player": {"unique_id": uid, "name": name, "ip": "127.0.0.1:27005", "userid": userid}})
         check(f"{name} accepted", r["success"] and r["data"]["accepted"] == 1, str(r))
-    c.request("push", push={"type": "server", "server": {"map": "de_dust2", "max_players": 24}})
+    c.request("push", push={"type": "server", "server": {"max_players": 24}})
+    r = c.request("push", push={"type": "info", "entity_type": "server", "info_key": "current_map", "value": "de_dust2"})
+    check("current map set (the pack's server.current_map info)", r["success"], str(r))
 
     before = {A: stats_of(c, A), B: stats_of(c, B)}
     if "kills" not in before[A]:
