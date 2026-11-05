@@ -37,7 +37,7 @@ class Player(Entity):
         self.first_joined = row.get("first_joined") or self.first_joined
         self.last_seen = row.get("last_seen") or self.last_seen
 
-    def to_context(self, _path: set[int] | None = None) -> dict[str, Any]:
-        context = super().to_context(_path)
+    def _base_context(self) -> dict[str, Any]:
+        context = super()._base_context()
         context["unique_id"] = self.unique_id
         return context

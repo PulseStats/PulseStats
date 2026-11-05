@@ -120,10 +120,8 @@ class EditInfoTests(EditBase):
         self.assertTrue(player.set_info_value("favorite_weapon", "test-weapon"))
         context = weapon.to_context()
         self.assertEqual(context["infos"]["owner"]["type"], "player")
-        self.assertEqual(
-            context["infos"]["owner"]["infos"]["favorite_weapon"],
-            {"id": weapon.id, "type": "weapon", "target_name": weapon.target_name, "name": weapon.display_name},
-        )
+        self.assertEqual(context["infos"]["owner"]["unique_id"], A)
+        self.assertEqual(context["infos"]["owner"]["infos"]["favorite_weapon"], "test-weapon")
 
         weapon_type.infos.pop("owner")
         info_manager.fetch_definitions()
