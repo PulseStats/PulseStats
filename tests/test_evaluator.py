@@ -1,7 +1,9 @@
 """Tests for resolvers/Evaluator.py (safe expression evaluation)."""
 import unittest
 
-from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
+from pulsestats.resolvers.Evaluator import (
+    MAX_EXPRESSION_LENGTH, MAX_POW_EXPONENT, MAX_SEQUENCE_LENGTH, Evaluator, EvaluationError,
+)
 
 CTX = {
     "event": {"headshot": True, "damage": 25, "weapon": "ak47"},
@@ -65,6 +67,147 @@ class EvaluatorTests(unittest.TestCase):
         for bad in ("1 +", "foo(1)", "a.__class__", "x if"):
             with self.assertRaises(EvaluationError, msg=bad):
                 Evaluator.check_syntax(bad)
+
+
+class SemanticsTests(unittest.TestCase):
+    """What a rule can rely on, beyond the basics above."""
+
+    def ev(self, expression, context=CTX):
+        return Evaluator.evaluate(expression, context)
+
+    def test_and_or_return_the_deciding_value_and_stop_there(self):
+        self.assertEqual(self.ev("0 or 5"), 5)
+        self.assertEqual(self.ev("3 and 4"), 4)
+        self.assertEqual(self.ev("0 and 4"), 0)
+        self.assertEqual(self.ev("'' or 0"), 0)           # no true value: the last one
+        # once the result is known the rest is not evaluated, so an unknown name there is no error
+        self.assertIs(self.ev("false and nope"), False)
+        self.assertIs(self.ev("true or nope"), True)
+
+    def test_a_ternary_evaluates_only_the_chosen_branch(self):
+        self.assertEqual(self.ev("1 if true else nope"), 1)
+        self.assertEqual(self.ev("nope if false else 2"), 2)
+
+    def test_a_chained_comparison_stops_at_the_first_false(self):
+        self.assertIs(self.ev("1 < 5 < 3"), False)
+        self.assertIs(self.ev("3 < 2 < nope"), False)
+
+    def test_membership_in_mappings_lists_and_strings(self):
+        self.assertTrue(self.ev("'kills' in a.stats"))
+        self.assertTrue(self.ev("'deaths' not in a.stats"))
+        self.assertTrue(self.ev("3 in [1, 2, 3]"))
+        self.assertTrue(self.ev("'k4' in event.weapon"))
+        self.assertTrue(self.ev("a.stats is not None"))
+
+    def test_subscripts(self):
+        ctx = {"event": {"weapons": ["ak47", "deagle"], "name": "abc"}, "config": {"x.y": 2}}
+        self.assertEqual(self.ev("event.weapons[0]", ctx), "ak47")
+        self.assertEqual(self.ev("event.weapons[-1]", ctx), "deagle")
+        self.assertEqual(self.ev("event.name[1]", ctx), "b")
+        self.assertEqual(self.ev("config['x.y']", ctx), 2)            # a key that is not an identifier
+        self.assertEqual(self.ev("(1, 2, 3)[1]", ctx), 2)
+        for bad in ("event.weapons[5]", "event.weapons[true]", "event.weapons['0']", "config['nope']", "event.name[0:2]", "(5)[0]"):
+            with self.assertRaises(EvaluationError, msg=bad):
+                self.ev(bad, ctx)
+
+    def test_python_attributes_are_never_read(self):
+        # only mapping keys are attributes: not int.real, str.upper, dict.keys...
+        for bad in ("event.damage.real", "event.weapon.upper", "a.stats.keys", "a.target_name.__len__"):
+            with self.assertRaises(EvaluationError, msg=bad):
+                self.ev(bad)
+
+    def test_functions(self):
+        self.assertEqual(self.ev("max(1, 7, 3)"), 7)
+        self.assertEqual(self.ev("min([4, 2])"), 2)
+        self.assertEqual(self.ev("abs(-3)"), 3)
+        self.assertEqual(self.ev("int('12')"), 12)
+        self.assertEqual(self.ev("float(1)"), 1.0)
+        self.assertEqual(self.ev("str(5)"), "5")
+        self.assertIs(self.ev("bool(0)"), False)
+        self.assertEqual(self.ev("len(event.weapon)"), 4)
+        self.assertEqual(self.ev("round(2.567, 2)"), 2.57)
+        self.assertEqual(self.ev("round(2.5)"), 2)                    # half to even, like python
+        self.assertEqual(self.ev("ceil(7 / 2)"), 4)
+        self.assertEqual(self.ev("floor(-0.5)"), -1)
+
+    def test_a_failing_function_is_an_evaluation_error(self):
+        for bad in ("int('abc')", "len(5)", "max([])", "min()", "float('x')", "floor('a')"):
+            with self.assertRaises(EvaluationError, msg=bad):
+                self.ev(bad)
+
+    def test_arithmetic(self):
+        self.assertEqual(self.ev("-7 // 2"), -4)
+        self.assertEqual(self.ev("-7 % 3"), 2)
+        self.assertEqual(self.ev("2 ** -1"), 0.5)
+        self.assertEqual(self.ev("6 & 3"), 2)
+        self.assertEqual(self.ev("6 | 3"), 7)
+        self.assertEqual(self.ev("+event.damage"), 25)
+        self.assertEqual(self.ev("'a' + 'b'"), "ab")
+        self.assertEqual(self.ev("[1] + [2]"), [1, 2])
+        for bad in ("1 % 0", "1 // 0", "1.0 / 0", "0 ** -1", "'a' + 1", "-'a'", "(10.0 ** 60) ** 60"):
+            with self.assertRaises(EvaluationError, msg=bad):
+                self.ev(bad)
+
+    def test_evaluate_condition_is_the_truth_of_the_value(self):
+        self.assertIs(Evaluator.evaluate_condition("event.damage > 20", CTX), True)
+        self.assertIs(Evaluator.evaluate_condition("''"), False)
+        self.assertIs(Evaluator.evaluate_condition(0), False)
+        self.assertIs(Evaluator.evaluate_condition("[0]"), True)
+
+    def test_only_strings_and_numbers_are_expressions(self):
+        for bad in (None, [1], {"a": 1}):
+            with self.assertRaises(EvaluationError, msg=repr(bad)):
+                Evaluator.evaluate(bad)
+            with self.assertRaises(EvaluationError, msg=repr(bad)):
+                Evaluator.check_syntax(bad)
+        Evaluator.check_syntax(5)
+        Evaluator.check_syntax(True)
+
+
+class RefusedSyntaxTests(unittest.TestCase):
+    # outside the language: refused when the stat is registered (check_syntax) and when it is evaluated
+    REFUSED = (
+        "6 ^ 3", "1 << 3", "8 >> 1", "~1", "1 @ 2",                                   # operators
+        "{'a': 1}", "{1}", "f'{event.damage}'", "(x := 1)", "...", "b'x'", "1j",      # literals and syntax
+        "min(*[1, 2])", "min(1, key=abs)", "event.weapon.upper()", "(lambda: 1)()",   # calls
+        "_x", "a._b", "[x for x in [1]]", "event.weapon[0:2]",
+    )
+
+    def test_check_syntax_refuses_them(self):
+        for bad in self.REFUSED:
+            with self.assertRaises(EvaluationError, msg=bad):
+                Evaluator.check_syntax(bad)
+
+    def test_evaluate_refuses_them_too(self):
+        context = {**CTX, "x": 1, "_x": 1, "a": {"_b": 1}}
+        for bad in self.REFUSED:
+            with self.assertRaises(EvaluationError, msg=bad):
+                Evaluator.evaluate(bad, context)
+
+
+class SizeGuardTests(unittest.TestCase):
+    def ev(self, expression):
+        return Evaluator.evaluate(expression, CTX)
+
+    def refused(self, *expressions):
+        for expression in expressions:
+            with self.assertRaises(EvaluationError, msg=expression):
+                self.ev(expression)
+
+    def test_the_longest_expression(self):
+        self.assertEqual(self.ev("1" + " " * (MAX_EXPRESSION_LENGTH - 1)), 1)
+        self.refused("1" + " " * MAX_EXPRESSION_LENGTH)
+
+    def test_powers(self):
+        self.assertEqual(self.ev(f"2 ** {MAX_POW_EXPONENT}"), 2 ** MAX_POW_EXPONENT)
+        self.assertEqual(self.ev("(2 ** 63) ** 64").bit_length(), 4033)      # 64 bits * 64 = MAX_INT_BITS: allowed
+        self.refused(f"2 ** {MAX_POW_EXPONENT + 1}", f"2 ** -{MAX_POW_EXPONENT + 1}", "2.0 ** 64.5", "(2 ** 64) ** 64")
+
+    def test_sequence_products(self):
+        self.assertEqual(len(self.ev(f"'a' * {MAX_SEQUENCE_LENGTH}")), MAX_SEQUENCE_LENGTH)
+        self.assertEqual(len(self.ev(f"[0] * {MAX_SEQUENCE_LENGTH}")), MAX_SEQUENCE_LENGTH)
+        self.assertEqual(self.ev("'ab' * -5"), "")
+        self.refused(f"'a' * {MAX_SEQUENCE_LENGTH + 1}", f"{MAX_SEQUENCE_LENGTH + 1} * 'a'", f"(1, 2) * {MAX_SEQUENCE_LENGTH}")
 
 
 if __name__ == "__main__":
