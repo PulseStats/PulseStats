@@ -3,7 +3,7 @@ api/game/Request.py
 
 The requests a game server can send. Wire format: {"method": ..., "<method>": {...}, "request_id": n}.
     register   entity_type / info / stat / event / config / bundle (one object or a list)
-    push       event / player / server / entity_stat
+    push       event / player / server / entity_stat / info
     get        entity / leaderboard / server
     trigger    process one event now and return the stat changes
     ping       heartbeat
@@ -130,8 +130,9 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"event","events":[
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
-      {"method":"push","push":{"type":"server","server":{"map":"ze_x","max_players":64}}}
+      {"method":"push","push":{"type":"server","server":{"max_players":64}}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
+      {"method":"push","push":{"type":"info","entity_type":"server","target_name":"server1","info_key":"region","value":"west"}}
     """
 
     async def run(self) -> Response | None:
@@ -217,20 +218,6 @@ class PushRequest(Request):
         max_players = info.get("max_players")
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
-
-        map_name = info.get("map")
-        map_info = self.server.entity_manager.server_entity_type.infos.get("current_map")
-        if (
-            isinstance(map_name, str)
-            and 0 < len(map_name.strip()) <= 64
-            and map_info is not None
-            and map_info.value_type is ValueType.ENTITY
-            and map_info.value_entity_type is not None
-            and self.server.entity is not None
-        ):
-            map_name = map_name.strip()
-            await self.server.entity_manager.get_or_create_entity(map_info.value_entity_type, map_name)
-            self.server.entity.set_info_value(map_info.info_key, map_name)
 
         # player counts change often and are throttled
         if self.server.runtime_write_due():
