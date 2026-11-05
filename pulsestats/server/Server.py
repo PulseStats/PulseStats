@@ -22,6 +22,7 @@ import time
 from collections import deque
 from typing import Any, Mapping, TYPE_CHECKING
 
+from pulsestats.Constants import INT64_MAX
 from pulsestats.core.Batch import BufferedEvent, FlushBatch
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
@@ -189,8 +190,9 @@ class Server:
         """
         if seq is None:
             return True
-        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
-            raise ValueError("seq must be a non-negative integer")
+        # last_event_seq and server_seq are BIGINT UNSIGNED: a larger seq would fail every later flush of the server
+        if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq <= INT64_MAX:
+            raise ValueError(f"seq must be an integer between 0 and {INT64_MAX}")
         if seq <= self.last_seq:
             return False
         self.last_seq = seq
