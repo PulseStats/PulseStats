@@ -215,7 +215,9 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 
 ## Protocol
 
-TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB).
+TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB). Bytes that are not valid
+UTF-8 (a player name cut in the middle of a character) and lone surrogate escapes (`"\ud800"`) are read as U+FFFD;
+`NaN`, `Infinity` and numbers too large for a double are read as `null`.
 
 **Handshake.** The first frame is the token; a wrong token closes the connection (5 failures in a minute block the IP for a minute).
 
@@ -252,7 +254,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "info", "entity_type": "server", "target_name": "server1", "info_key": "region", "value": "west"}}
 ```
 
-- **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
+- **Events** (up to 1000 per push): `seq` numbers them per server (0 to 2^63 - 1). The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
   name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad
   event is reported in `errors` without stopping the others.

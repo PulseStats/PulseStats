@@ -32,6 +32,20 @@ _MAX_STRING_VALUE = MAX_STRING_LENGTH       # a payload string must fit in a str
 _MAX_PAYLOAD_FIELDS = 64
 
 
+def _storable_scalar(value: Any) -> bool:
+    """
+    A field kept by a payload without declared fields. The payload goes to a JSON column in the flush transaction, so
+    it must be a value MySQL stores: a refused value would fail every later flush of the server.
+    """
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, int):
+        return ValueType.INT.check(value)                         # 64 bits, like an int field
+    if isinstance(value, float):
+        return ValueType.FLOAT.check(value)                       # finite
+    return isinstance(value, str) and len(value) <= _MAX_STRING_VALUE
+
+
 def check_fields_schema(schema: Any) -> bool:
     """event_data validator: {"field": {"type": "int|float|string|bool", "required": bool, "default": ...}}"""
     if not isinstance(schema, dict) or len(schema) > _MAX_PAYLOAD_FIELDS:
@@ -236,7 +250,7 @@ class Event:
             for name, value in list(data.items())[:_MAX_PAYLOAD_FIELDS]:
                 if name in self.roles or not is_identifier(name) or name in RESERVED_NAMES:
                     continue
-                if isinstance(value, (bool, int, float)) or (isinstance(value, str) and len(value) <= _MAX_STRING_VALUE):
+                if _storable_scalar(value):
                     payload[name] = value
         return payload
 
