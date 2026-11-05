@@ -53,6 +53,47 @@ stock void PulseStats_RegisterBundle(const char[] bundle)
 	RequestManager.Register(request, PulseStats_OnRegistered);
 }
 
+/** Register the shared CS:S team entity and the player -> team entity info. */
+stock void PulseStats_RegisterTeamSchema()
+{
+	JSON_Object bundle = new JSON_Object();
+	JSON_Array entityTypes = new JSON_Array();
+	JSON_Object team = new JSON_Object();
+	team.SetString("code", "team");
+	team.SetString("display_name", "Teams");
+	JSON_Object teamData = new JSON_Object();
+	teamData.SetBool("auto_create", true);
+	team.SetObject("data", teamData);
+	entityTypes.PushObject(team);
+	bundle.SetObject("entity_types", entityTypes);
+
+	JSON_Array infos = new JSON_Array();
+	JSON_Object currentTeam = new JSON_Object();
+	currentTeam.SetString("entity_type", "player");
+	currentTeam.SetString("info_key", "current_team");
+	currentTeam.SetString("display_name", "Current team");
+	currentTeam.SetString("description", "The team the player is currently on");
+	currentTeam.SetString("value_type", "entity_team");
+	currentTeam.SetString("default_value", "");
+	infos.PushObject(currentTeam);
+
+	JSON_Object teamName = new JSON_Object();
+	teamName.SetString("entity_type", "team");
+	teamName.SetString("info_key", "name");
+	teamName.SetString("display_name", "Team name");
+	teamName.SetString("description", "The display name of this team");
+	teamName.SetString("value_type", "string");
+	teamName.SetString("default_value", "");
+	infos.PushObject(teamName);
+	bundle.SetObject("infos", infos);
+
+	int size = bundle.EncodeSize() + 1;
+	char[] encoded = new char[size];
+	bundle.Encode(encoded, size);
+	json_cleanup_and_delete(bundle);
+	PulseStats_RegisterBundle(encoded);
+}
+
 /** register {"type": "config", "config": [{"key": "css_zescape.human_damage_points", "default": 1}, ...]} */
 stock void PulseStats_RegisterConfig(JSON_Object values)
 {
@@ -123,11 +164,19 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data)
  */
 stock void PulseStats_SetServerInfo(const char[] info_key, const char[] value)
 {
+	PulseStats_SetEntityInfo("server", "", info_key, value);
+}
+
+/** Push an info value for any entity identified by type and target name. */
+stock void PulseStats_SetEntityInfo(const char[] entity_type, const char[] target_name, const char[] info_key, const char[] value)
+{
 	if (!PulseStats_IsReady())
 		return;
 	JSON_Object push = new JSON_Object();
 	push.SetString("type", "info");
-	push.SetString("entity_type", "server");
+	push.SetString("entity_type", entity_type);
+	if (target_name[0] != '\0')
+		push.SetString("target_name", target_name);
 	push.SetString("info_key", info_key);
 	push.SetString("value", value);
 	int size = push.EncodeSize() + 1;
@@ -135,6 +184,23 @@ stock void PulseStats_SetServerInfo(const char[] info_key, const char[] value)
 	push.Encode(encoded, size);
 	json_cleanup_and_delete(push);
 	RequestManager.Push(encoded);
+}
+
+/** Push an info value for a player using the id known by PulseStats. */
+stock void PulseStats_SetClientInfo(int client, const char[] info_key, const char[] value)
+{
+	char target_name[32];
+	if (!PulseStats_GetClientId(client, target_name, sizeof(target_name)))
+		return;
+	PulseStats_SetEntityInfo("player", target_name, info_key, value);
+}
+
+/** Upsert the stable team entities and their game-specific display names. */
+stock void PulseStats_SetTeamNames(const char[] ct_name, const char[] t_name, const char[] spec_name)
+{
+	PulseStats_SetEntityInfo("team", "ct", "name", ct_name);
+	PulseStats_SetEntityInfo("team", "t", "name", t_name);
+	PulseStats_SetEntityInfo("team", "spec", "name", spec_name);
 }
 
 /**
@@ -190,9 +256,11 @@ stock void PulseStats_PushHurt(int attacker, int victim, int damage)
 }
 
 /** round_end with a winner label (the pack's round_end has a "srv" role: the daemon fills it with this server). */
-stock void PulseStats_PushRoundEnd(const char[] winner)
+stock void PulseStats_PushRoundEnd(const char[] winner, const char[] team = "")
 {
 	JSON_Object data = new JSON_Object();
 	data.SetString("winner", winner);
+	if (team[0] != '\0')
+		data.SetString("team", team);
 	PulseStats_PushJsonEvent("round_end", data);
 }
