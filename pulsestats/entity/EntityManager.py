@@ -211,9 +211,10 @@ class EntityManager:
             if definition is None:
                 raise ValueError(f"Unknown info '{key}'")
             if definition.value_type is ValueType.ENTITY:
-                if not definition.check_value(value):
-                    raise ValueError(f"info '{key}' must be a {definition.value_type_str}")
-                new_infos[key] = value
+                new_value = self._valid_target_name(value)
+                if new_value is None or new_value == "":
+                    raise ValueError(f"info '{key}' must be a valid target_name")
+                new_infos[key] = new_value
             else:
                 try:
                     new_infos[key] = definition.value_type.coerce(value)

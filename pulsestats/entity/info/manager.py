@@ -120,9 +120,3 @@ class EntityInfoManager:
                 except ValueError:
                     value = definition.default_value
             entity.add_info(definition, value)
-
-    def get_info_value(self, entity: Entity, info_key: str) -> Any:
-        definition = entity.type.infos.get(info_key)
-        if definition is None:
-            raise ValueError(f"Unknown info '{entity.type.code}.{info_key}'")
-        return entity.get_info_value(info_key)

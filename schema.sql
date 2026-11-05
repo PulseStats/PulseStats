@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions (
     info_key       VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
     display_name   VARCHAR(128) NOT NULL,
     description    VARCHAR(256) NULL DEFAULT NULL,
-    value_type     VARCHAR(10) NOT NULL,
+    value_type     VARCHAR(74) NOT NULL,
     default_value  JSON NOT NULL,          -- typed JSON (0 stays a number, false stays a bool)
     is_hidden      TINYINT(1) NOT NULL DEFAULT 0,
     web_only       BOOLEAN NULL DEFAULT FALSE,
@@ -476,7 +476,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions_defaults (
     info_key       VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
     display_name   VARCHAR(128) NOT NULL,
     description    VARCHAR(256) NULL DEFAULT NULL,
-    value_type     VARCHAR(10) NOT NULL,
+    value_type     VARCHAR(74) NOT NULL,
     default_value  JSON NOT NULL,
     is_hidden      TINYINT(1) NOT NULL DEFAULT 0,
     web_only       TINYINT(1) NOT NULL DEFAULT 0,

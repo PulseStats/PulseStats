@@ -28,8 +28,6 @@ def _parse_value_type(value_type: str) -> tuple[ValueType, str | None]:
 
 
 def _is_valid_value_type(value_type: Any) -> bool:
-    if not isinstance(value_type, str):
-        return False
     try:
         _parse_value_type(value_type)
         return True
@@ -134,9 +132,6 @@ class EntityInfoDefinition:
         self.value_entity_type_code = new_entity_type_code
         self.value_type_str = new_type_str
         self.default_value = new_default
-
-    def set_default_value(self, new_default: Any) -> None:
-        self.default_value = self._check_default(self.value_type, new_default, self.value_type_str)
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type

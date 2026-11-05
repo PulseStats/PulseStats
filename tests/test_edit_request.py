@@ -127,10 +127,9 @@ class EditInfoTests(EditBase):
 
         weapon_type.infos.pop("owner")
         info_manager.fetch_definitions()
-        reloaded = em
-        reloaded_definition = reloaded.get_entity_type(code="weapon").infos["owner"]
+        reloaded_definition = em.get_entity_type(code="weapon").infos["owner"]
         self.assertEqual(reloaded_definition.value_type_str, "entity_player")
-        self.assertIs(reloaded_definition.value_entity_type, reloaded.player_entity_type)
+        self.assertIs(reloaded_definition.value_entity_type, em.player_entity_type)
 
 
 class EditEventTests(EditBase):
