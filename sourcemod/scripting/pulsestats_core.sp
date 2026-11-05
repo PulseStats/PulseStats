@@ -9,7 +9,8 @@
  *
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
- *   - pushes player connect / disconnect / state (active, afk, spec) and the current map;
+ *   - pushes player connect / disconnect / state (active, afk, spec) and max_players (the map is a game plugin's
+ *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc);
  *   - numbers events (seq), sends them in batches, and after a reconnection sends again the ones above the daemon's
  *     last_seq. The queue keeps the most recent events while the daemon is unreachable.
  *
@@ -98,7 +99,6 @@ int g_iNextSeq = 1;
 bool g_bQueueFullWarned;
 
 ClientInfo g_Clients[MAXPLAYERS + 1];
-char g_sMap[PLATFORM_MAX_PATH];
 
 // ==================================================================================================
 // Plugin
@@ -155,7 +155,6 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
-	GetCurrentMap(g_sMap, sizeof(g_sMap));
 	if (g_bReady)
 		PushServerInfo();
 }
@@ -775,10 +774,10 @@ void PushPlayer(const char[] action, JSON_Object player)
 	SendRequest("push", buffer);
 }
 
+/** The core only knows max_players; the map is a game plugin's "current_map" info (pulsestats_game.inc). */
 void PushServerInfo()
 {
 	JSON_Object server = new JSON_Object();
-	server.SetString("map", g_sMap);
 	server.SetInt("max_players", MaxClients);
 	JSON_Object push = new JSON_Object();
 	push.SetString("type", "server");

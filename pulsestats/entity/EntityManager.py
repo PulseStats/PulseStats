@@ -22,6 +22,7 @@ from pulsestats.utils.common import validate_data
 if TYPE_CHECKING:
     from pulsestats.core.Batch import FlushBatch
     from pulsestats.core.Repository import Repository
+    from pulsestats.entity.info.info import EntityInfoDefinition
     from pulsestats.server.Server import Server
 
 _MAX_TARGET_NAME = 128
@@ -182,6 +183,39 @@ class EntityManager:
     def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
         return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
 
+    async def get_target_entity(self, entity_type: EntityType, target_name: Any) -> Entity:
+        """
+        The entity a `push entity_stat`, `push info` or `edit entity` request names (created on first sight when its
+        type allows it). For the `server` type it is always THIS server's entity, so target_name can be left out:
+        another name would create a second "server" entity that nothing else ever reads.
+        """
+        if entity_type.code == SERVER_ENTITY_TYPE:
+            if target_name not in (None, self.server.short_name) or self.server.entity is None:
+                raise ValueError("a game server can only change its own server entity: leave 'target_name' out")
+            return self.server.entity
+        entity = await self.get_or_create_entity(entity_type, target_name)
+        if entity is None:
+            raise ValueError("Invalid or unknown target_name")
+        return entity
+
+    async def check_info_value(self, definition: EntityInfoDefinition, value: Any) -> Any:
+        """
+        The value to store for an info, or ValueError. An entity info stores a target name, and the entity it names
+        is loaded now (created when its type allows it), so expressions can read it: `server.infos.current_map.stats`.
+        """
+        if definition.value_type is not ValueType.ENTITY:
+            try:
+                return definition.value_type.coerce(value)
+            except ValueError:
+                raise ValueError(f"info '{definition.info_key}' must be a {definition.value_type_str}") from None
+        target_name = self._valid_target_name(value)
+        if target_name is None:
+            raise ValueError(f"info '{definition.info_key}' must be a valid target_name")
+        target_type = definition.value_entity_type
+        if target_type is None or await self.get_or_create_entity(target_type, target_name) is None:
+            raise ValueError(f"info '{definition.info_key}': unknown {definition.value_entity_type_code} '{target_name}'")
+        return target_name
+
     async def edit_values(
         self, entity_type_code: Any, target_name: Any, stats: Mapping[str, Any], infos: Mapping[str, Any],
         config_context: Mapping[str, Any],
@@ -194,9 +228,7 @@ class EntityManager:
         entity_type = self.get_entity_type(code=entity_type_code)
         if entity_type is None:
             raise ValueError(f"Unknown entity type '{entity_type_code}'")
-        entity = await self.get_or_create_entity(entity_type, target_name)
-        if entity is None:
-            raise ValueError("Invalid or unknown target_name")
+        entity = await self.get_target_entity(entity_type, target_name)
 
         new_stats: dict[str, Any] = {}
         for key, value in stats.items():
@@ -210,16 +242,7 @@ class EntityManager:
             definition = entity_type.infos.get(key)
             if definition is None:
                 raise ValueError(f"Unknown info '{key}'")
-            if definition.value_type is ValueType.ENTITY:
-                new_value = self._valid_target_name(value)
-                if new_value is None or new_value == "":
-                    raise ValueError(f"info '{key}' must be a valid target_name")
-                new_infos[key] = new_value
-            else:
-                try:
-                    new_infos[key] = definition.value_type.coerce(value)
-                except ValueError:
-                    raise ValueError(f"info '{key}' must be a {definition.value_type_str}") from None
+            new_infos[key] = await self.check_info_value(definition, value)
 
         for key, value in new_stats.items():
             entity.set_stat_value(key, value)

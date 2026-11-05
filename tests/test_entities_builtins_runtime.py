@@ -127,7 +127,8 @@ class RuntimeTests(IntegrationBase):
         self.assertIn((self.server.entity.id, definition.id), self.repo.info_values)
         self.assertEqual(self.repo.info_values[(self.server.entity.id, definition.id)], "west")
         reply = await c.request({"method": "get", "get": {"type": "server"}})
-        self.assertEqual(reply["data"]["infos"]["active_region"], "west")
+        # setting the info loaded the region entity, so the context expands it (one level)
+        self.assertEqual(reply["data"]["infos"]["active_region"]["target_name"], "west")
 
     async def test_invalid_entity_info_target_is_rejected(self):
         await self.register_entity_info()

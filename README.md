@@ -99,7 +99,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
 | **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main`, `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
-| **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` sets values. |
+| **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` and `push info` set values. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect` and `player_disconnect` are fired by the daemon itself from `push player`. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`. A plugin cannot push them. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
@@ -146,7 +146,7 @@ What an expression can read:
 | `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
 | `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` |
 | `this` | the entity the rule applies to |
-| `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.map`, `.stats.<key>`, `.infos.<key>` |
+| `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
 | `config` | the server config: `config.css_zescape.human_damage_points` |
 | `now` | unix time (seconds) |
 | formulas | `stats`, `infos`, `this`, `config` |
@@ -249,8 +249,11 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
 {"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
-{"method": "push", "push": {"type": "info", "entity_type": "server", "target_name": "server1", "info_key": "region", "value": "west"}}
+{"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map", "value": "de_dust2"}}
 ```
+
+For the `server` entity type (`push entity_stat`, `push info`, `edit entity`, `get entity`), `target_name` can be left
+out: it is always the server that sends the request, and another name is refused.
 
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target

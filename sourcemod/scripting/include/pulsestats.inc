@@ -59,7 +59,8 @@ native int PulseStats_GetServerId();
 
 /**
  * Connected and authenticated. Register your entity types / infos / stats / events here.
- * The core has already pushed every connected player and the current map when this is called.
+ * The core has already pushed every connected player and max_players when this is called. The map is up to the game
+ * plugin: PulseStats_PushCurrentMap() (pulsestats_game.inc) sets the server's "current_map" info.
  */
 forward void PulseStats_OnStart(int server_id);
 
