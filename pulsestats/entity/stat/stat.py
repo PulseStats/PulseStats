@@ -102,13 +102,12 @@ class EntityStatDefinition:
     def _compile(self, value_config: Mapping[str, Any]) -> tuple:
         raw_type = value_config.get("type")
         try:
-            if raw_type.startswith("entity"):
-                raise ValueError("entity stats are not supported")
-
-            stat_type = ValueType(raw_type)
+            stat_type: ValueType | None = ValueType(raw_type)      # ValueError for anything else, a non-string too
         except ValueError:
-            allowed = ", ".join(v.value for v in ValueType if v != ValueType.ENTITY)
-            raise ValueError(f"Invalid stat type {raw_type!r} for '{self.stat_key}' (allowed: {allowed})") from None
+            stat_type = None
+        if stat_type is None or stat_type is ValueType.ENTITY:      # entity values are for infos only
+            allowed = ", ".join(v.value for v in ValueType if v is not ValueType.ENTITY)
+            raise ValueError(f"Invalid stat type {raw_type!r} for '{self.stat_key}' (allowed: {allowed})")
 
         initial = self._check_initial(stat_type, value_config.get("initial"))
 

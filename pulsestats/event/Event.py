@@ -40,11 +40,9 @@ def check_fields_schema(schema: Any) -> bool:
         if not is_identifier(name) or name in RESERVED_NAMES or not isinstance(spec, dict):
             return False
         try:
-            value_type_str: str = spec.get("type")
-            if value_type_str.startswith("entity"):
-                raise ValueError("entity stats are not supported")
-
-            value_type = ValueType(value_type_str)
+            value_type = ValueType(spec.get("type"))              # ValueError for anything else, a non-string too
+            if value_type is ValueType.ENTITY:                     # entity values are for infos only
+                return False
             if "default" in spec:
                 value_type.coerce(spec["default"])
         except ValueError:
