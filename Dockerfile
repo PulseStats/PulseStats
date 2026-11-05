@@ -25,9 +25,9 @@ COPY pulsestats ./pulsestats
 COPY schema.sql ./schema.sql
 COPY migrations ./migrations
 
-# never run as root
+# never run as root (USER by uid: a runtime that checks for a non-root user, like Kubernetes runAsNonRoot, can read it)
 RUN useradd --system --uid 10001 --no-create-home pulsestats && chown -R pulsestats /app
-USER pulsestats
+USER 10001
 
 ENV PULSESTATS_SCHEMA=/app/schema.sql \
     PULSESTATS_MIGRATIONS=/app/migrations \
@@ -37,7 +37,7 @@ EXPOSE 27132
 
 # healthy = the game-server port accepts a TCP connection (set PULSESTATS__PulseStats__port if you changed the port)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD python -c "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ.get('PULSESTATS__PulseStats__port', '27132'))), 3).close()"
+    CMD ["python", "-c", "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ.get('PULSESTATS__PulseStats__port', '27132'))), 3).close()"]
 
 STOPSIGNAL SIGTERM
 CMD ["python", "-m", "pulsestats"]
