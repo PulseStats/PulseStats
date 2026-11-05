@@ -1,0 +1,218 @@
+"""
+The SourceMod plugins and the daemon must agree: protocol version, limits, and the events and infos the plugins send.
+
+The plugins only run on a game server, so these tests read their source instead: the #define values of
+pulsestats_core.sp, and for every game plugin (a .sp that includes <pulsestats_game>):
+- FALLBACK_SCHEMA, what it registers when the server has no pack file,
+- the default of its `sm_..._pack` cvar, the pack in games/ it registers otherwise,
+- the events, event keys and infos it sends, its own code and the pulsestats_game.inc helpers it calls.
+
+The source is read with regular expressions: a function is `<return type> Name(<params>)` followed by a body between a
+`{` and a `}` at the start of a line, the way the plugins are written today.
+"""
+import importlib.util
+import json
+import re
+import unittest
+from pathlib import Path
+
+from pulsestats.Constants import MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
+from pulsestats.utils.common import is_identifier
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTING = ROOT / "sourcemod" / "scripting"
+
+spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / "tools" / "import_pack_to_defaults.py")
+imp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(imp)
+
+FUNCTION_RE = re.compile(r"^(?:(?:public|stock|static)\s+)*\w+\s+(\w+)\(([^)]*)\)\s*\n\{\n(.*?)^\}", re.M | re.S)
+DEFINE_RE = re.compile(r"^#define\s+(\w+)\s+(\S+)", re.M)
+FALLBACK_RE = re.compile(r'^#define\s+FALLBACK_SCHEMA\s+"((?:[^"\\]|\\.)*)"', re.M)
+PACK_CVAR_RE = re.compile(r'CreateConVar\("\w+_pack",\s*"([^"]+)"')
+PUSH_RE = re.compile(r'PulseStats_PushJsonEvent\((\w+|"\w+"),\s*(\w+)\)')
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def param_name(param: str) -> str:
+    """`const char[] name = ""` -> `name`, `JSON_Object &data` -> `data`."""
+    return param.split("=")[0].split()[-1].lstrip("&").split("[")[0]
+
+
+def functions(text: str) -> dict[str, tuple[list[str], str]]:
+    """name -> (parameter names, body)."""
+    found = {}
+    for m in FUNCTION_RE.finditer(text):
+        params = [param_name(p) for p in m.group(2).split(",") if p.strip()]
+        found[m.group(1)] = (params, m.group(3))
+    return found
+
+
+CORE_DEFINES = dict(DEFINE_RE.findall(read(SCRIPTING / "pulsestats_core.sp")))
+HELPERS = functions(read(SCRIPTING / "include" / "pulsestats_game.inc"))
+DEFINITION_KEYS = {
+    "entity_types": lambda d: d["code"],
+    "infos": lambda d: (d["entity_type"], d["info_key"]),
+    "events": lambda d: d["event_name"],
+}
+
+
+def core_int(name: str) -> int:
+    return int(CORE_DEFINES[name])
+
+
+class GamePlugin:
+    def __init__(self, path: Path):
+        self.name = path.name
+        text = read(path)
+        fallback = FALLBACK_RE.search(text)
+        pack = PACK_CVAR_RE.search(text)
+        if fallback is None or pack is None:
+            raise AssertionError(f"{self.name}: the tests read the schema of a game plugin from `#define FALLBACK_SCHEMA \"...\"` "
+                                 f"and its pack from the default of a `sm_<name>_pack` cvar")
+        self.fallback = json.loads(re.sub(r"\\(.)", r"\1", fallback.group(1)))
+        self.pack_path = ROOT / "games" / pack.group(1)
+
+        # its own functions, then every helper of pulsestats_game.inc they call (and the helpers those call)
+        self.code = functions(text)
+        todo = list(self.code.values())
+        while todo:
+            _, body = todo.pop()
+            for called in re.findall(r"\b(PulseStats_\w+)\(", body):
+                if called in HELPERS and called not in self.code:
+                    self.code[called] = HELPERS[called]
+                    todo.append(HELPERS[called])
+
+    @property
+    def pack(self) -> dict:
+        return imp.load_pack(self.pack_path)
+
+    def bodies(self):
+        return (body for _, body in self.code.values())
+
+    def pushed_events(self) -> dict[str, set[str]]:
+        """event name -> the keys the plugin puts in its data."""
+        events: dict[str, set[str]] = {}
+        for function, (params, body) in self.code.items():
+            for name_arg, data in PUSH_RE.findall(body):
+                keys = set(re.findall(rf'PulseStats_SetClient\({data},\s*"(\w+)"', body))
+                keys |= set(re.findall(rf'\b{data}\.Set\w+\("(\w+)"', body))
+                if name_arg.startswith('"'):
+                    names = {name_arg.strip('"')}
+                elif params[:1] == [name_arg]:
+                    # the event name is the helper's first parameter (PulseStats_PushMapEvent): the callers name it
+                    names = {n for b in self.bodies() for n in re.findall(rf'\b{function}\("(\w+)"', b)}
+                else:
+                    raise AssertionError(f"{self.name}: cannot tell which event {function}() pushes")
+                for name in names:
+                    events.setdefault(name, set()).update(keys)
+        return events
+
+    def infos_set(self) -> set[tuple[str, str]]:
+        infos = set()
+        for body in self.bodies():
+            infos |= {("player", key) for key in re.findall(r'PulseStats_SetClientInfo\(\w+,\s*"(\w+)"', body)}
+            infos |= {("server", key) for key in re.findall(r'PulseStats_SetServerInfo\("(\w+)"', body)}
+            infos |= set(re.findall(r'PulseStats_SetEntityInfo\("(\w+)",\s*"[^"]*",\s*"(\w+)"', body))
+        return infos
+
+    def infos_registered_without_pack(self) -> set[tuple[str, str]]:
+        infos = {DEFINITION_KEYS["infos"](d) for d in self.fallback.get("infos", [])}
+        if "PulseStats_RegisterTeamSchema" in self.code:
+            _, body = self.code["PulseStats_RegisterTeamSchema"]
+            infos |= set(re.findall(r'SetString\("entity_type",\s*"(\w+)"\);\s*\w+\.SetString\("info_key",\s*"(\w+)"\)', body))
+        return infos
+
+
+PLUGINS = [GamePlugin(path) for path in sorted(SCRIPTING.glob("*.sp")) if "#include <pulsestats_game>" in read(path)]
+
+
+def by_key(bundle: dict, kind: str) -> dict:
+    return {DEFINITION_KEYS[kind](d): d for d in bundle.get(kind) or []}
+
+
+class CoreLimitsTests(unittest.TestCase):
+    def test_the_core_speaks_the_daemons_protocol_version(self):
+        self.assertEqual(core_int("PS_PROTOCOL_VERSION"), PROTOCOL_VERSION)
+
+    def test_a_full_push_is_accepted(self):
+        self.assertLessEqual(core_int("PS_EVENTS_PER_PUSH"), MAX_EVENTS_PER_PUSH)
+        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + 64) + 128
+        largest = core_int("PS_EVENTS_PER_PUSH") * (core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 64) + 128
+        self.assertLessEqual(largest, MAX_PACKET_SIZE)
+
+    def test_the_longest_event_name_the_core_keeps_is_valid(self):
+        self.assertTrue(is_identifier("a" * (core_int("PS_EVENT_NAME") - 1)))
+
+    def test_pulsestats_push_json_event_encodes_into_the_cores_event_size(self):
+        # a smaller buffer would cut the JSON, a larger one would be refused by the core
+        _, body = HELPERS["PulseStats_PushJsonEvent"]
+        self.assertEqual(re.findall(r"char encoded\[(\w+)\]", body), [str(core_int("PS_EVENT_DATA"))])
+
+
+class GamePluginTests(unittest.TestCase):
+    def test_every_plugin_but_the_core_is_read_as_a_game_plugin(self):
+        others = sorted(p.name for p in SCRIPTING.glob("*.sp") if p.name != "pulsestats_core.sp")
+        self.assertTrue(others)
+        self.assertEqual(sorted(p.name for p in PLUGINS), others)
+
+    def test_every_game_plugin_has_its_pack(self):
+        for plugin in PLUGINS:
+            with self.subTest(plugin=plugin.name):
+                self.assertTrue(plugin.pack_path.is_file(), plugin.pack_path)
+
+    def test_the_fallback_schema_is_valid(self):
+        for plugin in PLUGINS:
+            with self.subTest(plugin=plugin.name):
+                self.assertEqual(imp.validate_pack(plugin.fallback), [])
+
+    def test_the_fallback_schema_is_the_pack_definitions(self):
+        # the pack may describe its definitions, everything else must be the same
+        def strip(d):
+            return {k: v for k, v in d.items() if k != "description"}
+
+        for plugin in PLUGINS:
+            pack = plugin.pack
+            for kind in DEFINITION_KEYS:
+                in_pack = by_key(pack, kind)
+                for key, definition in by_key(plugin.fallback, kind).items():
+                    with self.subTest(plugin=plugin.name, kind=kind, key=key):
+                        self.assertIn(key, in_pack)
+                        self.assertEqual(strip(definition), strip(in_pack[key]))
+
+    def test_every_pushed_event_is_registered_with_or_without_the_pack(self):
+        for plugin in PLUGINS:
+            pushed = plugin.pushed_events()
+            self.assertIn("player_death", pushed, plugin.name)     # the source reader still finds the events
+            for kind, bundle in (("fallback", plugin.fallback), ("pack", plugin.pack)):
+                with self.subTest(plugin=plugin.name, schema=kind):
+                    self.assertEqual(set(pushed) - set(by_key(bundle, "events")), set())
+
+    def test_the_event_data_has_the_keys_of_the_event(self):
+        for plugin in PLUGINS:
+            events = by_key(plugin.pack, "events")
+            for name, keys in plugin.pushed_events().items():
+                with self.subTest(plugin=plugin.name, event=name):
+                    self.assertTrue(keys)
+                    self.assertIn(name, events, "the pack does not have this event")
+                    event = events[name]
+                    declared = set(event.get("roles") or {}) | set(event.get("event_data") or {})
+                    self.assertEqual(keys - declared, set(), "keys the event does not declare")
+                    required = {k for k, d in (event.get("event_data") or {}).items() if d.get("required")}
+                    self.assertEqual(required - keys, set(), "required keys the plugin never sends")
+
+    def test_every_info_set_is_registered_with_or_without_the_pack(self):
+        for plugin in PLUGINS:
+            infos = plugin.infos_set()
+            self.assertIn(("server", "current_map"), infos, plugin.name)
+            with self.subTest(plugin=plugin.name, schema="pack"):
+                self.assertEqual(infos - set(by_key(plugin.pack, "infos")), set())
+            with self.subTest(plugin=plugin.name, schema="fallback and team schema"):
+                self.assertEqual(infos - plugin.infos_registered_without_pack(), set())
+
+
+if __name__ == "__main__":
+    unittest.main()

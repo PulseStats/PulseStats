@@ -307,15 +307,28 @@ to build them, how to test them on a CS:S server step by step, and how to write 
 ## Development
 
 ```bash
+pip install -r requirements.txt -r requirements-dev.txt     # the daemon, then the pinned check tools (ruff, coverage)
 python -m unittest discover -s tests -t .     # unit and end-to-end tests: a real TCP server, an in-memory database
 ruff check .                                  # lint (settings in pyproject.toml)
+python -m coverage run -m unittest discover -s tests -t . && python -m coverage report    # the same tests, with coverage
 python tools/ci_db_smoke.py                   # the whole flow against a real MySQL (PULSESTATS_DB_* variables)
 ```
 
+`tests/test_plugin_contract.py` reads the SourceMod plugins' source and checks them against the daemon: the protocol
+version and push limits of `pulsestats_core.sp`, and for each game plugin that its `FALLBACK_SCHEMA` is valid and the
+same as its pack in `games/`, and that every event, event key and info it sends is declared there.
+
 CI (`.github/workflows/`):
-- `ci.yml`: ruff and validation of every `games/*.json`, the tests on Python 3.11 / 3.12 / 3.13, the MySQL smoke test,
-  then the Docker image (amd64 + arm64), pushed to `ghcr.io/<owner>/<repo>` from `main` and `v*` tags;
-- `sourcemod.yml`: compiles the plugins with SourceMod 1.12 and keeps the `.smx` files as an artifact.
+- `ci.yml`: ruff, validation of every `games/*.json`, actionlint on the workflows, hadolint on the `Dockerfile` and a
+  check of `docker-compose.yml`; the tests on Python 3.11 / 3.12 / 3.13 (coverage in the run summary on 3.12); the MySQL
+  smoke test; then the Docker image (amd64 + arm64), pushed to `ghcr.io/<owner>/<repo>` from `main` and `v*` tags;
+- `sourcemod.yml`: compiles the plugins with SourceMod 1.12 (a warning fails the build) and keeps the `.smx` files as an
+  artifact.
+
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request for the actions and one for `requirements-dev.txt`.
+
+GitHub does not block merging a pull request whose checks failed on this repository (a private repository needs GitHub
+Pro for branch protection), so look at the checks before merging.
 
 Schema changes: `schema.sql` can only create tables. Change an existing table with a numbered file in `migrations/`
 (`001_add_column.sql`), applied once in name order and recorded in `pulsestats_schema_migrations`.

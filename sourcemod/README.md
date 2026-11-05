@@ -8,7 +8,10 @@
 
 ## Build
 
-CI compiles them on every pull request (workflow *SourceMod plugins*); the `.smx` files are in the run's `pulsestats-plugins` artifact.
+CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.
+The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin keeps its schema in
+`#define FALLBACK_SCHEMA "..."` and its pack file as the default of a `sm_<name>_pack` cvar, and every event and info it
+sends must be registered both with the pack and without it.
 
 To build them yourself with SourceMod 1.12, put these includes next to SourceMod's:
 - [sm-json](https://github.com/clugg/sm-json) v5.0.2 (`json.inc` and `json/`),

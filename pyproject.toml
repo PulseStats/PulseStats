@@ -25,3 +25,15 @@ ignore = [
 "tests/**" = ["E702", "E731"]   # compact fixtures: `a = 1; b = 2`, small lambdas
 "tools/**" = ["E731"]
 "pulsestats_test_client.py" = ["E731"]
+
+# `python -m coverage run -m unittest discover -s tests -t .` then `python -m coverage report` (CI writes it in the run summary)
+[tool.coverage.run]
+source = ["pulsestats", "tools"]
+omit = [
+    "pulsestats/api/web/*",   # the web API is being written, like for ruff
+    "tools/ci_db_smoke.py",   # runs against MySQL in the mysql-integration job, not in the unit tests
+]
+branch = true
+
+[tool.coverage.report]
+sort = "Cover"
