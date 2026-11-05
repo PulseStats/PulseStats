@@ -58,8 +58,9 @@ class Repository:
             self.db.update_table("pulsestats_servers", data, "id = %s", (server_id,))
 
     def reset_servers_online(self) -> None:
-        """After a daemon crash the table still says is_online = 1 for everyone."""
-        self.db.execute("UPDATE pulsestats_servers SET is_online = 0 WHERE is_online = 1")
+        """After a daemon crash the table still says is_online = 1 (and the last player count) for everyone."""
+        self.db.execute("UPDATE pulsestats_servers SET is_online = 0, current_players_count = 0 "
+                        "WHERE is_online = 1 OR current_players_count <> 0")
 
     # ======================================================================================
     # Definitions (per server)

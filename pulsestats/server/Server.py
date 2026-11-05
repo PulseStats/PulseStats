@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections import deque
 from typing import Any, Mapping, TYPE_CHECKING
 
@@ -89,9 +88,7 @@ class Server:
 
         # ---- runtime info reported by the plugin -------------------------------------------------
         self.max_players_count: int = 0
-
-        # -inf, not 0: time.monotonic() can be < 30s on a freshly booted machine, which would skip the first write
-        self._runtime_written_at: float = float("-inf")
+        self._runtime_saved: dict[str, int] = {}             # the player counts as last written to pulsestats_servers
 
     # ----------------------------------------------------------------------------------
     # Schema
@@ -211,13 +208,17 @@ class Server:
         """A flush failed: put the events back in FRONT of anything buffered meanwhile."""
         self.event_buffer.extendleft(reversed(events))
 
-    def runtime_write_due(self, min_interval: float = 10.0) -> bool:
-        """Throttle for `update_server_runtime` writes (map/players change often)."""
-        now = time.monotonic()
-        if now - self._runtime_written_at >= min_interval:
-            self._runtime_written_at = now
-            return True
-        return False
+    async def save_runtime(self, **columns: Any) -> None:
+        """
+        Write the player counts to pulsestats_servers when they changed since the last write, with `columns` (is_online).
+        The flush loop calls it, so the count follows the players within FlushIntervalSeconds without a write per join.
+        """
+        counts = {"current_players_count": self.current_players_count, "max_players_count": self.max_players_count}
+        changed = {key: value for key, value in counts.items() if self._runtime_saved.get(key) != value}
+        if not changed and not columns:
+            return
+        await asyncio.to_thread(self.repository.update_server_runtime, self.id, **changed, **columns)
+        self._runtime_saved.update(changed)
 
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:

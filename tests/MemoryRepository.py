@@ -79,6 +79,7 @@ class MemoryRepository:
         with self._lock:
             for runtime in self.server_runtime.values():
                 runtime["is_online"] = 0
+                runtime["current_players_count"] = 0
 
     # ---- definitions -----------------------------------------------------------------------
     def load_entity_types(self, server_id):

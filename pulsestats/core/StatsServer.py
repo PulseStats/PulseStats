@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 _MAX_AUTH_FAILURES = 5
 _AUTH_FAILURE_WINDOW = 60.0
 
+# On shutdown, how long the connections may take to disconnect their players and write their last changes.
+_CLEANUP_TIMEOUT_SECONDS = 15.0
+
 
 class StatsServer:
     def __init__(self, pulsestats_handler: PulseStatsHandler):
@@ -46,6 +49,7 @@ class StatsServer:
 
         self._server: asyncio.AbstractServer | None = None
         self._connections: set[Connection] = set()
+        self._client_tasks: set[asyncio.Task] = set()     # one per connection, until its cleanup is done
         self._auth_failures: dict[str, list[float]] = {}
 
     # ----------------------------------------------------------------------------------
@@ -85,6 +89,15 @@ class StatsServer:
             self._server.close()
         for connection in list(self._connections):
             await connection.close()
+        # Closing a socket only starts the cleanup of its server: the client task still disconnects the players (the
+        # player_disconnect event, the session rows) and flushes. Wait for it, otherwise the final flush runs before it
+        # and asyncio.run() cancels it halfway when the daemon exits.
+        tasks = [task for task in self._client_tasks if not task.done()]
+        if tasks:
+            _done, pending = await asyncio.wait(tasks, timeout=_CLEANUP_TIMEOUT_SECONDS)
+            if pending:
+                self.logger.warning("%d connection(s) did not finish their cleanup within %ss", len(pending),
+                                    _CLEANUP_TIMEOUT_SECONDS)
         if self._server is not None:
             try:
                 await asyncio.wait_for(self._server.wait_closed(), 5.0)
@@ -111,6 +124,10 @@ class StatsServer:
     # One client
     # ----------------------------------------------------------------------------------
     async def _on_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._client_tasks.add(task)
+            task.add_done_callback(self._client_tasks.discard)
         peername = writer.get_extra_info("peername")
         peer_ip = str(peername[0]) if peername else ""
         connection = Connection(reader, writer, peer_ip, self.max_per_second)
