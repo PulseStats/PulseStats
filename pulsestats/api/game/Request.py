@@ -182,7 +182,10 @@ class PushRequest(Request):
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever
                 errors.append({"seq": seq, "error": str(e)})
-        return self.ok({"processed": processed, "duplicates": duplicates, "errors": errors})
+        # every event up to stored_seq is in the database: the plugin can forget it (it keeps the others to send them
+        # again after a reconnection, in case the daemon stopped before writing them)
+        return self.ok({"processed": processed, "duplicates": duplicates, "errors": errors,
+                        "stored_seq": self.server.flushed_seq})
 
     # ---- players -------------------------------------------------------------------------------
     async def _push_players(self, push: dict[str, Any]) -> Response:
