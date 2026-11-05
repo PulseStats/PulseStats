@@ -100,6 +100,60 @@ class ValidationTests(unittest.TestCase):
         for name, (mutate, expected) in cases.items():
             self.assertIn(expected, self.problems(mutate), name)
 
+    def test_every_other_check_of_the_pack(self):
+        def rule(b, entity_type, key, event):
+            return self.stat(b, entity_type, key)["value_config"]["events"][event]
+
+        new_stat = {"entity_type": "car", "stat_key": "x", "display_name": "X", "value_config": {"type": "int", "initial": 0}}
+        cases = {
+            # entity types and infos
+            "invalid entity type code": (lambda b: b["entity_types"][0].update(code="Bad-Code"), "entity_types[Bad-Code]"),
+            "info of an unknown type": (lambda b: b["infos"].append({**b["infos"][0], "entity_type": "car"}), "unknown entity type 'car'"),
+            "duplicate info": (lambda b: b["infos"].append(dict(b["infos"][0])), "infos[weapon.slot]: duplicate"),
+            "web_only is not a boolean": (lambda b: b["infos"][1].update(web_only="yes"), "web_only must be a boolean"),
+            # events
+            "duplicate event": (lambda b: b["events"].append(dict(b["events"][2])), "events[map_start]: duplicate"),
+            "event overriding itself": (lambda b: b["events"][1].update(event_override_name="player_infect"), "cannot override itself"),
+            "role of an unknown type": (lambda b: b["events"][1]["roles"].update(victim="car"), "role 'victim' uses unknown entity type 'car'"),
+            "unknown event_entity_type": (lambda b: b["events"][2].update(event_entity_type="car"), "unknown event_entity_type 'car'"),
+            # stats
+            "stat of an unknown type": (lambda b: b["stats"].append(new_stat), "unknown entity type 'car'"),
+            "duplicate stat": (lambda b: b["stats"].append(copy.deepcopy(b["stats"][1])), "stats[player.deaths]: duplicate"),
+            "derived leaderboard stat": (lambda b: self.stat(b, "player", "kdr").update(is_leaderboard=True), "cannot be a leaderboard stat"),
+            "formula with a bare name": (lambda b: self.stat(b, "player", "kdr")["value_config"].update(formula="kills / 2"),
+                                         "formula uses unknown names ['kills']"),
+            "role of another type": (lambda b: rule(b, "weapon", "kills", "player_death").update(role="attacker"),
+                                     "role 'attacker' of 'player_death' is a 'player', not a 'weapon'"),
+            "rule reads a derived stat": (lambda b: rule(b, "player", "deaths", "player_death").update(increment="attacker.stats.kdr"),
+                                          "reads stat 'kdr' of 'player'"),
+            "rule reads a missing info": (lambda b: rule(b, "player", "deaths", "player_death").update(increment="len(victim.infos.nope)"),
+                                          "reads info 'nope' of 'player'"),
+            # period types
+            "period without a display name": (lambda b: b["period_types"][1].update(display_name=""), "'display_name' is required"),
+            "duplicate period kind": (lambda b: b["period_types"].append(dict(b["period_types"][1])), "period_types[week]: duplicate"),
+            "interval of zero days": (lambda b: b["period_types"][1].update(interval_days=0), "interval_days must be an integer >= 1"),
+            "interval that is a boolean": (lambda b: b["period_types"][1].update(interval_days=True), "interval_days must be an integer >= 1"),
+            # awards
+            "award key with a space": (lambda b: b["awards"][0].update(award_key="best killer"), "award_key must be an identifier"),
+            "award without a display name": (lambda b: b["awards"][0].update(display_name=""), "display_name is required"),
+            "award of an unknown type": (lambda b: b["awards"][0].update(entity_type="car"), "unknown entity type 'car'"),
+            "empty award expression": (lambda b: b["awards"][0].update(value_expression=""), "value_expression must be a string (max 512)"),
+            "award expression too long": (lambda b: b["awards"][0].update(value_expression="kills+" * 90 + "kills"), "max 512"),
+            "award expression syntax": (lambda b: b["awards"][0].update(value_expression="kills +"), "Syntax error"),
+            "award reads a stat of another type": (lambda b: b["awards"][0].update(entity_type="weapon", value_expression="infections"),
+                                                   "not numeric stored stats of 'weapon'"),
+            "top_n of zero": (lambda b: b["awards"][0].update(top_n=0), "top_n must be an integer between 1 and 255"),
+            "top_n too large": (lambda b: b["awards"][0].update(top_n=256), "top_n must be an integer between 1 and 255"),
+            "top_n as a string": (lambda b: b["awards"][0].update(top_n="3"), "top_n must be an integer between 1 and 255"),
+            "min_value as a string": (lambda b: b["awards"][0].update(min_value="1000"), "min_value must be a number"),
+            # server config
+            "server config that is a list": (lambda b: b.update(server_config=[1]), "server_config must be an object"),
+            "server config value that is a list": (lambda b: b["server_config"].update({"css_zescape.list": [1]}), "server_config[css_zescape.list]"),
+        }
+        for name, (mutate, expected) in cases.items():
+            with self.subTest(name):
+                self.assertIn(expected, self.problems(mutate))
+
 
 class MemoryImportTests(unittest.TestCase):
     def test_counts_idempotency_and_prune(self):

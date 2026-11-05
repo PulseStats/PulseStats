@@ -1,5 +1,6 @@
 """Small unit tests: utils, definitions, server config, sql splitter."""
 import unittest
+from datetime import datetime
 
 from pulsestats.Constants import Operation, ValueType
 from pulsestats.entity.EntityType import EntityType
@@ -7,7 +8,8 @@ from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.server.ServerConfig import ServerConfig
 from pulsestats.utils.common import (
-    deep_merge, flatten_dict, hash_token, is_ip_in_cidr, is_ip_whitelisted, tokens_equal, unflatten_dict, validate_data,
+    check_patch_keys, deep_merge, flatten_dict, from_unix, hash_token, is_identifier, is_ip_in_cidr, is_ip_whitelisted,
+    json_loads_maybe, merge_patch, tokens_equal, unflatten_dict, utcnow, valid_target_name, validate_data,
 )
 from pulsestats.utils.sql import split_sql_statements
 
@@ -79,6 +81,138 @@ class MiscUtilTests(unittest.TestCase):
         statements = split_sql_statements(schema)
         self.assertGreater(len(statements), 10)
         self.assertTrue(all(s.startswith("CREATE TABLE IF NOT EXISTS") for s in statements))
+
+    def test_sql_splitter_quotes_escapes_and_comment_styles(self):
+        script = (
+            "INSERT INTO t VALUES ('a;b', `c;d`);\n"
+            "# a hash comment; with a semicolon\n"
+            "INSERT INTO t VALUES ('it''s;', 'back\\'slash;', \"dq\\\";\");\n"
+            "/* a block\n comment; */ ;;\n"
+            "UPDATE t SET a = 1"                        # the last statement needs no semicolon
+        )
+        self.assertEqual(split_sql_statements(script), [
+            "INSERT INTO t VALUES ('a;b', `c;d`)",
+            "INSERT INTO t VALUES ('it''s;', 'back\\'slash;', \"dq\\\";\")",
+            "UPDATE t SET a = 1",
+        ])
+        self.assertEqual(split_sql_statements(""), [])
+        self.assertEqual(split_sql_statements("-- only a comment"), [])
+
+
+class IdentifierAndTargetNameTests(unittest.TestCase):
+    def test_identifiers(self):
+        for good in ("kills", "a", "K2", "a_b", "a" * 64):
+            self.assertTrue(is_identifier(good), good)
+        for bad in ("", "_x", "2a", "a-b", "a b", "a.b", "é", "a" * 65, None, 5, ["a"], "\nkills", "kills\r"):
+            self.assertFalse(is_identifier(bad), repr(bad))
+
+    def test_a_final_newline_is_not_part_of_an_identifier(self):
+        # `$` matches before a final "\n": "kills\n" used to pass, as a stat key, an event name, an entity type...
+        from pulsestats.core.DatabaseHandler import DatabaseError, _check_identifier
+        from pulsestats.event.Event import Event
+        self.assertFalse(is_identifier("kills\n"))
+        self.assertFalse(Event.FIELDS["event_name"]["validator"]("player_death\n"))
+        self.assertEqual(_check_identifier("pulsestats_servers"), "pulsestats_servers")
+        for bad in ("pulsestats_servers\n", "a b", "a;b", ""):
+            with self.assertRaises(DatabaseError, msg=repr(bad)):
+                _check_identifier(bad)
+
+    def test_target_names(self):
+        self.assertEqual(valid_target_name(" 76561198000000000 "), "76561198000000000")
+        self.assertEqual(valid_target_name(76561198000000000), "76561198000000000")     # a SteamID64 sent as a number
+        self.assertEqual(valid_target_name("BOT_12"), "BOT_12")
+        self.assertEqual(valid_target_name("x" * 128), "x" * 128)
+        for bad in (None, True, False, 1.5, ["a"], "", "   ", "x" * 129, "a\tb", "a\x00b", "line\nbreak"):
+            self.assertIsNone(valid_target_name(bad), repr(bad))
+
+
+class JsonAndTimeTests(unittest.TestCase):
+    def test_json_columns(self):
+        self.assertIsNone(json_loads_maybe(None))
+        self.assertEqual(json_loads_maybe(None, {}), {})
+        self.assertEqual(json_loads_maybe({"a": 1}), {"a": 1})           # already decoded by the driver
+        self.assertEqual(json_loads_maybe([1]), [1])
+        self.assertEqual(json_loads_maybe(5), 5)
+        self.assertIs(json_loads_maybe(False), False)
+        self.assertEqual(json_loads_maybe('{"a": [1, 2]}'), {"a": [1, 2]})
+        self.assertEqual(json_loads_maybe(b'"text"'), "text")
+        self.assertIs(json_loads_maybe(bytearray(b"true")), True)
+        self.assertEqual(json_loads_maybe("not json", "D"), "D")
+        self.assertEqual(json_loads_maybe("", "D"), "D")
+
+    def test_invalid_utf8_is_invalid_json_not_an_exception(self):
+        # used to raise UnicodeDecodeError: the decode was outside the try
+        self.assertEqual(json_loads_maybe(b"\xff\xfe", "D"), "D")
+        self.assertEqual(json_loads_maybe(bytearray(b'"\xc3"'), "D"), "D")
+
+    def test_from_unix(self):
+        self.assertEqual(from_unix(0), datetime(1970, 1, 1))
+        self.assertEqual(from_unix(1.5), datetime(1970, 1, 1, 0, 0, 1, 500000))
+        self.assertEqual(from_unix("86400"), datetime(1970, 1, 2))      # a number sent as a string
+        self.assertIsNone(from_unix(0).tzinfo)                           # naive UTC, like the database
+        # no time, or one that is not a date: now
+        for bad in (None, "soon", float("nan"), float("inf"), 1e20):
+            before = utcnow()
+            got = from_unix(bad)
+            self.assertTrue(before <= got <= utcnow(), repr(bad))
+
+
+class DictHelperTests(unittest.TestCase):
+    def test_merge_patch_follows_rfc_7386(self):
+        # the examples of RFC 7386, appendix A
+        cases = [
+            ({"a": "b"}, {"a": "c"}, {"a": "c"}),
+            ({"a": "b"}, {"b": "c"}, {"a": "b", "b": "c"}),
+            ({"a": "b"}, {"a": None}, {}),
+            ({"a": "b", "b": "c"}, {"a": None}, {"b": "c"}),
+            ({"a": ["b"]}, {"a": "c"}, {"a": "c"}),
+            ({"a": "c"}, {"a": ["b"]}, {"a": ["b"]}),
+            ({"a": {"b": "c"}}, {"a": {"b": "d", "c": None}}, {"a": {"b": "d"}}),
+            ({"a": [{"b": "c"}]}, {"a": [1]}, {"a": [1]}),
+            (["a", "b"], ["c", "d"], ["c", "d"]),
+            ({"a": "b"}, ["c"], ["c"]),
+            ({"a": "foo"}, None, None),
+            ({"a": "foo"}, "bar", "bar"),
+            ({"e": None}, {"a": 1}, {"e": None, "a": 1}),
+            ([1, 2], {"a": "b", "c": None}, {"a": "b"}),
+            ({}, {"a": {"bb": {"ccc": None}}}, {"a": {"bb": {}}}),
+        ]
+        for target, patch, expected in cases:
+            with self.subTest(target=target, patch=patch):
+                self.assertEqual(merge_patch(target, patch), expected)
+
+    def test_merge_patch_changes_neither_argument(self):
+        target, patch = {"a": {"b": [1]}}, {"a": {"c": [2]}}
+        result = merge_patch(target, patch)
+        result["a"]["b"].append(9)
+        result["a"]["c"].append(9)
+        self.assertEqual((target, patch), ({"a": {"b": [1]}}, {"a": {"c": [2]}}))
+
+    def test_check_patch_keys(self):
+        check_patch_keys({"display_name": "x"}, ("display_name", "description"), "stat")
+        with self.assertRaisesRegex(ValueError, r"^cannot edit a, stat_key of a stat \(editable: description, display_name\)$"):
+            check_patch_keys({"stat_key": 1, "a": 2, "display_name": 3}, ("display_name", "description"), "stat")
+
+    def test_deep_merge(self):
+        base, override = {"a": {"x": 1, "y": 2}, "b": 1}, {"a": {"y": 3}, "c": 4}
+        self.assertEqual(deep_merge(base, override), {"a": {"x": 1, "y": 3}, "b": 1, "c": 4})
+        self.assertEqual(base, {"a": {"x": 1, "y": 2}, "b": 1})                 # unchanged
+        self.assertEqual(deep_merge({"a": {"x": 1}}, {"a": 5}), {"a": 5})       # a value replaces a section
+        self.assertEqual(deep_merge({"a": 5}, {"a": {"x": 1}}), {"a": {"x": 1}})
+
+    def test_flatten_with_a_prefix_and_unflatten_over_a_value(self):
+        self.assertEqual(flatten_dict({"a": {"b": {"c": 1}}, "d": 2}, "p"), {"p.a.b.c": 1, "p.d": 2})
+        self.assertEqual(unflatten_dict({"a": 1, "a.b": 2}), {"a": {"b": 2}})    # a section replaces a value
+
+    def test_validate_data_without_a_validator_only_needs_the_key(self):
+        fields = {"name": {"essential": True}}
+        validate_data(fields, {"name": object()})
+        with self.assertRaisesRegex(ValueError, "missing essential key: 'name'"):
+            validate_data(fields, {})
+
+    def test_a_malformed_address_is_not_whitelisted(self):
+        self.assertFalse(is_ip_whitelisted("not-an-ip", ["0.0.0.0/0"]))
+        self.assertTrue(is_ip_whitelisted("::ffff:127.0.0.1", []))             # IPv4 loopback on a dual-stack socket
 
 
 class ValueTypeTests(unittest.TestCase):

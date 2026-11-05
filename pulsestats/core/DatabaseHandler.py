@@ -23,7 +23,7 @@ class DatabaseError(RuntimeError):
 
 
 def _check_identifier(name: str) -> str:
-    if not _IDENTIFIER.match(name):
+    if not _IDENTIFIER.fullmatch(name):          # match() would let a final "\n" through `$`
         raise DatabaseError(f"Invalid SQL identifier: {name!r}")
     return name
 
