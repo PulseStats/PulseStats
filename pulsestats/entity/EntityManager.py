@@ -53,7 +53,34 @@ class EntityManager:
         self._ensure_builtin_types()
         self.info_manager.fetch_definitions()
         self.stat_manager.fetch_definitions()
-        self.logger.info("[%s] %d entity types loaded", self.server.short_name, len(self.entity_types))
+        loaded = self._load_all_entities()
+        self.logger.info("[%s] %d entity types, %d entities loaded", self.server.short_name, len(self.entity_types), loaded)
+
+    def _load_all_entities(self) -> int:
+        """
+        Every entity except the players is loaded now, with its stats and infos (weapons, maps, the server...): there
+        are few of them, and events and requests then find them in memory instead of asking the database. Players are
+        loaded when they connect or an event names them, and leave the cache once offline (evict_offline_players).
+        Three queries per server, whatever the number of entities.
+        """
+        players = self.player_entity_type.id
+        stat_rows: dict[int, list[dict]] = {}
+        for row in self.repository.load_server_stat_values(self.server.id, players):
+            stat_rows.setdefault(row["entity_id"], []).append(row)
+        info_rows: dict[int, list[dict]] = {}
+        for row in self.repository.load_server_info_values(self.server.id, players):
+            info_rows.setdefault(row["entity_id"], []).append(row)
+
+        loaded = 0
+        for row in self.repository.load_entities(self.server.id, players):
+            entity_type = self.entity_types.get(row["type_id"])
+            if entity_type is None:
+                continue
+            entity = entity_type.create_entity(row["id"], row["target_name"])
+            self.stat_manager.populate_entity(entity, stat_rows.get(row["id"], []))
+            self.info_manager.populate_entity(entity, info_rows.get(row["id"], []))
+            loaded += 1
+        return loaded
 
     def _ensure_builtin_types(self) -> None:
         """Every game has a 'player' and a 'server' type, created automatically (and persisted)."""

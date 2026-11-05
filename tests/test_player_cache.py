@@ -1,6 +1,7 @@
 """
 #14: players are only kept in memory while they are online. Once a player is offline, written and unused for
 OFFLINE_PLAYER_TTL_SECONDS, the flush removes it from the cache; whoever needs it next loads it again from the database.
+Every other entity (weapons, maps, the server...) is loaded at startup.
 """
 import unittest
 
@@ -90,6 +91,34 @@ class PlayerCacheTests(IntegrationBase):
         held.set_stat_value("deaths", 5)                     # the event applies its change after the eviction
         self.assertIs(self.players.get_entity_by_targetname(B), held)
         self.assertIn(held, self.server.entity_manager.dirty_entities)
+
+
+class StartupLoadTests(IntegrationBase):
+    async def test_a_restart_loads_every_entity_except_the_players(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        await c.push_events({"name": "map_start", "seq": 1, "data": {"map": "ze_x"}}, death(2, A, B, weapon="awp"))
+        await c.request({"method": "push", "push": {"type": "info", "entity_type": "weapon", "target_name": "awp",
+                                                    "info_key": "slot", "value": "primary"}})
+        await c.request({"method": "push", "push": {"type": "info", "entity_type": "server", "target_name": "test1",
+                                                    "info_key": "current_map", "value": "ze_x"}})
+        await self.server.flush()
+
+        loads = []
+        original = self.repo.get_or_create_entity
+        self.repo.get_or_create_entity = lambda *args: (loads.append(args), original(*args))[1]
+        handler = await self.make_handler(self.repo)                 # a fresh daemon on the same database
+        em = handler.server_manager.get_server_by_id(1).entity_manager
+        awp = em.get_entity_type(code="weapon").get_entity_by_targetname("awp")
+        self.assertIsNotNone(awp)
+        self.assertEqual(awp.get_stat_value("kills"), 1)
+        self.assertEqual(awp.get_info_value("slot"), "primary")
+        self.assertIsNotNone(em.get_entity_type(code="map").get_entity_by_targetname("ze_x"))
+        self.assertEqual(em.player_entity_type.entities, {})           # players only when they connect
+        self.assertEqual(loads, [])                                    # nothing was looked up one by one, not even the server
+        # an entity info that names a map expands right after the restart
+        server = handler.server_manager.get_server_by_id(1)
+        self.assertEqual(server.to_context()["infos"]["current_map"]["target_name"], "ze_x")
 
 
 if __name__ == "__main__":

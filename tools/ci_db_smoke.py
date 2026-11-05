@@ -174,6 +174,11 @@ async def main() -> int:
     config2.set("PulseStats.port", 0)
     handler2 = PulseStatsHandler(config2, repository=Repository(DatabaseHandler(config2)))
     await handler2.start()
+    em2 = handler2.server_manager.get_server_by_id(srv).entity_manager
+    ak47 = em2.get_entity_type(code="weapon").get_entity_by_targetname("ak47")
+    check("weapons and maps are loaded at startup", ak47 is not None and ak47.get_stat_value("kills") == 3
+          and em2.get_entity_type(code="map").get_entity_by_targetname("ze_smoke") is not None, ak47)
+    check("players are not loaded at startup", not em2.player_entity_type.entities, list(em2.player_entity_type.entities))
     client, hello = await Client.connect(handler2.server.bound_port, TOKEN)
     check("last_seq survives the restart", hello.get("last_seq") == seq, hello)
     reply = await client.request("get", get={"type": "entity", "entity_type": "player", "target_name": A})
