@@ -150,6 +150,23 @@ class DefinitionTests(unittest.TestCase):
         i.update(default_value="primary")
         self.assertEqual(i.default_value, "primary")
 
+    def test_entity_info_type_keeps_target_type_tag(self):
+        info = EntityInfoDefinition(1, "owner", "Owner", None, "entity_player", "76561198000000001")
+        self.assertEqual(info.value_type, ValueType.ENTITY)
+        self.assertEqual(info.value_entity_type_code, "player")
+        self.assertEqual(info.persisted_fields()["value_type"], "entity_player")
+        self.assertTrue(info.check_value("76561198000000001"))
+        self.assertFalse(info.check_value(76561198000000001))
+        with self.assertRaises(ValueError):
+            EntityInfoDefinition(1, "owner", "Owner", None, "entity_", "")
+        with self.assertRaises(ValueError):
+            EntityInfoDefinition(1, "owner", "Owner", None, "entity_player", 123)
+
+        info.update(value_type="entity_weapon")
+        self.assertEqual(info.value_type_str, "entity_weapon")
+        self.assertEqual(info.value_entity_type_code, "weapon")
+        self.assertIsNone(info.value_entity_type)
+
     def test_entity_type_creates_and_modifies_stats(self):
         # original bug: add_or_modify_* could never create anything
         t = EntityType(1, "player", "Players")

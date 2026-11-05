@@ -85,6 +85,50 @@ class EditInfoTests(EditBase):
         self.assertFalse(reply["success"])
         self.assertEqual(self.server.entity_manager.get_entity_type(code="weapon").infos["multiplier"].value_type.value, "float")
 
+    async def test_entity_info_type_requires_and_binds_an_existing_type(self):
+        info_manager = self.server.entity_manager.info_manager
+        fields = {
+            "entity_type": "weapon",
+            "info_key": "owner",
+            "display_name": "Owner",
+            "value_type": "entity_player",
+            "default_value": A,
+        }
+        with self.assertRaisesRegex(ValueError, "Unknown entity type 'missing'"):
+            await info_manager.manage_info_registry({**fields, "value_type": "entity_missing"})
+
+        await info_manager.manage_info_registry(fields)
+        em = self.server.entity_manager
+        weapon_type = em.get_entity_type(code="weapon")
+        definition = weapon_type.infos["owner"]
+        self.assertEqual(definition.persisted_fields()["value_type"], "entity_player")
+        self.assertIs(definition.value_entity_type, em.player_entity_type)
+
+        weapon = weapon_type.create_entity(999, "test-weapon")
+        self.assertTrue(weapon.set_info_value("owner", A))
+        self.assertEqual(weapon.get_info_value("owner"), A)
+        player = em.player_entity_type.create_entity(1000, A)
+        self.assertFalse(weapon.set_info_value("owner", player))
+
+        await info_manager.manage_info_registry({
+            "entity_type": "player",
+            "info_key": "favorite_weapon",
+            "display_name": "Favorite weapon",
+            "value_type": "entity_weapon",
+            "default_value": "test-weapon",
+        })
+        self.assertTrue(player.set_info_value("favorite_weapon", "test-weapon"))
+        context = weapon.to_context()
+        self.assertEqual(context["infos"]["owner"]["type"], "player")
+        self.assertEqual(context["infos"]["owner"]["unique_id"], A)
+        self.assertEqual(context["infos"]["owner"]["infos"]["favorite_weapon"], "test-weapon")
+
+        weapon_type.infos.pop("owner")
+        info_manager.fetch_definitions()
+        reloaded_definition = em.get_entity_type(code="weapon").infos["owner"]
+        self.assertEqual(reloaded_definition.value_type_str, "entity_player")
+        self.assertIs(reloaded_definition.value_entity_type, em.player_entity_type)
+
 
 class EditEventTests(EditBase):
     async def test_add_a_payload_field(self):

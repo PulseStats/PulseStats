@@ -3,7 +3,7 @@ api/game/Request.py
 
 The requests a game server can send. Wire format: {"method": ..., "<method>": {...}, "request_id": n}.
     register   entity_type / info / stat / event / config / bundle (one object or a list)
-    push       event / player / server / entity_stat
+    push       event / player / server / entity_stat / info
     get        entity / leaderboard / server
     trigger    process one event now and return the stat changes
     ping       heartbeat
@@ -15,7 +15,7 @@ import asyncio
 import time
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import Operation
+from pulsestats.Constants import Operation, ValueType
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
@@ -130,8 +130,9 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"event","events":[
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
-      {"method":"push","push":{"type":"server","server":{"map":"ze_x","max_players":64}}}
+      {"method":"push","push":{"type":"server","server":{"max_players":64}}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
+      {"method":"push","push":{"type":"info","entity_type":"server","target_name":"server1","info_key":"region","value":"west"}}
     """
 
     async def run(self) -> Response | None:
@@ -145,6 +146,7 @@ class PushRequest(Request):
             "player": self._push_players,
             "server": self._push_server,
             "entity_stat": self._push_entity_stat,
+            "info": self._push_entity_info,
         }
         handler = handlers.get(push_type.lower())
         if handler is None:
@@ -216,18 +218,13 @@ class PushRequest(Request):
         max_players = info.get("max_players")
         if isinstance(max_players, int) and not isinstance(max_players, bool) and 0 <= max_players <= 1024:
             self.server.max_players_count = max_players
-        map_changed = False
-        map_name = info.get("map")
-        if isinstance(map_name, str) and 0 < len(map_name.strip()) <= 64 and map_name.strip() != self.server.current_map:
-            self.server.current_map, map_changed = map_name.strip(), True       # pulsestats_servers.current_map is VARCHAR(64)
 
-        # a new map is written at once; player counts change often and are throttled
-        if map_changed or self.server.runtime_write_due():
+        # player counts change often and are throttled
+        if self.server.runtime_write_due():
             await asyncio.to_thread(
                 self.handler.repository.update_server_runtime, self.server.id,
                 max_players_count=self.server.max_players_count,
                 current_players_count=self.server.current_players_count,
-                current_map=self.server.current_map,
             )
         return self.ok()
 
@@ -257,6 +254,39 @@ class PushRequest(Request):
         entity.set_stat_value(definition.stat_key, new)
         return self.ok({"old": old, "new": new})
 
+    # ---- direct info change (the plugin computed it itself) ------------------------------------------
+    async def _push_entity_info(self, push: dict[str, Any]) -> Response:
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=push.get("entity_type"))
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{push.get('entity_type')}'")
+        definition = entity_type.infos.get(push.get("info_key"))
+        if definition is None:
+            raise RequestError(f"Unknown info '{push.get('info_key')}'")
+        try:
+            operation = Operation(push.get("operation", "absolute"))
+        except ValueError:
+            raise RequestError("operation must be increment, decrement or absolute") from None
+        if operation is not Operation.ABSOLUTE:
+            raise RequestError("Info values only support the absolute operation")
+
+        entity = await em.get_or_create_entity(entity_type, push.get("target_name"))
+        if entity is None:
+            raise RequestError("Invalid or unknown target_name")
+        try:
+            old = entity.get_info_value(definition.info_key)
+            value = push.get("value")
+            if definition.value_type is ValueType.ENTITY:
+                new = em._valid_target_name(value)
+                if new is None:
+                    raise ValueError(f"info '{definition.info_key}' must be a valid target_name")
+            else:
+                new = definition.value_type.coerce(value)
+        except ValueError as e:
+            raise RequestError(str(e)) from None
+        if not entity.set_info_value(definition.info_key, new):
+            raise RequestError(f"Invalid value for info '{definition.info_key}'")
+        return self.ok({"old": old, "new": new})
 
 # ======================================================================================
 # get
