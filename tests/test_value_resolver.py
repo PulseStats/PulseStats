@@ -39,6 +39,66 @@ class IfElseFormatTests(unittest.TestCase):
     def test_then_can_be_an_expression(self):
         self.assertEqual(self.evaluate(4, [{"if": "true", "then": "x * 2"}]), [(Operation.INCREMENT, 8)])
 
+    def test_operation_variable_is_available_to_later_role_rules(self):
+        r = resolver({"e": [
+            {"role": "attacker", "increment": {"variable": "attacker_skill_change", "value": "x + 2"}},
+            {"role": "victim", "decrement": "variables.attacker_skill_change"},
+        ]})
+        self.assertEqual(
+            r.evaluate({"x": 4}, "e"),
+            [(Operation.INCREMENT, 6), (Operation.DECREMENT, 6)],
+        )
+
+    def test_rule_variable_is_available_inside_conditions_and_later_rules(self):
+        r = resolver({"e": [
+            {
+                "role": "attacker",
+                "variables": {"skill_ratio": "victim_skill / attacker_skill"},
+                "increment": {
+                    "variable": "attacker_skill_change",
+                    "value": [
+                        {"if": "variables.skill_ratio > 1", "then": "int(variables.skill_ratio * 5)"},
+                        {"else": 2},
+                    ],
+                },
+            },
+            {
+                "role": "victim",
+                "decrement": [
+                    {"if": "config.skill_mode >= 1 and config.skill_mode <= 4", "then": "variables.attacker_skill_change"}
+                ],
+            },
+        ]})
+        self.assertEqual(
+            r.evaluate({
+                "victim_skill": 1400,
+                "attacker_skill": 1000,
+                "config": {"skill_mode": 4},
+            }, "e"),
+            [(Operation.INCREMENT, 7), (Operation.DECREMENT, 7)],
+        )
+        self.assertEqual(
+            r.evaluate({
+                "victim_skill": 1400,
+                "attacker_skill": 1000,
+                "config": {"skill_mode": 5},
+            }, "e"),
+            [(Operation.INCREMENT, 7)],
+        )
+
+    def test_duplicate_operation_variables_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate variable 'change'"):
+            resolver({"e": [
+                {"increment": {"variable": "change", "value": 1}},
+                {"decrement": {"variable": "change", "value": 1}},
+            ]})
+
+        with self.assertRaisesRegex(ValueError, "Duplicate variable 'change'"):
+            resolver({"e": [{
+                "variables": {"change": 1},
+                "increment": {"variable": "change", "value": 1},
+            }]})
+
     def test_plain_value_and_expression_without_a_list(self):
         self.assertEqual(resolver({"e": {"increment": 5}}).evaluate({}, "e"), [(Operation.INCREMENT, 5)])
         self.assertEqual(resolver({"e": {"decrement": "x + 1"}}).evaluate({"x": 1}, "e"), [(Operation.DECREMENT, 2)])

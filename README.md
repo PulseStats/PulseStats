@@ -146,6 +146,10 @@ A stat says what each event does to it:
 
 - Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, or an
   `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change).
+- Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / attacker.stats.skill"}`.
+  Use `variables.skill_ratio` in `if` / `elif` conditions and their `then` expressions. An operation can also capture
+  its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
+  Names must be unique within that event, and values do not carry across events.
 - `role` says which participant the stat belongs to. It can be left out when the event has exactly one role of the
   stat's entity type. A list of blocks lets a stat react once per role (`skill` in `games/css.json`: the attacker gains,
   the victim loses).
