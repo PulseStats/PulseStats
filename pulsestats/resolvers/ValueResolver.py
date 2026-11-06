@@ -16,6 +16,7 @@ Turns the `value_config` of a stat into something that can be evaluated quickly.
 from __future__ import annotations
 
 import logging
+import keyword
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -35,6 +36,7 @@ class OperationContext:
     operation: Operation
     rules: list[ConditionContext] | None = None   # set when the operation is an if/elif/else list
     value: Any = None                             # set when the operation is a plain value/expression
+    variable: str | None = None                   # stores the evaluated operand in the event's variables scope
 
 
 @dataclass
@@ -42,6 +44,7 @@ class EventValueRule:
     """Everything one stat does for one event."""
     event_name: str
     role: str | None = None
+    variables: dict[str, Any] = field(default_factory=dict)
     operations: list[OperationContext] = field(default_factory=list)
 
 
@@ -65,7 +68,15 @@ class ValueResolver:
             blocks = spec if isinstance(spec, list) else [spec]
             if not blocks:
                 raise ValueError(f"Event '{event_name}' has an empty list of rules")
-            self.event_rules[str(event_name)] = [self._parse_event(str(event_name), block) for block in blocks]
+            rules = [self._parse_event(str(event_name), block) for block in blocks]
+            variables: set[str] = set()
+            for rule in rules:
+                names = [*rule.variables, *(operation.variable for operation in rule.operations if operation.variable)]
+                for name in names:
+                    if name in variables:
+                        raise ValueError(f"Duplicate variable '{name}' in event '{event_name}'")
+                    variables.add(name)
+            self.event_rules[str(event_name)] = rules
         self.resolved = True
 
     def _parse_event(self, event_name: str, spec: Any) -> EventValueRule:
@@ -76,9 +87,17 @@ class ValueResolver:
         if role is not None and (not isinstance(role, str) or not role):
             raise ValueError(f"'role' of event '{event_name}' must be a non-empty string")
 
-        rule = EventValueRule(event_name=event_name, role=role)
+        raw_variables = spec.get("variables", {})
+        if not isinstance(raw_variables, Mapping):
+            raise ValueError(f"'variables' of event '{event_name}' must be an object")
+        variables = {}
+        for name, value in raw_variables.items():
+            self._check_variable_name(name, f"variable in event '{event_name}'")
+            variables[name] = self._check_operand(value, f"variable '{name}'")
+
+        rule = EventValueRule(event_name=event_name, role=role, variables=variables)
         for key, raw in spec.items():
-            if key == "role":
+            if key in ("role", "variables"):
                 continue
             try:
                 operation = Operation(key)
@@ -88,15 +107,33 @@ class ValueResolver:
                     f"Unknown operation '{key}' in event '{event_name}' (allowed: {allowed}, role)"
                 ) from None
 
+            variable = None
+            if isinstance(raw, Mapping) and ("variable" in raw or "value" in raw):
+                if set(raw) != {"variable", "value"}:
+                    raise ValueError(f"'{key}' variable wrapper must contain exactly 'variable' and 'value'")
+                variable = raw["variable"]
+                self._check_variable_name(variable, f"'{key}' variable")
+                raw = raw["value"]
+
             resolved = self.resolve_this_value(raw)
             if isinstance(resolved, list):
-                rule.operations.append(OperationContext(operation, rules=resolved))
+                rule.operations.append(OperationContext(operation, rules=resolved, variable=variable))
             else:
-                rule.operations.append(OperationContext(operation, value=resolved))
+                rule.operations.append(OperationContext(operation, value=resolved, variable=variable))
 
         if not rule.operations:
             raise ValueError(f"Event '{event_name}' has no operation (increment/decrement/absolute)")
         return rule
+
+    @staticmethod
+    def _check_variable_name(name: Any, where: str) -> None:
+        if (
+            not isinstance(name, str)
+            or not name.isidentifier()
+            or name.startswith("_")
+            or keyword.iskeyword(name)
+        ):
+            raise ValueError(f"{where}: name must be a non-keyword identifier not starting with '_'")
 
     def _check_operand(self, value: Any, where: str) -> Any:
         """A `then`/`else`/plain value must be a number, a bool, an expression string, or a nested list."""
@@ -205,18 +242,41 @@ class ValueResolver:
             raise RuntimeError("ValueResolver.resolve() must be called before evaluate()")
 
         results: list[tuple[Operation, Any]] = []
+        variables = context.get("variables")
+        if rule.variables and not isinstance(variables, dict):
+            raise EvaluationError("Variable declarations require a mutable 'variables' context")
+        for name, expression in rule.variables.items():
+            if name in variables:
+                raise EvaluationError(f"Duplicate variable '{name}' in event context")
+            if isinstance(expression, list):
+                matched, value = self.evaluate_rules(expression, context)
+                if not matched:
+                    continue
+            else:
+                value = Evaluator.evaluate(expression, context)
+            variables[name] = value
+
         for op in rule.operations:
             if op.rules is None:
-                results.append((op.operation, Evaluator.evaluate(op.value, context)))
+                matched, value = True, Evaluator.evaluate(op.value, context)
+            else:
+                matched, value = self.evaluate_rules(op.rules, context)
+            if not matched:
                 continue
-            matched, value = self.evaluate_rules(op.rules, context)
-            if matched:
-                results.append((op.operation, value))
+            if op.variable is not None:
+                if not isinstance(variables, dict):
+                    raise EvaluationError("Variable declarations require a mutable 'variables' context")
+                if op.variable in variables:
+                    raise EvaluationError(f"Duplicate variable '{op.variable}' in event context")
+                variables[op.variable] = value
+            results.append((op.operation, value))
         return results
 
     def evaluate(self, context: Mapping[str, Any], event_name: str) -> list[tuple[Operation, Any]]:
         """Evaluate every rule block of `event_name` (convenience for tests / single-role stats)."""
+        evaluation_context = dict(context)
+        evaluation_context.setdefault("variables", {})
         results: list[tuple[Operation, Any]] = []
         for rule in self.event_rules.get(event_name, []):
-            results.extend(self.evaluate_rule(rule, context))
+            results.extend(self.evaluate_rule(rule, evaluation_context))
         return results

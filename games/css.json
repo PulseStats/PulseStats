@@ -133,13 +133,15 @@
             "value_config": {
                 "type": "int", "initial": 0,
                 "events": {
-                    "player_death": {
-                        "role": "attacker",
-                        "increment": [
-                            { "if": "attacker.target_name != victim.target_name", "then": 1 },
-                            { "else": 0 }
-                        ]
-                    }
+                    "player_death": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                { "if": "attacker.target_name != victim.target_name", "then": 1 },
+                                { "else": 0 }
+                            ]
+                        }
+                    ]
                 }
             }
         },
@@ -168,19 +170,66 @@
                     "player_death": [
                         {
                             "role": "attacker",
-                            "increment": [
-                                { "if": "attacker.target_name == victim.target_name", "then": 0 },
-                                { "elif": "victim.stats.skill > attacker.stats.skill",
-                                  "then": "6 + (victim.stats.skill - attacker.stats.skill) // 100" },
-                                { "else": 3 }
-                            ]
+                            "variables": {
+                                "skill_ratio": "victim.stats.skill / attacker.stats.skill"
+                            },
+                            "increment": {
+                                "variable": "attacker_skill_change",
+                                "value": [
+                                    { "if": "attacker.target_name == victim.target_name", "then": 0 },
+                                    {
+                                        "elif": "config.SkillRatioCap <= 0",
+                                        "then": [
+                                            {
+                                                "if": "int(variables.skill_ratio * 5 * weapon.infos.multiplier) > config.SkillMaxChange",
+                                                "then": "config.SkillMaxChange"
+                                            },
+                                            { "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)" }
+                                        ]
+                                    },
+                                    {
+                                        "else": [
+                                            { "if": "variables.skill_ratio < 0.7", "then": "int(0.7 * 5 * weapon.infos.multiplier)" },
+                                            { "elif": "variables.skill_ratio > 1.4", "then": "int(1.4 * 5 * weapon.infos.multiplier)" },
+                                            { "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)" }
+                                        ]
+                                    }
+                                ]
+                            }
                         },
                         {
                             "role": "victim",
-                            "decrement": [
-                                { "if": "attacker.target_name == victim.target_name", "then": 0 },
-                                { "else": 3 }
-                            ]
+                            "variables": {
+                                "victim_skill_change_raw": [
+                                    {
+                                        "if": "config.SkillMode == 1",
+                                        "then": "int(variables.attacker_skill_change * 0.75)"
+                                    },
+                                    {
+                                        "elif": "config.SkillMode == 2",
+                                        "then": "int(variables.attacker_skill_change * 0.5)"
+                                    },
+                                    {
+                                        "elif": "config.SkillMode == 3",
+                                        "then": "int(variables.attacker_skill_change * 0.25)"
+                                    },
+                                    { "else": 0 }
+                                ]
+                            },
+                            "decrement": {
+                                "variable": "victim_skill_change",
+                                "value": [
+                                    {
+                                        "if": "variables.victim_skill_change_raw <= 0",
+                                        "then": 0
+                                    },
+                                    {
+                                        "elif": "variables.victim_skill_change_raw > config.SkillMaxChange",
+                                        "then": "config.SkillMaxChange"
+                                    },
+                                    { "else": "variables.victim_skill_change_raw" }
+                                ]
+                            }
                         }
                     ]
                 }
@@ -265,6 +314,11 @@
         "css_zescape.zombie_infect_points_normal": 2,
         "css_zescape.zombie_infect_points_max_normal": 25,
         "css_zescape.human_damage_required": 1000,
-        "css_zescape.human_damage_points": 1
+        "css_zescape.human_damage_points": 1,
+
+        "SkillMinChange": 2,
+        "SkillMaxChange": 25,
+        "SkillRatioCap": 0.0,
+        "SkillMode": 4
     }
 }

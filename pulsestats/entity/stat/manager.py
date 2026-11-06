@@ -36,6 +36,12 @@ class EntityStatManager:
                 self.logger.warning("Stat '%s' belongs to unknown entity type '%s'", row["stat_key"], row["entity_type_code"])
                 continue
             try:
+                candidate = EntityStatDefinition(
+                    id=row["id"], stat_key=row["stat_key"], entity_type=entity_type,
+                    display_name=row["display_name"], description=row["description"], value_config=row["value_config"],
+                    is_main=row["is_main"], is_leaderboard=row["is_leaderboard"], is_hidden=row["is_hidden"],
+                )
+                self._validate_variable_names(candidate, entity_type)
                 entity_type.add_or_modify_entity_stat(
                     id=row["id"], stat_key=row["stat_key"], display_name=row["display_name"],
                     description=row["description"], value_config=row["value_config"],
@@ -78,6 +84,7 @@ class EntityStatManager:
         }
 
         candidate = EntityStatDefinition(0, stat_key, entity_type=None, **fields)
+        self._validate_variable_names(candidate, entity_type)
 
         existing = entity_type.stats.get(stat_key)
         if existing is not None and existing.persisted_fields() == candidate.persisted_fields():
@@ -155,8 +162,43 @@ class EntityStatManager:
     # ----------------------------------------------------------------------------------
     # Event index
     # ----------------------------------------------------------------------------------
+    def _validate_variable_names(
+        self,
+        candidate: EntityStatDefinition | None = None,
+        candidate_type: Any | None = None,
+    ) -> None:
+        definitions = []
+        for entity_type in self.entity_manager.entity_types.values():
+            for definition in entity_type.stats.values():
+                if (
+                    candidate is not None
+                    and entity_type is candidate_type
+                    and definition.stat_key == candidate.stat_key
+                ):
+                    continue
+                definitions.append(definition)
+        if candidate is not None:
+            definitions.append(candidate)
+
+        variables_by_event: dict[str, set[str]] = {}
+        for definition in definitions:
+            for event_name, rules in definition.value_resolver.event_rules.items():
+                names = variables_by_event.setdefault(event_name, set())
+                for rule in rules:
+                    for name in rule.variables:
+                        if name in names:
+                            raise ValueError(f"Duplicate variable '{name}' in event '{event_name}'")
+                        names.add(name)
+                    for operation in rule.operations:
+                        if operation.variable is None:
+                            continue
+                        if operation.variable in names:
+                            raise ValueError(f"Duplicate variable '{operation.variable}' in event '{event_name}'")
+                        names.add(operation.variable)
+
     def rebuild_index(self) -> None:
         index: dict[str, list[tuple[EntityStatDefinition, EventValueRule]]] = {}
+        self._validate_variable_names()
         for entity_type in self.entity_manager.entity_types.values():
             for definition in entity_type.stats.values():
                 for event_name, rules in definition.value_resolver.event_rules.items():

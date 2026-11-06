@@ -39,7 +39,7 @@ from pulsestats.resolvers.Evaluator import Evaluator                     # noqa:
 from pulsestats.utils.common import validate_data                        # noqa: E402
 
 BUILTIN_TYPES = {"player": "Players", "server": "Servers"}
-BASE_NAMES = {"event", "server", "config", "now", "this"}        # always available to rule expressions
+BASE_NAMES = {"event", "server", "config", "now", "this", "variables"}  # always available to rule expressions
 CONSTANT_NAMES = {"true", "false", "null"}
 
 

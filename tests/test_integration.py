@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PACK = json.loads((ROOT / "games" / "css.json").read_text(encoding="utf-8"))
 ZE_CONFIG = {"css_zescape.zombie_infect_points_normal": 2, "css_zescape.zombie_infect_points_max_normal": 25,
              "css_zescape.zombie_infect_points_nemesis": 2, "css_zescape.zombie_infect_points_max_nemesis": 25,
-             "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1}
+             "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1,
+             "SkillMinChange": 2, "SkillMaxChange": 25, "SkillRatioCap": 0.0, "SkillMode": 4}
 A, B, C = "76561198000000001", "76561198000000002", "76561198000000003"
 
 
@@ -201,14 +202,33 @@ class StatsTests(IntegrationBase):
         self.assertEqual(self.stat("player", B, "deaths"), 1)
         self.assertEqual(self.stat("player", B, "kills"), 0)
         self.assertEqual(self.stat("weapon", "ak47", "kills"), 1)       # role inferred (only one weapon role)
-        self.assertEqual(self.stat("player", A, "skill"), 1003)         # same stat, attacker AND victim rules
-        self.assertEqual(self.stat("player", B, "skill"), 997)
+        self.assertEqual(self.stat("player", A, "skill"), 1005)         # attacker delta is reused for victim loss
+        self.assertEqual(self.stat("player", B, "skill"), 1000)
 
     async def test_both_sides_use_the_value_before_the_event(self):
-        await self.c.push_events(death(1, A, B))                        # A 1003, B 997
-        await self.c.push_events(death(2, B, A))                        # victim (A) is higher -> +6 for B
-        self.assertEqual(self.stat("player", B, "skill"), 1003)
-        self.assertEqual(self.stat("player", A, "skill"), 1000)
+        await self.c.push_events(death(1, A, B))                        # A 1005, B 995
+        await self.c.push_events(death(2, B, A))                        # both changes use pre-event skill values
+        self.assertEqual(self.stat("player", B, "skill"), 1005)
+        self.assertEqual(self.stat("player", A, "skill"), 1005)
+
+    async def test_skill_mode_one_applies_three_quarters_of_attacker_change(self):
+        self.server.config.set_override("SkillMode", 1)
+        await self.c.push_events(death(1, A, B))
+        self.assertEqual(self.stat("player", A, "skill"), 1005)
+        self.assertEqual(self.stat("player", B, "skill"), 997)
+
+    async def test_duplicate_event_variables_are_rejected_before_registration(self):
+        first = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "captured_one", "display_name": "Captured one",
+            "value_config": {"type": "int", "initial": 0, "events": {"player_death": {
+                "role": "attacker", "variables": {"test_capture": 1}, "increment": 1}}}}}})
+        self.assertTrue(first["success"], first)
+        duplicate = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "captured_two", "display_name": "Captured two",
+            "value_config": {"type": "int", "initial": 0, "events": {"player_death": {
+                "role": "victim", "variables": {"test_capture": 1}, "decrement": 1}}}}}})
+        self.assertFalse(duplicate["success"])
+        self.assertIn("Duplicate variable 'test_capture'", duplicate["error"]["message"])
 
     async def test_suicide_counts_a_death_but_no_kill(self):
         await self.c.push_events(death(1, A, A))
@@ -337,7 +357,7 @@ class PersistenceTests(IntegrationBase):
         server2 = handler2.server_manager.get_server_by_id(1)
         entity = await server2.entity_manager.get_or_create_entity("player", A)   # lazy load from the "database"
         self.assertEqual(entity.get_stat_value("kills"), 2)
-        self.assertEqual(entity.get_stat_value("skill"), 1006)
+        self.assertEqual(entity.get_stat_value("skill"), 1009)
         self.assertEqual(server2.last_seq, 2)
 
     async def test_a_failed_flush_loses_nothing(self):

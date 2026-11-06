@@ -368,7 +368,7 @@ class EventManager:
             resolver.add_object(key, entity)
         resolver.add_object("server", server)
         resolver.add_object("config", server.config.to_context())
-        context = resolver.build()
+        context = {**resolver.build(), "variables": {}}
 
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
