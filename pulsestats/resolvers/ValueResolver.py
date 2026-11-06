@@ -26,7 +26,7 @@ from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 @dataclass
 class ConditionContext:
     expression: Any            # the `if` / `elif` expression; None for `else`
-    then_expression: Any       # literal number/bool OR an expression string
+    then_expression: Any       # literal number/bool OR an expression string OR a nested list[ConditionContext]
     kind: str = "if"           # "if" | "elif" | "else"
 
 
@@ -99,7 +99,7 @@ class ValueResolver:
         return rule
 
     def _check_operand(self, value: Any, where: str) -> Any:
-        """A `then`/`else`/plain value must be a number, a bool or an expression string."""
+        """A `then`/`else`/plain value must be a number, a bool, an expression string, or a nested list."""
         if value is None:
             raise ValueError(f"{where}: value cannot be null")
         if isinstance(value, (bool, int, float)):
@@ -112,6 +112,8 @@ class ValueResolver:
             except EvaluationError as e:
                 raise ValueError(f"{where}: {e}") from None
             return value
+        if isinstance(value, list):
+            return self.resolve_this_value(value)
         raise ValueError(f"{where}: unsupported value type {type(value).__name__}")
 
     def resolve_this_value(self, value: Any) -> Any:
@@ -156,7 +158,6 @@ class ValueResolver:
                 raise ValueError(f"{where}: no 'then' key found in the {key} branch")
 
             if key == "if" and conditions:
-                # A second `if` in one list would be ambiguous (independent or chained?).
                 raise ValueError(f"{where}: only one `if` per list, use `elif` for the others")
             if key != "if" and not conditions:
                 raise ValueError(f"Found `{key}` with no matching `if` statement")
@@ -190,11 +191,14 @@ class ValueResolver:
 
     def evaluate_rules(self, rules: list[ConditionContext], context: Mapping[str, Any]) -> tuple[bool, Any]:
         for rule in rules:
-            if rule.kind == "else":
-                return True, Evaluator.evaluate(rule.then_expression, context)
-            if Evaluator.evaluate_condition(rule.expression, context):
-                return True, Evaluator.evaluate(rule.then_expression, context)
+            if rule.kind == "else" or Evaluator.evaluate_condition(rule.expression, context):
+                return self._value(rule.then_expression, context)
         return False, None
+
+    def _value(self, value: Any, context: Mapping[str, Any]) -> tuple[bool, Any]:
+        if isinstance(value, list):
+            return self.evaluate_rules(value, context)
+        return True, Evaluator.evaluate(value, context)
 
     def evaluate_rule(self, rule: EventValueRule, context: Mapping[str, Any]) -> list[tuple[Operation, Any]]:
         if not self.resolved:
