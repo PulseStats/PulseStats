@@ -32,13 +32,16 @@ HANDSHAKE_TIMEOUT_SECONDS: float = 10.0
 IDLE_TIMEOUT_SECONDS: float = 120.0
 
 # --------------------------------------------------------------------------------------
-# Built-in entity types. Every game always has these two (created automatically).
+# Built-in entity types. Every game always has these (created automatically).
 # --------------------------------------------------------------------------------------
 PLAYER_ENTITY_TYPE: str = "player"
 
 # A server is also an entity of this type (target_name = the server's short_name), so events like
 # round_end can have stats; the `Server` object stays the connection/infrastructure side.
 SERVER_ENTITY_TYPE: str = "server"
+
+# All games must contain the country entity type to specify where the players are from.
+COUNTRY_ENTITY_TYPE: str = "country"
 
 # An offline player leaves the entity cache once everything it changed is written AND nothing used it for this long.
 # The delay keeps it while a late event or a connection that is still loading it has a reference to it.

@@ -3,9 +3,23 @@ Reads and untrackable ids must not create entities, a restart keeps what an admi
 and the server's runtime data (current map, last connection) reaches the database.
 """
 import unittest
+from types import SimpleNamespace
 
+from pulsestats.Constants import COUNTRY_ENTITY_TYPE
+from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.player.PlayerManager import normalize_unique_id
 from tests.test_integration import IntegrationBase, death, A, B
+from tests.MemoryRepository import MemoryRepository
+
+
+class BuiltinEntityTypeTests(IntegrationBase):
+    def test_country_is_created_as_a_builtin_type(self):
+        manager = EntityManager(self.server, MemoryRepository())
+        manager.load()
+
+        country_type = manager.get_entity_type(code=COUNTRY_ENTITY_TYPE)
+        self.assertIsNotNone(country_type)
+        self.assertTrue(country_type.auto_create)
 
 
 class NoJunkEntityTests(IntegrationBase):
@@ -150,6 +164,43 @@ class RuntimeTests(IntegrationBase):
     async def test_connect_sets_last_connected(self):
         await self.client()
         self.assertIsNotNone(self.repo.server_runtime[1].get("last_connected"))
+
+    async def test_geoip_connect_saves_player_country_and_country_name(self):
+        class FakeGeoIPReader:
+            def __init__(self):
+                self.looked_up_ip = None
+
+            def country(self, ip):
+                self.looked_up_ip = ip
+                return SimpleNamespace(
+                    country=SimpleNamespace(iso_code="US", name="United States")
+                )
+
+            def close(self):
+                pass
+
+        reader = FakeGeoIPReader()
+        self.handler.geoip_reader = reader
+        client = await self.client()
+
+        await client.connect_player(A, "Alice", 1)
+
+        entity_manager = self.server.entity_manager
+        player = self.server.player_manager.get_player(A)
+        country = entity_manager.get_entity_type(code=COUNTRY_ENTITY_TYPE).get_entity_by_targetname("US")
+        self.assertEqual(reader.looked_up_ip, "1.2.3.4")
+        self.assertEqual(player.get_info_value("country"), "US")
+        self.assertEqual(country.get_info_value("name"), "United States")
+
+        await self.server.flush()
+        self.assertEqual(
+            self.repo.info_values[(player.id, player.type.infos["country"].id)],
+            "US",
+        )
+        self.assertEqual(
+            self.repo.info_values[(country.id, country.type.infos["name"].id)],
+            "United States",
+        )
 
 
 if __name__ == "__main__":

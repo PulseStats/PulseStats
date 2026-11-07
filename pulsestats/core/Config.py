@@ -67,6 +67,7 @@ class Config:
         },
         # fallback for every server; a server's own rows in pulsestats_servers_config win
         "ServerConfig_Default": {"Disable": False, "MinPlayers": 0, "IncludeBots": False},
+        "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
     }
 
     DESCRIPTIONS: dict[str, str] = {
@@ -84,6 +85,7 @@ class Config:
         "ServerConfig_Default.Disable": "Ignore all events of a server.",
         "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online.",
         "ServerConfig_Default.IncludeBots": "Count events that involve bots.",
+        "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
     }
 
     def __init__(self, bootstrap: Mapping[str, Any] | None = None, overrides: Mapping[str, Any] | None = None):

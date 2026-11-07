@@ -12,7 +12,14 @@ import logging
 import time
 from typing import Any, Callable, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import OFFLINE_PLAYER_TTL_SECONDS, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation, ValueType
+from pulsestats.Constants import (
+    COUNTRY_ENTITY_TYPE,
+    OFFLINE_PLAYER_TTL_SECONDS,
+    PLAYER_ENTITY_TYPE,
+    SERVER_ENTITY_TYPE,
+    Operation,
+    ValueType,
+)
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.manager import EntityInfoManager
@@ -82,8 +89,12 @@ class EntityManager:
         return loaded
 
     def _ensure_builtin_types(self) -> None:
-        """Every game has a 'player' and a 'server' type, created automatically (and persisted)."""
-        for code, display_name in ((PLAYER_ENTITY_TYPE, "Players"), (SERVER_ENTITY_TYPE, "Servers")):
+        """Every game has player, server, and country types, created automatically (and persisted)."""
+        for code, display_name in (
+            (PLAYER_ENTITY_TYPE, "Players"),
+            (SERVER_ENTITY_TYPE, "Servers"),
+            (COUNTRY_ENTITY_TYPE, "Countries"),
+        ):
             if code not in self._types_by_code:
                 type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, {})
                 self._apply_entity_type(type_id, code, display_name, {})

@@ -83,6 +83,7 @@ Settings (`pulsestats_settings`):
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
 | `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged). |
 | `ServerConfig_Default.IncludeBots` | `false` | Count events that involve bots. |
+| `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
 
 ## Add a game and a server
 

@@ -24,6 +24,8 @@ import time
 import logging
 from typing import Any
 
+import geoip2.database
+
 from pulsestats.api.game.API import API
 from pulsestats.api.game.Request import EditRequest, GetRequest, PingRequest, PushRequest, RegisterRequest, TriggerRequest
 from pulsestats.api.game.RequestManager import RequestManager
@@ -74,6 +76,10 @@ class PulseStatsHandler:
         self._tasks: list[asyncio.Task] = []
         self._started = False
 
+        self.geoip_reader: geoip2.database.Reader | None = None
+        if self.config.get("GeoIP2DatabasePath"):
+            self.geoip_reader = geoip2.database.Reader(self.config.get("GeoIP2DatabasePath"))
+
     # ----------------------------------------------------------------------------------
     async def start(self) -> None:
         # After a crash the DB still says "online" for servers that are not connected.
@@ -104,6 +110,9 @@ class PulseStatsHandler:
         for server in self.server_manager.servers.values():
             await server.period_manager.retry_closes()         # a period close that failed earlier
         await self.game_manager.flush_all()
+        if self.geoip_reader is not None:
+            self.geoip_reader.close()
+            self.geoip_reader = None
         if self.database_handler is not None:
             self.database_handler.close()
         self.logger.info("Bye.")

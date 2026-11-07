@@ -13,6 +13,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, TYPE_CHECKING
 
+import geoip2
+
+from pulsestats.Constants import COUNTRY_ENTITY_TYPE
 from pulsestats.player.Player import Player
 from pulsestats.utils.common import utcnow
 
@@ -127,6 +130,28 @@ class PlayerManager:
                 return None
             player = entity
             await self._sync_profile(player, name, ip)
+
+        # Set the player's country.
+        geoip_reader = self.server.pulsestats_handler.geoip_reader
+        if not is_bot and ip and player is not None and geoip_reader is not None:
+            try:
+                geoip = await asyncio.to_thread(geoip_reader.country, ip)
+                country_code = geoip.country.iso_code or ""
+                country_name = geoip.country.name or ""
+                if country_code:
+                    entity_manager = self.server.entity_manager
+                    country = await entity_manager.get_or_create_entity(COUNTRY_ENTITY_TYPE, country_code)
+                    if country is None:
+                        self.logger.warning("Could not create country entity %s", country_code)
+                    else:
+                        if not country.set_info_value("name", country_name):
+                            self.logger.warning("Country entity type has no writable 'name' info")
+                        if not player.set_info_value("country", country_code):
+                            self.logger.warning("Player entity type has no writable 'country' info")
+            except geoip2.errors.AddressNotFoundError:
+                self.logger.debug("Could not look up the country of %s: address not found", ip)
+            except Exception:
+                self.logger.exception("Could not look up the country of %s", ip)
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
