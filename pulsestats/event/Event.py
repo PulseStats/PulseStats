@@ -24,6 +24,7 @@ from pulsestats.utils.common import is_identifier
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
     from pulsestats.entity.EntityType import EntityType
+    from pulsestats.entity.stat.stat import EntityStatDefinition
 
 # Role names are exposed to expressions next to these objects, so they can't be used as role keys.
 RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this"}
@@ -77,12 +78,14 @@ class StatChange:
     stat_key: str
     old_value: Any
     new_value: Any
+    role: str | None = None          # the event role of the entity ("attacker", "victim"...)
 
     def to_dict(self) -> dict[str, Any]:
         definition = self.entity.type.stats.get(self.stat_key)
         return {
             "entity_type": self.entity.type.code,
             "target_name": self.entity.target_name,
+            "role": self.role,
             "stat_key": self.stat_key,
             "display_name": definition.display_name if definition is not None else self.stat_key,
             "old": self.old_value,
@@ -93,29 +96,56 @@ class StatChange:
 MAX_REPORT_KEYS = 64
 
 
-def change_filter(report: Any) -> Callable[[StatChange], bool]:
+class Report:
     """
-    Which stat changes a plugin wants back for one event (`report` of an event push or a trigger):
+    What a plugin wants back about one event (`report` of an event push or a trigger), a choice of stats:
         true                       every leaderboard stat that is not hidden
         false or []                none (the plugin only wants to know what happened to the event)
         ["skill", "weapon.kills"]  these stats: "skill" is the skill of every entity type, "weapon.kills" only the weapon's
-    A change that keeps the value (the first value of a stat is recorded even when a rule adds 0) is never reported.
     Raises ValueError for anything else.
     """
-    if report is True:
-        def leaderboard(change: StatChange) -> bool:
+
+    def __init__(self, report: Any):
+        if report is True:
+            self._keys: frozenset[str] | None = None
+        elif report is False:
+            self._keys = frozenset()
+        elif (isinstance(report, list) and len(report) <= MAX_REPORT_KEYS
+              and all(isinstance(key, str) and 0 < len(key) <= 129 for key in report)):
+            self._keys = frozenset(report)
+        else:
+            raise ValueError(f"'report' must be true, false or a list of at most {MAX_REPORT_KEYS} stat keys")
+
+    def wants(self, type_code: str, definition: EntityStatDefinition) -> bool:
+        if self._keys is None:
+            return definition.is_leaderboard and not definition.is_hidden
+        return definition.stat_key in self._keys or f"{type_code}.{definition.stat_key}" in self._keys
+
+    def changes(self, changes: list[StatChange]) -> list[dict[str, Any]]:
+        """
+        The changes of these stats that moved: a stat's first value is recorded as a change even when a rule adds 0,
+        and a player must not read "+0".
+        """
+        result = []
+        for change in changes:
             definition = change.entity.type.stats.get(change.stat_key)
-            return (change.old_value != change.new_value and definition is not None
-                    and definition.is_leaderboard and not definition.is_hidden)
-        return leaderboard
-    if report is False:
-        return lambda change: False
-    if (not isinstance(report, list) or len(report) > MAX_REPORT_KEYS
-            or not all(isinstance(key, str) and 0 < len(key) <= 129 for key in report)):
-        raise ValueError(f"'report' must be true, false or a list of at most {MAX_REPORT_KEYS} stat keys")
-    wanted = set(report)
-    return lambda change: change.old_value != change.new_value and (
-        change.stat_key in wanted or f"{change.entity.type.code}.{change.stat_key}" in wanted)
+            if definition is not None and change.old_value != change.new_value and self.wants(change.entity.type.code, definition):
+                result.append(change.to_dict())
+        return result
+
+    def values(self, participants: Mapping[str, Entity], read_value: Callable[[Entity, str], Any]) -> list[dict[str, Any]]:
+        """
+        The value after the event of these stats for every participant, moved or not: a plugin shows the other side of a
+        kill with it ("Alice (1005) got +5 Skill for killing Bob (1000)" when Bob lost nothing). Derived stats too.
+        """
+        result = []
+        for role, entity in participants.items():
+            for key, definition in entity.type.stats.items():
+                if self.wants(entity.type.code, definition):
+                    result.append({"role": role, "entity_type": entity.type.code, "target_name": entity.target_name,
+                                   "stat_key": key, "display_name": definition.display_name,
+                                   "value": read_value(entity, key)})
+        return result
 
 
 class Event:

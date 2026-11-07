@@ -159,8 +159,12 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseS
 }
 
 /**
- * Queue an event and show each player in chat how the stats in `report` changed for them: "[PulseStats] Skill: 1005 (+5)"
- * to the attacker, "Skill: 997 (-3)" to the victim. Without `report` the event is only queued.
+ * Queue an event and show the players in chat how the stats in `report` changed. For the server's main player stat
+ * (pulsestats_servers.main_player_stat, e.g. skill), when the event has an attacker and a victim, both see one line with
+ * the two sides:
+ *   "[PulseStats] Alice (1005) got +5 Skill for killing Bob (997, -3)"    ("Bob (1000)" when the victim lost nothing)
+ * Any other change is shown to its own player: "[PulseStats] Infection points: 4 (+2)".
+ * Without `report` the event is only queued.
  */
 stock bool PulseStats_PushJsonEventShown(const char[] name, JSON_Object &data, const char[] report)
 {
@@ -169,7 +173,7 @@ stock bool PulseStats_PushJsonEventShown(const char[] name, JSON_Object &data, c
 	return PulseStats_PushJsonEvent(name, data, PulseStats_ShowChanges, 0, report);
 }
 
-/** Event callback (PulseStats_EventCallback): show each player the changes of their own stats. */
+/** Event callback (PulseStats_EventCallback) of PulseStats_PushJsonEventShown: show the players their changes. */
 stock void PulseStats_ShowChanges(const char[] name, bool success, const char[] result, any data)
 {
 	if (!success)
@@ -178,25 +182,133 @@ stock void PulseStats_ShowChanges(const char[] name, bool success, const char[] 
 	if (parsed == null)
 		return;
 	JSON_Array changes = view_as<JSON_Array>(parsed.GetObject("changes"));
-	char type[32];
-	char target[32];
+	JSON_Array values = view_as<JSON_Array>(parsed.GetObject("values"));
+	int count = changes != null ? changes.Length : 0;
+	bool[] shown = new bool[count + 1];
+	char main[64];
+	char key[64];
+	if (parsed.GetType("main_player_stat") != JSON_Type_String || !parsed.GetString("main_player_stat", main, sizeof(main)))
+		main[0] = '\0';
+
+	// the attacker's change of the main player stat, with the victim's value (and its change when it moved): one line
+	// with both sides, shown to both
+	for (int i = 0; main[0] != '\0' && i < count; i++)
+	{
+		JSON_Object attacker = changes.GetObject(i);
+		if (!PulseStats_IsPlayerEntry(attacker, "attacker") || !attacker.GetString("stat_key", key, sizeof(key)) || !StrEqual(key, main))
+			continue;
+		int victim = PulseStats_FindPlayerEntry(values, "victim", key);
+		if (victim == -1)
+			continue;                                   // no victim (a mother zombie, the world...)
+		int victimChange = PulseStats_FindPlayerEntry(changes, "victim", key);
+		if (PulseStats_ShowBothSides(name, attacker, values.GetObject(victim), victimChange != -1 ? changes.GetObject(victimChange) : null))
+		{
+			shown[i] = true;
+			if (victimChange != -1)
+				shown[victimChange] = true;
+		}
+	}
+
+	// every other change of a player: to that player
 	char label[128];
 	char value[64];
-	for (int i = 0; changes != null && i < changes.Length; i++)
+	char diff[32];
+	for (int i = 0; i < count; i++)
 	{
 		JSON_Object change = changes.GetObject(i);
-		if (change == null)
+		if (shown[i] || !PulseStats_IsPlayerEntry(change, ""))
 			continue;
-		change.GetString("entity_type", type, sizeof(type));
-		change.GetString("target_name", target, sizeof(target));
-		int client = StrEqual(type, "player") ? PulseStats_FindClient(target) : 0;
+		int client = PulseStats_FindEntryClient(change);
 		if (client == 0 || IsFakeClient(client))
 			continue;
 		change.GetString("display_name", label, sizeof(label));
-		PulseStats_FormatChange(change, value, sizeof(value));
-		PrintToChat(client, "\x04[PulseStats]\x01 %s: %s", label, value);
+		PulseStats_FormatChange(change, value, sizeof(value), diff, sizeof(diff));
+		if (diff[0] != '\0')
+			PrintToChat(client, "\x04[PulseStats]\x01 %s: %s (%s)", label, value, diff);
+		else
+			PrintToChat(client, "\x04[PulseStats]\x01 %s: %s", label, value);
 	}
 	json_cleanup_and_delete(parsed);
+}
+
+/**
+ * "Alice (1005) got +5 Skill for killing Bob (997, -3)" to the attacker and the victim, or "... Bob (1000)" when the
+ * victim's value did not move (`victim_change` null). A player who left is "someone". False, and nothing shown, when
+ * the stat is not a number.
+ */
+stock bool PulseStats_ShowBothSides(const char[] event_name, JSON_Object attacker, JSON_Object victim, JSON_Object victim_change)
+{
+	char attackerValue[64];
+	char attackerDiff[32];
+	char victimValue[64];
+	char victimDiff[32];
+	PulseStats_FormatChange(attacker, attackerValue, sizeof(attackerValue), attackerDiff, sizeof(attackerDiff));
+	if (attackerDiff[0] == '\0')
+		return false;
+	PulseStats_FormatValue(victim, "value", victimValue, sizeof(victimValue));
+	if (victim_change != null)
+		PulseStats_FormatChange(victim_change, victimValue, sizeof(victimValue), victimDiff, sizeof(victimDiff));
+
+	int attackerClient = PulseStats_FindEntryClient(attacker);
+	int victimClient = PulseStats_FindEntryClient(victim);
+	char attackerName[MAX_NAME_LENGTH] = "someone";
+	char victimName[MAX_NAME_LENGTH] = "someone";
+	if (attackerClient != 0)
+		GetClientName(attackerClient, attackerName, sizeof(attackerName));
+	if (victimClient != 0)
+		GetClientName(victimClient, victimName, sizeof(victimName));
+	char label[128];
+	attacker.GetString("display_name", label, sizeof(label));
+
+	char victimSide[96];
+	if (victimDiff[0] != '\0')
+		FormatEx(victimSide, sizeof(victimSide), "%s, %s", victimValue, victimDiff);
+	else
+		strcopy(victimSide, sizeof(victimSide), victimValue);
+	char message[256];
+	FormatEx(message, sizeof(message), "\x04[PulseStats]\x01 %s (%s) got %s %s for %s %s (%s)",
+		attackerName, attackerValue, attackerDiff, label, StrEqual(event_name, "player_infect") ? "infecting" : "killing",
+		victimName, victimSide);
+	if (attackerClient != 0 && !IsFakeClient(attackerClient))
+		PrintToChat(attackerClient, "%s", message);
+	if (victimClient != 0 && victimClient != attackerClient && !IsFakeClient(victimClient))
+		PrintToChat(victimClient, "%s", message);
+	return true;
+}
+
+/** True when `entry` (of "changes" or "values") is about a player, in `role` ("attacker", "victim"; "" = any role). */
+stock bool PulseStats_IsPlayerEntry(JSON_Object entry, const char[] role)
+{
+	if (entry == null)
+		return false;
+	char text[32];
+	if (!entry.GetString("entity_type", text, sizeof(text)) || !StrEqual(text, "player"))
+		return false;
+	if (role[0] == '\0')
+		return true;
+	return entry.GetType("role") == JSON_Type_String && entry.GetString("role", text, sizeof(text)) && StrEqual(text, role);
+}
+
+/** The index of the entry of `list` ("changes" or "values") about the player in `role` and `stat_key`, or -1. */
+stock int PulseStats_FindPlayerEntry(JSON_Array list, const char[] role, const char[] stat_key)
+{
+	char key[64];
+	for (int i = 0; list != null && i < list.Length; i++)
+	{
+		JSON_Object entry = list.GetObject(i);
+		if (PulseStats_IsPlayerEntry(entry, role) && entry.GetString("stat_key", key, sizeof(key)) && StrEqual(key, stat_key))
+			return i;
+	}
+	return -1;
+}
+
+/** The client an entry is about (its target_name), or 0 when that player is not in game. */
+stock int PulseStats_FindEntryClient(JSON_Object entry)
+{
+	char target[32];
+	if (!entry.GetString("target_name", target, sizeof(target)))
+		return 0;
+	return PulseStats_FindClient(target);
 }
 
 /** The client whose PulseStats id (PulseStats_GetClientId) is `id`, or 0. */
@@ -211,35 +323,51 @@ stock int PulseStats_FindClient(const char[] id)
 	return 0;
 }
 
-/** The new value of a change and how it moved: "1005 (+5)", "0.75 (-0.25)", "yes", "ze_mako_reactor". */
-stock void PulseStats_FormatChange(JSON_Object change, char[] buffer, int maxlen)
+/**
+ * The new value of a change ("1005", "0.75", "yes", "ze_mako_reactor") and how it moved ("+5", "-0.25"; empty when the
+ * value is not a number).
+ */
+stock void PulseStats_FormatChange(JSON_Object change, char[] value, int value_size, char[] diff, int diff_size)
 {
+	PulseStats_FormatValue(change, "new", value, value_size);
+	diff[0] = '\0';
 	switch (change.GetType("new"))
 	{
 		case JSON_Type_Int:
 		{
-			int value = change.GetInt("new");
-			int diff = value - (change.GetType("old") == JSON_Type_Int ? change.GetInt("old") : 0);
-			FormatEx(buffer, maxlen, "%d (%s%d)", value, diff >= 0 ? "+" : "", diff);
+			int moved = change.GetInt("new") - (change.GetType("old") == JSON_Type_Int ? change.GetInt("old") : 0);
+			FormatEx(diff, diff_size, "%s%d", moved >= 0 ? "+" : "", moved);
 		}
+		case JSON_Type_Float:
+		{
+			float old = change.GetType("old") == JSON_Type_Float ? change.GetFloat("old") : float(change.GetInt("old"));
+			float moved = change.GetFloat("new") - old;
+			FormatEx(diff, diff_size, "%s%.2f", moved >= 0.0 ? "+" : "", moved);
+		}
+	}
+}
+
+/** source[key] as text: "1005", "0.75", "yes", "ze_mako_reactor", "-" for null. */
+stock void PulseStats_FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen)
+{
+	switch (source.GetType(key))
+	{
+		case JSON_Type_Int:
+			IntToString(source.GetInt(key), buffer, maxlen);
 #if SM_INT64_SUPPORTED
-		case JSON_Type_Int64:             // beyond 32 bits: the value alone
+		case JSON_Type_Int64:             // beyond 32 bits
 		{
 			int value[2];
-			change.GetInt64("new", value);
+			source.GetInt64(key, value);
 			Int64ToString(value, buffer, maxlen);
 		}
 #endif
 		case JSON_Type_Float:
-		{
-			float value = change.GetFloat("new");
-			float old = change.GetType("old") == JSON_Type_Float ? change.GetFloat("old") : float(change.GetInt("old"));
-			FormatEx(buffer, maxlen, "%.2f (%s%.2f)", value, value >= old ? "+" : "", value - old);
-		}
+			FormatEx(buffer, maxlen, "%.2f", source.GetFloat(key));
 		case JSON_Type_Bool:
-			strcopy(buffer, maxlen, change.GetBool("new") ? "yes" : "no");
+			strcopy(buffer, maxlen, source.GetBool(key) ? "yes" : "no");
 		case JSON_Type_String:
-			change.GetString("new", buffer, maxlen);
+			source.GetString(key, buffer, maxlen);
 		default:
 			strcopy(buffer, maxlen, "-");
 	}

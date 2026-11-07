@@ -47,10 +47,15 @@ methodmap RequestManager
  * @param name      The event's name.
  * @param success   True when the daemon processed the event ("status": "processed").
  * @param result    The event's result as JSON:
- *                    {"seq": 42, "status": "processed", "changes": [{"entity_type": "player", "target_name": "7656...",
- *                     "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005}, ...]}
+ *                    {"seq": 42, "status": "processed", "main_player_stat": "skill",
+ *                     "changes": [{"entity_type": "player", "target_name": "7656...", "role": "attacker",
+ *                                  "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005}, ...],
+ *                     "values": [{"role": "victim", "entity_type": "player", "target_name": "7656...",
+ *                                 "stat_key": "skill", "display_name": "Skill", "value": 1000}, ...]}
  *                  `changes` has the stats asked for in `report` that moved, for every participant of the event (the
- *                  attacker and the victim of a kill...). Other statuses, with an empty `changes`:
+ *                  attacker and the victim of a kill...), with their role; `values` has these stats for every
+ *                  participant after the event, moved or not; `main_player_stat` is the stat the server ranks players
+ *                  by. Other statuses, with an empty `changes` and `values`:
  *                    "error"      the daemon refused the event ("error" says why);
  *                    "failed"     the connection was lost before the reply: the event is sent again after the
  *                                 reconnection, without its callback;

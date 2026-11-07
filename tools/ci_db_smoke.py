@@ -142,8 +142,10 @@ async def main() -> int:
     events[1]["report"] = ["player.kills"]                                     # the first kill reports its changes
     reply = await client.request("push", push={"type": "event", "events": events})
     check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
-    check("the event with a report is reported", reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "processed", "changes": [
-        {"entity_type": "player", "target_name": A, "stat_key": "kills", "display_name": "Kills", "old": 0, "new": 1}]}], reply)
+    check("the event with a report is reported", reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "processed", "main_player_stat": "kills", "changes": [
+        {"entity_type": "player", "target_name": A, "role": "attacker", "stat_key": "kills", "display_name": "Kills", "old": 0, "new": 1}],
+        "values": [{"role": role, "entity_type": "player", "target_name": who, "stat_key": "kills", "display_name": "Kills", "value": value}
+                   for role, who, value in (("attacker", A, 1), ("victim", B, 0))]}], reply)
 
     # what a client can send (Python's json writes NaN, sm-json writes "\ud800" for some bytes): MySQL refuses these
     # values, and one refused value would fail every later flush of the server
