@@ -293,22 +293,15 @@ out: it is always the server that sends the request, and another name is refused
   it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
   ```json
   → {"name": "player_death", "seq": 42, "data": {...}, "report": ["skill"]}
-  ← "reports": [{"seq": 42, "status": "processed", "main_player_stat": "skill",
-        "changes": [
-          {"entity_type": "player", "target_name": "7656...1", "role": "attacker", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005},
-          {"entity_type": "player", "target_name": "7656...2", "role": "victim", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}],
-        "values": [
-          {"role": "attacker", "entity_type": "player", "target_name": "7656...1", "stat_key": "skill", "display_name": "Skill", "value": 1005},
-          {"role": "victim", "entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "value": 997}]}]
+  ← "reports": [{"seq": 42, "status": "processed", "changes": [
+        {"entity_type": "player", "target_name": "7656...1", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005},
+        {"entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}]}]
   ```
   `report` is a list of stat keys (`"skill"` is the skill of every entity type, `"player.kills"` only the players'
-  kills), `true` for every leaderboard stat that is not hidden, or `[]` / `false` for the status alone. `changes` only
-  lists the values that moved, with the `role` of their entity in the event; `values` gives these stats for every
-  participant after the event, moved or not (the other side of a kill even when the victim lost nothing; derived stats
-  too). `main_player_stat` is the stat the server ranks players by (see Leaderboards). `status` is `processed`,
-  `duplicate` (already processed: its changes were in a reply that was lost) or `error` (with `error`). A `report` that
-  is not one of these refuses the event. `trigger` takes the same `report`: its reply then has the same `changes`,
-  `values` and `main_player_stat`.
+  kills), `true` for every leaderboard stat that is not hidden, or `[]` / `false` for the status alone. Only the values
+  that moved are listed. `status` is `processed`, `duplicate` (already processed: its changes were in a reply that was
+  lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
+  `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
   main stat (`main_player_stat` of the server for players, see [Add a game and a server](#add-a-game-and-a-server),
   else the leaderboard stat with `is_main`, else the first leaderboard stat). `get entity` gives the `display_names` of

@@ -37,13 +37,6 @@ class EventReportTests(ReportBase):
         self.assertEqual({c["display_name"] for c in entry["changes"]}, {"Skill"})
         self.assertEqual({c["entity_type"] for c in entry["changes"]}, {"player"})
 
-    async def test_each_change_says_the_role_of_its_entity(self):
-        # so a plugin can tell the attacker's skill from the victim's ("Alice (1005) got +5 Skill for killing Bob (997, -3)")
-        r = await self.c.push_events({**death(1, A, B), "report": True})
-        roles = {(c["target_name"], c["stat_key"]): c["role"] for c in reported(r)[1]["changes"]}
-        self.assertEqual(roles, {(A, "skill"): "attacker", (B, "skill"): "victim", (A, "kills"): "attacker",
-                                 (B, "deaths"): "victim", ("ak47", "kills"): "weapon"})   # the weapon's role is inferred
-
     async def test_report_true_is_every_leaderboard_stat(self):
         r = await self.c.push_events({**death(1, A, B), "report": True})
         keys = {(c["entity_type"], c["stat_key"]) for c in reported(r)[1]["changes"]}
@@ -63,14 +56,14 @@ class EventReportTests(ReportBase):
 
     async def test_only_the_events_with_a_report_are_reported(self):
         r = await self.c.push_events(death(1, A, B), {**death(2, B, A), "report": []}, death(3, A, B))
-        self.assertEqual(r["data"]["reports"], [{"seq": 2, "status": "processed", "main_player_stat": "kills", "changes": [], "values": []}])
+        self.assertEqual(r["data"]["reports"], [{"seq": 2, "status": "processed", "changes": []}])
 
     async def test_a_duplicate_and_a_refused_event_are_reported(self):
         await self.c.push_events(death(1, A, B))
         r = await self.c.push_events({**death(1, A, B), "report": ["skill"]},
                                      {"name": "nope", "seq": 2, "data": {}, "report": ["skill"]})
         entries = reported(r)
-        self.assertEqual(entries[1], {"seq": 1, "status": "duplicate", "main_player_stat": "kills", "changes": [], "values": []})
+        self.assertEqual(entries[1], {"seq": 1, "status": "duplicate", "changes": []})
         self.assertEqual(entries[2]["status"], "error")
         self.assertIn("Unknown event", entries[2]["error"])
         self.assertEqual(r["data"]["errors"][0]["seq"], 2)
@@ -93,33 +86,6 @@ class EventReportTests(ReportBase):
         r = await self.c.push_events({**death(2, A, A), "report": True})
         self.assertEqual(changed(reported(r)[2]), {(A, "deaths"): (1, 2), ("ak47", "kills"): (1, 2)})
 
-    async def test_values_give_every_participant_even_when_it_did_not_move(self):
-        # the other side of a kill: "Alice (1005) got +5 Skill for killing Bob (1000)"
-        self.server.config.set_override("SkillMode", 4)         # the victim loses nothing
-        self.server.main_player_stat = "skill"                  # the stat a plugin shows both sides of
-        r = await self.c.push_events({**death(1, A, B), "report": ["skill"]})
-        entry = reported(r)[1]
-        self.assertEqual(entry["main_player_stat"], "skill")
-        self.assertEqual(changed(entry), {(A, "skill"): (1000, 1005)})
-        self.assertEqual([(v["role"], v["entity_type"], v["target_name"], v["stat_key"], v["display_name"], v["value"])
-                          for v in entry["values"]],
-                         [("attacker", "player", A, "skill", "Skill", 1005), ("victim", "player", B, "skill", "Skill", 1000)])
-
-    async def test_values_of_a_derived_stat_and_of_report_true(self):
-        await self.c.push_events({"name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "damage": 2500}})
-        r = await self.c.push_events({**death(2, A, B), "report": ["damage_points"]})
-        values = {(v["role"], v["stat_key"]): v["value"] for v in reported(r)[2]["values"]}
-        self.assertEqual(values, {("attacker", "damage_points"): 2, ("victim", "damage_points"): 0})   # 2500 // 1000
-        r = await self.c.push_events({**death(3, A, B), "report": True})
-        self.assertEqual({(v["role"], v["stat_key"]) for v in reported(r)[3]["values"]},
-                         {(role, key) for role in ("attacker", "victim") for key in ("kills", "deaths", "skill")}
-                         | {("weapon", "kills")})
-
-    async def test_an_ignored_event_has_no_values(self):
-        await self.c.connect_player("BOT_7", "Bot", userid=7, bot=True)        # bots are not counted (IncludeBots)
-        r = await self.c.push_events({**death(1, A, "BOT_7"), "report": ["skill"]})
-        self.assertEqual(reported(r)[1], {"seq": 1, "status": "processed", "main_player_stat": "kills", "changes": [], "values": []})
-
 
 class TriggerReportTests(ReportBase):
     async def test_trigger_without_report_returns_every_change_with_its_display_name(self):
@@ -134,7 +100,6 @@ class TriggerReportTests(ReportBase):
         r = await self.c.request({"method": "trigger", "trigger": {"event": "player_death",
                                   "data": {"attacker": A, "victim": B, "weapon": "awp"}, "report": ["skill"]}})
         self.assertEqual({(c["target_name"], c["stat_key"]) for c in r["data"]["changes"]}, {(A, "skill"), (B, "skill")})
-        self.assertEqual({(v["role"], v["value"]) for v in r["data"]["values"]}, {("attacker", 1005), ("victim", 997)})
         r = await self.c.request({"method": "trigger", "trigger": {"event": "player_death",
                                   "data": {"attacker": A, "victim": B}, "report": "skill"}})
         self.assertFalse(r["success"])

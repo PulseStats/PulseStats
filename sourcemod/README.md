@@ -63,16 +63,10 @@ Admin commands (RCON flag): `sm_pulsestats_status`, `sm_pulsestats_reconnect`.
 ## Stat changes in chat
 
 `pulsestats_css` and `pulsestats_css_ze` ask the daemon, for each kill (and each infection in ZE), how some stats
-changed, and show it to the players concerned. Which stats: `sm_pulsestats_css_chat_stats` (default `skill`) /
-`sm_pulsestats_ze_chat_stats` (default `skill, infect_points`), stat keys separated by commas, `player.kills` for one
-entity type, `*` for every leaderboard stat, empty for none.
-
-- The server's main player stat (`pulsestats_servers.main_player_stat`, else the player stat with `is_main`): the
-  attacker and the victim both see the two sides, `[PulseStats] Alice (1005) got +5 Skill for killing Bob (997, -3)`,
-  or `... Bob (1000)` when the victim lost nothing. With `games/css.json` the `is_main` stat is `kills`: set
-  `main_player_stat = 'skill'` for the skill (and keep it in the chat cvar).
-- Any other stat, and the main stat without a victim (a mother zombie, the world): each player sees their own change,
-  `[PulseStats] Infection points: 4 (+2)`. Only the values that moved are shown.
+changed, and show it to the players concerned: `[PulseStats] Skill: 1005 (+5)` to the attacker, `Skill: 997 (-3)` to
+the victim. Which stats: `sm_pulsestats_css_chat_stats` (default `skill`) / `sm_pulsestats_ze_chat_stats` (default
+`skill, infect_points`), stat keys separated by commas, `player.kills` for one entity type, `*` for every leaderboard
+stat, empty for none. Only the values that moved are shown.
 
 ## Player commands (`pulsestats_commands`)
 

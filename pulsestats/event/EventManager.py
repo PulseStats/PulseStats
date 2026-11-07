@@ -291,15 +291,13 @@ class EventManager:
         seq: int | None = None,
         occurred_at: datetime | None = None,
         internal: bool = False,
-        participants_out: dict[str, Entity] | None = None,
     ) -> list[StatChange]:
         """
         The whole pipeline of one event:
             validate -> resolve roles to entities -> buffer the raw event -> evaluate the stat rules
             (against a snapshot) -> apply the changes.
         Returns the stat changes (empty when nothing applied). Raises ValueError for an unknown event
-        or an invalid payload; the caller reports that to the plugin. `participants_out` gets the entity of each role
-        (nothing when the event is ignored: inactive, overridden, disabled server, a bot).
+        or an invalid payload; the caller reports that to the plugin.
         """
         server = self.server
         event = self._events_by_name.get(event_name)
@@ -337,8 +335,6 @@ class EventManager:
 
         if involves_bot and not config.get("IncludeBots", False):
             return []
-        if participants_out is not None:
-            participants_out.update(participants)
 
         # ---- raw event log --------------------------------------------------------------------
         occurred = occurred_at or from_unix(None)
@@ -377,7 +373,7 @@ class EventManager:
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
         # computed from the values BEFORE the event, whatever order the stats are in.
-        pending: list[tuple[str, Entity, Any, Any, Any, dict]] = []
+        pending: list[tuple[Entity, Any, Any, Any, dict]] = []
         for definition, rule in rules:
             try:
                 role_key = rule.role or event.infer_role(definition.entity_type)
@@ -407,11 +403,11 @@ class EventManager:
                                 definition.stat_key, event.event_name, e)
                 continue
             for operation, operand in operations:
-                pending.append((role_key, entity, definition, operation, operand, rule_context))
+                pending.append((entity, definition, operation, operand, rule_context))
 
         # ---- phase 2: apply -------------------------------------------------------------------------------
         changes: list[StatChange] = []
-        for role_key, entity, definition, operation, operand, rule_context in pending:
+        for entity, definition, operation, operand, rule_context in pending:
             old = entity.get_stat_value(definition.stat_key)
             try:
                 new = definition.handle_operation(operation, old, operand)
@@ -423,5 +419,5 @@ class EventManager:
             if new == old and definition.stat_key in entity.stats:
                 continue
             entity.set_stat_value(definition.stat_key, new)
-            changes.append(StatChange(entity, definition.stat_key, old, new, role_key))
+            changes.append(StatChange(entity, definition.stat_key, old, new))
         return changes

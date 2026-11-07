@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
-from pulsestats.event.Event import Report
+from pulsestats.event.Event import change_filter
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
@@ -52,16 +52,6 @@ class Request:
 
     def ok(self, data: Any = None) -> Response:
         return Response(self.id, True, data if data is not None else {})
-
-    def value_reader(self) -> Callable[[Any, str], Any]:
-        """read(entity, stat_key): a value as a player would see it (derived stats are computed with the server config)."""
-        stat_manager, config_context = self.server.entity_manager.stat_manager, self.server.config.to_context()
-        return lambda entity, key: stat_manager.read_value(entity, key, config_context)
-
-    def main_player_stat(self) -> str | None:
-        """The key of the stat players are ranked by (Server.main_stat): a plugin shows both sides of a kill for it."""
-        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
-        return main.stat_key if main is not None else None
 
     def section(self, name: str) -> dict[str, Any]:
         value = self.data.get(name)
@@ -178,12 +168,9 @@ class PushRequest(Request):
         manager = self.server.event_manager
         processed = duplicates = 0
         errors: list[dict[str, Any]] = []
-        # one entry per event that has a `report`: what happened to it, and the stats it asked for (what moved, and the
-        # value of every participant). A push carries many events under one request_id, so this is how the plugin finds
-        # the result of each one (by its seq).
+        # one entry per event that has a `report`: what happened to it and the stat changes it asked for. A push carries
+        # many events under one request_id, so this is how the plugin finds the result of each one (by its seq).
         reports: list[dict[str, Any]] = []
-        read_value = self.value_reader()
-        main = self.main_player_stat()
         for item in items:
             seq = item.get("seq") if isinstance(item, dict) else None
             report = isinstance(item, dict) and "report" in item
@@ -193,25 +180,22 @@ class PushRequest(Request):
                 if not self.server.accept_seq(seq):
                     duplicates += 1          # already processed (replay after a reconnect)
                     if report:               # its changes were in the reply that the plugin did not get
-                        reports.append({"seq": seq, "status": "duplicate", "main_player_stat": main, "changes": [], "values": []})
+                        reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
-                wanted = Report(item["report"]) if report else None
-                participants: dict[str, Any] = {}
+                wanted = change_filter(item["report"]) if report else None
                 changes = await manager.process_event(
-                    item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time")),
-                    participants_out=participants,
+                    item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
                 )
                 processed += 1
                 if wanted is not None:
-                    reports.append({"seq": seq, "status": "processed", "main_player_stat": main, "changes": wanted.changes(changes),
-                                    "values": wanted.values(participants, read_value)})
+                    reports.append({"seq": seq, "status": "processed",
+                                    "changes": [change.to_dict() for change in changes if wanted(change)]})
             except ValueError as e:
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever
                 errors.append({"seq": seq, "error": str(e)})
                 if report:
-                    reports.append({"seq": seq, "status": "error", "error": str(e), "main_player_stat": main,
-                                    "changes": [], "values": []})
+                    reports.append({"seq": seq, "status": "error", "error": str(e), "changes": []})
         # every event up to stored_seq is in the database: the plugin can forget it (it keeps the others to send them
         # again after a reconnection, in case the daemon stopped before writing them)
         reply = {"processed": processed, "duplicates": duplicates, "errors": errors, "stored_seq": self.server.flushed_seq}
@@ -386,8 +370,9 @@ class GetRequest(Request):
                         "display_name": definition.display_name, "rows": rows})
 
     async def _get_server(self, get: dict[str, Any]) -> Response:
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time(),
-                        "main_player_stat": self.main_player_stat()})
+                        "main_player_stat": main.stat_key if main is not None else None})
 
 
 # ======================================================================================
@@ -398,7 +383,7 @@ class TriggerRequest(Request):
     Process one event NOW and get the resulting stat changes back (e.g. to show "+2 points" in chat):
       {"method":"trigger","trigger":{"event":"player_death","data":{...},"report":["skill"]}}
     Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event. Without `report` every
-    change is returned; with it, `changes` and `values` are those of an event push's report (event.Event.Report).
+    change is returned; `report` filters them like in an event push (event.Event.change_filter).
     """
 
     async def run(self) -> Response | None:
@@ -406,17 +391,12 @@ class TriggerRequest(Request):
         name = trigger.get("event")
         if not isinstance(name, str):
             raise RequestError("Missing 'event' name")
-        participants: dict[str, Any] = {}
         try:
-            wanted = Report(trigger["report"]) if "report" in trigger else None
-            changes = await self.server.event_manager.process_event(name, trigger.get("data") or {},
-                                                                    participants_out=participants)
+            wanted = change_filter(trigger["report"]) if "report" in trigger else None
+            changes = await self.server.event_manager.process_event(name, trigger.get("data") or {})
         except ValueError as e:
             raise RequestError(str(e)) from None
-        if wanted is None:
-            return self.ok({"changes": [c.to_dict() for c in changes]})
-        return self.ok({"main_player_stat": self.main_player_stat(), "changes": wanted.changes(changes),
-                        "values": wanted.values(participants, self.value_reader())})
+        return self.ok({"changes": [c.to_dict() for c in changes if wanted is None or wanted(c)]})
 
 
 # ======================================================================================
