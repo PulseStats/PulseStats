@@ -98,6 +98,11 @@ VALUES ((SELECT id FROM pulsestats_games WHERE short_name = 'css'), SHA2('the-se
 Then restart the daemon (servers are read at startup), add the game server's IP to `PulseStats.WhitelistedIPs` if it
 is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in the plugin's config.
 
+`pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's players are ranked by when
+nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`. Empty,
+or a stat that is not a leaderboard stat of the player type: the player stat with `is_main`, then the first leaderboard
+stat. Like the rest of the row, it is read at startup.
+
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
 - the plugin registers the pack on connect: copy `games/css.json` to `addons/sourcemod/configs/pulsestats/css.json` (see [SourceMod plugins](#sourcemod-plugins));
 - or clone the game's defaults into the server: [Game packs and defaults](#game-packs-and-defaults).
@@ -110,7 +115,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 |---|---|
 | **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
-| **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main`, `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
+| **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` and `push info` set values. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect` and `player_disconnect` are fired by the daemon itself from `push player`. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`. A plugin cannot push them. |
@@ -255,10 +260,10 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 |---|---|---|
 | `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
 | `push` | `event`, `player`, `server`, `entity_stat` or `info`, see below | depends on the type |
-| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name` |
-| | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `rows` |
-| | `{"type": "server"}` | the server, its config, the time |
-| `trigger` | `{"event": "player_death", "data": {...}}`: process one event now (no `seq`) | `changes`: old and new value of each stat |
+| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names` |
+| | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `entity_type`, `stat_key`, `display_name`, `rows` |
+| | `{"type": "server"}` | the server, its config, `main_player_stat`, the time |
+| `trigger` | `{"event": "player_death", "data": {...}, "report": [...]}`: process one event now (no `seq`) | `changes`: old and new value of each stat (only the `report` stats when it is given) |
 | `edit` | change part of a definition or set values, see below | `id` and `fields` / the values |
 | `ping` | none | `{"pong": <time>}` |
 
@@ -284,6 +289,23 @@ out: it is always the server that sends the request, and another name is refused
   event is reported in `errors` without stopping the others. The reply is
   `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
   database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
+- **What an event changed**: a push carries many events under one `request_id`, so an event that wants its result says
+  it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
+  ```json
+  → {"name": "player_death", "seq": 42, "data": {...}, "report": ["skill"]}
+  ← "reports": [{"seq": 42, "status": "processed", "changes": [
+        {"entity_type": "player", "target_name": "7656...1", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005},
+        {"entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}]}]
+  ```
+  `report` is a list of stat keys (`"skill"` is the skill of every entity type, `"player.kills"` only the players'
+  kills), `true` for every leaderboard stat that is not hidden, or `[]` / `false` for the status alone. Only the values
+  that moved are listed. `status` is `processed`, `duplicate` (already processed: its changes were in a reply that was
+  lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
+  `report` to filter its `changes`.
+- **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
+  main stat (`main_player_stat` of the server for players, see [Add a game and a server](#add-a-game-and-a-server),
+  else the leaderboard stat with `is_main`, else the first leaderboard stat). `get entity` gives the `display_names` of
+  the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
 
@@ -306,9 +328,11 @@ and checks that the daemon tracks it.
 
 ## SourceMod plugins
 
-In [`sourcemod/`](sourcemod/README.md): `pulsestats_core` (the connection, the event queue, players), `pulsestats_css`
-(Counter-Strike: Source) and `pulsestats_css_ze` (CS:S Zombie Escape with zombiereloaded). The README there explains how
-to build them, how to test them on a CS:S server step by step, and how to write a plugin for another game.
+In [`sourcemod/`](sourcemod/README.md): `pulsestats_core` (the connection, the event queue, players, the callbacks of
+events), `pulsestats_css` (Counter-Strike: Source), `pulsestats_css_ze` (CS:S Zombie Escape with zombiereloaded), which
+show the players in chat how a kill changed their stats, and `pulsestats_commands` (`!stats`, `!top`, `!getstats`). The
+README there explains how to build them, how to test them on a CS:S server step by step, and how to write a plugin for
+another game.
 
 ## Development
 

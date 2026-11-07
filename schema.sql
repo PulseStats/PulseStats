@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_games (
 
 -- ============================================================================
 -- Servers
+-- main_player_stat (the stat its players are ranked by by default) is added by migrations/001_server_main_player_stat.sql
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_servers (
     id                    INT AUTO_INCREMENT PRIMARY KEY,
