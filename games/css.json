@@ -25,6 +25,14 @@
             {
                 "auto_create": true
             }
+        },
+        {
+            "code": "country",
+            "display_name": "Countries",
+            "data":
+            {
+                "auto_create": true
+            }
         }
     ],
 
@@ -35,6 +43,14 @@
             "display_name": "Current team",
             "description": "The team the player is currently on",
             "value_type": "entity_team",
+            "default_value": ""
+        },
+        {
+            "entity_type": "player",
+            "info_key": "country",
+            "display_name": "Country",
+            "description": "The country the player is from",
+            "value_type": "entity_country",
             "default_value": ""
         },
         {
@@ -74,6 +90,14 @@
             "info_key": "name",
             "display_name": "Team Name",
             "description": "The display name of the team",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "country",
+            "info_key": "name",
+            "display_name": "Country Name",
+            "description": "The display name of the country",
             "value_type": "string",
             "default_value": ""
         }
