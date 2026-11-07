@@ -30,7 +30,7 @@ FUNCTION_RE = re.compile(r"^(?:(?:public|stock|static)\s+)*\w+\s+(\w+)\(([^)]*)\
 DEFINE_RE = re.compile(r"^#define\s+(\w+)\s+(\S+)", re.M)
 FALLBACK_RE = re.compile(r'^#define\s+FALLBACK_SCHEMA\s+"((?:[^"\\]|\\.)*)"', re.M)
 PACK_CVAR_RE = re.compile(r'CreateConVar\("\w+_pack",\s*"([^"]+)"')
-PUSH_RE = re.compile(r'PulseStats_PushJsonEvent\((\w+|"\w+"),\s*(\w+)\)')
+PUSH_RE = re.compile(r'PulseStats_PushJsonEvent(?:Shown)?\((\w+|"\w+"),\s*(\w+)[,)]')
 
 
 def read(path: Path) -> str:
@@ -140,8 +140,9 @@ class CoreLimitsTests(unittest.TestCase):
 
     def test_a_full_push_is_accepted(self):
         self.assertLessEqual(core_int("PS_EVENTS_PER_PUSH"), MAX_EVENTS_PER_PUSH)
-        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + 64) + 128
-        largest = core_int("PS_EVENTS_PER_PUSH") * (core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 64) + 128
+        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + PS_REPORT_SIZE + 64) + 128
+        item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + core_int("PS_REPORT_SIZE") + 64
+        largest = core_int("PS_EVENTS_PER_PUSH") * item + 128
         self.assertLessEqual(largest, MAX_PACKET_SIZE)
 
     def test_the_longest_event_name_the_core_keeps_is_valid(self):
@@ -154,8 +155,8 @@ class CoreLimitsTests(unittest.TestCase):
 
 
 class GamePluginTests(unittest.TestCase):
-    def test_every_plugin_but_the_core_is_read_as_a_game_plugin(self):
-        others = sorted(p.name for p in SCRIPTING.glob("*.sp") if p.name != "pulsestats_core.sp")
+    def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
+        others = sorted(p.name for p in SCRIPTING.glob("*.sp") if p.name not in ("pulsestats_core.sp", "pulsestats_commands.sp"))
         self.assertTrue(others)
         self.assertEqual(sorted(p.name for p in PLUGINS), others)
 

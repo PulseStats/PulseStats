@@ -106,6 +106,7 @@ async def main() -> int:
     db._run_statements(clone)
     db._run_statements(clone)                            # again: INSERT IGNORE must add nothing
     srv = int(one(db, "SELECT id FROM pulsestats_servers WHERE short_name = 'css1'"))
+    db.execute("UPDATE pulsestats_servers SET main_player_stat = 'kills' WHERE id = %s", (srv,))   # migrations/001
     n = lambda table: int(one(db, f"SELECT COUNT(*) FROM {table} WHERE server_id = %s", (srv,)))
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
@@ -138,8 +139,11 @@ async def main() -> int:
 
     events = [ev("map_start", map="ze_smoke")] + [ev("player_death", attacker=A, victim=B, weapon="ak47") for _ in range(3)] \
         + [ev("player_infect", attacker=A, victim=B) for _ in range(2)] + [ev("map_end", map="ze_smoke")]
+    events[1]["report"] = ["player.kills"]                                     # the first kill reports its changes
     reply = await client.request("push", push={"type": "event", "events": events})
     check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
+    check("the event with a report is reported", reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "processed", "changes": [
+        {"entity_type": "player", "target_name": A, "stat_key": "kills", "display_name": "Kills", "old": 0, "new": 1}]}], reply)
 
     # what a client can send (Python's json writes NaN, sm-json writes "\ud800" for some bytes): MySQL refuses these
     # values, and one refused value would fail every later flush of the server
@@ -195,6 +199,10 @@ async def main() -> int:
     check("last_seq survives the restart", hello.get("last_seq") == seq, hello)
     reply = await client.request("get", get={"type": "entity", "entity_type": "player", "target_name": A})
     check("stats reload from MySQL", reply["success"] and reply["data"]["stats"].get("kills") == 3, reply)
+    check("main_player_stat read with the server", handler2.server_manager.get_server_by_id(srv).main_player_stat == "kills")
+    reply = await client.request("get", get={"type": "leaderboard"})
+    check("leaderboard by the main stat", reply["success"] and reply["data"]["stat_key"] == "kills"
+          and [(r["target_name"], r["name"], r["value"]) for r in reply["data"]["rows"]] == [(A, "Alice", 3)], reply)
     await client.close()
     await handler2.shutdown()
 

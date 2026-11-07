@@ -2,9 +2,10 @@
 
 | Plugin | What it does |
 |---|---|
-| `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
-| `pulsestats_css` | Counter-Strike: Source: `player_death`, `player_hurt`, `round_end`, `map_start`, `map_end`, the server's `current_map` info, and player team entity infos (`ct`, `t`, `spec`). |
-| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Use it **instead of** `pulsestats_css`. |
+| `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
+| `pulsestats_css` | Counter-Strike: Source: `player_death`, `player_hurt`, `round_end`, `map_start`, `map_end`, the server's `current_map` info, and player team entity infos (`ct`, `t`, `spec`). After a kill, the attacker and the victim see in chat how their stats of `sm_pulsestats_css_chat_stats` changed. |
+| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Chat after a kill or an infection: `sm_pulsestats_ze_chat_stats`. Use it **instead of** `pulsestats_css`. |
+| `pulsestats_commands` | Player commands for every game: `!stats`, `!top`, `!getstats` (below). Optional. |
 
 ## Build
 
@@ -32,7 +33,8 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
    The daemon reads servers at startup: restart it after adding one. If the game server is not on the same machine, add its IP to the
    `PulseStats.WhitelistedIPs` setting (table `pulsestats_settings`, e.g. `["203.0.113.10"]`).
 2. **The game server.** Install the [socket extension](https://github.com/srcdslab/sm-ext-socket/releases), then copy
-   `pulsestats_core.smx` and `pulsestats_css.smx` (or `pulsestats_css_ze.smx`) into `addons/sourcemod/plugins/`.
+   `pulsestats_core.smx` and `pulsestats_css.smx` (or `pulsestats_css_ze.smx`) into `addons/sourcemod/plugins/`, and
+   `pulsestats_commands.smx` for the player commands.
 3. **The pack.** Copy `games/css.json` of this repository to `addons/sourcemod/configs/pulsestats/css.json`. On every connection the
    plugin registers it (entity types, stats, events, and the `css_zescape.*` config defaults), so you do not need to clone defaults in
    the database. Without the file only the events are registered: they are logged, but no stat counts them.
@@ -58,6 +60,26 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 
 Admin commands (RCON flag): `sm_pulsestats_status`, `sm_pulsestats_reconnect`.
 
+## Stat changes in chat
+
+`pulsestats_css` and `pulsestats_css_ze` ask the daemon, for each kill (and each infection in ZE), how some stats
+changed, and show it to the players concerned: `[PulseStats] Skill: 1005 (+5)` to the attacker, `Skill: 997 (-3)` to
+the victim. Which stats: `sm_pulsestats_css_chat_stats` (default `skill`) / `sm_pulsestats_ze_chat_stats` (default
+`skill, infect_points`), stat keys separated by commas, `player.kills` for one entity type, `*` for every leaderboard
+stat, empty for none. Only the values that moved are shown.
+
+## Player commands (`pulsestats_commands`)
+
+| Command | |
+|---|---|
+| `!stats [player]` | A player's stats and infos (yours by default). |
+| `!top [stat]` | The best players: by the server's main stat (`pulsestats_servers.main_player_stat`, else the player stat with `is_main`), or by `stat`. |
+| `!getstats <type> [target]` | The best entities of a type by its main stat (`!getstats map`, `!getstats weapon`), or the stats of one (`!getstats map de_dust2`, `!getstats player <name or SteamID64>`, `!getstats server`). |
+
+Cvars (`cfg/sourcemod/pulsestats_commands.cfg`): `sm_pulsestats_commands_cooldown` (`3`, seconds between two commands
+of a player: each one is a request to the daemon, and a leaderboard writes the unsaved stats first),
+`sm_pulsestats_top_count` (`10`, lines of a leaderboard).
+
 ## Writing a game plugin
 
 ```sourcepawn
@@ -81,3 +103,22 @@ public void Event_Something(Event event, const char[] name, bool dontBroadcast)
 
 Requests (`RequestManager.Register / Push / Get / Trigger / Edit / Ping`) take the JSON of the request's section and an optional
 callback `(int request_id, bool success, const char[] response, any data)`.
+
+Events are sent in batches, many under one request id, so their callback is given per event: the core keeps the seq of
+each event that has one, and the daemon's reply has a report per event, matched by seq (README "Protocol"). The callback
+runs once, when the daemon answered (or with `success = false` when the connection was lost first, or the queue was
+full):
+
+```sourcepawn
+// what the players' skill became after this kill
+PulseStats_PushJsonEvent("player_death", data, OnDeathReport, 0, "skill");
+
+public void OnDeathReport(const char[] name, bool success, const char[] result, any data)
+{
+    // result: {"seq": 42, "status": "processed", "changes": [{"entity_type": "player", "target_name": "7656...",
+    //          "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005}, ...]}
+}
+```
+
+`PulseStats_PushJsonEventShown(name, data, "skill")` (`pulsestats_game.inc`) does that and shows each player their
+changes in chat.

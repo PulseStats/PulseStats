@@ -7,6 +7,9 @@
  *   round_end      winner: "t", "ct" or "none"
  *   map_start / map_end    map (opens and closes the "map" period)
  *
+ * After a kill, the attacker and the victim see in chat how the stats of sm_pulsestats_css_chat_stats changed
+ * ("[PulseStats] Skill: 1005 (+5)").
+ *
  * Schema: copy games/css.json of the PulseStats repository to addons/sourcemod/configs/pulsestats/css.json and the
  * plugin registers the whole pack (stats, events, config defaults) on every connection. Without it only the events
  * below are registered.
@@ -36,11 +39,13 @@ public Plugin myinfo =
 };
 
 ConVar g_cvPack;
+ConVar g_cvChatStats;
 char g_sMap[PLATFORM_MAX_PATH];
 
 public void OnPluginStart()
 {
 	g_cvPack = CreateConVar("sm_pulsestats_css_pack", "css.json", "Pack file in addons/sourcemod/configs/pulsestats/ registered on connect.");
+	g_cvChatStats = CreateConVar("sm_pulsestats_css_chat_stats", "skill", "Stats whose change the players see in chat after a kill: stat keys separated by commas, * = every leaderboard stat, empty = none.");
 	AutoExecConfig(true, "pulsestats_css");
 
 	HookEvent("player_death", Event_PlayerDeath);
@@ -75,7 +80,9 @@ public void OnMapEnd()
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_PushDeath(event);
+	char report[256];
+	g_cvChatStats.GetString(report, sizeof(report));
+	PulseStats_PushDeath(event, report);
 }
 
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
