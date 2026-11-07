@@ -12,7 +12,10 @@
  *   - pushes player connect / disconnect / state (active, afk, spec) and max_players (the map is a game plugin's
  *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc);
  *   - numbers events (seq), sends them in batches, and after a reconnection sends again the ones above the daemon's
- *     last_seq. The queue keeps the most recent events while the daemon is unreachable.
+ *     last_seq. The queue keeps the most recent events while the daemon is unreachable;
+ *   - calls the callback of an event (PulseStats_PushEvent) with its result: a push carries many events under one
+ *     request id, so the core keeps the seq and callback of each event of a push, and the daemon's reply has one
+ *     report per event that asked for one (`reports`, matched by seq).
  *
  * Needs the socket extension (https://github.com/srcdslab/sm-ext-socket) and sm-json to compile
  * (https://github.com/clugg/sm-json).
@@ -35,6 +38,8 @@
 #define PS_RECEIVE_BUFFER     262144      // bytes kept while a frame is incomplete (the daemon's replies are small)
 #define PS_EVENT_NAME         64
 #define PS_EVENT_DATA         768
+#define PS_REPORT_SIZE        256         // what an event asks the daemon to report: ["skill","player.kills"] or true
+#define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
 #define PS_EVENTS_PER_PUSH    500         // the daemon accepts up to 1000 events in one push
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
@@ -44,6 +49,7 @@ enum struct QueuedEvent
 {
 	int seq;                              // 0 until the event is sent for the first time
 	int time;                             // unix seconds
+	int callback;                         // 0, or its key in g_smEventCallbacks (gone once the callback was called)
 	char name[PS_EVENT_NAME];
 	char data[PS_EVENT_DATA];
 }
@@ -93,6 +99,10 @@ int g_iReceived;
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
 
+StringMap g_smEventCallbacks;             // event callback id -> DataPack (plugin, function, data, name, report)
+StringMap g_smEventPushes;                // request id of an event push -> ArrayList of {seq, callback id}
+int g_iLastEventCallback;
+
 ArrayList g_alEvents;                     // QueuedEvent, oldest first
 int g_iSentEvents;                        // the first g_iSentEvents entries were sent on this connection
 int g_iNextSeq = 1;
@@ -136,6 +146,8 @@ public void OnPluginStart()
 	RegAdminCmd("sm_pulsestats_reconnect", Command_Reconnect, ADMFLAG_RCON, "Connect to the PulseStats daemon again (after changing a cvar).");
 
 	g_smCallbacks = new StringMap();
+	g_smEventCallbacks = new StringMap();
+	g_smEventPushes = new StringMap();
 	g_alEvents = new ArrayList(sizeof(QueuedEvent));
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
@@ -168,19 +180,26 @@ public void OnConfigsExecuted()
 public void OnNotifyPluginUnloaded(Handle plugin)
 {
 	// never call back into a plugin that is gone
-	StringMapSnapshot snapshot = g_smCallbacks.Snapshot();
+	ForgetCallbacksOf(g_smCallbacks, plugin);
+	ForgetCallbacksOf(g_smEventCallbacks, plugin);
+}
+
+/** Delete the callbacks of `plugin` in `callbacks` (key -> DataPack whose first cell is the plugin). */
+void ForgetCallbacksOf(StringMap callbacks, Handle plugin)
+{
+	StringMapSnapshot snapshot = callbacks.Snapshot();
 	char key[16];
 	for (int i = 0; i < snapshot.Length; i++)
 	{
 		snapshot.GetKey(i, key, sizeof(key));
 		DataPack pack;
-		if (!g_smCallbacks.GetValue(key, pack))
+		if (!callbacks.GetValue(key, pack))
 			continue;
 		pack.Reset();
 		if (view_as<Handle>(pack.ReadCell()) == plugin)
 		{
 			delete pack;
-			g_smCallbacks.Remove(key);
+			callbacks.Remove(key);
 		}
 	}
 	delete snapshot;
@@ -193,9 +212,9 @@ public Action Command_Status(int client, int args)
 {
 	char host[128];
 	g_cvHost.GetString(host, sizeof(host));
-	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection, %d pending request(s)",
+	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection, %d pending request(s), %d event callback(s)",
 		host, g_cvPort.IntValue, g_bReady ? "ready" : (g_bConnected ? "authenticating" : "disconnected"),
-		g_iServerId, g_alEvents.Length, g_iSentEvents, g_smCallbacks.Size);
+		g_iServerId, g_alEvents.Length, g_iSentEvents, g_smCallbacks.Size, g_smEventCallbacks.Size);
 	return Plugin_Handled;
 }
 
@@ -428,6 +447,14 @@ void HandleReply(JSON_Object reply, const char[] message)
 
 	char key[16];
 	IntToString(requestId, key, sizeof(key));
+	ArrayList pushed;
+	if (g_smEventPushes.GetValue(key, pushed))           // an event push with callbacks: give each event its report
+	{
+		g_smEventPushes.Remove(key);
+		ReportEvents(pushed, reply, success);
+		delete pushed;
+	}
+
 	DataPack pack;
 	if (g_smCallbacks.GetValue(key, pack))
 	{
@@ -537,6 +564,21 @@ void FailPendingRequests()
 		RunCallback(pack, requestId, false, message);
 	}
 	delete snapshot;
+
+	// the events of these pushes are sent again on the next connection, without their callback
+	snapshot = g_smEventPushes.Snapshot();
+	for (int i = 0; i < snapshot.Length; i++)
+	{
+		snapshot.GetKey(i, key, sizeof(key));
+		ArrayList pushed;
+		if (!g_smEventPushes.GetValue(key, pushed))
+			continue;
+		g_smEventPushes.Remove(key);
+		for (int j = 0; j < pushed.Length; j++)
+			FailEventCallback(pushed.Get(j, 1), pushed.Get(j, 0), "failed", "connection lost");
+		delete pushed;
+	}
+	delete snapshot;
 }
 
 int RequestFromNative(Handle plugin, const char[] method)
@@ -598,6 +640,23 @@ public any Native_PushEvent(Handle plugin, int numParams)
 	}
 	event.seq = 0;
 	event.time = GetTime();
+	event.callback = 0;
+
+	// (name, data_json, callback, data, report): a plugin compiled before the callback passes only the first two
+	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
+	if (callback != INVALID_FUNCTION)
+	{
+		char keys[PS_REPORT_SIZE];
+		char report[PS_REPORT_SIZE];
+		if (numParams >= 5)
+			GetNativeString(5, keys, sizeof(keys));
+		if (!BuildReport(keys, report, sizeof(report)))
+		{
+			LogError("Invalid (or too long) report for PulseStats event '%s': \"%s\" (stat keys separated by commas, \"type.key\" for one type, or *)", event.name, keys);
+			return false;
+		}
+		event.callback = AddEventCallback(plugin, callback, numParams >= 4 ? GetNativeCell(4) : 0, event.name, report);
+	}
 	g_alEvents.PushArray(event);
 
 	int limit = g_cvQueueSize.IntValue;
@@ -608,11 +667,14 @@ public any Native_PushEvent(Handle plugin, int numParams)
 			LogError("The PulseStats event queue is full (%d): the oldest events are dropped until the daemon is reachable", limit);
 			g_bQueueFullWarned = true;
 		}
+		QueuedEvent dropped;
 		while (g_alEvents.Length > limit)
 		{
+			g_alEvents.GetArray(0, dropped);
 			g_alEvents.Erase(0);
 			if (g_iSentEvents > 0)
 				g_iSentEvents--;
+			FailEventCallback(dropped.callback, dropped.seq, "dropped", "the event queue is full");
 		}
 	}
 	return true;
@@ -628,7 +690,10 @@ void AcknowledgeEvents(int lastSeq)
 	{
 		g_alEvents.GetArray(i, event);
 		if (event.seq != 0 && event.seq <= lastSeq)
+		{
 			g_alEvents.Erase(i);
+			FailEventCallback(event.callback, event.seq, "duplicate", "processed on a previous connection");
+		}
 	}
 	g_iSentEvents = 0;
 	g_bQueueFullWarned = false;
@@ -650,6 +715,7 @@ void ForgetStoredEvents(int storedSeq)
 		g_alEvents.Erase(0);
 		if (g_iSentEvents > 0)
 			g_iSentEvents--;
+		FailEventCallback(event.callback, event.seq, "duplicate", "stored before its report arrived");   // not expected
 	}
 }
 
@@ -670,13 +736,16 @@ void SendQueuedEvents()
 	if (count > PS_EVENTS_PER_PUSH)
 		count = PS_EVENTS_PER_PUSH;
 
-	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 64;
+	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + PS_REPORT_SIZE + 64;
 	int size = count * itemSize + 128;
 	char[] request = new char[size];
-	int written = FormatEx(request, size, "{\"request_id\":%d,\"method\":\"push\",\"push\":{\"type\":\"event\",\"events\":[", NextRequestId());
+	int requestId = NextRequestId();
+	int written = FormatEx(request, size, "{\"request_id\":%d,\"method\":\"push\",\"push\":{\"type\":\"event\",\"events\":[", requestId);
 
 	QueuedEvent event;
 	char[] item = new char[itemSize];
+	char report[PS_REPORT_SIZE];
+	ArrayList pushed = null;          // {seq, callback id} of the events of this push that have a callback
 	for (int i = 0; i < count; i++)
 	{
 		int index = g_iSentEvents + i;
@@ -688,12 +757,208 @@ void SendQueuedEvents()
 		}
 		if (i > 0)
 			request[written++] = ',';
-		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s}", event.name, event.seq, event.time, event.data);
+		if (GetEventReport(event.callback, report, sizeof(report)))
+		{
+			FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s,\"report\":%s}", event.name, event.seq, event.time, event.data, report);
+			if (pushed == null)
+				pushed = new ArrayList(2);
+			int entry = pushed.Push(event.seq);
+			pushed.Set(entry, event.callback, 1);
+		}
+		else
+			FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s}", event.name, event.seq, event.time, event.data);
 		written += strcopy(request[written], size - written, item);
 	}
 	written += strcopy(request[written], size - written, "]}}");
+	if (pushed != null)
+	{
+		char key[16];
+		IntToString(requestId, key, sizeof(key));
+		g_smEventPushes.SetValue(key, pushed);
+	}
 	SendFrame(request, written);
 	g_iSentEvents += count;
+}
+
+// ==================================================================================================
+// Event callbacks
+// ==================================================================================================
+/**
+ * "skill, player.kills" -> ["skill","player.kills"], "*" -> true (every leaderboard stat), "" -> [] (no change, only
+ * what happened to the event). False when a key is not a stat key (letters, digits, _, and "type.key").
+ */
+bool BuildReport(const char[] keys, char[] json, int maxlen)
+{
+	char trimmed[PS_REPORT_SIZE];
+	strcopy(trimmed, sizeof(trimmed), keys);
+	TrimString(trimmed);
+	if (StrEqual(trimmed, "*"))
+		return strcopy(json, maxlen, "true") > 0;
+
+	int written = strcopy(json, maxlen, "[");
+	char key[PS_STAT_KEY_SIZE];
+	int length = 0;
+	for (int i = 0; ; i++)
+	{
+		int c = trimmed[i];
+		if (c == '\0' || c == ',' || IsCharSpace(c))
+		{
+			if (length > 0)
+			{
+				key[length] = '\0';
+				if (!IsValidStatKey(key) || written + length + 4 >= maxlen)
+					return false;
+				written += FormatEx(json[written], maxlen - written, "%s\"%s\"", written > 1 ? "," : "", key);
+				length = 0;
+			}
+			if (c == '\0')
+				break;
+			continue;
+		}
+		if (length >= sizeof(key) - 1)
+			return false;
+		key[length++] = c;
+	}
+	strcopy(json[written], maxlen - written, "]");
+	return true;
+}
+
+/** "skill" or "player.skill". */
+bool IsValidStatKey(const char[] key)
+{
+	int dot = FindCharInString(key, '.');
+	if (dot == -1)
+		return IsValidEventName(key);
+	char type[PS_STAT_KEY_SIZE];
+	strcopy(type, dot + 1, key);
+	return IsValidEventName(type) && IsValidEventName(key[dot + 1]);
+}
+
+int AddEventCallback(Handle plugin, Function callback, any data, const char[] name, const char[] report)
+{
+	g_iLastEventCallback = (g_iLastEventCallback % 2000000000) + 1;
+	DataPack pack = new DataPack();
+	pack.WriteCell(plugin);
+	pack.WriteFunction(callback);
+	pack.WriteCell(data);
+	pack.WriteString(name);
+	pack.WriteString(report);
+	char key[16];
+	IntToString(g_iLastEventCallback, key, sizeof(key));
+	g_smEventCallbacks.SetValue(key, pack);
+	return g_iLastEventCallback;
+}
+
+bool GetEventCallback(int id, DataPack &pack)
+{
+	if (id == 0)
+		return false;
+	char key[16];
+	IntToString(id, key, sizeof(key));
+	return g_smEventCallbacks.GetValue(key, pack);
+}
+
+/** The report the event of callback `id` asks for. False when it has no callback (none given, or already called). */
+bool GetEventReport(int id, char[] report, int maxlen)
+{
+	DataPack pack;
+	if (!GetEventCallback(id, pack))
+		return false;
+	pack.Reset();
+	pack.ReadCell();
+	pack.ReadFunction();
+	pack.ReadCell();
+	char name[PS_EVENT_NAME];
+	pack.ReadString(name, sizeof(name));
+	pack.ReadString(report, maxlen);
+	return true;
+}
+
+/** Call the callback of an event once: it is forgotten before the call. */
+void CallEventCallback(int id, bool success, const char[] result)
+{
+	DataPack pack;
+	if (!GetEventCallback(id, pack))
+		return;
+	char key[16];
+	IntToString(id, key, sizeof(key));
+	g_smEventCallbacks.Remove(key);
+
+	pack.Reset();
+	Handle plugin = view_as<Handle>(pack.ReadCell());
+	Function callback = pack.ReadFunction();
+	any data = pack.ReadCell();
+	char name[PS_EVENT_NAME];
+	pack.ReadString(name, sizeof(name));
+	delete pack;
+
+	Call_StartFunction(plugin, callback);
+	Call_PushString(name);
+	Call_PushCell(success);
+	Call_PushString(result);
+	Call_PushCell(data);
+	Call_Finish();
+}
+
+/** The callback of an event without a report of the daemon: {"seq": n, "status": status, "error": error, "changes": []}. */
+void FailEventCallback(int id, int seq, const char[] status, const char[] error)
+{
+	DataPack pack;
+	if (!GetEventCallback(id, pack))
+		return;
+	JSON_Object result = new JSON_Object();
+	result.SetInt("seq", seq);
+	result.SetString("status", status);
+	result.SetString("error", error);
+	result.SetObject("changes", new JSON_Array());
+	char buffer[512];
+	result.Encode(buffer, sizeof(buffer));
+	json_cleanup_and_delete(result);
+	CallEventCallback(id, false, buffer);
+}
+
+/**
+ * The reply of an event push: each event of `pushed` ({seq, callback id}) gets its entry of data.reports, in the same
+ * seq order: {"seq": n, "status": "processed" | "duplicate" | "error", "changes": [...]}.
+ */
+void ReportEvents(ArrayList pushed, JSON_Object reply, bool success)
+{
+	JSON_Object data = success ? reply.GetObject("data") : null;
+	JSON_Array reports = data != null ? view_as<JSON_Array>(data.GetObject("reports")) : null;
+	char error[256];
+	if (success)
+		strcopy(error, sizeof(error), "the daemon did not report this event (is it up to date?)");
+	else
+		GetReplyError(reply, error, sizeof(error));
+
+	char status[16];
+	int next = 0;
+	for (int i = 0; i < pushed.Length; i++)
+	{
+		int seq = pushed.Get(i, 0);
+		int id = pushed.Get(i, 1);
+		JSON_Object report = null;
+		for (; reports != null && next < reports.Length; next++)
+		{
+			JSON_Object candidate = reports.GetObject(next);
+			int candidateSeq = candidate != null ? candidate.GetInt("seq", 0) : 0;
+			if (candidateSeq < seq)
+				continue;
+			if (candidateSeq == seq)
+				report = candidate;
+			break;
+		}
+		if (report == null)
+		{
+			FailEventCallback(id, seq, "error", error);
+			continue;
+		}
+		int size = report.EncodeSize() + 1;
+		char[] result = new char[size];
+		report.Encode(result, size);
+		report.GetString("status", status, sizeof(status));
+		CallEventCallback(id, StrEqual(status, "processed"), result);
+	}
 }
 
 // ==================================================================================================

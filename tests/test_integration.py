@@ -154,7 +154,7 @@ class SchemaTests(IntegrationBase):
         self.assertIsNotNone(em.get_entity_type(code="weapon"))
         self.assertIn("skill", em.player_entity_type.stats)
         self.assertIn("rounds_played", em.server_entity_type.stats)
-        self.assertEqual(len(self.repo.stat_defs), 12)
+        self.assertEqual(len(self.repo.stat_defs), len(PACK["stats"]))
         self.assertEqual(self.server.event_manager.get_event_by_name("player_death").roles["weapon"].entity_type.code, "weapon")
         self.assertEqual(self.server.entity.target_name, "test1")      # the server IS an entity too
 

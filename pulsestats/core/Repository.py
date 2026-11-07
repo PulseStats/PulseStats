@@ -41,7 +41,7 @@ class Repository:
 
     def load_servers(self) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq "
+            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, main_player_stat "
             "FROM pulsestats_servers"
         )
 

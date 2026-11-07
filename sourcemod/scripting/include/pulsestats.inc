@@ -41,15 +41,44 @@ methodmap RequestManager
 }
 
 /**
+ * Called once for an event queued with a callback (PulseStats_PushEvent): with the daemon's report when it answered the
+ * push that carried the event, or without it when the event could not be reported.
+ *
+ * @param name      The event's name.
+ * @param success   True when the daemon processed the event ("status": "processed").
+ * @param result    The event's result as JSON:
+ *                    {"seq": 42, "status": "processed", "changes": [{"entity_type": "player", "target_name": "7656...",
+ *                     "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005}, ...]}
+ *                  `changes` has the stats asked for in `report` that moved, for every participant of the event (the
+ *                  attacker and the victim of a kill...). Other statuses, with an empty `changes`:
+ *                    "error"      the daemon refused the event ("error" says why);
+ *                    "failed"     the connection was lost before the reply: the event is sent again after the
+ *                                 reconnection, without its callback;
+ *                    "duplicate"  the daemon had already processed it (its changes were in a reply that was lost);
+ *                    "dropped"    the queue was full (sm_pulsestats_queue_size) before it could be sent.
+ * @param data      The value given to PulseStats_PushEvent.
+ */
+typedef PulseStats_EventCallback = function void (const char[] name, bool success, const char[] result, any data);
+
+/**
  * Queue an event for the daemon. Events get a sequence number and are sent in batches; after a reconnection the
  * ones the daemon has not processed are sent again (the daemon ignores duplicates). Works while disconnected too:
  * the queue keeps the most recent events (sm_pulsestats_queue_size).
  *
+ * A batch carries many events under one request id, so a callback is given per event: the core remembers the seq of
+ * each event that has one, and the daemon's reply has a report per event (matched by seq). The callback runs once the
+ * daemon answered, a fraction of a second after the event (later when it was queued while disconnected).
+ *
  * @param name         Event name, e.g. "player_death".
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
- * @return             False when the data is not a JSON object or is too long (an error is logged).
+ * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
+ * @param data         Passed to the callback.
+ * @param report       With a callback, the stats whose changes the result lists, separated by commas or spaces:
+ *                     "skill", "skill, infect_points", "player.kills" (one entity type: not the weapon's kills);
+ *                     "*" = every leaderboard stat; "" = no change, only the status.
+ * @return             False when the data is not a JSON object or is too long, or the report is invalid (an error is logged).
  */
-native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}");
+native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, const char[] report = "");
 
 /** True once the daemon accepted this server's token (and until the connection is lost). */
 native bool PulseStats_IsReady();

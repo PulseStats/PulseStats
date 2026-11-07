@@ -33,6 +33,8 @@ from pulsestats.server.ServerConfig import ServerConfig
 if TYPE_CHECKING:
     from pulsestats.core.PulseStatsHandler import PulseStatsHandler
     from pulsestats.entity.Entity import Entity
+    from pulsestats.entity.EntityType import EntityType
+    from pulsestats.entity.stat.stat import EntityStatDefinition
     from pulsestats.game.Game import Game
 
 # Safety valve: if the database is down for a long time, raw events pile up in memory.
@@ -53,6 +55,7 @@ class Server:
         hidden: bool = False,
         disabled: bool = False,
         last_event_seq: int = 0,
+        main_player_stat: str | None = None,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.pulsestats_handler = pulsestats_handler
@@ -65,6 +68,9 @@ class Server:
         self.port = port
         self.hidden = hidden
         self.disabled = disabled
+        # pulsestats_servers.main_player_stat: the stat players are ranked by by default (see main_stat)
+        self.main_player_stat = main_player_stat or None
+        self._main_stat_warned = False
 
         self.repository = pulsestats_handler.repository
         self.config = ServerConfig(pulsestats_handler.config["ServerConfig_Default"])
@@ -229,6 +235,25 @@ class Server:
             return
         await asyncio.to_thread(self.repository.update_server_runtime, self.id, **changed, **columns)
         self._runtime_saved.update(changed)
+
+    def main_stat(self, entity_type: EntityType) -> EntityStatDefinition | None:
+        """
+        The stat entities of a type are ranked by when nobody names one (`get leaderboard` without stat_key, the plugins'
+        !top, the website's default leaderboard). For players: the server's main_player_stat. Otherwise, or when that
+        stat is not a leaderboard stat of the player type: the first leaderboard stat with is_main, then the first
+        leaderboard stat. None when the type has no leaderboard stat.
+        """
+        rankable = [d for d in entity_type.stats.values() if d.is_leaderboard and not d.is_derived]
+        if entity_type.is_player and self.main_player_stat:
+            configured = entity_type.stats.get(self.main_player_stat)
+            if configured in rankable:
+                return configured
+            if not self._main_stat_warned:
+                self._main_stat_warned = True
+                self.logger.warning("[%s] main_player_stat '%s' is not a leaderboard stat of players, using the default",
+                                    self.short_name, self.main_player_stat)
+        shown = [d for d in rankable if not d.is_hidden]
+        return next((d for d in shown if d.is_main), None) or next(iter(shown), None)
 
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:

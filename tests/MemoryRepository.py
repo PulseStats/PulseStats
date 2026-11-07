@@ -26,7 +26,7 @@ class MemoryRepository:
         self.games = [{"id": 1, "name": "Counter-Strike: Source", "short_name": game_short_name, "hidden": 0, "image": None}]
         self.servers = [{
             "id": 1, "game_id": 1, "token_hash": hash_token(token), "name": "Test server", "short_name": "test1",
-            "ip": "127.0.0.1", "port": 27015, "hidden": 0, "disabled": 0, "last_event_seq": 0,
+            "ip": "127.0.0.1", "port": 27015, "hidden": 0, "disabled": 0, "last_event_seq": 0, "main_player_stat": None,
         }]
         self.server_runtime: dict[int, dict[str, Any]] = {}
         self.server_config: dict[int, dict[str, Any]] = {}

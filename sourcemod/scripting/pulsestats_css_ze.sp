@@ -8,6 +8,9 @@
  *   round_end      winner: "humans", "zombies" or "none"
  *   map_start / map_end    map (opens and closes the "map" period)
  *
+ * After a kill or an infection, the players involved see in chat how the stats of sm_pulsestats_ze_chat_stats changed
+ * ("[PulseStats] Infection points: 4 (+2)").
+ *
  * Schema: copy games/css.json of the PulseStats repository to addons/sourcemod/configs/pulsestats/css.json (it has
  * the infection and damage point stats, and their css_zescape.* config defaults).
  */
@@ -37,6 +40,7 @@ public Plugin myinfo =
 };
 
 ConVar g_cvPack;
+ConVar g_cvChatStats;
 char g_sMap[PLATFORM_MAX_PATH];
 
 // damage of attacker -> victim not sent yet (a ZE round has thousands of hits: one event per pair and second is enough)
@@ -45,6 +49,7 @@ int g_iDamage[MAXPLAYERS + 1][MAXPLAYERS + 1];
 public void OnPluginStart()
 {
 	g_cvPack = CreateConVar("sm_pulsestats_ze_pack", "css.json", "Pack file in addons/sourcemod/configs/pulsestats/ registered on connect.");
+	g_cvChatStats = CreateConVar("sm_pulsestats_ze_chat_stats", "skill, infect_points", "Stats whose change the players see in chat after a kill or an infection: stat keys separated by commas, * = every leaderboard stat, empty = none.");
 	AutoExecConfig(true, "pulsestats_css_ze");
 
 	HookEvent("player_death", Event_PlayerDeath);
@@ -100,12 +105,16 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	if (attacker != client)
 		PulseStats_SetClient(data, "attacker", attacker);
 	data.SetBool("mother", motherInfect);
-	PulseStats_PushJsonEvent("player_infect", data);
+	char report[256];
+	g_cvChatStats.GetString(report, sizeof(report));
+	PulseStats_PushJsonEventShown("player_infect", data, report);
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_PushDeath(event);
+	char report[256];
+	g_cvChatStats.GetString(report, sizeof(report));
+	PulseStats_PushDeath(event, report);
 }
 
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)

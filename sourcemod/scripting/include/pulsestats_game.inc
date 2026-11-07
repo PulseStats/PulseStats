@@ -149,13 +149,100 @@ stock bool PulseStats_SetClient(JSON_Object data, const char[] key, int client)
 	return data.SetString(key, id);
 }
 
-/** Encode `data`, queue the event, and free `data`. */
-stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data)
+/** Encode `data`, queue the event, and free `data`. `callback`, `cbdata` and `report`: see PulseStats_PushEvent. */
+stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseStats_EventCallback callback = INVALID_FUNCTION, any cbdata = 0, const char[] report = "")
 {
 	char encoded[768];
 	data.Encode(encoded, sizeof(encoded));
 	json_cleanup_and_delete(data);
-	return PulseStats_PushEvent(name, encoded);
+	return PulseStats_PushEvent(name, encoded, callback, cbdata, report);
+}
+
+/**
+ * Queue an event and show each player in chat how the stats in `report` changed for them: "[PulseStats] Skill: 1005 (+5)"
+ * to the attacker, "Skill: 997 (-3)" to the victim. Without `report` the event is only queued.
+ */
+stock bool PulseStats_PushJsonEventShown(const char[] name, JSON_Object &data, const char[] report)
+{
+	if (report[0] == '\0')
+		return PulseStats_PushJsonEvent(name, data);
+	return PulseStats_PushJsonEvent(name, data, PulseStats_ShowChanges, 0, report);
+}
+
+/** Event callback (PulseStats_EventCallback): show each player the changes of their own stats. */
+stock void PulseStats_ShowChanges(const char[] name, bool success, const char[] result, any data)
+{
+	if (!success)
+		return;
+	JSON_Object parsed = json_decode(result);
+	if (parsed == null)
+		return;
+	JSON_Array changes = view_as<JSON_Array>(parsed.GetObject("changes"));
+	char type[32];
+	char target[32];
+	char label[128];
+	char value[64];
+	for (int i = 0; changes != null && i < changes.Length; i++)
+	{
+		JSON_Object change = changes.GetObject(i);
+		if (change == null)
+			continue;
+		change.GetString("entity_type", type, sizeof(type));
+		change.GetString("target_name", target, sizeof(target));
+		int client = StrEqual(type, "player") ? PulseStats_FindClient(target) : 0;
+		if (client == 0 || IsFakeClient(client))
+			continue;
+		change.GetString("display_name", label, sizeof(label));
+		PulseStats_FormatChange(change, value, sizeof(value));
+		PrintToChat(client, "\x04[PulseStats]\x01 %s: %s", label, value);
+	}
+	json_cleanup_and_delete(parsed);
+}
+
+/** The client whose PulseStats id (PulseStats_GetClientId) is `id`, or 0. */
+stock int PulseStats_FindClient(const char[] id)
+{
+	char other[32];
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (PulseStats_GetClientId(client, other, sizeof(other)) && StrEqual(other, id))
+			return client;
+	}
+	return 0;
+}
+
+/** The new value of a change and how it moved: "1005 (+5)", "0.75 (-0.25)", "yes", "ze_mako_reactor". */
+stock void PulseStats_FormatChange(JSON_Object change, char[] buffer, int maxlen)
+{
+	switch (change.GetType("new"))
+	{
+		case JSON_Type_Int:
+		{
+			int value = change.GetInt("new");
+			int diff = value - (change.GetType("old") == JSON_Type_Int ? change.GetInt("old") : 0);
+			FormatEx(buffer, maxlen, "%d (%s%d)", value, diff >= 0 ? "+" : "", diff);
+		}
+#if SM_INT64_SUPPORTED
+		case JSON_Type_Int64:             // beyond 32 bits: the value alone
+		{
+			int value[2];
+			change.GetInt64("new", value);
+			Int64ToString(value, buffer, maxlen);
+		}
+#endif
+		case JSON_Type_Float:
+		{
+			float value = change.GetFloat("new");
+			float old = change.GetType("old") == JSON_Type_Float ? change.GetFloat("old") : float(change.GetInt("old"));
+			FormatEx(buffer, maxlen, "%.2f (%s%.2f)", value, value >= old ? "+" : "", value - old);
+		}
+		case JSON_Type_Bool:
+			strcopy(buffer, maxlen, change.GetBool("new") ? "yes" : "no");
+		case JSON_Type_String:
+			change.GetString("new", buffer, maxlen);
+		default:
+			strcopy(buffer, maxlen, "-");
+	}
 }
 
 /**
@@ -222,8 +309,11 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 	PulseStats_PushJsonEvent(name, data);
 }
 
-/** player_death from the game event: attacker (absent for the world), victim, weapon, headshot. */
-stock void PulseStats_PushDeath(Event event)
+/**
+ * player_death from the game event: attacker (absent for the world), victim, weapon, headshot. The players see in chat
+ * how the stats in `report` changed (PulseStats_PushJsonEventShown), e.g. "skill".
+ */
+stock void PulseStats_PushDeath(Event event, const char[] report = "")
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
@@ -239,7 +329,7 @@ stock void PulseStats_PushDeath(Event event)
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
-	PulseStats_PushJsonEvent("player_death", data);
+	PulseStats_PushJsonEventShown("player_death", data, report);
 }
 
 /** player_hurt with the damage dealt to health. */

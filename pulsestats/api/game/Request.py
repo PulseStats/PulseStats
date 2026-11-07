@@ -15,7 +15,8 @@ import asyncio
 import time
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import MAX_EVENTS_PER_PUSH, SERVER_ENTITY_TYPE, Operation
+from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
+from pulsestats.event.Event import change_filter
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
@@ -167,26 +168,40 @@ class PushRequest(Request):
         manager = self.server.event_manager
         processed = duplicates = 0
         errors: list[dict[str, Any]] = []
+        # one entry per event that has a `report`: what happened to it and the stat changes it asked for. A push carries
+        # many events under one request_id, so this is how the plugin finds the result of each one (by its seq).
+        reports: list[dict[str, Any]] = []
         for item in items:
             seq = item.get("seq") if isinstance(item, dict) else None
+            report = isinstance(item, dict) and "report" in item
             try:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str):
                     raise ValueError("every event needs a 'name'")
                 if not self.server.accept_seq(seq):
                     duplicates += 1          # already processed (replay after a reconnect)
+                    if report:               # its changes were in the reply that the plugin did not get
+                        reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
-                await manager.process_event(
+                wanted = change_filter(item["report"]) if report else None
+                changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
                 )
                 processed += 1
+                if wanted is not None:
+                    reports.append({"seq": seq, "status": "processed",
+                                    "changes": [change.to_dict() for change in changes if wanted(change)]})
             except ValueError as e:
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever
                 errors.append({"seq": seq, "error": str(e)})
+                if report:
+                    reports.append({"seq": seq, "status": "error", "error": str(e), "changes": []})
         # every event up to stored_seq is in the database: the plugin can forget it (it keeps the others to send them
         # again after a reconnection, in case the daemon stopped before writing them)
-        return self.ok({"processed": processed, "duplicates": duplicates, "errors": errors,
-                        "stored_seq": self.server.flushed_seq})
+        reply = {"processed": processed, "duplicates": duplicates, "errors": errors, "stored_seq": self.server.flushed_seq}
+        if reports:
+            reply["reports"] = reports
+        return self.ok(reply)
 
     # ---- players -------------------------------------------------------------------------------
     async def _push_players(self, push: dict[str, Any]) -> Response:
@@ -283,6 +298,7 @@ class GetRequest(Request):
     """
       {"method":"get","get":{"type":"entity","entity_type":"player","target_name":"7656..."}}
       {"method":"get","get":{"type":"leaderboard","entity_type":"player","stat_key":"kills","limit":10}}
+      {"method":"get","get":{"type":"leaderboard","entity_type":"map"}}        (no stat_key: the type's main stat)
       {"method":"get","get":{"type":"server"}}
     """
 
@@ -312,18 +328,32 @@ class GetRequest(Request):
             raise RequestError("Unknown target_name")
 
         config_context = self.server.config.to_context()
-        stats = {
-            key: em.stat_manager.read_value(entity, key, config_context)
-            for key, definition in entity_type.stats.items() if not definition.is_hidden
-        }
-        infos = {key: entity.get_info_value(key) for key, d in entity_type.infos.items() if not d.is_hidden}
+        stat_definitions = {key: d for key, d in entity_type.stats.items() if not d.is_hidden}
+        info_definitions = {key: d for key, d in entity_type.infos.items() if not d.is_hidden}
+        stats = {key: em.stat_manager.read_value(entity, key, config_context) for key in stat_definitions}
+        infos = {key: entity.get_info_value(key) for key in info_definitions}
         return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
-                        "name": entity.display_name, "stats": stats, "infos": infos})
+                        "name": entity.display_name, "stats": stats, "infos": infos,
+                        # what a plugin shows next to the values ("Skill: 1005")
+                        "display_names": {"stats": {key: d.display_name for key, d in stat_definitions.items()},
+                                          "infos": {key: d.display_name for key, d in info_definitions.items()}}})
 
     async def _get_leaderboard(self, get: dict[str, Any]) -> Response:
+        """
+        The best entities of a type by one stat. `entity_type` defaults to player; without `stat_key` the type's main
+        stat is used (Server.main_stat: the server's main_player_stat for players).
+        """
         em = self.server.entity_manager
-        entity_type = em.get_entity_type(code=get.get("entity_type"))
-        definition = entity_type.stats.get(get.get("stat_key")) if entity_type else None
+        type_code, stat_key = get.get("entity_type", PLAYER_ENTITY_TYPE), get.get("stat_key")
+        entity_type = em.get_entity_type(code=type_code) if isinstance(type_code, str) else None
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{type_code}'")
+        if stat_key is None:
+            definition = self.server.main_stat(entity_type)
+            if definition is None:
+                raise RequestError(f"'{entity_type.code}' has no leaderboard stat")
+        else:
+            definition = entity_type.stats.get(stat_key) if isinstance(stat_key, str) else None
         if definition is None or definition.is_derived or not definition.is_leaderboard:
             raise RequestError("Unknown stat, or it is not a leaderboard stat")
         limit = get.get("limit", 10)
@@ -336,10 +366,13 @@ class GetRequest(Request):
         rows = await asyncio.to_thread(
             self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset
         )
-        return self.ok({"stat_key": definition.stat_key, "rows": rows})
+        return self.ok({"entity_type": entity_type.code, "stat_key": definition.stat_key,
+                        "display_name": definition.display_name, "rows": rows})
 
     async def _get_server(self, get: dict[str, Any]) -> Response:
-        return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time()})
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time(),
+                        "main_player_stat": main.stat_key if main is not None else None})
 
 
 # ======================================================================================
@@ -348,8 +381,9 @@ class GetRequest(Request):
 class TriggerRequest(Request):
     """
     Process one event NOW and get the resulting stat changes back (e.g. to show "+2 points" in chat):
-      {"method":"trigger","trigger":{"event":"player_death","data":{...}}}
-    Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event.
+      {"method":"trigger","trigger":{"event":"player_death","data":{...},"report":["skill"]}}
+    Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event. Without `report` every
+    change is returned; `report` filters them like in an event push (event.Event.change_filter).
     """
 
     async def run(self) -> Response | None:
@@ -358,10 +392,11 @@ class TriggerRequest(Request):
         if not isinstance(name, str):
             raise RequestError("Missing 'event' name")
         try:
+            wanted = change_filter(trigger["report"]) if "report" in trigger else None
             changes = await self.server.event_manager.process_event(name, trigger.get("data") or {})
         except ValueError as e:
             raise RequestError(str(e)) from None
-        return self.ok({"changes": [c.to_dict() for c in changes]})
+        return self.ok({"changes": [c.to_dict() for c in changes if wanted is None or wanted(c)]})
 
 
 # ======================================================================================
