@@ -226,16 +226,22 @@
                             "variables": {
                                 "victim_skill_change_raw": [
                                     {
-                                        "if": "config.SkillMode == 1",
-                                        "then": "int(variables.attacker_skill_change * 0.75)"
-                                    },
-                                    {
-                                        "elif": "config.SkillMode == 2",
-                                        "then": "int(variables.attacker_skill_change * 0.5)"
-                                    },
-                                    {
-                                        "elif": "config.SkillMode == 3",
-                                        "then": "int(variables.attacker_skill_change * 0.25)"
+                                        "if": "'attacker_skill_change' in variables",
+                                        "then": [
+                                            {
+                                                "if": "config.SkillMode == 1",
+                                                "then": "int(variables.attacker_skill_change * 0.75)"
+                                            },
+                                            {
+                                                "elif": "config.SkillMode == 2",
+                                                "then": "int(variables.attacker_skill_change * 0.5)"
+                                            },
+                                            {
+                                                "elif": "config.SkillMode == 3",
+                                                "then": "int(variables.attacker_skill_change * 0.25)"
+                                            },
+                                            { "else": 0 }
+                                        ]
                                     },
                                     { "else": 0 }
                                 ]
@@ -255,7 +261,13 @@
                                 ]
                             }
                         }
-                    ]
+                    ],
+                    "player_infect": {
+                        "role": "attacker",
+                        "increment": [
+                            { "if": "attacker.target_name != victim.target_name", "then": "config.css_zescape.zombie_infect_points_normal" }
+                        ]
+                    }
                 }
             }
         },

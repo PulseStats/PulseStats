@@ -90,6 +90,7 @@ bool g_bReady;                            // the daemon accepted the token
 bool g_bAuthRefused;
 int g_iServerId = -1;
 float g_fHeartbeat = 40.0;
+char g_szServerMainPlayerStat[64];
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
@@ -124,6 +125,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_PushEvent", Native_PushEvent);
 	CreateNative("PulseStats_IsReady", Native_IsReady);
 	CreateNative("PulseStats_GetServerId", Native_GetServerId);
+	CreateNative("PulseStats_GetServerMainPlayerStat", Native_GetMainPlayerStat);
 
 	g_fwdOnStart = new GlobalForward("PulseStats_OnStart", ET_Ignore, Param_Cell);
 	g_fwdOnStop = new GlobalForward("PulseStats_OnStop", ET_Ignore);
@@ -425,6 +427,9 @@ void HandleHandshake(JSON_Object reply)
 	g_hPingTimer = CreateTimer(g_fHeartbeat, Timer_Ping, _, TIMER_REPEAT);
 	LogMessage("Connected to PulseStats as server #%d (%d event(s) to send)", g_iServerId, g_alEvents.Length);
 
+	// Get the main player stat of the server
+	reply.GetString("main_player_stat", g_szServerMainPlayerStat, sizeof(g_szServerMainPlayerStat));
+
 	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here
 	PushServerInfo();
 	for (int client = 1; client <= MaxClients; client++)
@@ -609,6 +614,18 @@ public any Native_IsReady(Handle plugin, int numParams)
 public any Native_GetServerId(Handle plugin, int numParams)
 {
 	return g_iServerId;
+}
+
+public any Native_GetMainPlayerStat(Handle plugin, int numParams)
+{
+	int len = GetNativeCell(2);
+	if (len <= 0)
+		return 0;
+
+	char[] buff = new char[len];
+	strcopy(buff, len, g_szServerMainPlayerStat);
+	SetNativeString(1, buff, len);
+	return 1;
 }
 
 // ==================================================================================================

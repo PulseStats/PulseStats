@@ -86,6 +86,9 @@ native bool PulseStats_IsReady();
 /** This server's id in the daemon, or -1 when not connected. */
 native int PulseStats_GetServerId();
 
+/** The stat key used to rank players for this server, or an empty string when unset. */
+native bool PulseStats_GetServerMainPlayerStat(char[] buffer, int maxlen);
+
 /**
  * Connected and authenticated. Register your entity types / infos / stats / events here.
  * The core has already pushed every connected player and max_players when this is called. The map is up to the game
@@ -136,6 +139,7 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_PushEvent");
 	MarkNativeAsOptional("PulseStats_IsReady");
 	MarkNativeAsOptional("PulseStats_GetServerId");
+	MarkNativeAsOptional("PulseStats_GetServerMainPlayerStat");
 }
 #endif
 #endif
