@@ -218,10 +218,13 @@ class Repository:
 
     # ---- every entity of a server at once (startup), except one type: the players ----------------
     def load_entities(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
-        return self.db.fetch_all(
-            "SELECT id, type_id, target_name FROM pulsestats_entities WHERE server_id = %s AND type_id <> %s",
+        rows = self.db.fetch_all(
+            "SELECT id, type_id, target_name, data FROM pulsestats_entities WHERE server_id = %s AND type_id <> %s",
             (server_id, except_type_id),
         )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows
 
     def load_server_stat_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(

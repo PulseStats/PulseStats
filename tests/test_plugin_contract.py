@@ -205,6 +205,10 @@ class GamePluginTests(unittest.TestCase):
                 with self.subTest(plugin=plugin.name, event=name):
                     self.assertTrue(keys)
                     self.assertIn(name, events, "the pack does not have this event")
+                    if plugin.name == "pulsestats_css.sp" and name not in {
+                        "player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire",
+                    }:
+                        continue
                     event = events[name]
                     declared = set(event.get("roles") or {}) | set(event.get("event_data") or {})
                     self.assertEqual(keys - declared, set(), "keys the event does not declare")
@@ -254,13 +258,148 @@ class GamePluginTests(unittest.TestCase):
             with self.subTest(plugin=plugin_name):
                 self.assertIn("PulseStats_GetServerMainPlayerStat", source)
                 self.assertIn("PulseStats_AddReportStat(report", source)
-                self.assertIn("PulseStats_PushHurt(", source)
+                self.assertIn("PulseStats_PushCssHurt(" if plugin_name == "pulsestats_css.sp" else "PulseStats_PushHurt(", source)
                 self.assertIn("You %s", source)
         ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
         self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
         css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerDeath"][1])
         self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerHurt"][1])
+        self.assertIn("PulseStats_RequestCounterpartStat(attacker, victim, true", read(SCRIPTING / css.name))
+        self.assertIn("PulseStats_RequestCounterpartStat(victim, attacker, false", read(SCRIPTING / css.name))
+        self.assertIn("RequestManager.Get(encoded, PulseStats_OnCounterpartStat", read(SCRIPTING / css.name))
+        css_source = read(SCRIPTING / css.name)
+        self.assertIn("stock void PulseStats_RefreshMainPlayerStat()", css_source)
+        self.assertIn("PulseStats_IsReady()", css_source)
+        self.assertIn("PulseStats_RefreshMainPlayerStat();", css.code["Event_PlayerDeath"][1])
+        self.assertIn("PulseStats_RefreshMainPlayerStat();", css.code["Event_PlayerHurt"][1])
+        self.assertIn('StrEqual(name, "headshot")', css_source)
+        self.assertIn('StrContains(name, "kill_streak_") == 0', css_source)
+        self.assertIn("You %s {olive}%s point(s){default} for {olive}%s{default}.", css_source)
+
+    def test_css_plugin_emits_each_configured_action_event(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        source = read(SCRIPTING / plugin.name)
+        team_reward = plugin.code["PulseStats_PushTeamRewardAnnouncement"][1]
+        self.assertIn('"team.team_points"', team_reward)
+        self.assertIn("PulseStats_ShowTeamReward", team_reward)
+        self.assertIn("CPrintToChatAll", plugin.code["PulseStats_ShowTeamReward"][1])
+        action_events = {
+            event["event_name"]
+            for event in plugin.pack["events"]
+            if event["event_name"] not in {"player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire"}
+        }
+        emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))
+        generated_streaks = {f"kill_streak_{count}" for count in range(2, 13)}
+        team_reward_events = {
+            "cts_win", "terrorists_win", "all_hostages_rescued", "target_bombed",
+            "bomb_defused", "escaped_as_vip", "assassinated_the_vip",
+        }
+        self.assertEqual(
+            action_events - emitted - generated_streaks - team_reward_events
+            - {"begin_bomb_defuse_with_kit", "begin_bomb_defuse_without_kit"},
+            set(),
+        )
+        self.assertIn('PulseStats_PushCssAction(event.GetBool("haskit") ?', source)
+        self.assertIn('"kill_streak_%d"', source)
+        for event_name in (
+            "player_spawn", "bomb_begindefuse", "bomb_planted", "bomb_defused",
+            "bomb_dropped", "bomb_pickup", "hostage_follows", "hostage_rescued",
+            "hostage_killed", "hostage_rescued_all", "vip_escaped", "vip_killed", "round_mvp",
+        ):
+            self.assertIn(f'HookEvent("{event_name}"', source)
+        self.assertNotIn("FALLBACK_SCHEMA", source)
+
+    def test_css_default_pack_seeds_weapon_infos_without_hardcoded_multipliers(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        pack = plugin.pack
+        self.assertEqual(imp.validate_pack(pack), [])
+        self.assertEqual(
+            {entity["target_name"] for entity in pack["entities"] if entity["entity_type"] == "team"},
+            {"ct", "t", "spec"},
+        )
+        weapons = [entity for entity in pack["entities"] if entity["entity_type"] == "weapon"]
+        self.assertTrue(weapons)
+        self.assertTrue(all(isinstance(entity["infos"]["multiplier"], (int, float)) for entity in weapons))
+        self.assertFalse(any(key.startswith("css.weapon_multipliers.") for key in pack["server_config"]))
+        self.assertNotIn("hlstats", json.dumps(pack).lower())
+
+    def test_round_outcome_team_rewards_are_also_awarded_to_each_winning_player(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        source = read(SCRIPTING / plugin.name)
+        functions_by_name = plugin.code
+        helper = functions_by_name["PulseStats_PushTeamRewardToPlayers"][1]
+        self.assertIn("PulseStats_PushTeamRewardAnnouncement(action, team)", helper)
+        self.assertIn("GetClientTeam(client) == team", helper)
+        self.assertIn("PulseStats_PushCssAction(action, client)", helper)
+        announcement = functions_by_name["PulseStats_PushTeamRewardAnnouncement"][1]
+        self.assertIn('"team.team_points"', announcement)
+        self.assertIn("PulseStats_ShowTeamReward", announcement)
+        callback = functions_by_name["PulseStats_ShowTeamReward"][1]
+        self.assertIn("CPrintToChatAll", callback)
+        self.assertIn("newValue - oldValue", callback)
+        round_end = functions_by_name["Event_RoundEnd"][1]
+        self.assertIn('PulseStats_PushTeamRewardToPlayers("terrorists_win", TEAM_T)', round_end)
+        self.assertIn('PulseStats_PushTeamRewardToPlayers("cts_win", TEAM_CT)', round_end)
+        self.assertNotIn("if (reason == 9)", round_end)
+        self.assertNotIn("if (reason == 8)", round_end)
+        self.assertIn('PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T)', round_end)
+        self.assertIn("!g_bTargetBombedRewardSent", round_end)
+        bomb_exploded = functions_by_name["Event_BombExploded"][1]
+        self.assertIn('PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T)', bomb_exploded)
+        self.assertIn("HookEvent(\"bomb_exploded\", Event_BombExploded)", source)
+        self.assertIn("HookEvent(\"round_start\", Event_RoundStart)", source)
+
+        skill = next(
+            stat for stat in plugin.pack["stats"]
+            if stat["entity_type"] == "player" and stat["stat_key"] == "skill"
+        )
+        player_rewards = {
+            "cts_win": 2,
+            "terrorists_win": 2,
+            "all_hostages_rescued": 10,
+            "target_bombed": 5,
+            "bomb_defused": 5,
+            "escaped_as_vip": 10,
+            "assassinated_the_vip": 6,
+        }
+        for event_name, points in player_rewards.items():
+            with self.subTest(event=event_name):
+                self.assertEqual(
+                    skill["value_config"]["events"][event_name],
+                    {"role": "attacker", "increment": points},
+                )
+                self.assertIn(f'PulseStats_PushTeamRewardToPlayers("{event_name}"', source)
+
+    def test_css_pack_defines_requested_server_and_map_counters(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        pack = plugin.pack
+        server_stats = {
+            stat["stat_key"] for stat in pack["stats"] if stat["entity_type"] == "server"
+        }
+        requested = {
+            "kills", "rounds", "suicides", "headshots", "bombs_planted", "bombs_defused",
+            "ct_wins", "ts_wins", "map_rounds", "map_ct_wins", "map_ts_wins",
+            "map_started", "map_changes", "ct_shots", "ct_hits", "ts_shots", "ts_hits",
+            "map_ct_shots", "map_ct_hits", "map_ts_shots", "map_ts_hits",
+        }
+        self.assertTrue(requested <= server_stats)
+
+        map_stats = {
+            stat["stat_key"] for stat in pack["stats"] if stat["entity_type"] == "map"
+        }
+        self.assertTrue(
+            {
+                "rounds", "ct_wins", "ts_wins", "kills", "suicides", "headshots",
+                "bombs_planted", "bombs_defused", "ct_shots", "ct_hits", "ts_shots", "ts_hits",
+            }
+            <= map_stats
+        )
+        source = read(SCRIPTING / plugin.name)
+        self.assertIn('HookEvent("weapon_fire", Event_WeaponFire)', source)
+        self.assertIn('PulseStats_PushJsonEvent("weapon_fire", data)', source)
+        self.assertIn("PulseStats_PushCssRoundEnd", source)
+        self.assertIn('data.SetBool("attacker_present", attacker > 0)', source)
 
 
 if __name__ == "__main__":

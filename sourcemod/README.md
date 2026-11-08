@@ -3,15 +3,15 @@
 | Plugin | What it does |
 |---|---|
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
-| `pulsestats_css` | Counter-Strike: Source: `player_death`, `player_hurt`, `round_end`, `map_start`, `map_end`, the server's `current_map` info, and player team entity infos (`ct`, `t`, `spec`). After a kill, the attacker and the victim see in chat how their stats of `sm_pulsestats_css_chat_stats` changed. |
+| `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, and team infos (`ct`, `t`, `spec`). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Chat after a kill or an infection: `sm_pulsestats_ze_chat_stats`. Use it **instead of** `pulsestats_css`. |
 | `pulsestats_commands` | Player commands for every game: `!stats`, `!top`, `!getstats` (below). Optional. |
 
 ## Build
 
 CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.
-The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin keeps its schema in
-an optional `#define FALLBACK_SCHEMA "..."` and its pack file as the default of a `sm_<name>_pack` cvar, and every
+The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin may keep its schema in
+an optional `#define FALLBACK_SCHEMA "..."`; its pack file is the default of a `sm_<name>_pack` cvar, and every
 event and info it sends must be registered with the pack. Plugins with a fallback are also checked without it.
 
 To build them yourself with SourceMod 1.12, put these includes next to SourceMod's:
@@ -36,10 +36,12 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 2. **The game server.** Install the [socket extension](https://github.com/srcdslab/sm-ext-socket/releases), then copy
    `pulsestats_core.smx` and `pulsestats_css.smx` (or `pulsestats_css_ze.smx`) into `addons/sourcemod/plugins/`, and
    `pulsestats_commands.smx` for the player commands.
-3. **The pack.** Copy `games/css.json` of this repository to `addons/sourcemod/configs/pulsestats/css.json`. On every connection the
-   plugin registers it (entity types, stats, events, and the `css_zescape.*` config defaults), so you do not need to clone defaults in
-   the database. `pulsestats_css_ze` requires a valid pack file and logs an error without registering a schema if it is missing or invalid.
-   `pulsestats_css` retains its event-only fallback when the file is missing.
+3. **The pack.** For standard CS:S, copy `games/css_default.json` to
+   `addons/sourcemod/configs/pulsestats/css_default.json`. The plugin registers the stats and named action events from the pack
+   on every connection. It does not use a fallback schema when the file is missing or invalid. The pack's `entities` section
+   lists suggested default team and weapon entities, including each weapon's `multiplier` info; add those entities and infos
+   to your database separately if you want to seed them. The plugin and daemon can still auto-create entities at runtime.
+   For Zombie Escape, use `games/css.json` and `pulsestats_css_ze` instead.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"
@@ -72,6 +74,10 @@ enabled. Other changed stats are shown to their owner. Which additional stats:
 `sm_pulsestats_css_chat_stats` (default `skill`) / `sm_pulsestats_ze_chat_stats` (default `skill, infect_points`),
 stat keys separated by commas, `player.kills` for one entity type, `*` for every leaderboard stat. An empty value
 shows only main-stat changes. Only values that moved are shown.
+
+CSS round outcome rewards also announce the team's actual `team_points` change globally, for example when the
+Terrorists bomb the target or the Counter-Terrorists defuse it. Individual players on the rewarded team receive their
+configured player-stat reward separately.
 
 ## Player commands (`pulsestats_commands`)
 

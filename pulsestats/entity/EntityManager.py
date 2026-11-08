@@ -82,7 +82,7 @@ class EntityManager:
             entity_type = self.entity_types.get(row["type_id"])
             if entity_type is None:
                 continue
-            entity = entity_type.create_entity(row["id"], row["target_name"])
+            entity = entity_type.create_entity(row["id"], row["target_name"], row.get("data"))
             self.stat_manager.populate_entity(entity, stat_rows.get(row["id"], []))
             self.info_manager.populate_entity(entity, info_rows.get(row["id"], []))
             loaded += 1
