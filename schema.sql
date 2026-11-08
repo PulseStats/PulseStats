@@ -2,9 +2,8 @@
 -- PulseStats schema  (MySQL 8.0+ / MariaDB 10.6+)
 --
 -- General notes
---  * Every statement is `CREATE TABLE IF NOT EXISTS`, so this file can run on every start. It can NOT
---    alter existing tables: put later changes in migrations/NNN_name.sql (applied once, tracked in
---    pulsestats_schema_migrations).
+--  * Every statement is `CREATE TABLE IF NOT EXISTS`, so this file can run on every start. It does not alter
+--    existing tables; schema changes are applied here while the project is unreleased.
 --  * No `SET FOREIGN_KEY_CHECKS = 0/1`: tables are created in dependency order (and a failure between the two
 --    statements would leave foreign keys disabled on the connection).
 --  * Identifier-like columns (codes, keys, target names, SteamIDs) use utf8mb4_bin: the default collation is
@@ -42,7 +41,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_games (
 
 -- ============================================================================
 -- Servers
--- main_player_stat (the stat its players are ranked by by default) is added by migrations/001_server_main_player_stat.sql
+-- main_player_stat is the stat its players are ranked by by default.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_servers (
     id                    INT AUTO_INCREMENT PRIMARY KEY,
@@ -58,6 +57,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     disabled              TINYINT(1) NOT NULL DEFAULT 0,
     current_players_count INT NOT NULL DEFAULT 0,
     max_players_count     INT NOT NULL DEFAULT 0,
+    main_player_stat      VARCHAR(64) COLLATE utf8mb4_bin NULL DEFAULT NULL,
     last_connected        DATETIME NULL,
     -- highest event sequence number that is safely stored. The plugin resends everything after it
     -- when it reconnects (at-least-once delivery) and the daemon drops duplicates.
@@ -446,11 +446,11 @@ CREATE TABLE IF NOT EXISTS pulsestats_schema_migrations (
 -- ============================================================================
 -- *_defaults tables: the templates a NEW server is cloned from (one set per GAME).
 --
--- Same columns as the real per-server tables, with two differences:
+-- Same concepts as the real per-server tables, with two differences:
 --   * `game_id` instead of `server_id`  (a default belongs to a game, e.g. 'css' or 'cssze')
 --   * the foreign keys point at the *_defaults tables
--- Keep them in step: when you add a column to pulsestats_stat_definitions (etc.), add it here too,
--- and to the INSERT ... SELECT in clone_defaults.sql.
+-- Entity defaults store data and info values together; clone_defaults.sql maps their type/info keys to
+-- the destination server's ids.
 --
 -- `web_only` (info definitions): pictures and other things only the website uses. Cloned like the others;
 -- the daemon decides to ignore them. If your real pulsestats_info_definitions has no `web_only` column yet:
@@ -467,6 +467,19 @@ CREATE TABLE IF NOT EXISTS pulsestats_entity_types_defaults (
 
     UNIQUE KEY uq_entity_type_default (game_id, code),
     FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_entities_defaults (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    game_id        INT NOT NULL,
+    entity_type_id INT NOT NULL,
+    target_name    VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+    data           JSON NOT NULL,
+    infos          JSON NOT NULL,
+
+    UNIQUE KEY uq_entity_default (entity_type_id, target_name),
+    FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT,
+    FOREIGN KEY (entity_type_id) REFERENCES pulsestats_entity_types_defaults(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS pulsestats_info_definitions_defaults (

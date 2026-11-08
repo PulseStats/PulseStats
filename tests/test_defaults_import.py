@@ -24,6 +24,8 @@ MINI = {
     "entity_types": [{"code": "map", "display_name": "Maps"}, {"code": "weapon", "display_name": "Weapons"}],
     "infos": [{"entity_type": "weapon", "info_key": "slot", "display_name": "Slot", "value_type": "string", "default_value": "unknown"},
               {"entity_type": "weapon", "info_key": "image", "display_name": "Image", "value_type": "string", "default_value": "", "web_only": True}],
+    "entities": [{"entity_type": "weapon", "target_name": "ak47", "display_name": "AK-47",
+                  "infos": {"slot": "primary", "image": "ak47.png"}}],
     "events": [
         {"event_name": "player_death", "event_displayname": "Death", "roles": {"attacker": "player", "victim": "player", "weapon": "weapon"},
          "event_data": {"headshot": {"type": "bool", "default": False}}},
@@ -111,6 +113,8 @@ class ValidationTests(unittest.TestCase):
             "info of an unknown type": (lambda b: b["infos"].append({**b["infos"][0], "entity_type": "car"}), "unknown entity type 'car'"),
             "duplicate info": (lambda b: b["infos"].append(dict(b["infos"][0])), "infos[weapon.slot]: duplicate"),
             "web_only is not a boolean": (lambda b: b["infos"][1].update(web_only="yes"), "web_only must be a boolean"),
+            "entity with unknown info": (lambda b: b["entities"][0]["infos"].update(nope="x"), "unknown info 'nope'"),
+            "duplicate entity": (lambda b: b["entities"].append(dict(b["entities"][0])), "entities[weapon.ak47]: duplicate"),
             # events
             "duplicate event": (lambda b: b["events"].append(dict(b["events"][2])), "events[map_start]: duplicate"),
             "event overriding itself": (lambda b: b["events"][1].update(event_override_name="player_infect"), "cannot override itself"),
@@ -159,11 +163,14 @@ class MemoryImportTests(unittest.TestCase):
     def test_counts_idempotency_and_prune(self):
         store = imp.MemoryStore()
         counts = imp.import_pack(store, 1, mini())
-        self.assertEqual((counts["entity_types"], counts["infos"], counts["stats"], counts["events"]), (4, 2, 5, 4))
+        self.assertEqual((counts["entity_types"], counts["infos"], counts["stats"], counts["entities"], counts["events"]),
+                         (4, 2, 5, 1, 4))
         self.assertEqual((counts["period_types"], counts["awards"], counts["server_config"]), (2, 3, 2))
         ids = {k: v["id"] for k, v in store.stats.items()}
         imp.import_pack(store, 1, mini())
         self.assertEqual(ids, {k: v["id"] for k, v in store.stats.items()})
+        entity = next(row for row in store.entities.values() if row["target_name"] == "ak47")
+        self.assertEqual(entity["data"], {"display_name": "AK-47"})
         smaller = mini(); smaller["stats"] = [s for s in smaller["stats"] if s["stat_key"] != "deaths"]
         imp.import_pack(store, 1, smaller)
         self.assertEqual(len(store.stats), 5)
@@ -187,6 +194,14 @@ for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
         table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
         f"CREATE TABLE pulsestats_servers_config{suffix} ({owner} INT, config_key TEXT, config_value TEXT, PRIMARY KEY ({owner}, config_key))",
     ]
+    if suffix == "_defaults":
+        DDL.append(table("pulsestats_entities_defaults",
+                         "game_id INT, entity_type_id INT, target_name TEXT, data TEXT, infos TEXT",
+                         "entity_type_id, target_name"))
+    else:
+        DDL.append(table("pulsestats_entities", "server_id INT, type_id INT, target_name TEXT, data TEXT",
+                         "type_id, target_name"))
+DDL.append("CREATE TABLE pulsestats_info_values (entity_id INT, info_id INT, info_value TEXT, PRIMARY KEY (entity_id, info_id))")
 
 
 class SqliteStore:
@@ -216,6 +231,12 @@ class SqliteStore:
                             {"game_id": game_id, "display_name": d["display_name"], "description": d.get("description"), "value_config": json.dumps(d["value_config"]),
                              "is_main": int(d.get("is_main", False)), "is_leaderboard": int(d.get("is_leaderboard", False)), "is_hidden": int(d.get("is_hidden", False))})
 
+    def upsert_entity(self, game_id, type_id, d):
+        return self._upsert("pulsestats_entities_defaults", ["entity_type_id", "target_name"], [type_id, d["target_name"]],
+                            {"game_id": game_id, "data": json.dumps(
+                                {"display_name": d["display_name"]} if "display_name" in d else {}),
+                             "infos": json.dumps(d.get("infos", {}))})
+
     def upsert_event(self, game_id, d, type_id):
         return self._upsert("pulsestats_event_types_defaults", ["game_id", "event_name"], [game_id, d["event_name"]],
                             {"event_displayname": d["event_displayname"], "event_entity_type_id": type_id, "event_data": json.dumps(d.get("event_data") or {}),
@@ -240,7 +261,8 @@ class SqliteStore:
         self.c.execute("INSERT OR REPLACE INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (?, ?, ?)", (game_id, key, json.dumps(value)))
 
     def prune(self, game_id, kind, keep_ids):
-        table = {"infos": "pulsestats_info_definitions_defaults", "stats": "pulsestats_stat_definitions_defaults", "events": "pulsestats_event_types_defaults"}[kind]
+        table = {"infos": "pulsestats_info_definitions_defaults", "stats": "pulsestats_stat_definitions_defaults",
+                 "entities": "pulsestats_entities_defaults", "events": "pulsestats_event_types_defaults"}[kind]
         ids = [r[0] for r in self.c.execute(f"SELECT id FROM {table} WHERE game_id = ?", (game_id,))]
         drop = [i for i in ids if i not in set(keep_ids)]
         for i in drop:
@@ -260,6 +282,7 @@ class CloneTests(unittest.TestCase):
     def clone(self, server_id, game_id=1):
         for statement in self.CLONE:
             sql = statement.replace("INSERT IGNORE", "INSERT OR IGNORE").replace("@srv", ":srv").replace("@game", ":game")
+            sql = sql.replace("CONCAT('$.', di.info_key)", "'$.' || di.info_key")
             self.c.execute(sql, {"srv": server_id, "game": game_id})
 
     def count(self, table, server_id):
@@ -268,6 +291,7 @@ class CloneTests(unittest.TestCase):
     def test_clone_copies_everything_with_remapped_ids(self):
         self.clone(10)
         self.assertEqual([self.count(t, 10) for t in ("pulsestats_entity_types", "pulsestats_info_definitions", "pulsestats_stat_definitions", "pulsestats_event_types")], [4, 2, 5, 4])
+        self.assertEqual(self.count("pulsestats_entities", 10), 1)
         self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions", "pulsestats_servers_config")], [2, 3, 2])
         bad = self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
                                 WHERE s.server_id = 10 AND t.server_id != 10""").fetchone()[0]
@@ -276,6 +300,11 @@ class CloneTests(unittest.TestCase):
             JOIN pulsestats_event_types e ON e.id = r.event_type_id AND e.server_id = 10 AND e.event_name = 'player_death'
             JOIN pulsestats_entity_types t ON t.id = r.role_entity_type_id AND t.server_id = 10""").fetchall())
         self.assertEqual(roles, {"attacker": "player", "victim": "player", "weapon": "weapon"})
+        entity = self.c.execute("""SELECT e.target_name, json_extract(e.data, '$.display_name'), i.info_value
+            FROM pulsestats_entities e JOIN pulsestats_info_values i ON i.entity_id = e.id
+            JOIN pulsestats_info_definitions d ON d.id = i.info_id
+            WHERE e.server_id = 10 AND d.info_key = 'slot'""").fetchone()
+        self.assertEqual(entity, ("ak47", "AK-47", "primary"))
         # awards point at THIS server's entity type, with the scoped (per-map) variant kept
         awards = self.c.execute("""SELECT a.award_key, a.scope_target, t.code, t.server_id FROM pulsestats_award_definitions a
                                    JOIN pulsestats_entity_types t ON t.id = a.entity_type_id WHERE a.server_id = 10 ORDER BY a.award_key, a.scope_target""").fetchall()

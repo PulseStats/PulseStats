@@ -184,7 +184,8 @@ class MemoryRepository:
     def load_entities(self, server_id, except_type_id):
         with self._lock:
             types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - {except_type_id}
-            return [{"id": eid, "type_id": tid, "target_name": name} for (tid, name), eid in self.entities.items() if tid in types]
+            return [{"id": eid, "type_id": tid, "target_name": name, "data": {}}
+                    for (tid, name), eid in self.entities.items() if tid in types]
 
     def load_server_stat_values(self, server_id, except_type_id):
         with self._lock:

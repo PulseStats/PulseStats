@@ -106,7 +106,7 @@ async def main() -> int:
     db._run_statements(clone)
     db._run_statements(clone)                            # again: INSERT IGNORE must add nothing
     srv = int(one(db, "SELECT id FROM pulsestats_servers WHERE short_name = 'css1'"))
-    db.execute("UPDATE pulsestats_servers SET main_player_stat = 'kills' WHERE id = %s", (srv,))   # migrations/001
+    db.execute("UPDATE pulsestats_servers SET main_player_stat = 'kills' WHERE id = %s", (srv,))
     n = lambda table: int(one(db, f"SELECT COUNT(*) FROM {table} WHERE server_id = %s", (srv,)))
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))

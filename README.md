@@ -105,7 +105,8 @@ or a stat that is not a leaderboard stat of the player type: the player stat wit
 stat. Like the rest of the row, it is read at startup.
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
-- the plugin registers the pack on connect: copy `games/css.json` to `addons/sourcemod/configs/pulsestats/css.json` (see [SourceMod plugins](#sourcemod-plugins));
+- the CS:S plugin registers the pack on connect: copy `games/css_default.json` to
+  `addons/sourcemod/configs/pulsestats/css_default.json` (see [SourceMod plugins](#sourcemod-plugins));
 - or clone the game's defaults into the server: [Game packs and defaults](#game-packs-and-defaults).
 
 ## Concepts
@@ -225,8 +226,9 @@ pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the s
 
 ## Game packs and defaults
 
-A pack (`games/css.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `events`, and `period_types`,
-`awards` and `server_config` for the defaults.
+A pack (`games/css.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
+`period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
+target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
 
 ```bash
 python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run   # validate only
@@ -238,7 +240,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   that expressions only use names that exist), then writes it in one transaction. A key written twice in the JSON is an error.
 - `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
-- `--prune` deletes default stats / infos / events that are no longer in the file.
+- `--prune` deletes default stats / infos / entities / events that are no longer in the file.
 
 ## Protocol
 
