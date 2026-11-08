@@ -16,7 +16,7 @@ What it does
      server cloned from the defaults.
   2. Creates the *_defaults tables if missing (they are in schema.sql).
   3. Upserts everything in ONE transaction (all or nothing). Re-running it updates rows in place, same ids.
-  4. --prune also deletes default stats/infos/events that are no longer in the file (default: keep them).
+  4. --prune also deletes default stats/infos/entities/events that are no longer in the file (default: keep them).
 The built-in entity types 'player' and 'server' are added to the defaults automatically, stats need them.
 The built-in events player_connect / player_disconnect must NOT be in a pack: the daemon creates them per server.
 """
@@ -36,7 +36,7 @@ from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa:
 from pulsestats.event.Event import Event                                 # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
-from pulsestats.utils.common import validate_data                        # noqa: E402
+from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
 
 BUILTIN_TYPES = {"player": "Players", "server": "Servers"}
 BASE_NAMES = {"event", "server", "config", "now", "this", "variables"}  # always available to rule expressions
@@ -115,6 +115,7 @@ def validate_pack(bundle: dict) -> list[str]:
 
     # ---- infos ----------------------------------------------------------------------------------------
     seen = set()
+    info_definitions: dict[tuple[str, str], EntityInfoDefinition] = {}
     for item in bundle.get("infos") or []:
         label = f"infos[{item.get('entity_type')}.{item.get('info_key')}]"
         def check(item=item):
@@ -129,9 +130,42 @@ def validate_pack(bundle: dict) -> list[str]:
             seen.add(key)
             definition = EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
                                               item["value_type"], item["default_value"], item.get("is_hidden", False))
+            info_definitions[key] = definition
             target = definition.value_entity_type_code          # entity_<type>: the daemon skips it when <type> is missing
             if target is not None and target not in types:
                 raise ValueError(f"value_type '{item['value_type']}' names an unknown entity type '{target}'")
+        guard(label, check)
+
+    # ---- default entities ------------------------------------------------------------------------------
+    seen_entities = set()
+    for item in bundle.get("entities") or []:
+        label = f"entities[{item.get('entity_type')}.{item.get('target_name')}]"
+        def check(item=item):
+            unknown = set(item) - {"entity_type", "target_name", "display_name", "infos"}
+            if unknown:
+                raise ValueError(f"unknown fields {sorted(unknown)}")
+            entity_type = item.get("entity_type")
+            if entity_type not in types:
+                raise ValueError(f"unknown entity type '{entity_type}'")
+            target_name = item.get("target_name")
+            if valid_target_name(target_name) != target_name:
+                raise ValueError("target_name must be a non-empty valid target name (max 128)")
+            display_name = item.get("display_name")
+            if display_name is not None and (not isinstance(display_name, str) or not 0 < len(display_name) <= 128):
+                raise ValueError("display_name must be a non-empty string (max 128)")
+            key = (entity_type, target_name)
+            if key in seen_entities:
+                raise ValueError("duplicate")
+            seen_entities.add(key)
+            values = item.get("infos", {})
+            if not isinstance(values, dict):
+                raise ValueError("infos must be an object")
+            for info_key, value in values.items():
+                definition = info_definitions.get((entity_type, info_key))
+                if definition is None:
+                    raise ValueError(f"unknown info '{info_key}' for entity type '{entity_type}'")
+                if not definition.check_value(value):
+                    raise ValueError(f"info '{info_key}' must be a {definition.value_type_str}")
         guard(label, check)
 
     # ---- events (first, stats are checked against them) ------------------------------------------------------
@@ -308,12 +342,14 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
     for code in list(wanted) + [c for c in types_by_code if c not in wanted]:
         t = types_by_code.get(code, {})
         type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), t.get("data") or {})
-    keep = {"infos": [], "stats": [], "events": []}
+    keep = {"infos": [], "stats": [], "entities": [], "events": []}
 
     for i in bundle.get("infos") or []:
         keep["infos"].append(store.upsert_info(game_id, type_ids[i["entity_type"]], i))
     for s in bundle.get("stats") or []:
         keep["stats"].append(store.upsert_stat(game_id, type_ids[s["entity_type"]], s))
+    for e in bundle.get("entities") or []:
+        keep["entities"].append(store.upsert_entity(game_id, type_ids[e["entity_type"]], e))
     for e in bundle.get("events") or []:
         et = e.get("event_entity_type")
         event_id = store.upsert_event(game_id, e, type_ids[et] if et else None)
@@ -332,6 +368,7 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
         for kind, ids in keep.items():
             pruned[kind] = store.prune(game_id, kind, ids)
     return {"entity_types": len(type_ids), "infos": len(keep["infos"]), "stats": len(keep["stats"]),
+            "entities": len(keep["entities"]),
             "events": len(keep["events"]), "period_types": len(bundle.get("period_types") or []),
             "awards": len(bundle.get("awards") or []), "server_config": len(bundle.get("server_config") or {}), "pruned": pruned}
 
@@ -340,7 +377,7 @@ class MemoryStore:
     """Same interface as MysqlStore, in dicts: used for --dry-run and by the tests."""
 
     def __init__(self):
-        self.types, self.infos, self.stats, self.events, self.roles = {}, {}, {}, {}, {}
+        self.types, self.infos, self.stats, self.entities, self.events, self.roles = {}, {}, {}, {}, {}, {}
         self.period_types, self.awards, self.server_config = {}, {}, {}
         self._n = 0
 
@@ -366,12 +403,17 @@ class MemoryStore:
         return self._up(self.infos, (type_id, d["info_key"]), {**d})
     def upsert_stat(self, game_id, type_id, d):
         return self._up(self.stats, (type_id, d["stat_key"]), {**d})
+    def upsert_entity(self, game_id, type_id, d):
+        return self._up(self.entities, (type_id, d["target_name"]),
+                        {"game_id": game_id, "entity_type_id": type_id, "target_name": d["target_name"],
+                         "data": {"display_name": d["display_name"]} if "display_name" in d else {},
+                         "infos": d.get("infos", {})})
     def upsert_event(self, game_id, d, type_id):
         return self._up(self.events, (game_id, d["event_name"]), {**d, "event_entity_type_id": type_id})
     def replace_roles(self, event_id, roles):
         self.roles[event_id] = list(roles)
     def prune(self, game_id, kind, keep_ids):
-        table = {"infos": self.infos, "stats": self.stats, "events": self.events}[kind]
+        table = {"infos": self.infos, "stats": self.stats, "entities": self.entities, "events": self.events}[kind]
         drop = [k for k, v in table.items() if v["id"] not in keep_ids]
         for k in drop:
             del table[k]
@@ -436,6 +478,15 @@ class MysqlStore:
              int(d.get("is_main", False)), int(d.get("is_leaderboard", False)), int(d.get("is_hidden", False))))
         return int(self.cur.lastrowid)
 
+    def upsert_entity(self, game_id, type_id, d):
+        self.cur.execute(
+            "INSERT INTO pulsestats_entities_defaults (game_id, entity_type_id, target_name, data, infos) "
+            "VALUES (%s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE data = VALUES(data), infos = VALUES(infos), "
+            "id = LAST_INSERT_ID(id)",
+            (game_id, type_id, d["target_name"], json.dumps(
+                {"display_name": d["display_name"]} if "display_name" in d else {}), json.dumps(d.get("infos", {}))))
+        return int(self.cur.lastrowid)
+
     def upsert_event(self, game_id, d, type_id):
         self.cur.execute(
             "INSERT INTO pulsestats_event_types_defaults "
@@ -457,6 +508,7 @@ class MysqlStore:
 
     def prune(self, game_id, kind, keep_ids):
         table = {"infos": "pulsestats_info_definitions_defaults", "stats": "pulsestats_stat_definitions_defaults",
+                 "entities": "pulsestats_entities_defaults",
                  "events": "pulsestats_event_types_defaults"}[kind]
         self.cur.execute(f"SELECT id FROM {table} WHERE game_id = %s", (game_id,))
         drop = [r["id"] for r in self.cur.fetchall() if r["id"] not in set(keep_ids)]
@@ -470,7 +522,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pack", default="games/css.json")
     ap.add_argument("--game", default="css", help="short_name of the game row in pulsestats_games")
-    ap.add_argument("--prune", action="store_true", help="delete default stats/infos/events missing from the file")
+    ap.add_argument("--prune", action="store_true", help="delete default stats/infos/entities/events missing from the file")
     ap.add_argument("--dry-run", action="store_true", help="validate and show what would be written, change nothing")
     args = ap.parse_args()
 
