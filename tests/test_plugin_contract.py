@@ -250,7 +250,6 @@ class GamePluginTests(unittest.TestCase):
 
     def test_player_events_request_and_display_main_stat_changes_in_both_css_plugins(self):
         for plugin_name in ("pulsestats_css.sp", "pulsestats_css_ze.sp"):
-            plugin = next(plugin for plugin in PLUGINS if plugin.name == plugin_name)
             source = read(SCRIPTING / plugin_name)
             with self.subTest(plugin=plugin_name):
                 self.assertIn("PulseStats_GetServerMainPlayerStat", source)
