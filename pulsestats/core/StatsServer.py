@@ -187,7 +187,8 @@ class StatsServer:
             "last_seq": server.last_seq,                       # resend events with seq > last_seq
             "heartbeat": max(1.0, self.idle_timeout / 3),      # send {"method":"ping"} at least this often (seconds)
             "config_count": server.config.count(),
-            "config": server.config.to_flat()
+            "config": server.config.to_flat(),
+            "main_player_stat": server.main_player_stat or "",
         })
         self.logger.info("Server %s authenticated successfully.", server)
         return server

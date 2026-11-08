@@ -7,6 +7,12 @@
  * Helpers shared by the game plugins (pulsestats_css, pulsestats_css_ze): register the schema, build event data.
  * Needs <json> and <pulsestats>.
  */
+enum ChangeDiffResult
+{
+	CHANGE_DIFF_POSITIVE = 0,
+	CHANGE_DIFF_NEGATIVE = 1,
+	CHANGE_DIFF_ZERO = 2
+};
 
 /**
  * Register the schema when the core connects (call it from PulseStats_OnStart).
@@ -15,21 +21,30 @@
  * the whole pack is registered as a bundle and its "server_config" values as config defaults. The daemon then has
  * the stats, so a fresh server counts everything without cloning defaults in the database.
  *
- * Without the file, only `fallback_bundle` is registered (the entity types and events the plugin pushes): the events
- * are logged, and the stats come from the database (tools/clone_defaults.sql).
+ * When a fallback bundle is supplied, it is registered if the pack is missing or invalid. Without one, a missing or
+ * invalid pack is logged and nothing is registered.
  *
  * Sending the same definitions again on every connection is expected: the daemon writes nothing when they did not change.
  */
-stock void PulseStats_RegisterSchema(const char[] pack_file, const char[] fallback_bundle)
+stock void PulseStats_RegisterSchema(const char[] pack_file, const char[] fallback_bundle = "")
 {
 	char path[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, path, sizeof(path), "configs/pulsestats/%s", pack_file);
 	JSON_Object pack = FileExists(path) ? json_read_from_file(path) : null;
 	if (pack == null)
 	{
-		if (FileExists(path))
-			LogError("%s is not valid JSON, registering only the built-in events", path);
-		PulseStats_RegisterBundle(fallback_bundle);
+		if (fallback_bundle[0] != '\0')
+		{
+			if (FileExists(path))
+				LogError("%s is not valid JSON, registering only the built-in events", path);
+			else
+				LogError("%s does not exist, registering only the built-in events", path);
+			PulseStats_RegisterBundle(fallback_bundle);
+		}
+		else if (FileExists(path))
+			LogError("%s is not valid JSON; no schema was registered", path);
+		else
+			LogError("%s does not exist; no schema was registered", path);
 		return;
 	}
 
@@ -158,10 +173,26 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseS
 	return PulseStats_PushEvent(name, encoded, callback, cbdata, report);
 }
 
-/**
- * Queue an event and show each player in chat how the stats in `report` changed for them: "[PulseStats] Skill: 1005 (+5)"
- * to the attacker, "Skill: 997 (-3)" to the victim. Without `report` the event is only queued.
- */
+/** Ensure an event report includes the server's main stat without changing a wildcard report. */
+stock bool PulseStats_AddReportStat(char[] report, int maxlen, const char[] stat)
+{
+	if (stat[0] == '\0' || StrEqual(report, "*"))
+		return true;
+	int length = strlen(report);
+	int needed = strlen(stat) + (length > 0 ? 3 : 1);
+	if (length + needed >= maxlen)
+	{
+		LogError("Cannot add main stat '%s' to the PulseStats report; report is too long", stat);
+		return false;
+	}
+	if (length > 0)
+		Format(report[length], maxlen - length, ", %s", stat);
+	else
+		strcopy(report, maxlen, stat);
+	return true;
+}
+
+/** Queue an event and show each player the changes of their own stats. */
 stock bool PulseStats_PushJsonEventShown(const char[] name, JSON_Object &data, const char[] report)
 {
 	if (report[0] == '\0')
@@ -223,7 +254,7 @@ stock void PulseStats_FormatChange(JSON_Object change, char[] buffer, int maxlen
 			FormatEx(buffer, maxlen, "%d (%s%d)", value, diff >= 0 ? "+" : "", diff);
 		}
 #if SM_INT64_SUPPORTED
-		case JSON_Type_Int64:             // beyond 32 bits: the value alone
+		case JSON_Type_Int64:
 		{
 			int value[2];
 			change.GetInt64("new", value);
@@ -243,6 +274,27 @@ stock void PulseStats_FormatChange(JSON_Object change, char[] buffer, int maxlen
 		default:
 			strcopy(buffer, maxlen, "-");
 	}
+}
+
+/* Get the new and old values of Integer/Float stats */
+stock bool PulseStats_GetChange(JSON_Object change, any& new_val, any& old_val)
+{
+	switch (change.GetType("new"))
+	{
+		case JSON_Type_Int:
+		{
+			new_val = change.GetInt("new");
+			old_val = change.GetType("old") == JSON_Type_Int ? change.GetInt("old") : 0;
+		}
+		case JSON_Type_Float:
+		{
+			new_val = change.GetFloat("new");
+			old_val = change.GetType("old") == JSON_Type_Float ? change.GetFloat("old") : float(change.GetInt("old"));
+		}
+		default:
+			return false;
+	}
+	return true;
 }
 
 /**
@@ -313,7 +365,8 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
  * player_death from the game event: attacker (absent for the world), victim, weapon, headshot. The players see in chat
  * how the stats in `report` changed (PulseStats_PushJsonEventShown), e.g. "skill".
  */
-stock void PulseStats_PushDeath(Event event, const char[] report = "")
+stock bool PulseStats_PushDeath(Event event, const char[] report = "",
+	PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
@@ -321,7 +374,7 @@ stock void PulseStats_PushDeath(Event event, const char[] report = "")
 	if (!PulseStats_SetClient(data, "victim", victim))
 	{
 		json_cleanup_and_delete(data);
-		return;
+		return false;
 	}
 	PulseStats_SetClient(data, "attacker", attacker);
 	char weapon[64];
@@ -329,20 +382,24 @@ stock void PulseStats_PushDeath(Event event, const char[] report = "")
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
+	if (callback != INVALID_FUNCTION)
+		return PulseStats_PushJsonEvent("player_death", data, callback, callbackData, report);
 	PulseStats_PushJsonEventShown("player_death", data, report);
+	return true;
 }
 
 /** player_hurt with the damage dealt to health. */
-stock void PulseStats_PushHurt(int attacker, int victim, int damage)
+stock bool PulseStats_PushHurt(int attacker, int victim, int damage,
+	PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0, const char[] report = "")
 {
 	JSON_Object data = new JSON_Object();
 	if (damage <= 0 || !PulseStats_SetClient(data, "attacker", attacker) || !PulseStats_SetClient(data, "victim", victim))
 	{
 		json_cleanup_and_delete(data);
-		return;
+		return false;
 	}
 	data.SetInt("damage", damage);
-	PulseStats_PushJsonEvent("player_hurt", data);
+	return PulseStats_PushJsonEvent("player_hurt", data, callback, callbackData, report);
 }
 
 /** round_end with a winner label (the pack's round_end has a "srv" role: the daemon fills it with this server). */

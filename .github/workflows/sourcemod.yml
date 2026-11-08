@@ -23,6 +23,7 @@ jobs:
       SM_JSON: "v5.0.2"                    # https://github.com/clugg/sm-json
       SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
       ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
+      MULTICOLORS: "2788ce59971727980285444f952d87a67d3640d3" # https://github.com/srcdslab/sm-plugin-MultiColors
     steps:
       - uses: actions/checkout@v7
 
@@ -43,6 +44,9 @@ jobs:
           for part in class infect knockback napalm respawn; do
             curl -sSfLo "$INC/zr/${part}.zr.inc" "$ZR/zr/${part}.zr.inc"
           done
+
+          curl -sSfL "https://github.com/srcdslab/sm-plugin-MultiColors/archive/${MULTICOLORS}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          cp -r "$RUNNER_TEMP/sm-plugin-MultiColors-${MULTICOLORS}/addons/sourcemod/scripting/include/." "$INC/"
 
           SPCOMP="$SP/spcomp64"
           [ -x "$SPCOMP" ] || SPCOMP="$SP/spcomp"

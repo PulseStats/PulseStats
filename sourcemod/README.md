@@ -11,12 +11,13 @@
 
 CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.
 The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin keeps its schema in
-`#define FALLBACK_SCHEMA "..."` and its pack file as the default of a `sm_<name>_pack` cvar, and every event and info it
-sends must be registered both with the pack and without it.
+an optional `#define FALLBACK_SCHEMA "..."` and its pack file as the default of a `sm_<name>_pack` cvar, and every
+event and info it sends must be registered with the pack. Plugins with a fallback are also checked without it.
 
 To build them yourself with SourceMod 1.12, put these includes next to SourceMod's:
 - [sm-json](https://github.com/clugg/sm-json) v5.0.2 (`json.inc` and `json/`),
 - [`socket.inc`](https://github.com/srcdslab/sm-ext-socket) of srcdslab/sm-ext-socket,
+- [`multicolors.inc` and its `multicolors/` includes](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) for the two CSS plugins (CI pins commit `2788ce59971727980285444f952d87a67d3640d3`),
 - for the ZE plugin, [`zombiereloaded.inc` and `zr/`](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include),
 
 then `spcomp pulsestats_core.sp -i include` (same for the two others).
@@ -37,7 +38,8 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
    `pulsestats_commands.smx` for the player commands.
 3. **The pack.** Copy `games/css.json` of this repository to `addons/sourcemod/configs/pulsestats/css.json`. On every connection the
    plugin registers it (entity types, stats, events, and the `css_zescape.*` config defaults), so you do not need to clone defaults in
-   the database. Without the file only the events are registered: they are logged, but no stat counts them.
+   the database. `pulsestats_css_ze` requires a valid pack file and logs an error without registering a schema if it is missing or invalid.
+   `pulsestats_css` retains its event-only fallback when the file is missing.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"
@@ -62,11 +64,14 @@ Admin commands (RCON flag): `sm_pulsestats_status`, `sm_pulsestats_reconnect`.
 
 ## Stat changes in chat
 
-`pulsestats_css` and `pulsestats_css_ze` ask the daemon, for each kill (and each infection in ZE), how some stats
-changed, and show it to the players concerned: `[PulseStats] Skill: 1005 (+5)` to the attacker, `Skill: 997 (-3)` to
-the victim. Which stats: `sm_pulsestats_css_chat_stats` (default `skill`) / `sm_pulsestats_ze_chat_stats` (default
-`skill, infect_points`), stat keys separated by commas, `player.kills` for one entity type, `*` for every leaderboard
-stat, empty for none. Only the values that moved are shown.
+For player events (`player_death`, `player_hurt`, and `player_infect` in ZE), `pulsestats_css` and
+`pulsestats_css_ze` ask the daemon how the configured stats changed. Whenever the server's main player stat changes,
+the affected player sees the point change and the other participant's current stat when available. After infection,
+the attacker also sees the infected player's current main stat; this works when the victim is a bot and bot stats are
+enabled. Other changed stats are shown to their owner. Which additional stats:
+`sm_pulsestats_css_chat_stats` (default `skill`) / `sm_pulsestats_ze_chat_stats` (default `skill, infect_points`),
+stat keys separated by commas, `player.kills` for one entity type, `*` for every leaderboard stat. An empty value
+shows only main-stat changes. Only values that moved are shown.
 
 ## Player commands (`pulsestats_commands`)
 

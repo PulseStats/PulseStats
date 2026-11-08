@@ -205,6 +205,27 @@ class StatsTests(IntegrationBase):
         self.assertEqual(self.stat("player", A, "skill"), 1005)         # attacker delta is reused for victim loss
         self.assertEqual(self.stat("player", B, "skill"), 1000)
 
+    async def test_world_death_does_not_warn_about_missing_attacker_skill_change(self):
+        with self.assertNoLogs("EventManager", level="WARNING"):
+            await self.c.push_events({
+                "name": "player_death", "seq": 1,
+                "data": {"victim": B, "weapon": "ak47", "headshot": False},
+            })
+        self.assertEqual(self.stat("player", B, "deaths"), 1)
+        self.assertEqual(self.stat("player", B, "skill"), 1000)
+
+    async def test_infection_updates_skill_and_infection_points(self):
+        reply = await self.c.push_events({
+            "name": "player_infect", "seq": 1,
+            "data": {"attacker": A, "victim": B, "mother": False},
+            "report": ["skill", "infect_points"],
+        })
+        changes = {(c["target_name"], c["stat_key"]): (c["old"], c["new"])
+                   for c in reply["data"]["reports"][0]["changes"]}
+        self.assertEqual(changes, {(A, "skill"): (1000, 1002), (A, "infect_points"): (0, 2)})
+        self.assertEqual(self.stat("player", A, "skill"), 1002)
+        self.assertEqual(self.stat("player", A, "infect_points"), 2)
+
     async def test_both_sides_use_the_value_before_the_event(self):
         await self.c.push_events(death(1, A, B))                        # A 1005, B 995
         await self.c.push_events(death(2, B, A))                        # both changes use pre-event skill values

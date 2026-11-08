@@ -3,7 +3,7 @@ The SourceMod plugins and the daemon must agree: protocol version, limits, and t
 
 The plugins only run on a game server, so these tests read their source instead: the #define values of
 pulsestats_core.sp, and for every game plugin (a .sp that includes <pulsestats_game>):
-- FALLBACK_SCHEMA, what it registers when the server has no pack file,
+- optional FALLBACK_SCHEMA, what it registers when the server has no pack file,
 - the default of its `sm_..._pack` cvar, the pack in games/ it registers otherwise,
 - the events, event keys and infos it sends, its own code and the pulsestats_game.inc helpers it calls.
 
@@ -70,10 +70,9 @@ class GamePlugin:
         text = read(path)
         fallback = FALLBACK_RE.search(text)
         pack = PACK_CVAR_RE.search(text)
-        if fallback is None or pack is None:
-            raise AssertionError(f"{self.name}: the tests read the schema of a game plugin from `#define FALLBACK_SCHEMA \"...\"` "
-                                 f"and its pack from the default of a `sm_<name>_pack` cvar")
-        self.fallback = json.loads(re.sub(r"\\(.)", r"\1", fallback.group(1)))
+        if pack is None:
+            raise AssertionError(f"{self.name}: the tests read its pack from the default of a `sm_<name>_pack` cvar")
+        self.fallback = json.loads(re.sub(r"\\(.)", r"\1", fallback.group(1))) if fallback else None
         self.pack_path = ROOT / "games" / pack.group(1)
 
         # its own functions, then every helper of pulsestats_game.inc they call (and the helpers those call)
@@ -120,7 +119,7 @@ class GamePlugin:
         return infos
 
     def infos_registered_without_pack(self) -> set[tuple[str, str]]:
-        infos = {DEFINITION_KEYS["infos"](d) for d in self.fallback.get("infos", [])}
+        infos = {DEFINITION_KEYS["infos"](d) for d in (self.fallback or {}).get("infos", [])}
         if "PulseStats_RegisterTeamSchema" in self.code:
             _, body = self.code["PulseStats_RegisterTeamSchema"]
             infos |= set(re.findall(r'SetString\("entity_type",\s*"(\w+)"\);\s*\w+\.SetString\("info_key",\s*"(\w+)"\)', body))
@@ -167,6 +166,8 @@ class GamePluginTests(unittest.TestCase):
 
     def test_the_fallback_schema_is_valid(self):
         for plugin in PLUGINS:
+            if plugin.fallback is None:
+                continue
             with self.subTest(plugin=plugin.name):
                 self.assertEqual(imp.validate_pack(plugin.fallback), [])
 
@@ -176,6 +177,8 @@ class GamePluginTests(unittest.TestCase):
             return {k: v for k, v in d.items() if k != "description"}
 
         for plugin in PLUGINS:
+            if plugin.fallback is None:
+                continue
             pack = plugin.pack
             for kind in DEFINITION_KEYS:
                 in_pack = by_key(pack, kind)
@@ -188,7 +191,10 @@ class GamePluginTests(unittest.TestCase):
         for plugin in PLUGINS:
             pushed = plugin.pushed_events()
             self.assertIn("player_death", pushed, plugin.name)     # the source reader still finds the events
-            for kind, bundle in (("fallback", plugin.fallback), ("pack", plugin.pack)):
+            bundles = [("pack", plugin.pack)]
+            if plugin.fallback is not None:
+                bundles.append(("fallback", plugin.fallback))
+            for kind, bundle in bundles:
                 with self.subTest(plugin=plugin.name, schema=kind):
                     self.assertEqual(set(pushed) - set(by_key(bundle, "events")), set())
 
@@ -211,8 +217,51 @@ class GamePluginTests(unittest.TestCase):
             self.assertIn(("server", "current_map"), infos, plugin.name)
             with self.subTest(plugin=plugin.name, schema="pack"):
                 self.assertEqual(infos - set(by_key(plugin.pack, "infos")), set())
-            with self.subTest(plugin=plugin.name, schema="fallback and team schema"):
-                self.assertEqual(infos - plugin.infos_registered_without_pack(), set())
+            if plugin.fallback is not None:
+                with self.subTest(plugin=plugin.name, schema="fallback and team schema"):
+                    self.assertEqual(infos - plugin.infos_registered_without_pack(), set())
+
+    def test_css_ze_does_not_register_a_fallback_schema(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+        self.assertIsNone(plugin.fallback)
+        body = plugin.code["PulseStats_OnStart"][1]
+        self.assertRegex(body, r"PulseStats_RegisterSchema\(pack\)")
+
+    def test_css_ze_suppresses_infection_deaths_and_shows_both_main_stat_changes(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+        source = read(SCRIPTING / plugin.name)
+        death_body = plugin.code["Event_PlayerDeath"][1]
+        report_body = plugin.code["PulseStats_ShowEventChanges"][1]
+        infection_body = plugin.code["PulseStats_ShowInfectionChanges"][1]
+        infection_sender = plugin.code["ZR_OnClientInfected"][1]
+        self.assertIn("#include <multicolors>", source)
+        self.assertIn("ZR_IsClientZombie(attacker)", death_body)
+        self.assertIn("ZR_IsClientZombie(victim)", death_body)
+        self.assertIn("CPrintToChat(attacker", report_body)
+        self.assertIn("CPrintToChat(victim", report_body)
+        self.assertIn("attackerMainValue", report_body)
+        self.assertIn("victimMainValue", report_body)
+        self.assertIn("RequestManager.Get", infection_body)
+        self.assertEqual(infection_sender.count("callbackData.WriteString("), 2)
+        self.assertIn("callbackData.ReadString(victimId", infection_body)
+        self.assertIn("PulseStats_ShowInfectionVictimStat", infection_body)
+        self.assertEqual(report_body.count("callbackData.ReadCell()"), 2)
+        self.assertNotIn("JSON_Type_Null", source)
+
+    def test_player_events_request_and_display_main_stat_changes_in_both_css_plugins(self):
+        for plugin_name in ("pulsestats_css.sp", "pulsestats_css_ze.sp"):
+            plugin = next(plugin for plugin in PLUGINS if plugin.name == plugin_name)
+            source = read(SCRIPTING / plugin_name)
+            with self.subTest(plugin=plugin_name):
+                self.assertIn("PulseStats_GetServerMainPlayerStat", source)
+                self.assertIn("PulseStats_AddReportStat(report", source)
+                self.assertIn("PulseStats_PushHurt(", source)
+                self.assertIn("You %s", source)
+        ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+        self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
+        css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerDeath"][1])
+        self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerHurt"][1])
 
 
 if __name__ == "__main__":
