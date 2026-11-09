@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType
@@ -254,3 +255,4 @@ class EntityStatDefinition:
 class EntityStat:
     stat: EntityStatDefinition
     value: Any
+    modified_at: datetime | None = None
