@@ -27,7 +27,8 @@ class BufferedEvent:
 
 @dataclass
 class FlushBatch:
-    stat_values: list[tuple[int, int, ValueType, Any]] = field(default_factory=list)  # entity_id, stat_id, type, value
+    stat_values: list[tuple[int, int, ValueType, Any, datetime | None]] = field(default_factory=list)
+    # entity_id, stat_id, type, value, last modification time
     info_values: list[tuple[int, int, Any]] = field(default_factory=list)             # entity_id, info_id, value
     events: list[BufferedEvent] = field(default_factory=list)
     server_seqs: dict[int, int] = field(default_factory=dict)                         # server_id -> last seq

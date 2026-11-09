@@ -413,5 +413,28 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('data.SetBool("attacker_present", attacker > 0)', source)
 
 
+class CommandPluginTests(unittest.TestCase):
+    def test_command_lookups_use_menus_and_gate_admin_infos(self):
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        for command in ("sm_stats", "sm_top", "sm_getstats", "sm_getserver", "sm_ps_settings"):
+            with self.subTest(command=command):
+                self.assertIn(f'RegConsoleCmd("{command}"', source)
+        self.assertIn("ShowEntityMenu(client, title", source)
+        self.assertIn("result.GetObject(\"stats\")", source)
+        self.assertIn("showInfos ? result.GetObject(\"infos\") : null", source)
+        self.assertIn("(GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0", source)
+        self.assertIn("ShowLeaderboardMenu(client, type, stat, rows)", source)
+        self.assertIn("menu.AddItem(identity, label)", source)
+        self.assertIn("RequestEntity(client, type, target, title, false)", source)
+        self.assertIn("ShowServerMenu(client, result, (GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0)", source)
+        self.assertIn("view_as<JSON_Array>(result.GetObject(\"stat_order\"))", source)
+        self.assertIn("PushPlayerSettings(client, values[0], values[1])", source)
+
+    def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        self.assertIn('if (stat[0] != \'\\0\')\n\t\tget.SetString("stat_key", stat);', source)
+        self.assertIn('RequestLeaderboard(client, "player", stat)', source)
+
+
 if __name__ == "__main__":
     unittest.main()
