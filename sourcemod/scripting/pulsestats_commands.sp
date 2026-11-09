@@ -212,12 +212,12 @@ void RequestLeaderboard(int client, const char[] type, const char[] stat, bool e
 
 void AddViewer(JSON_Object get, int client)
 {
+	get.SetBool("admin", IsStatsAdmin(client));
 	if (client < 1)
 		return;
 	char id[32];
 	if (PulseStats_GetClientId(client, id, sizeof(id)))
 		get.SetString("viewer_id", id);
-	get.SetBool("admin", (GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0);
 }
 
 void RequestPlayerSettings(int client, const char[] id)
@@ -327,7 +327,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 			if (result.GetString("name", entityName, sizeof(entityName)) && entityName[0] != '\0'
 				&& result.GetString("entity_type", entityType, sizeof(entityType)))
 				FormatEx(title, sizeof(title), "%s: %s", entityType, entityName);
-			bool showInfos = (GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0;
+			bool showInfos = IsStatsAdmin(client);
 			ShowEntityMenu(client, title, entityType,
 				result.GetObject("stats"), names != null ? names.GetObject("stats") : null,
 				view_as<JSON_Array>(result.GetObject("stat_order")),
@@ -413,7 +413,7 @@ public void OnServer(int request_id, bool success, const char[] response, any da
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client > 0)
-		ShowServerMenu(client, result, (GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0);
+		ShowServerMenu(client, result, IsStatsAdmin(client));
 	else
 	{
 		char name[PS_MENU_ITEM_LENGTH];
@@ -758,7 +758,7 @@ int PrintValues(int client, JSON_Object values, JSON_Object labels)
 	return shown;
 }
 
-/** A JSON value as text: 1005, 0.75, yes / no, a string, "-" for null. */
+/** A JSON value as text: 1005, 0.75, yes / no, a string, the target name of an entity, "-" for null. */
 void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen)
 {
 	switch (source.GetType(key))
@@ -781,6 +781,13 @@ void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen
 		{
 			source.GetString(key, buffer, maxlen);
 			if (buffer[0] == '\0')
+				strcopy(buffer, maxlen, "-");
+		}
+		case JSON_Type_Object:
+		{
+			// an entity info whose entity is in the daemon's memory: {"target_name": "de_dust2", "stats": {...}, ...}
+			JSON_Object entity = source.GetObject(key);
+			if (entity == null || !entity.GetString("target_name", buffer, maxlen) || buffer[0] == '\0')
 				strcopy(buffer, maxlen, "-");
 		}
 		default:
@@ -819,6 +826,12 @@ int ReadReplyTarget(DataPack pack, ReplySource &source)
 		return 0;
 	int client = GetClientOfUserId(userid);
 	return client > 0 ? client : -1;
+}
+
+/** The console, generic admins and root admins (testing the bit of the generic flag would miss a root-only admin). */
+bool IsStatsAdmin(int client)
+{
+	return client == 0 || CheckCommandAccess(client, "sm_pulsestats_admin", ADMFLAG_GENERIC, true);
 }
 
 /** "[PulseStats] ..." in the chat or the console, wherever the command was typed. */

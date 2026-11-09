@@ -446,13 +446,21 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("ShowEntityMenu(client, title", source)
         self.assertIn("result.GetObject(\"stats\")", source)
         self.assertIn("showInfos ? result.GetObject(\"infos\") : null", source)
-        self.assertIn("(GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0", source)
+        self.assertIn('CheckCommandAccess(client, "sm_pulsestats_admin", ADMFLAG_GENERIC, true)', source)
+        self.assertNotIn("GetUserFlagBits", source)     # it has only the root bit for a root-only admin
         self.assertIn("ShowLeaderboardMenu(client, type, stat, rows)", source)
         self.assertIn("menu.AddItem(identity, label)", source)
         self.assertIn("RequestEntity(client, type, target, title, false)", source)
-        self.assertIn("ShowServerMenu(client, result, (GetUserFlagBits(client) & ADMFLAG_GENERIC) != 0)", source)
+        self.assertIn("ShowServerMenu(client, result, IsStatsAdmin(client))", source)
         self.assertIn("view_as<JSON_Array>(result.GetObject(\"stat_order\"))", source)
         self.assertIn("PushPlayerSettings(client, values[0], values[1])", source)
+
+    def test_the_console_is_an_admin_and_entity_infos_show_their_target(self):
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn('get.SetBool("admin", IsStatsAdmin(client));', commands["AddViewer"][1])
+        self.assertLess(commands["AddViewer"][1].index("SetBool"), commands["AddViewer"][1].index("client < 1"))
+        self.assertIn("client == 0 ||", commands["IsStatsAdmin"][1])
+        self.assertIn('GetString("target_name", buffer, maxlen)', commands["FormatValue"][1])
 
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
