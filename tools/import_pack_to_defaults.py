@@ -18,7 +18,7 @@ What it does
   3. Upserts everything in ONE transaction (all or nothing). Re-running it updates rows in place, same ids.
   4. --prune also deletes default stats/infos/entities/events that are no longer in the file (default: keep them).
 The built-in entity types 'player' and 'server' are added to the defaults automatically, stats need them.
-The built-in events player_connect / player_disconnect must NOT be in a pack: the daemon creates them per server.
+The built-in events player_connect / player_disconnect / player_changename must NOT be in a pack: the daemon creates them per server.
 """
 from __future__ import annotations
 

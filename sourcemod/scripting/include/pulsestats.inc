@@ -100,7 +100,7 @@ forward void PulseStats_OnStart(int server_id);
 forward void PulseStats_OnStop();
 
 /**
- * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<userid>" for a bot.
+ * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot.
  * Returns false when the client is not in game or not authorized yet.
  */
 stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
