@@ -18,9 +18,11 @@ from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
 from pulsestats.event.Event import change_filter
+from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix
 
 if TYPE_CHECKING:
+    from pulsestats.entity.EntityType import EntityType
     from pulsestats.server.Server import Server
 
 
@@ -275,6 +277,11 @@ class PushRequest(Request):
         await self.server.save_runtime()           # only what changed since the last write
         return self.ok()
 
+    def _is_untracked_bot(self, entity_type: EntityType, target_name: Any) -> bool:
+        """A bot has no entity while IncludeBots is off: a push about one must not create it (the row would stay forever)."""
+        return (entity_type.is_player and isinstance(target_name, str) and is_bot_id(target_name.strip())
+                and not self.server.config.get("IncludeBots", False))
+
     # ---- direct stat change (the plugin computed it itself) ------------------------------------------
     async def _push_entity_stat(self, push: dict[str, Any]) -> Response:
         em = self.server.entity_manager
@@ -288,6 +295,8 @@ class PushRequest(Request):
             operation = Operation(push.get("operation", "absolute"))
         except ValueError:
             raise RequestError("operation must be increment, decrement or absolute") from None
+        if self._is_untracked_bot(entity_type, push.get("target_name")):
+            return self.ok({"ignored": "bot"})
 
         try:
             entity = await em.get_target_entity(entity_type, push.get("target_name"))
@@ -296,6 +305,8 @@ class PushRequest(Request):
             new = definition.apply_limits(new, {"config": self.server.config.to_context()})
         except ValueError as e:
             raise RequestError(str(e)) from None
+        except TypeError:                      # `5 + "abc"`: a value that is not a number, for a number stat
+            raise RequestError(f"Invalid value for stat '{definition.stat_key}'") from None
         entity.set_stat_value(definition.stat_key, new)
         return self.ok({"old": old, "new": new})
 
@@ -314,6 +325,8 @@ class PushRequest(Request):
             raise RequestError("operation must be increment, decrement or absolute") from None
         if operation is not Operation.ABSOLUTE:
             raise RequestError("Info values only support the absolute operation")
+        if self._is_untracked_bot(entity_type, push.get("target_name")):
+            return self.ok({"ignored": "bot"})
 
         try:
             entity = await em.get_target_entity(entity_type, push.get("target_name"))
