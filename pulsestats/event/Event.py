@@ -14,7 +14,7 @@ Timestamps are set where an event happens (EventManager.process_event), not here
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Mapping, TYPE_CHECKING
 
@@ -30,8 +30,6 @@ RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this"}
 
 _MAX_STRING_VALUE = MAX_STRING_LENGTH       # a payload string must fit in a string stat
 _MAX_PAYLOAD_FIELDS = 64
-
-
 def _storable_scalar(value: Any) -> bool:
     """
     A field kept by a payload without declared fields. The payload goes to a JSON column in the flush transaction, so
@@ -64,6 +62,15 @@ def check_fields_schema(schema: Any) -> bool:
     return True
 
 
+def unpack_event_data(value: Any) -> dict[str, Any]:
+    """Strip legacy event-level notifications when loading older stored definitions."""
+    if not isinstance(value, Mapping):
+        return {}
+    event_data = dict(value)
+    event_data.pop("__notification__", None)
+    return event_data
+
+
 @dataclass
 class EventRole:
     key: str
@@ -77,6 +84,7 @@ class StatChange:
     stat_key: str
     old_value: Any
     new_value: Any
+    notification: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         definition = self.entity.type.stats.get(self.stat_key)

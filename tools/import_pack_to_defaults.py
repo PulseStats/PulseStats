@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pulsestats.entity.EntityType import EntityType                      # noqa: E402
 from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
 from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa: E402
-from pulsestats.event.Event import Event                                 # noqa: E402
+from pulsestats.event.Event import Event                                  # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
 from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
@@ -252,6 +252,14 @@ def validate_pack(bundle: dict) -> list[str]:
                             raise ValueError(f"event '{event_name}' has no role '{rule.role}'")
                         if role.entity_type.code != et_code:
                             raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
+                    for recipient in rule.notification:
+                        if recipient == "broadcast":
+                            continue
+                        recipient_role = ev.roles.get(recipient)
+                        if recipient_role is None or not recipient_role.entity_type.is_player:
+                            raise ValueError(
+                                f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
+                            )
                     used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
                     for limit in (d.min_expression, d.max_expression):
                         used |= names_used(limit)
@@ -495,7 +503,8 @@ class MysqlStore:
             "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), event_entity_type_id = VALUES(event_entity_type_id), "
             "event_data = VALUES(event_data), event_override_name = VALUES(event_override_name), description = VALUES(description), "
             "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
-            (game_id, d["event_name"], d["event_displayname"], type_id, json.dumps(d.get("event_data") or {}),
+            (game_id, d["event_name"], d["event_displayname"], type_id,
+             json.dumps(d.get("event_data") or {}),
              d.get("event_override_name"), d.get("description"), int(d.get("is_active", True))))
         return int(self.cur.lastrowid)
 
