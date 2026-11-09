@@ -20,13 +20,14 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <cstrike>
 #include <json>
 #include <multicolors>
 #include <pulsestats>
 #include <pulsestats_game>
 
-#define TEAM_T  2
-#define TEAM_CT 3
+#define TEAM_T  CS_TEAM_T
+#define TEAM_CT CS_TEAM_CT
 
 
 public Plugin myinfo =
@@ -720,7 +721,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 
 	switch (reason)
 	{
-		case 1:
+		case CSRoundEnd_TargetBombed:
 		{
 			if (!g_bTargetBombedRewardSent)
 			{
@@ -728,7 +729,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 				PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T);
 			}
 		}
-		case 7: PulseStats_PushTeamRewardToPlayers("bomb_defused", TEAM_CT);
+		case CSRoundEnd_BombDefused: PulseStats_PushTeamRewardToPlayers("bomb_defused", TEAM_CT);
 	}
 }
 
