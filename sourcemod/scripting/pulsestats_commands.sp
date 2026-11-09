@@ -828,7 +828,7 @@ int ReadReplyTarget(DataPack pack, ReplySource &source)
 	return client > 0 ? client : -1;
 }
 
-/** The console, generic admins and root admins (GetUserFlagBits() has only the root bit for a root-only admin). */
+/** The console, generic admins and root admins (testing the bit of the generic flag would miss a root-only admin). */
 bool IsStatsAdmin(int client)
 {
 	return client == 0 || CheckCommandAccess(client, "sm_pulsestats_admin", ADMFLAG_GENERIC, true);
