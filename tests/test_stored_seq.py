@@ -18,7 +18,16 @@ class StoredSeqTests(IntegrationBase):
         self.assertEqual(reply["data"]["stored_seq"], 2, reply)
         await self.server.flush()
         reply = await c.push_events(death(3, A, B))                        # a duplicate still gets the value
-        self.assertEqual(reply["data"], {"processed": 0, "duplicates": 1, "errors": [], "stored_seq": 3})
+        self.assertEqual(
+            reply["data"],
+            {
+                "processed": 0,
+                "duplicates": 1,
+                "errors": [],
+                "stored_seq": 3,
+                "reports": [{"seq": 3, "status": "duplicate", "changes": []}],
+            },
+        )
 
     async def test_a_failed_flush_does_not_move_stored_seq(self):
         c = await self.client()

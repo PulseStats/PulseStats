@@ -136,6 +136,23 @@ class IfElseFormatTests(unittest.TestCase):
         self.assertEqual([x.role for x in rules], ["attacker", "victim"])
         self.assertEqual(r.evaluate_rule(rules[1], {}), [(Operation.DECREMENT, 2)])
 
+    def test_notification_is_attached_to_a_stat_event_rule(self):
+        r = resolver({"e": {
+            "role": "attacker",
+            "increment": 1,
+            "notification": {"attacker": "Gained a point", "broadcast": "A point was gained"},
+        }})
+        self.assertEqual(
+            r.get_event_rules("e")[0].notification,
+            {"attacker": "Gained a point", "broadcast": "A point was gained"},
+        )
+
+    def test_invalid_stat_rule_notifications_are_rejected(self):
+        for notification in (None, [], {"victim": 5}, {"attacker": "x" * 1025}):
+            with self.subTest(notification=notification):
+                with self.assertRaisesRegex(ValueError, "notification"):
+                    resolver({"e": {"increment": 1, "notification": notification}})
+
 
 if __name__ == "__main__":
     unittest.main()

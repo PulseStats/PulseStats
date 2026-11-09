@@ -8,17 +8,24 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.core.Batch import BufferedEvent
-from pulsestats.event.Event import Event, StatChange
+from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
+
+_TEMPLATE_TOKEN = re.compile(r"\{([^{}]+)\}")
+_COLOR_TOKENS = {
+    "default", "team", "green", "lightgreen", "olive", "blue", "red", "yellow", "darkred", "purple",
+    "grey", "gray", "lime", "lightred", "lightblue", "lightgrey", "darkgrey", "darkgray", "orange",
+}
 
 if TYPE_CHECKING:
     from pulsestats.core.Repository import Repository
@@ -54,7 +61,7 @@ class EventManager:
                     id=row["id"], event_name=row["event_name"], event_displayname=row["event_displayname"],
                     event_entity_type=entity_manager.get_entity_type(code=row["event_entity_type_code"])
                     if row["event_entity_type_code"] else None,
-                    event_data=row["event_data"], event_override_name=row["event_override_name"],
+                    event_data=unpack_event_data(row["event_data"]), event_override_name=row["event_override_name"],
                     description=row["description"], is_active=row["is_active"],
                 )
             except ValueError as e:
@@ -87,7 +94,8 @@ class EventManager:
 
             event_id = self.repository.upsert_event_type(
                 self.server.id, name, fields["event_displayname"], event_entity_type.id if event_entity_type else None,
-                fields["event_data"], fields["event_override_name"], fields["description"], fields["is_active"],
+                fields["event_data"],
+                fields["event_override_name"], fields["description"], fields["is_active"],
             )
             self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in roles.items()])
             if existing is None:
@@ -111,6 +119,118 @@ class EventManager:
 
     def get_event_by_id(self, event_id: int) -> Event | None:
         return self.events.get(event_id)
+
+    async def render_notifications(
+        self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]
+    ) -> list[dict[str, str]]:
+        """Render notifications attached to the stat rules that changed during this event."""
+        event = self._events_by_name.get(event_name)
+        if (
+            event is None
+            or not event.is_active
+            or self.is_overridden(event)
+            or self.server.disabled
+            or self.server.config.get("Disable", False)
+        ):
+            return []
+
+        payload = event.validate_payload(data)
+        participants: dict[str, Entity] = {}
+        involves_bot = False
+        for key, role in event.roles.items():
+            if role.entity_type.code == SERVER_ENTITY_TYPE:
+                if self.server.entity is not None:
+                    participants[key] = self.server.entity
+                continue
+            raw = payload.get(key)
+            if raw is not None:
+                entity, is_bot = await self._resolve_role(role, raw)
+                involves_bot = involves_bot or is_bot
+                if entity is not None:
+                    participants[key] = entity
+        if involves_bot and not self.server.config.get("IncludeBots", False):
+            return []
+
+        config_context = self.server.config.to_context()
+        variables: dict[str, Any] = {}
+        for role_key, entity in participants.items():
+            changes_by_stat: dict[str, tuple[Any, Any]] = {}
+            for change in changes:
+                if change.entity is entity:
+                    old_value, _ = changes_by_stat.get(change.stat_key, (change.old_value, change.new_value))
+                    changes_by_stat[change.stat_key] = (old_value, change.new_value)
+            for stat_key in entity.type.stats:
+                change_values = changes_by_stat.get(stat_key)
+                if change_values is not None:
+                    definition = entity.type.stats[stat_key]
+                    old_value = definition.initial_value if change_values[0] is None else change_values[0]
+                    new_value = definition.initial_value if change_values[1] is None else change_values[1]
+                else:
+                    old_value = new_value = self.server.entity_manager.stat_manager.read_value(
+                        entity, stat_key, config_context
+                    )
+                change_key = f"{role_key}_{stat_key}"
+                variables[f"{change_key}_change"] = new_value - old_value \
+                    if isinstance(old_value, (int, float)) and isinstance(new_value, (int, float)) \
+                    and not isinstance(old_value, bool) and not isinstance(new_value, bool) else 0
+                variables[f"{change_key}_delta"] = abs(variables[f"{change_key}_change"])
+                variables[f"{change_key}_old"] = old_value
+                variables[f"{change_key}_new"] = new_value
+
+        context: dict[str, Any] = {"event": {"name": event_name, **payload}, "variables": variables}
+        for role_key, entity in participants.items():
+            role_context = entity.to_context()
+            if entity.is_player():
+                role_context["current_name"] = getattr(entity, "current_name", entity.display_name)
+            stats = role_context["stats"]
+            for stat_key, definition in entity.type.stats.items():
+                if definition.is_derived:
+                    stats[stat_key] = self.server.entity_manager.stat_manager.read_value(
+                        entity, stat_key, config_context
+                    )
+            context[role_key] = role_context
+
+        rendered: list[dict[str, str]] = []
+        for change in changes:
+            for recipient, template in change.notification.items():
+                if recipient != "broadcast" and recipient not in participants:
+                    continue
+                message = _TEMPLATE_TOKEN.sub(
+                    lambda match: self._format_template_token(match.group(1), context, event_name),
+                    template,
+                )
+                if len(message) > 1024:
+                    self.logger.warning("Notification for event '%s' exceeded 1024 characters; truncating", event_name)
+                    message = message[:1024]
+                rendered.append({
+                    "recipient": recipient,
+                    "target_name": participants[recipient].target_name if recipient != "broadcast" else "",
+                    "message": message,
+                })
+        return rendered
+
+    def _format_template_token(self, token: str, context: Mapping[str, Any], event_name: str) -> str:
+        if token.lower() in _COLOR_TOKENS:
+            return "{" + token.lower() + "}"
+        value: Any = context
+        for part in token.split("."):
+            if not isinstance(value, Mapping) or part not in value:
+                self._warn_once(
+                    ("notification", event_name, token),
+                    "Notification for event '%s' references unknown value '{%s}'",
+                    event_name, token,
+                )
+                return "{" + token + "}"
+            value = value[part]
+        if value is None:
+            return ""
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, float):
+            return f"{value:g}"
+        if isinstance(value, (str, int)):
+            return str(value)
+        return str(value)
 
     # ----------------------------------------------------------------------------------
     # event_override_name
@@ -166,6 +286,16 @@ class EventManager:
                 raise ValueError(f"Role '{role_key}' uses unknown entity type '{type_code}'")
             roles[role_key] = entity_type
 
+        for _, rule in entity_manager.stat_manager.rules_for_event(name):
+            for recipient in rule.notification:
+                if recipient == "broadcast":
+                    continue
+                role = roles.get(recipient)
+                if role is None or not role.is_player:
+                    raise ValueError(
+                        f"Notification recipient '{recipient}' must be a player role of event '{name}' or 'broadcast'"
+                    )
+
         type_code = data.get("event_entity_type")
         event_entity_type = entity_manager.get_entity_type(code=type_code) if type_code else None
         if type_code and event_entity_type is None:
@@ -201,7 +331,8 @@ class EventManager:
 
         event_id = await asyncio.to_thread(
             self.repository.upsert_event_type, self.server.id, name, fields["event_displayname"],
-            event_entity_type.id if event_entity_type else None, fields["event_data"],
+            event_entity_type.id if event_entity_type else None,
+            fields["event_data"],
             fields["event_override_name"], fields["description"], fields["is_active"],
         )
         await asyncio.to_thread(
@@ -221,7 +352,10 @@ class EventManager:
         return event_id
 
     # everything `register` accepts for an event, except its name
-    EDITABLE = ("event_displayname", "event_entity_type", "event_data", "event_override_name", "description", "is_active", "roles")
+    EDITABLE = (
+        "event_displayname", "event_entity_type", "event_data",
+        "event_override_name", "description", "is_active", "roles",
+    )
 
     async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         """
@@ -373,7 +507,7 @@ class EventManager:
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
         # computed from the values BEFORE the event, whatever order the stats are in.
-        pending: list[tuple[Entity, Any, Any, Any, dict]] = []
+        pending: list[tuple[Entity, Any, Any, Any, dict, dict[str, str]]] = []
         for definition, rule in rules:
             try:
                 role_key = rule.role or event.infer_role(definition.entity_type)
@@ -403,11 +537,11 @@ class EventManager:
                                 definition.stat_key, event.event_name, e)
                 continue
             for operation, operand in operations:
-                pending.append((entity, definition, operation, operand, rule_context))
+                pending.append((entity, definition, operation, operand, rule_context, rule.notification))
 
         # ---- phase 2: apply -------------------------------------------------------------------------------
         changes: list[StatChange] = []
-        for entity, definition, operation, operand, rule_context in pending:
+        for entity, definition, operation, operand, rule_context, notification in pending:
             old = entity.get_stat_value(definition.stat_key)
             try:
                 new = definition.handle_operation(operation, old, operand)
@@ -419,5 +553,5 @@ class EventManager:
             if new == old and definition.stat_key in entity.stats:
                 continue
             entity.set_stat_value(definition.stat_key, new)
-            changes.append(StatChange(entity, definition.stat_key, old, new))
+            changes.append(StatChange(entity, definition.stat_key, old, new, notification))
         return changes

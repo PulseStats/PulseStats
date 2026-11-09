@@ -177,6 +177,10 @@ class SchemaTests(IntegrationBase):
         handler2 = await self.make_handler(self.repo)    # a "restart" on the same database
         server2 = handler2.server_manager.get_server_by_id(1)
         self.assertEqual(len(server2.entity_manager.player_entity_type.stats), len(self.server.entity_manager.player_entity_type.stats))
+        self.assertEqual(
+            server2.entity_manager.player_entity_type.stats["skill"].value_config,
+            self.server.entity_manager.player_entity_type.stats["skill"].value_config,
+        )
         self.assertEqual(before, self.repo._next)         # same definitions again -> no new rows
 
     async def test_register_over_the_wire(self):
@@ -210,7 +214,13 @@ class StatsTests(IntegrationBase):
 
     async def test_kill_updates_every_stat_of_every_role(self):
         r = await self.c.push_events(death(1, A, B, headshot=True))
-        self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": [], "stored_seq": 0})
+        self.assertEqual((r["data"]["processed"], r["data"]["duplicates"], r["data"]["errors"]), (1, 0, []))
+        self.assertEqual(r["data"]["reports"][0]["seq"], 1)
+        self.assertEqual(r["data"]["reports"][0]["changes"], [])
+        self.assertEqual(
+            [notification["recipient"] for notification in r["data"]["reports"][0]["notifications"]],
+            ["attacker", "victim"],
+        )
         self.assertEqual(self.stat("player", A, "kills"), 1)
         self.assertEqual(self.stat("player", A, "headshots"), 1)
         self.assertEqual(self.stat("player", B, "deaths"), 1)
@@ -237,6 +247,11 @@ class StatsTests(IntegrationBase):
         changes = {(c["target_name"], c["stat_key"]): (c["old"], c["new"])
                    for c in reply["data"]["reports"][0]["changes"]}
         self.assertEqual(changes, {(A, "skill"): (1000, 1002), (A, "infect_points"): (0, 2)})
+        self.assertEqual(
+            reply["data"]["reports"][0]["notifications"][0]["message"],
+            "{green}[PulseStats]{default} You infected {lightgreen}Bob{default}. "
+            "Your skill: {olive}1002 (2).",
+        )
         self.assertEqual(self.stat("player", A, "skill"), 1002)
         self.assertEqual(self.stat("player", A, "infect_points"), 2)
 

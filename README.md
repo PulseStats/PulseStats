@@ -185,6 +185,48 @@ of strings or lists at 10,000 characters or items, nested lists included), and `
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and
 are logged once.
 
+### Stat event notifications
+
+Notifications belong to the stat rule that causes the change, not to the event definition. Add `notification` beside
+the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles or `broadcast`; its
+values are chat templates. A message is sent only when that rule changes its stat. The daemon renders the message after
+the event's stat rules run and the SourceMod plugin sends it to the configured recipient(s).
+
+```json
+"value_config": {
+  "type": "int",
+  "initial": 1000,
+  "events": {
+    "player_death": [
+      {
+        "role": "attacker",
+        "increment": {
+          "variable": "attacker_skill_change",
+          "value": 5
+        },
+        "notification": {
+          "attacker": "{green}[PulseStats]{default} {attacker.current_name} ({attacker.stats.skill}) got {variables.attacker_skill_change} points for killing {victim.current_name}."
+        }
+      },
+      {
+        "role": "victim",
+        "decrement": 5,
+        "notification": {
+          "victim": "{green}[PulseStats]{default} Your skill is now {victim.stats.skill}."
+        }
+      }
+    ]
+  }
+}
+```
+
+Placeholders can read `event.<payload_field>`, `<role>.current_name` (players), `<role>.target_name`,
+`<role>.stats.<stat_key>`, `<role>.infos.<info_key>`, and variables such as `variables.attacker_skill_change`,
+`variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. `change` is
+signed; `delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through
+for MultiColors. Private recipients must be player roles declared by the event. Unknown placeholders are left visible
+and logged; notification templates are limited to 1024 characters.
+
 ## Periods and awards
 
 A **period** is a time window of a server. What opens and closes it is data (`pulsestats_period_types`), so the daemon

@@ -135,7 +135,7 @@ class EditEventTests(EditBase):
         reply = await self.edit(type="event", event_name="player_death",
                                 fields={"event_data": {"noscope": {"type": "bool", "default": False}}})
         self.assertTrue(reply["success"], reply)
-        self.assertEqual(sorted(reply["data"]["fields"]["event_data"]), ["headshot", "noscope"])
+        self.assertEqual(sorted(reply["data"]["fields"]["event_data"]), ["attacker_present", "headshot", "noscope"])
         event = self.server.event_manager.get_event_by_name("player_death")
         self.assertEqual(event.validate_payload({"attacker": A, "noscope": 1})["noscope"], True)
 
