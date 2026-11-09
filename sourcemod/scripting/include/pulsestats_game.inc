@@ -3,6 +3,10 @@
 #endif
 #define _pulsestats_game_included
 
+// cells (1 MB). The default is about 16 KB, and PulseStats_RegisterSchema() puts the whole pack on the heap: the file in
+// json_read_from_file(), then the encoded bundle twice. A heap too small stops PulseStats_OnStart with a runtime error.
+#pragma dynamic 262144
+
 /**
  * Helpers shared by the game plugins (pulsestats_css, pulsestats_css_ze): register the schema, build event data.
  * Needs <json> and <pulsestats>.
