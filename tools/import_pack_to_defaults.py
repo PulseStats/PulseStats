@@ -36,6 +36,7 @@ from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa:
 from pulsestats.event.Event import Event                                  # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
+from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token  # noqa: E402
 from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
 
 BUILTIN_TYPES = {"player": "Players", "server": "Servers"}
@@ -82,16 +83,31 @@ def stat_refs(expression) -> list[tuple]:
     return refs
 
 
-def rule_expressions(definition: EntityStatDefinition, rule) -> list:
-    """Every expression one rule block can evaluate (conditions, values, plain operands)."""
+def operand_expressions(value) -> list:
+    """A parsed value: the expression itself, or every condition and value of an if/elif/else list (nested ones too)."""
+    if not isinstance(value, list):
+        return [value]
     out = []
-    for op in rule.operations:
-        if op.rules is None:
-            out.append(op.value)
-        else:
-            for cond in op.rules:
-                out += [cond.expression, cond.then_expression]
+    for condition in value:
+        out.append(condition.expression)
+        out += operand_expressions(condition.then_expression)
     return out
+
+
+def rule_expressions(definition: EntityStatDefinition, rule) -> list:
+    """Every expression one rule block can evaluate (its variables, conditions, values and plain operands)."""
+    out = []
+    for value in rule.variables.values():
+        out += operand_expressions(value)
+    for op in rule.operations:
+        out += operand_expressions(op.value if op.rules is None else op.rules)
+    return out
+
+
+def variables_used(expression: str) -> set[str]:
+    """The X of every `variables.X` an expression reads."""
+    return {n.attr for n in ast.walk(ast.parse(expression.strip(), mode="eval"))
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "variables"}
 
 
 def validate_pack(bundle: dict) -> list[str]:
@@ -206,6 +222,10 @@ def validate_pack(bundle: dict) -> list[str]:
             avail["stats"].setdefault(it.get("entity_type"), set()).add(it.get("stat_key"))
     for it in bundle.get("infos") or []:
         avail["infos"].setdefault(it.get("entity_type"), set()).add(it.get("info_key"))
+    # a notification also reads the derived stats, and has a change/delta/old/new variable for every stat of every role
+    all_stats: dict[str, set] = {}
+    for it in bundle.get("stats") or []:
+        all_stats.setdefault(it.get("entity_type"), set()).add(it.get("stat_key"))
 
     def check_refs(expressions, own_type, roles, where):
         for expression in expressions:
@@ -213,6 +233,25 @@ def validate_pack(bundle: dict) -> list[str]:
                 type_code = own_type if base in (None, "this") else "server" if base == "server" else (roles[base].entity_type.code if base in roles else None)
                 if type_code is not None and key not in avail[kind].get(type_code, set()):
                     raise ValueError(f"{where}: reads {kind[:-1]} '{key}' of '{type_code}', which does not exist in this pack")
+
+    def check_notification(template, event_name, roles):
+        generated = {f"{role_key}_{stat_key}_{suffix}" for role_key, role in roles.items()
+                     for stat_key in all_stats.get(role.entity_type.code, ()) for suffix in ("change", "delta", "old", "new")}
+        for token in TEMPLATE_TOKEN.findall(template):
+            if is_color_token(token):
+                continue
+            where = f"event '{event_name}': notification placeholder {{{token}}}"
+            Evaluator.check_syntax(token)
+            bad = names_used(token) - {"event", "variables"} - set(roles)       # no server, config, now or this in a template
+            if bad:
+                raise ValueError(f"{where} uses unknown names {sorted(bad)}")
+            for base, kind, key in stat_refs(token):
+                known = (all_stats if kind == "stats" else avail["infos"]).get(roles[base].entity_type.code, set()) if base in roles else None
+                if known is not None and key not in known:
+                    raise ValueError(f"{where} reads {kind[:-1]} '{key}', which does not exist in this pack")
+            unknown = variables_used(token) - generated
+            if unknown:
+                raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (a template has <role>_<stat>_change, _delta, _old, _new)")
 
     seen = set()
     for item in bundle.get("stats") or []:
@@ -260,6 +299,8 @@ def validate_pack(bundle: dict) -> list[str]:
                             raise ValueError(
                                 f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
                             )
+                    for template in rule.notification.values():
+                        check_notification(template, event_name, ev.roles)
                     used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
                     for limit in (d.min_expression, d.max_expression):
                         used |= names_used(limit)

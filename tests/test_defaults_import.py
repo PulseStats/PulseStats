@@ -102,6 +102,44 @@ class ValidationTests(unittest.TestCase):
         for name, (mutate, expected) in cases.items():
             self.assertIn(expected, self.problems(mutate), name)
 
+    def kills_rule(self, bundle):
+        return self.stat(bundle, "player", "kills")["value_config"]["events"]["player_death"]
+
+    def test_variables_and_nested_conditions_are_checked(self):
+        cases = {
+            "a variable": ({"variables": {"ratio": "attacker2.stats.kills"}}, "attacker2"),
+            "a nested then": ({"increment": [{"if": "true", "then": [{"if": "victim.stats.nope > 1", "then": 1}]}]}, "stat 'nope'"),
+            "a nested else": ({"increment": [{"if": "true", "then": 1}, {"else": [{"if": "true", "then": "nope.stats.kills"}]}]}, "nope"),
+            "a nested condition in a variable": ({"variables": {"x": [{"if": "true", "then": [{"if": "true", "then": "bad_name"}]}]}}, "bad_name"),
+        }
+        for name, (patch, expected) in cases.items():
+            with self.subTest(name):
+                bundle = mini()
+                self.kills_rule(bundle).update(patch)
+                self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+
+    def test_notification_placeholders_are_checked(self):
+        cases = {
+            "{attacker2.current_name}": "attacker2",
+            "{attacker.stats.nope}": "stat 'nope'",
+            "{attacker.infos.nope}": "info 'nope'",
+            "{config.x}": "config",
+            "{variables.nope}": "nope",
+            "{attacker.stats.kills +}": "Syntax error",
+        }
+        for template, expected in cases.items():
+            with self.subTest(template):
+                bundle = mini()
+                self.kills_rule(bundle)["notification"] = {"attacker": template}
+                self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+
+    def test_a_valid_notification_is_accepted(self):
+        bundle = mini()
+        self.kills_rule(bundle)["notification"] = {"attacker": (
+            "{green}{#ff0000}{TeamColor}{attacker.current_name} {format_num(attacker.stats.kills)} {attacker.stats.kdr} "
+            "{variables.attacker_kills_change} {variables.victim_deaths_old} {event.headshot}")}
+        self.assertEqual(imp.validate_pack(bundle), [])
+
     def test_every_other_check_of_the_pack(self):
         def rule(b, entity_type, key, event):
             return self.stat(b, entity_type, key)["value_config"]["events"][event]

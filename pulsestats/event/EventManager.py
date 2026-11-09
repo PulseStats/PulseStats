@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
@@ -19,13 +18,8 @@ from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
+from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
-
-_TEMPLATE_TOKEN = re.compile(r"\{([^{}]+)\}")
-_COLOR_TOKENS = {
-    "default", "team", "green", "lightgreen", "olive", "blue", "red", "yellow", "darkred", "purple",
-    "grey", "gray", "lime", "lightred", "lightblue", "lightgrey", "darkgrey", "darkgray", "orange",
-}
 
 if TYPE_CHECKING:
     from pulsestats.core.Repository import Repository
@@ -195,7 +189,7 @@ class EventManager:
             for recipient, template in change.notification.items():
                 if recipient != "broadcast" and recipient not in participants:
                     continue
-                message = _TEMPLATE_TOKEN.sub(
+                message = TEMPLATE_TOKEN.sub(
                     lambda match: self._format_template_token(match.group(1), context, event_name),
                     template,
                 )
@@ -210,7 +204,7 @@ class EventManager:
         return rendered
 
     def _format_template_token(self, token: str, context: Mapping[str, Any], event_name: str) -> str:
-        if token.lower() in _COLOR_TOKENS:
+        if is_color_token(token):
             return "{" + token.lower() + "}"
         try:
             value = Evaluator.evaluate(token, context)
