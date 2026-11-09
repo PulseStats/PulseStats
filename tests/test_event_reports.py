@@ -29,6 +29,58 @@ class ReportBase(IntegrationBase):
 
 
 class EventReportTests(ReportBase):
+    async def test_stat_rule_notifications_render_post_event_values_and_stat_deltas(self):
+        reply = await self.c.push_events(death(1, A, B))
+        entry = reported(reply)[1]
+        self.assertEqual(entry["changes"], [])
+        self.assertEqual(
+            entry["notifications"],
+            [
+                {
+                    "recipient": "attacker",
+                    "target_name": A,
+                    "message": (
+                        "{green}[PulseStats]{default} You gained {olive}5 skill point(s){default} "
+                        "for killing {lightgreen}Bob{default}. Your skill: {olive}1005 (5)."
+                    ),
+                },
+                {
+                    "recipient": "victim",
+                    "target_name": B,
+                    "message": "{green}[PulseStats]{default} You died. Your skill is now {olive}997 (-3).",
+                },
+            ],
+        )
+
+    async def test_broadcast_notification_renders_event_payload(self):
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "team",
+            "stat_key": "test_round_points",
+            "display_name": "Test round points",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "team",
+                        "increment": 1,
+                        "notification": {
+                            "broadcast": "{green}[PulseStats]{default} Round result: {event.winner} "
+                            "({variables.team_test_round_points_change})."
+                        },
+                    }
+                },
+            },
+        }}})
+        self.assertTrue(registration["success"], registration)
+        reply = await self.c.push_events({
+            "name": "round_end", "seq": 1, "data": {"winner": "ct", "team": "ct"},
+        })
+        notification = reported(reply)[1]["notifications"][0]
+        self.assertEqual(notification["recipient"], "broadcast")
+        self.assertEqual(notification["target_name"], "")
+        self.assertEqual(notification["message"], "{green}[PulseStats]{default} Round result: ct (1).")
+
     async def test_a_report_lists_only_the_stats_asked_for_of_every_participant(self):
         r = await self.c.push_events({**death(1, A, B), "report": ["skill"]})
         entry = reported(r)[1]
@@ -50,12 +102,15 @@ class EventReportTests(ReportBase):
         self.assertEqual({(c["entity_type"], c["stat_key"]) for c in reported(r)[2]["changes"]},
                          {("player", "kills"), ("weapon", "kills")})
 
-    async def test_events_without_report_keep_the_old_reply(self):
-        r = await self.c.push_events(death(1, A, B))
+    async def test_events_without_report_or_notifications_keep_the_old_reply(self):
+        r = await self.c.push_events({
+            "name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "damage": 1},
+        })
         self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": [], "stored_seq": 0})
 
     async def test_only_the_events_with_a_report_are_reported(self):
-        r = await self.c.push_events(death(1, A, B), {**death(2, B, A), "report": []}, death(3, A, B))
+        hurt = lambda seq: {"name": "player_hurt", "seq": seq, "data": {"attacker": A, "victim": B, "damage": 1}}
+        r = await self.c.push_events(hurt(1), {**hurt(2), "report": []}, hurt(3))
         self.assertEqual(r["data"]["reports"], [{"seq": 2, "status": "processed", "changes": []}])
 
     async def test_a_duplicate_and_a_refused_event_are_reported(self):
@@ -67,6 +122,11 @@ class EventReportTests(ReportBase):
         self.assertEqual(entries[2]["status"], "error")
         self.assertIn("Unknown event", entries[2]["error"])
         self.assertEqual(r["data"]["errors"][0]["seq"], 2)
+
+    async def test_unhashable_event_name_is_reported_as_invalid(self):
+        reply = await self.c.push_events({"name": [], "seq": 1, "data": {}, "report": []})
+        self.assertEqual(reply["data"]["reports"][0]["status"], "error")
+        self.assertEqual(reply["data"]["errors"][0]["error"], "every event needs a 'name'")
 
     async def test_an_invalid_report_refuses_the_event_and_consumes_its_seq(self):
         for report in ("skill", [1], {"skill": True}, ["x"] * 65):

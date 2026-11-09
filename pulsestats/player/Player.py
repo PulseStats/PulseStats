@@ -43,5 +43,6 @@ class Player(Entity):
 
     def _base_context(self) -> dict[str, Any]:
         context = super()._base_context()
+        context["current_name"] = self.current_name or self.target_name
         context["unique_id"] = self.unique_id
         return context

@@ -185,6 +185,17 @@ class EntityStatManager:
             for event_name, rules in definition.value_resolver.event_rules.items():
                 names = variables_by_event.setdefault(event_name, set())
                 for rule in rules:
+                    event = self.entity_manager.server.event_manager.get_event_by_name(event_name)
+                    if event is not None:
+                        for recipient in rule.notification:
+                            if recipient == "broadcast":
+                                continue
+                            role = event.roles.get(recipient)
+                            if role is None or not role.entity_type.is_player:
+                                raise ValueError(
+                                    f"Notification recipient '{recipient}' in stat '{definition.stat_key}' "
+                                    f"must be a player role of event '{event_name}' or 'broadcast'"
+                                )
                     for name in rule.variables:
                         if name in names:
                             raise ValueError(f"Duplicate variable '{name}' in event '{event_name}'")
@@ -208,3 +219,6 @@ class EntityStatManager:
 
     def rules_for_event(self, event_name: str) -> list[tuple[EntityStatDefinition, EventValueRule]]:
         return self.event_index.get(event_name, [])
+
+    def has_notifications_for_event(self, event_name: str) -> bool:
+        return any(rule.notification for _, rule in self.rules_for_event(event_name))

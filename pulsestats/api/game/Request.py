@@ -174,7 +174,11 @@ class PushRequest(Request):
         reports: list[dict[str, Any]] = []
         for item in items:
             seq = item.get("seq") if isinstance(item, dict) else None
-            report = isinstance(item, dict) and "report" in item
+            event_name = item.get("name") if isinstance(item, dict) else None
+            has_notification = self.server.entity_manager.stat_manager.has_notifications_for_event(
+                event_name if isinstance(event_name, str) else ""
+            )
+            report = isinstance(item, dict) and ("report" in item or has_notification)
             try:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str):
                     raise ValueError("every event needs a 'name'")
@@ -183,14 +187,22 @@ class PushRequest(Request):
                     if report:               # its changes were in the reply that the plugin did not get
                         reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
-                wanted = change_filter(item["report"]) if report else None
+                wanted = change_filter(item["report"]) if "report" in item else None
                 changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
                 )
                 processed += 1
-                if wanted is not None:
-                    reports.append({"seq": seq, "status": "processed",
-                                    "changes": [change.to_dict() for change in changes if wanted(change)]})
+                if wanted is not None or has_notification:
+                    report_data = {
+                        "seq": seq,
+                        "status": "processed",
+                        "changes": [change.to_dict() for change in changes if wanted(change)] if wanted else [],
+                    }
+                    if has_notification:
+                        report_data["notifications"] = await manager.render_notifications(
+                            item["name"], item.get("data") or {}, changes
+                        )
+                    reports.append(report_data)
             except ValueError as e:
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever

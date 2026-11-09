@@ -14,6 +14,8 @@ enum ChangeDiffResult
 	CHANGE_DIFF_ZERO = 2
 };
 
+StringMap g_smNotificationEvents;
+
 /**
  * Register the schema when the core connects (call it from PulseStats_OnStart).
  *
@@ -28,6 +30,10 @@ enum ChangeDiffResult
  */
 stock void PulseStats_RegisterSchema(const char[] pack_file, const char[] fallback_bundle = "")
 {
+	if (g_smNotificationEvents == null)
+		g_smNotificationEvents = new StringMap();
+	g_smNotificationEvents.Clear();
+
 	char path[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, path, sizeof(path), "configs/pulsestats/%s", pack_file);
 	JSON_Object pack = FileExists(path) ? json_read_from_file(path) : null;
@@ -40,6 +46,10 @@ stock void PulseStats_RegisterSchema(const char[] pack_file, const char[] fallba
 			else
 				LogError("%s does not exist, registering only the built-in events", path);
 			PulseStats_RegisterBundle(fallback_bundle);
+			JSON_Object fallback = json_decode(fallback_bundle);
+			PulseStats_LoadNotificationEvents(fallback);
+			if (fallback != null)
+				json_cleanup_and_delete(fallback);
 		}
 		else if (FileExists(path))
 			LogError("%s is not valid JSON; no schema was registered", path);
@@ -56,7 +66,48 @@ stock void PulseStats_RegisterSchema(const char[] pack_file, const char[] fallba
 	JSON_Object config = pack.GetObject("server_config");
 	if (config != null && config.Length > 0)
 		PulseStats_RegisterConfig(config);
+
+	PulseStats_LoadNotificationEvents(pack);
 	json_cleanup_and_delete(pack);
+}
+
+stock void PulseStats_LoadNotificationEvents(JSON_Object pack)
+{
+	if (pack == null)
+		return;
+	JSON_Array stats = view_as<JSON_Array>(pack.GetObject("stats"));
+	for (int i = 0; stats != null && i < stats.Length; i++)
+	{
+		JSON_Object stat = stats.GetObject(i);
+		JSON_Object valueConfig = stat != null ? stat.GetObject("value_config") : null;
+		JSON_Object eventRules = valueConfig != null ? valueConfig.GetObject("events") : null;
+		for (int keyIndex = 0; eventRules != null && keyIndex < eventRules.Length; keyIndex++)
+		{
+			char eventName[64];
+			if (!eventRules.GetKey(keyIndex, eventName, sizeof(eventName)))
+				continue;
+			JSON_Object eventSpec = eventRules.GetObject(eventName);
+			if (eventSpec == null)
+				continue;
+			if (eventSpec.IsArray)
+			{
+				JSON_Array rules = view_as<JSON_Array>(eventSpec);
+				for (int ruleIndex = 0; ruleIndex < eventSpec.Length; ruleIndex++)
+				{
+					if (PulseStats_RuleHasNotification(rules.GetObject(ruleIndex)))
+						g_smNotificationEvents.SetValue(eventName, true);
+				}
+			}
+			else if (PulseStats_RuleHasNotification(eventSpec))
+				g_smNotificationEvents.SetValue(eventName, true);
+		}
+	}
+}
+
+stock bool PulseStats_RuleHasNotification(JSON_Object rule)
+{
+	JSON_Object notification = rule != null ? rule.GetObject("notification") : null;
+	return notification != null && notification.Length > 0;
 }
 
 /** register {"type": "bundle", "bundle": <bundle>} */
@@ -190,6 +241,13 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseS
 	char encoded[768];
 	data.Encode(encoded, sizeof(encoded));
 	json_cleanup_and_delete(data);
+	bool hasNotification;
+	if (callback == INVALID_FUNCTION && g_smNotificationEvents != null
+		&& g_smNotificationEvents.GetValue(name, hasNotification) && hasNotification)
+	{
+		callback = PulseStats_ShowConfiguredEvent;
+		cbdata = 0;
+	}
 	return PulseStats_PushEvent(name, encoded, callback, cbdata, report);
 }
 
@@ -246,6 +304,39 @@ stock void PulseStats_ShowChanges(const char[] name, bool success, const char[] 
 		change.GetString("display_name", label, sizeof(label));
 		PulseStats_FormatChange(change, value, sizeof(value));
 		PrintToChat(client, "\x04[PulseStats]\x01 %s: %s", label, value);
+	}
+	json_cleanup_and_delete(parsed);
+}
+
+/** Show only the recipient/broadcast templates rendered by the daemon. */
+stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const char[] result, any data)
+{
+	if (!success)
+		return;
+	JSON_Object parsed = json_decode(result);
+	if (parsed == null)
+		return;
+	JSON_Array notifications = view_as<JSON_Array>(parsed.GetObject("notifications"));
+	char recipient[64];
+	char target[64];
+	char message[1024];
+	for (int i = 0; notifications != null && i < notifications.Length; i++)
+	{
+		JSON_Object notification = notifications.GetObject(i);
+		if (notification == null
+			|| !notification.GetString("recipient", recipient, sizeof(recipient))
+			|| !notification.GetString("message", message, sizeof(message)))
+			continue;
+		if (StrEqual(recipient, "broadcast"))
+		{
+			CPrintToChatAll("%s", message);
+			continue;
+		}
+		if (!notification.GetString("target_name", target, sizeof(target)))
+			continue;
+		int client = PulseStats_FindClient(target);
+		if (client > 0 && IsClientInGame(client) && !IsFakeClient(client))
+			CPrintToChat(client, "%s", message);
 	}
 	json_cleanup_and_delete(parsed);
 }
@@ -396,12 +487,13 @@ stock bool PulseStats_PushDeath(Event event, const char[] report = "",
 		json_cleanup_and_delete(data);
 		return false;
 	}
-	PulseStats_SetClient(data, "attacker", attacker);
+	bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker);
 	char weapon[64];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
+	data.SetBool("attacker_present", attackerPresent);
 	if (callback != INVALID_FUNCTION)
 		return PulseStats_PushJsonEvent("player_death", data, callback, callbackData, report);
 	PulseStats_PushJsonEventShown("player_death", data, report);

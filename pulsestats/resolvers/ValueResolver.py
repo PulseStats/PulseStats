@@ -22,6 +22,7 @@ from typing import Any, Mapping
 
 from pulsestats.Constants import Operation
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
+from pulsestats.utils.common import is_identifier
 
 
 @dataclass
@@ -46,6 +47,7 @@ class EventValueRule:
     role: str | None = None
     variables: dict[str, Any] = field(default_factory=dict)
     operations: list[OperationContext] = field(default_factory=list)
+    notification: dict[str, str] = field(default_factory=dict)
 
 
 class ValueResolver:
@@ -95,9 +97,28 @@ class ValueResolver:
             self._check_variable_name(name, f"variable in event '{event_name}'")
             variables[name] = self._check_operand(value, f"variable '{name}'")
 
-        rule = EventValueRule(event_name=event_name, role=role, variables=variables)
+        notification = spec.get("notification", {})
+        if (
+            not isinstance(notification, Mapping)
+            or len(notification) > 17
+            or any(
+                (recipient != "broadcast" and not is_identifier(recipient))
+                or not isinstance(template, str)
+                or len(template) > 1024
+                for recipient, template in notification.items()
+            )
+        ):
+            raise ValueError(
+                f"'notification' of event '{event_name}' must map recipients to template strings (max 1024)"
+            )
+        rule = EventValueRule(
+            event_name=event_name,
+            role=role,
+            variables=variables,
+            notification=dict(notification),
+        )
         for key, raw in spec.items():
-            if key in ("role", "variables"):
+            if key in ("role", "variables", "notification"):
                 continue
             try:
                 operation = Operation(key)
