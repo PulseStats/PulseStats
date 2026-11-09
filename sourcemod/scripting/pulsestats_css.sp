@@ -58,6 +58,7 @@ public void OnPluginStart()
 	HookEvent("round_end", Event_RoundEnd);
 	HookEvent("round_start", Event_RoundStart);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
+	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("bomb_begindefuse", Event_BombBeginDefuse);
 	HookEvent("bomb_planted", Event_BombPlanted);
@@ -101,6 +102,17 @@ public void OnMapStart()
 public void OnMapEnd()
 {
 	PulseStats_PushMapEvent("map_end", g_sMap);
+}
+
+public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && IsClientInGame(client))
+	{
+		char newName[MAX_NAME_LENGTH];
+		event.GetString("newname", newName, sizeof(newName));
+		PulseStats_PushClientName(client, newName);
+	}
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)

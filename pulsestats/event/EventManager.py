@@ -69,7 +69,7 @@ class EventManager:
 
     def _ensure_builtin_events(self) -> None:
         """
-        Every server has player_connect/player_disconnect, created (and persisted) when missing. On every start the
+        Every server has daemon-owned player events, created (and persisted) when missing. On every start the
         fields the daemon owns (display name, payload fields, description, roles) follow the code; `is_active` and
         `event_override_name` stay as an admin set them in the database.
         """
@@ -275,7 +275,7 @@ class EventManager:
 
     async def fire_builtin(self, event_name: str, data: Mapping[str, Any]) -> list[StatChange]:
         """
-        Fire one of the daemon's own events (player_connect / player_disconnect). Never raises:
+        Fire one of the daemon's own player events. Never raises:
         a failing stat rule must not make a player's join fail.
         """
         try:

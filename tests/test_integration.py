@@ -60,6 +60,10 @@ class FakeGameServer:
             "type": "player", "action": "connect",
             "player": {"unique_id": unique_id, "name": name, "ip": "1.2.3.4:27005", "userid": userid, "bot": bot}}})
 
+    async def change_player_name(self, unique_id, name):
+        return await self.request({"method": "push", "push": {
+            "type": "player", "action": "name", "player": {"unique_id": unique_id, "name": name}}})
+
     async def get_entity(self, entity_type, target):
         return await self.request({"method": "get", "get": {"type": "entity", "entity_type": entity_type, "target_name": target}})
 
