@@ -222,10 +222,11 @@ the event's stat rules run and the SourceMod plugin sends it to the configured r
 
 Placeholders can read `event.<payload_field>`, `<role>.current_name` (players), `<role>.target_name`,
 `<role>.stats.<stat_key>`, `<role>.infos.<info_key>`, and variables such as `variables.attacker_skill_change`,
-`variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. `change` is
-signed; `delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through
-for MultiColors. Private recipients must be player roles declared by the event. Unknown placeholders are left visible
-and logged; notification templates are limited to 1024 characters.
+`variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. They can also
+use evaluator expressions and functions, for example `{format_num(attacker.stats.skill)}`. `change` is signed;
+`delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through for
+MultiColors. Private recipients must be player roles declared by the event. Invalid placeholders are left visible and
+logged; notification templates are limited to 1024 characters.
 
 ## Periods and awards
 
