@@ -582,7 +582,7 @@
                                 ]
                             },
                             "notification": {
-                                "attacker": "{green}[PulseStats]{default} You gained {olive}{variables.attacker_skill_delta} skill point(s){default} for killing {lightgreen}{victim.current_name}{default}. Your skill: {olive}{attacker.stats.skill} ({variables.attacker_skill_change})."
+                                "attacker": "{green}[PulseStats]{default} You gained {olive}{variables.attacker_skill_delta} skill point(s){default} for killing {lightgreen}{victim.current_name}{default}. Your skill: {olive}{format_num(attacker.stats.skill)} ({variables.attacker_skill_change})."
                             }
                         },
                         {
