@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
@@ -209,13 +210,15 @@ class PushRequest(Request):
         players = push.get("players")
         if players is None and isinstance(push.get("player"), dict):
             players = [push["player"]]
-        if action not in ("connect", "disconnect", "state", "name") or not isinstance(players, list) or not players:
+        if action not in ("connect", "disconnect", "state", "name", "privacy") or not isinstance(players, list) or not players:
             raise RequestError(
-                "player push needs action 'connect', 'disconnect', 'state' or 'name' and a 'player'/'players' value"
+                "player push needs action 'connect', 'disconnect', 'state', 'name' or 'privacy' "
+                "and a 'player'/'players' value"
             )
 
         pm = self.server.player_manager
         accepted = 0
+        privacy = None
         for info in players:
             if not isinstance(info, dict):
                 raise RequestError("player entries must be objects")
@@ -226,12 +229,27 @@ class PushRequest(Request):
                 accepted += 1 if session else 0
             elif action == "name":
                 accepted += 1 if await pm.change_name(info.get("unique_id"), info.get("name")) else 0
+            elif action == "privacy":
+                changed = await pm.set_privacy(
+                    info.get("unique_id"), info.get("hide_rank"), info.get("hide_profile")
+                )
+                accepted += 1 if changed else 0
+                if changed:
+                    session = pm.find(info.get("unique_id"))
+                    if session is not None and session.player is not None:
+                        privacy = {
+                            "hide_rank": session.player.hide_rank,
+                            "hide_profile": session.player.hide_profile,
+                        }
             elif action == "state":     # {"unique_id" or "userid", "state": "active" | "afk" | "spec"}
                 accepted += 1 if await pm.set_state(info.get("unique_id"), info.get("userid"), info.get("state")) else 0
             else:
                 session = await pm.remove_player(info.get("unique_id"), info.get("userid"))
                 accepted += 1 if session else 0
-        return self.ok({"accepted": accepted, "online": pm.human_count})
+        result = {"accepted": accepted, "online": pm.human_count}
+        if privacy is not None:
+            result["privacy"] = privacy
+        return self.ok(result)
 
     # ---- server runtime ---------------------------------------------------------------------------
     async def _push_server(self, push: dict[str, Any]) -> Response:
@@ -324,23 +342,46 @@ class GetRequest(Request):
         entity_type = em.get_entity_type(code=get.get("entity_type"))
         if entity_type is None:
             raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
+        viewer_raw = get.get("viewer_id")
+        viewer_id = viewer_raw.strip() if isinstance(viewer_raw, str) else None
+        if viewer_raw is not None and (viewer_id is None or not viewer_id or len(viewer_id) > 64):
+            raise RequestError("'viewer_id' must be a valid player id")
+        viewer_is_admin = get.get("admin", False)
+        if not isinstance(viewer_is_admin, bool):
+            raise RequestError("'admin' must be a boolean")
         if entity_type.code == SERVER_ENTITY_TYPE and get.get("target_name") is None:
             entity = self.server.entity                       # this server's own entity
         else:
             entity = await em.get_or_create_entity(entity_type, get.get("target_name"), create=False)
         if entity is None:
             raise RequestError("Unknown target_name")
+        if (entity_type.is_player and getattr(entity, "hide_profile", False)
+            and viewer_id != entity.target_name and not viewer_is_admin):
+            raise RequestError("This player has hidden their profile")
 
         config_context = self.server.config.to_context()
         stat_definitions = {key: d for key, d in entity_type.stats.items() if not d.is_hidden}
         info_definitions = {key: d for key, d in entity_type.infos.items() if not d.is_hidden}
         stats = {key: em.stat_manager.read_value(entity, key, config_context) for key in stat_definitions}
         infos = {key: entity.get_info_value(key) for key in info_definitions}
-        return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
+        result = {"entity_type": entity_type.code, "target_name": entity.target_name,
                         "name": entity.display_name, "stats": stats, "infos": infos,
+                        "stat_order": sorted(stat_definitions,
+                            key=lambda key: (
+                                entity.stats[key].modified_at if key in entity.stats
+                                and entity.stats[key].modified_at is not None else datetime.min
+                            ), reverse=True),
+                        "leaderboard_stats": [key for key, definition in stat_definitions.items()
+                                              if definition.is_leaderboard and not definition.is_derived],
                         # what a plugin shows next to the values ("Skill: 1005")
                         "display_names": {"stats": {key: d.display_name for key, d in stat_definitions.items()},
-                                          "infos": {key: d.display_name for key, d in info_definitions.items()}}})
+                                          "infos": {key: d.display_name for key, d in info_definitions.items()}}
+                        }
+        if entity_type.is_player and viewer_id == entity.target_name:
+            result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
+        elif entity_type.is_player and viewer_is_admin:
+            result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
+        return self.ok(result)
 
     async def _get_leaderboard(self, get: dict[str, Any]) -> Response:
         """
@@ -362,13 +403,21 @@ class GetRequest(Request):
             raise RequestError("Unknown stat, or it is not a leaderboard stat")
         limit = get.get("limit", 10)
         offset = get.get("offset", 0)
+        viewer_id = get.get("viewer_id")
+        if viewer_id is not None and (not isinstance(viewer_id, str) or not viewer_id.strip() or len(viewer_id) > 64):
+            raise RequestError("'viewer_id' must be a valid player id")
+        viewer_is_admin = get.get("admin", False)
+        if not isinstance(viewer_is_admin, bool):
+            raise RequestError("'admin' must be a boolean")
         if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (limit, offset)) or limit > 100:
             raise RequestError("limit must be 0-100 and offset >= 0")
 
         # unsaved changes are not in the database yet: flush first so the ranking is current
         await self.server.flush()
         rows = await asyncio.to_thread(
-            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset
+            self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset,
+            viewer_id.strip() if isinstance(viewer_id, str) else None,
+            entity_type.is_player and not viewer_is_admin,
         )
         return self.ok({"entity_type": entity_type.code, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "rows": rows})
