@@ -57,7 +57,7 @@ enum struct QueuedEvent
 enum struct ClientInfo
 {
 	bool announced;                       // the daemon has a session for this client (push player connect was sent)
-	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<userid>
+	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
 	float lastActive;                     // GetGameTime() of the last input
 	int lastButtons;

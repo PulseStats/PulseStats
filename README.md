@@ -179,7 +179,7 @@ What an expression can read:
 
 Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **` (`%` on numbers only, no string formatting),
 `& |`, comparisons (also chained: `1 < x <= 10`), `in`, `not in`, `is`, `is not`, `and` / `or` / `not`, `a if cond else b`,
-lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil`. Names and attributes
+lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`. Names and attributes
 starting with `_` are refused, an expression is at most 512 characters, powers and products are size-limited (a product
 of strings or lists at 10,000 characters or items, nested lists included), and `round()` takes at most 64 digits.
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and
