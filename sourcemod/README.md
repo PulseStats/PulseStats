@@ -5,7 +5,7 @@
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
 | `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, and team infos (`ct`, `t`, `spec`). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Chat after a kill or an infection: `sm_pulsestats_ze_chat_stats`. Use it **instead of** `pulsestats_css`. |
-| `pulsestats_commands` | Player commands for every game: `!stats`, `!top`, `!getstats` (below). Optional. |
+| `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!top`, `!getstats`, `!getserver`, and `!ps_settings` (below). Optional. |
 
 ## Build
 
@@ -83,13 +83,18 @@ configured player-stat reward separately.
 
 | Command | |
 |---|---|
-| `!stats [player]` | A player's stats and infos (yours by default). |
-| `!top [stat]` | The best players: by the server's main stat (`pulsestats_servers.main_player_stat`, else the player stat with `is_main`), or by `stat`. |
-| `!getstats <type> [target]` | The best entities of a type by its main stat (`!getstats map`, `!getstats weapon`), or the stats of one (`!getstats map de_dust2`, `!getstats player <name or SteamID64>`, `!getstats server`). |
+| `!stats [player]` | Open a stats-only menu for you or an online player. Stats are ordered by their most recent modification (persisted across daemon restarts); selecting a leaderboard stat opens its top 10. |
+| `!top [stat]` | Open the top players menu. Without `stat`, the daemon uses this server's `main_player_stat` (else the player stat with `is_main`). Supply a leaderboard stat key to rank by another stat. Players hiding their rank or profile are omitted. Select a result to open that player's details. |
+| `!getstats <type> [target]` | Without `target`, open the entity leaderboard by that type's main stat (`!getstats map`, `!getstats weapon`). With a target, open its stats (`!getstats map de_dust2`, `!getstats player <name or SteamID64>`, `!getstats server`). Selecting a leaderboard stat opens that stat's top 10. Entity infos are shown only to users with `ADMFLAG_GENERIC`. |
+| `!getserver` | Open this server's stats and the main player stat used by `!top`. Server infos and config are shown only to users with `ADMFLAG_GENERIC`. |
+| `!ps_settings` | Toggle independently whether your rank and profile details are hidden. The choices persist across reconnects; you can always view your own stats, and generic admins can view hidden profiles. Hiding either option excludes you from public leaderboards. |
+
+Successful player lookups are shown as paginated menus rather than chat/console replies. Leaderboard results can be selected to
+open the entity stats menu; console invocations still print their results because SourceMod menus require a player.
 
 Cvars (`cfg/sourcemod/pulsestats_commands.cfg`): `sm_pulsestats_commands_cooldown` (`3`, seconds between two commands
 of a player: each one is a request to the daemon, and a leaderboard writes the unsaved stats first),
-`sm_pulsestats_top_count` (`10`, lines of a leaderboard).
+`sm_pulsestats_top_count` (`10`, entries in a leaderboard menu).
 
 ## Writing a game plugin
 

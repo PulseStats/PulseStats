@@ -6,11 +6,13 @@ An Entity is "anything that can have stats": a player, a weapon, a map, the serv
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
 from pulsestats.entity.info.info import EntityInfo, EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStat, EntityStatDefinition
+from pulsestats.utils.common import utcnow
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -44,14 +46,14 @@ class Entity:
     # ----------------------------------------------------------------------------------
     # Stats
     # ----------------------------------------------------------------------------------
-    def add_stat(self, definition: EntityStatDefinition, value: Any) -> bool:
+    def add_stat(self, definition: EntityStatDefinition, value: Any, modified_at: datetime | None = None) -> bool:
         """
         Attach a stat (with its loaded value) to this entity.
         Returns False when the entity already has it (use set_stat_value() to change it).
         """
         if definition.stat_key in self.stats:
             return False
-        self.stats[definition.stat_key] = EntityStat(definition, value)
+        self.stats[definition.stat_key] = EntityStat(definition, value, modified_at)
         return True
 
     def remove_stat(self, stat_key: str) -> bool:
@@ -72,9 +74,11 @@ class Entity:
             return False
         stat = self.stats.get(stat_key)
         if stat is None:
-            self.stats[stat_key] = EntityStat(definition, value)
+            stat = EntityStat(definition, value)
+            self.stats[stat_key] = stat
         else:
             stat.value = value
+        stat.modified_at = utcnow()
         if mark_dirty:
             self.dirty_stats.add(stat_key)
             self._mark_dirty()

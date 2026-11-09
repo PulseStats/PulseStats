@@ -134,7 +134,7 @@ class EntityStatManager:
                     value = definition.stat_type.coerce(raw)
                 except ValueError:
                     value = definition.initial_value
-            entity.add_stat(definition, value)
+            entity.add_stat(definition, value, row.get("updated_at"))
 
     def read_value(self, entity: Entity, stat_key: str, config_context: Mapping[str, Any] | None = None) -> Any:
         """

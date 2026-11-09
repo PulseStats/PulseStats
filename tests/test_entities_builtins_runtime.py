@@ -2,13 +2,14 @@
 Reads and untrackable ids must not create entities, a restart keeps what an admin changed on built-in events,
 and the server's runtime data (current map, last connection) reaches the database.
 """
+import asyncio
 import unittest
 from types import SimpleNamespace
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.player.PlayerManager import normalize_unique_id
-from tests.test_integration import IntegrationBase, death, A, B
+from tests.test_integration import IntegrationBase, FakeGameServer, death, A, B
 from tests.MemoryRepository import MemoryRepository
 
 
@@ -108,6 +109,61 @@ class BuiltinEventTests(IntegrationBase):
         self.assertTrue(event.builtin)
         self.assertEqual(set(event.event_data), {"oldname", "newname"})
         self.assertEqual(set(event.roles), {"player"})
+
+    async def test_player_privacy_settings_persist_and_filter_leaderboards_and_profiles(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", userid=11)
+        await c.connect_player(B, "Bob", userid=12)
+        alice = self.server.player_manager.get_player(A)
+        bob = self.server.player_manager.get_player(B)
+        alice.set_stat_value("kills", 20)
+        bob.set_stat_value("kills", 10)
+        await self.server.flush()
+
+        updated = await c.set_player_privacy(A, True, False)
+        self.assertTrue(updated["success"], updated)
+        self.assertEqual(updated["data"]["privacy"], {"hide_rank": True, "hide_profile": False})
+
+        leaderboard = await c.request({"method": "get", "get": {
+            "type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10,
+            "viewer_id": B,
+        }})
+        self.assertTrue(leaderboard["success"], leaderboard)
+        self.assertEqual([row["target_name"] for row in leaderboard["data"]["rows"]], [B])
+
+        updated = await c.set_player_privacy(A, False, True)
+        self.assertTrue(updated["success"], updated)
+        hidden = await c.get_entity("player", A, viewer_id=B)
+        self.assertFalse(hidden["success"])
+        self.assertIn("hidden their profile", hidden["error"]["message"])
+
+        own = await c.get_entity("player", A, viewer_id=A)
+        self.assertTrue(own["success"], own)
+        self.assertEqual(own["data"]["privacy"], {"hide_rank": False, "hide_profile": True})
+        admin = await c.get_entity("player", A, viewer_id=B, admin=True)
+        self.assertTrue(admin["success"], admin)
+
+    async def test_entity_stat_order_is_persisted_and_latest_change_is_first(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", userid=11)
+        player = self.server.player_manager.get_player(A)
+        player.set_stat_value("kills", 1)
+        await self.server.flush()
+        await asyncio.sleep(0.002)
+        player.set_stat_value("deaths", 2)
+        await self.server.flush()
+
+        reply = await c.get_entity("player", A, viewer_id=A)
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["stat_order"][:2], ["deaths", "kills"])
+        self.assertIsNotNone(self.repo.stat_values[(player.id, player.type.stats["deaths"].id)]["updated_at"])
+
+        restarted = await self.make_handler(self.repo)
+        client = await FakeGameServer.connect(restarted.server.bound_port)
+        self.addAsyncCleanup(client.close)
+        reply = await client.get_entity("player", A, viewer_id=A)
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["stat_order"][:2], ["deaths", "kills"])
 
     async def test_disabling_a_builtin_event_survives_restarts(self):
         self.repo.event_types[(1, "player_connect")]["is_active"] = False        # what an admin does in the panel

@@ -214,6 +214,9 @@ class EntityManager:
         entity = entity_type.create_entity(entity_id, name)
         self.stat_manager.populate_entity(entity, stat_rows)
         self.info_manager.populate_entity(entity, info_rows)
+        if isinstance(entity, Player):
+            profile = await asyncio.to_thread(self.repository.load_player_profile, entity_id)
+            entity.apply_profile(profile)
         return entity
 
     def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
@@ -308,7 +311,9 @@ class EntityManager:
             for key in stat_keys:
                 stat = entity.stats.get(key)
                 if stat is not None:
-                    batch.stat_values.append((entity.id, stat.stat.id, stat.stat.stat_type, stat.value))
+                    batch.stat_values.append(
+                        (entity.id, stat.stat.id, stat.stat.stat_type, stat.value, stat.modified_at)
+                    )
             for key in info_keys:
                 info = entity.infos.get(key)
                 if info is not None:

@@ -64,8 +64,18 @@ class FakeGameServer:
         return await self.request({"method": "push", "push": {
             "type": "player", "action": "name", "player": {"unique_id": unique_id, "name": name}}})
 
-    async def get_entity(self, entity_type, target):
-        return await self.request({"method": "get", "get": {"type": "entity", "entity_type": entity_type, "target_name": target}})
+    async def set_player_privacy(self, unique_id, hide_rank, hide_profile):
+        return await self.request({"method": "push", "push": {
+            "type": "player", "action": "privacy",
+            "player": {"unique_id": unique_id, "hide_rank": hide_rank, "hide_profile": hide_profile}}})
+
+    async def get_entity(self, entity_type, target, viewer_id=None, admin=False):
+        get = {"type": "entity", "entity_type": entity_type, "target_name": target}
+        if viewer_id is not None:
+            get["viewer_id"] = viewer_id
+        if admin:
+            get["admin"] = True
+        return await self.request({"method": "get", "get": get})
 
     async def close(self):
         self.writer.close()

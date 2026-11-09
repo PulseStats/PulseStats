@@ -18,6 +18,8 @@ class Player(Entity):
         self.current_ip: str = ""
         self.first_joined: datetime | None = None
         self.last_seen: datetime | None = None
+        self.hide_rank: bool = False
+        self.hide_profile: bool = False
 
     @property
     def unique_id(self) -> str:
@@ -36,6 +38,8 @@ class Player(Entity):
         self.current_ip = row.get("current_ip") or self.current_ip
         self.first_joined = row.get("first_joined") or self.first_joined
         self.last_seen = row.get("last_seen") or self.last_seen
+        self.hide_rank = bool(row.get("hide_rank", self.hide_rank))
+        self.hide_profile = bool(row.get("hide_profile", self.hide_profile))
 
     def _base_context(self) -> dict[str, Any]:
         context = super()._base_context()
