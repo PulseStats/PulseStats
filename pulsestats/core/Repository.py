@@ -228,7 +228,8 @@ class Repository:
 
     def load_server_stat_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT v.entity_id, v.stat_id, v.value_int, v.value_real, v.value_text FROM pulsestats_stat_values v "
+            "SELECT v.entity_id, v.stat_id, v.value_int, v.value_real, v.value_text, v.updated_at "
+            "FROM pulsestats_stat_values v "
             "JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND e.type_id <> %s",
             (server_id, except_type_id),
         )
@@ -245,7 +246,8 @@ class Repository:
 
     def load_stat_values(self, entity_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT stat_id, value_int, value_real, value_text FROM pulsestats_stat_values WHERE entity_id = %s",
+            "SELECT stat_id, value_int, value_real, value_text, updated_at "
+            "FROM pulsestats_stat_values WHERE entity_id = %s",
             (entity_id,),
         )
 
@@ -260,7 +262,8 @@ class Repository:
     # ---- players ---------------------------------------------------------------------------
     def load_player_profile(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(
-            "SELECT current_name, current_ip, first_joined, last_seen FROM pulsestats_players WHERE entity_id = %s",
+            "SELECT current_name, current_ip, first_joined, last_seen, hide_rank, hide_profile "
+            "FROM pulsestats_players WHERE entity_id = %s",
             (entity_id,),
         )
 
@@ -277,6 +280,12 @@ class Repository:
     def touch_player(self, entity_id: int) -> None:
         self.db.execute("UPDATE pulsestats_players SET last_seen = %s WHERE entity_id = %s", (utcnow(), entity_id))
 
+    def update_player_privacy(self, entity_id: int, hide_rank: bool, hide_profile: bool) -> None:
+        self.db.execute(
+            "UPDATE pulsestats_players SET hide_rank = %s, hide_profile = %s WHERE entity_id = %s",
+            (int(hide_rank), int(hide_profile), entity_id),
+        )
+
     def record_player_change(self, entity_id: int, key: str, value: str) -> None:
         """key is 'ip' or 'name'. Seen again -> times_used + 1."""
         now = utcnow()
@@ -288,16 +297,24 @@ class Repository:
         )
 
     # ---- leaderboard -------------------------------------------------------------------------
-    def get_leaderboard(self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0) -> list[dict[str, Any]]:
+    def get_leaderboard(
+        self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
+        viewer_id: str | None = None, exclude_hidden_players: bool = False,
+    ) -> list[dict[str, Any]]:
         column = value_type.column  # comes from an enum -> safe to put into the query
+        visibility = ""
+        parameters: tuple[Any, ...] = (stat_id, int(limit), int(offset))
+        if exclude_hidden_players:
+            visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0) OR e.target_name = %s) "
+            parameters = (stat_id, viewer_id or "", int(limit), int(offset))
         return self.db.fetch_all(
             f"SELECT e.target_name, p.current_name AS name, v.{column} AS value "
             f"FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL "
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
             f"ORDER BY v.{column} DESC, v.entity_id LIMIT %s OFFSET %s",
-            (stat_id, int(limit), int(offset)),
+            parameters,
         )
 
     # ======================================================================================
@@ -309,14 +326,15 @@ class Repository:
             # ---- stat values: one executemany per typed column ------------------------------
             for column in ("value_int", "value_real", "value_text"):
                 rows = [
-                    (entity_id, stat_id, _db_value(vtype, value))
-                    for entity_id, stat_id, vtype, value in batch.stat_values
+                    (entity_id, stat_id, _db_value(vtype, value), modified_at or utcnow())
+                    for entity_id, stat_id, vtype, value, modified_at in batch.stat_values
                     if vtype.column == column
                 ]
                 if rows:
                     cur.executemany(
-                        f"INSERT INTO pulsestats_stat_values (entity_id, stat_id, {column}) VALUES (%s, %s, %s) "
-                        f"ON DUPLICATE KEY UPDATE {column} = VALUES({column})",
+                        f"INSERT INTO pulsestats_stat_values (entity_id, stat_id, {column}, updated_at) "
+                        f"VALUES (%s, %s, %s, %s) "
+                        f"ON DUPLICATE KEY UPDATE {column} = VALUES({column}), updated_at = VALUES(updated_at)",
                         rows,
                     )
 

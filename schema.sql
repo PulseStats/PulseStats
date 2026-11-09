@@ -115,6 +115,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_players (
     current_ip   VARCHAR(45) NOT NULL DEFAULT '',     -- personal data: purge/anonymise per your retention policy
     first_joined DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    hide_rank    TINYINT(1) NOT NULL DEFAULT 0,
+    hide_profile TINYINT(1) NOT NULL DEFAULT 0,
 
     INDEX idx_players_last_seen (last_seen),
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
@@ -217,7 +219,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
     value_int  BIGINT NULL,
     value_real DOUBLE NULL,
     value_text VARCHAR(255) NULL,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
 
     PRIMARY KEY (entity_id, stat_id),
 

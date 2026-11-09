@@ -206,7 +206,13 @@ class MemoryRepository:
         with self._lock:
             now = utcnow()
             row = self.players.setdefault(entity_id, {"first_joined": now})
+            row.setdefault("hide_rank", False)
+            row.setdefault("hide_profile", False)
             row.update(current_name=name, current_ip=ip, last_seen=now)
+
+    def update_player_privacy(self, entity_id, hide_rank, hide_profile):
+        with self._lock:
+            self.players[entity_id].update(hide_rank=bool(hide_rank), hide_profile=bool(hide_profile))
 
     def touch_player(self, entity_id):
         with self._lock:
@@ -220,12 +226,17 @@ class MemoryRepository:
             k = (entity_id, key, value)
             self.changes[k] = self.changes.get(k, 0) + 1
 
-    def get_leaderboard(self, stat_id, value_type, limit, offset=0):
+    def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False):
         with self._lock:
             names = {eid: target for (_, target), eid in self.entities.items()}
             rows = [
                 {"target_name": names[eid], "name": (self.players.get(eid) or {}).get("current_name"), "value": v[value_type.column]}
-                for (eid, sid), v in self.stat_values.items() if sid == stat_id and v.get(value_type.column) is not None
+                for (eid, sid), v in self.stat_values.items()
+                if sid == stat_id and v.get(value_type.column) is not None
+                and (not exclude_hidden_players or (
+                    not (self.players.get(eid) or {}).get("hide_rank", False)
+                    and not (self.players.get(eid) or {}).get("hide_profile", False)
+                ) or names.get(eid) == viewer_id)
             ]
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]
@@ -234,9 +245,10 @@ class MemoryRepository:
     def write_batch(self, batch: FlushBatch):
         with self._lock:
             self.batches_written += 1
-            for entity_id, stat_id, vtype, value in batch.stat_values:
+            for entity_id, stat_id, vtype, value, modified_at in batch.stat_values:
                 row = self.stat_values.setdefault((entity_id, stat_id), {})
                 row[vtype.column] = int(value) if vtype is ValueType.BOOL else value
+                row["updated_at"] = modified_at
             for entity_id, info_id, value in batch.info_values:
                 self.info_values[(entity_id, info_id)] = value
             for event in batch.events:

@@ -109,7 +109,11 @@ stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
 		return false;
 	if (IsFakeClient(client))
 	{
-		FormatEx(buffer, maxlen, "BOT_%d", GetClientUserId(client));
+		char name[MAX_NAME_LENGTH];
+		if (!GetClientName(client, name, sizeof(name)))
+			return false;
+
+		FormatEx(buffer, maxlen, "BOT_%s", name);
 		return true;
 	}
 	return GetClientAuthId(client, AuthId_SteamID64, buffer, maxlen);

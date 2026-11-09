@@ -173,10 +173,10 @@ class PlayerManager:
     async def _sync_profile(self, player: Player, name: str, ip: str) -> None:
         """Update the profile row and the alias history (all database work in ONE worker-thread call)."""
         repo = self.server.repository
-        entity_id, known_name, known_ip = player.id, player.current_name, player.current_ip
+        entity_id, known_ip = player.id, player.current_ip
 
         def work() -> dict[str, Any] | None:
-            profile = repo.load_player_profile(entity_id) if not known_name else None
+            profile = repo.load_player_profile(entity_id)
             # ORDER MATTERS: the alias rows have a foreign key to the profile row, so the profile must
             # exist first (a first-time player would otherwise fail the foreign key).
             repo.upsert_player_profile(entity_id, name, ip or known_ip or (profile or {}).get("current_ip", "") or "")
@@ -191,6 +191,24 @@ class PlayerManager:
         player.current_name = name
         if ip:
             player.current_ip = ip
+
+    async def set_privacy(self, unique_id: Any, hide_rank: Any, hide_profile: Any) -> bool:
+        """Persist a connected player's leaderboard and profile visibility preferences."""
+        session = self.find(unique_id)
+        if session is None or session.player is None:
+            return False
+        if not isinstance(hide_rank, bool) or not isinstance(hide_profile, bool):
+            raise ValueError("hide_rank and hide_profile must be booleans")
+
+        await asyncio.to_thread(
+            self.server.repository.update_player_privacy,
+            session.player.id,
+            hide_rank,
+            hide_profile,
+        )
+        session.player.hide_rank = hide_rank
+        session.player.hide_profile = hide_profile
+        return True
 
     async def change_name(self, unique_id: Any, name: Any) -> bool:
         """Update a connected player's profile and alias history after an in-session rename."""
