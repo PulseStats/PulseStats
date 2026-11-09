@@ -18,7 +18,7 @@ from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
-from pulsestats.resolvers.Evaluator import EvaluationError
+from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
 _TEMPLATE_TOKEN = re.compile(r"\{([^{}]+)\}")
@@ -212,16 +212,15 @@ class EventManager:
     def _format_template_token(self, token: str, context: Mapping[str, Any], event_name: str) -> str:
         if token.lower() in _COLOR_TOKENS:
             return "{" + token.lower() + "}"
-        value: Any = context
-        for part in token.split("."):
-            if not isinstance(value, Mapping) or part not in value:
-                self._warn_once(
-                    ("notification", event_name, token),
-                    "Notification for event '%s' references unknown value '{%s}'",
-                    event_name, token,
-                )
-                return "{" + token + "}"
-            value = value[part]
+        try:
+            value = Evaluator.evaluate(token, context)
+        except EvaluationError as e:
+            self._warn_once(
+                ("notification", event_name, token),
+                "Notification for event '%s' could not evaluate '{%s}': %s",
+                event_name, token, e,
+            )
+            return "{" + token + "}"
         if value is None:
             return ""
         if isinstance(value, bool):

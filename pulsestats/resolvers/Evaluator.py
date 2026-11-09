@@ -105,6 +105,7 @@ class Evaluator:
         "round": _round,
         "floor": _floor,
         "ceil": _ceil,
+        "format_num": lambda x: f"{x:,}",
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}

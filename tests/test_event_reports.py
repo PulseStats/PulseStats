@@ -29,6 +29,20 @@ class ReportBase(IntegrationBase):
 
 
 class EventReportTests(ReportBase):
+    async def test_notification_placeholder_evaluates_format_num(self):
+        attacker = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(A)
+        victim = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(B)
+        attacker.set_stat_value("skill", 12345)
+        victim.set_stat_value("skill", 12345)
+
+        reply = await self.c.push_events(death(1, A, B))
+
+        notification = next(
+            notification for notification in reported(reply)[1]["notifications"]
+            if notification["recipient"] == "attacker"
+        )
+        self.assertIn("Your skill: {olive}12,350 (5).", notification["message"])
+
     async def test_stat_rule_notifications_render_post_event_values_and_stat_deltas(self):
         reply = await self.c.push_events(death(1, A, B))
         entry = reported(reply)[1]
@@ -41,7 +55,7 @@ class EventReportTests(ReportBase):
                     "target_name": A,
                     "message": (
                         "{green}[PulseStats]{default} You gained {olive}5 skill point(s){default} "
-                        "for killing {lightgreen}Bob{default}. Your skill: {olive}1005 (5)."
+                        "for killing {lightgreen}Bob{default}. Your skill: {olive}1,005 (5)."
                     ),
                 },
                 {
