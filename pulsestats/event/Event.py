@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
 
 # Role names are exposed to expressions next to these objects, so they can't be used as role keys.
-RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this"}
+RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this", "variables"}
 
 _MAX_STRING_VALUE = MAX_STRING_LENGTH       # a payload string must fit in a string stat
 _MAX_PAYLOAD_FIELDS = 64

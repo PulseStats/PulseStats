@@ -28,6 +28,12 @@ if TYPE_CHECKING:
     from pulsestats.server.Server import Server
 
 
+def _format_float(value: float) -> str:
+    """At most two decimals, no trailing zeros, never an exponent: 1234567.5 must not read "1.23457e+06"."""
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
 class EventManager:
     def __init__(self, server: Server, repository: Repository):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -174,8 +180,6 @@ class EventManager:
         context: dict[str, Any] = {"event": {"name": event_name, **payload}, "variables": variables}
         for role_key, entity in participants.items():
             role_context = entity.to_context()
-            if entity.is_player():
-                role_context["current_name"] = getattr(entity, "current_name", entity.display_name)
             stats = role_context["stats"]
             for stat_key, definition in entity.type.stats.items():
                 if definition.is_derived:
@@ -220,9 +224,10 @@ class EventManager:
         if isinstance(value, bool):
             return "true" if value else "false"
         if isinstance(value, float):
-            return f"{value:g}"
-        if isinstance(value, (str, int)):
-            return str(value)
+            return _format_float(value)
+        if isinstance(value, str):
+            # a player's name is not a template: MultiColors would read "{red}" in it as a color tag
+            return value.replace("{", "(").replace("}", ")")
         return str(value)
 
     # ----------------------------------------------------------------------------------
