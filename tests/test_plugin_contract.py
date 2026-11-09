@@ -164,6 +164,15 @@ class GamePluginTests(unittest.TestCase):
             with self.subTest(plugin=plugin.name):
                 self.assertTrue(plugin.pack_path.is_file(), plugin.pack_path)
 
+    def test_the_game_plugins_have_the_heap_to_read_their_pack(self):
+        # json_read_from_file() allocates the whole file on the heap: without `#pragma dynamic` a plugin has about 16 KB
+        pragma = re.search(r"^#pragma\s+dynamic\s+(\d+)", read(SCRIPTING / "include" / "pulsestats_game.inc"), re.M)
+        self.assertIsNotNone(pragma, "pulsestats_game.inc must set the heap of the game plugins")
+        heap_bytes = int(pragma.group(1)) * 4          # the pragma counts cells
+        for plugin in PLUGINS:
+            with self.subTest(plugin=plugin.name):
+                self.assertGreaterEqual(heap_bytes, plugin.pack_path.stat().st_size * 4)
+
     def test_the_fallback_schema_is_valid(self):
         for plugin in PLUGINS:
             if plugin.fallback is None:
