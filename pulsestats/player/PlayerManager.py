@@ -192,6 +192,36 @@ class PlayerManager:
         if ip:
             player.current_ip = ip
 
+    async def change_name(self, unique_id: Any, name: Any) -> bool:
+        """Update a connected player's profile and alias history after an in-session rename."""
+        session = self.find(unique_id)
+        if session is None:
+            return False
+
+        name = "".join(c for c in str(name or "") if ord(c) >= 32)[:128] or session.unique_id
+        old_name = session.name
+        if name == old_name:
+            return False
+
+        player = session.player
+        if player is not None:
+            await asyncio.to_thread(
+                self._record_player_name_change, player.id, name, player.current_ip
+            )
+            player.current_name = name
+
+        session.name = name
+        await self.server.event_manager.fire_builtin(
+            "player_changename",
+            {"player": session.unique_id, "oldname": old_name, "newname": name},
+        )
+        return True
+
+    def _record_player_name_change(self, entity_id: int, name: str, ip: str) -> None:
+        repo = self.server.repository
+        repo.upsert_player_profile(entity_id, name, ip)
+        repo.record_player_change(entity_id, "name", name)
+
     async def remove_player(self, unique_id: Any = None, userid: int | None = None) -> PlayerSession | None:
         if unique_id is None and userid is not None:
             unique_id = self._by_userid.get(userid)

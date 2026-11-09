@@ -5,6 +5,7 @@ Events every server has by default, fired by the DAEMON (not pushed by the plugi
 
     player_connect     {"player": <role>, name, is_bot}
     player_disconnect  {"player": <role>, name, playtime}   playtime = seconds of that session
+    player_changename  {"player": <role>, oldname, newname}
 
 They exist so stats can react to them like to any other event, for example (see games/css.json):
 
@@ -42,6 +43,17 @@ BUILTIN_EVENTS: list[dict] = [
             "spec_time": {"type": "int", "default": 0},
         },
         "description": "Fired by the daemon when a player leaves (or the server connection drops).",
+    },
+    {
+        "event_name": "player_changename",
+        "event_displayname": "Player changed name",
+        "event_entity_type": "player",
+        "roles": {"player": "player"},
+        "event_data": {
+            "oldname": {"type": "string", "default": ""},
+            "newname": {"type": "string", "default": ""},
+        },
+        "description": "Fired by the daemon when a connected player changes their name.",
     },
 ]
 

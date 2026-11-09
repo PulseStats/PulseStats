@@ -120,7 +120,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` and `push info` set values. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
-| **Built-in events** | `player_connect` and `player_disconnect` are fired by the daemon itself from `push player`. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`. A plugin cannot push them. |
+| **Built-in events** | `player_connect`, `player_disconnect` and `player_changename` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`; `player_changename` carries `oldname` and `newname`. A plugin cannot push these events directly. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
 
 Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
@@ -276,6 +276,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "event", "events": [
     {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
+{"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}

@@ -164,6 +164,26 @@ stock bool PulseStats_SetClient(JSON_Object data, const char[] key, int client)
 	return data.SetString(key, id);
 }
 
+/** Report the event's newname after the game's player_changename event. */
+stock void PulseStats_PushClientName(int client, const char[] name)
+{
+	char id[32];
+	if (!PulseStats_GetClientId(client, id, sizeof(id)))
+		return;
+
+	JSON_Object player = new JSON_Object();
+	player.SetString("unique_id", id);
+	player.SetString("name", name);
+	JSON_Object push = new JSON_Object();
+	push.SetString("type", "player");
+	push.SetString("action", "name");
+	push.SetObject("player", player);
+	char request[512];
+	push.Encode(request, sizeof(request));
+	json_cleanup_and_delete(push);
+	RequestManager.Push(request);
+}
+
 /** Encode `data`, queue the event, and free `data`. `callback`, `cbdata` and `report`: see PulseStats_PushEvent. */
 stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseStats_EventCallback callback = INVALID_FUNCTION, any cbdata = 0, const char[] report = "")
 {

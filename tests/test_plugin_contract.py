@@ -277,6 +277,17 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('StrContains(name, "kill_streak_") == 0', css_source)
         self.assertIn("You %s {olive}%s point(s){default} for {olive}%s{default}.", css_source)
 
+    def test_both_css_plugins_push_player_name_changes(self):
+        for plugin_name in ("pulsestats_css.sp", "pulsestats_css_ze.sp"):
+            source = read(SCRIPTING / plugin_name)
+            with self.subTest(plugin=plugin_name):
+                self.assertIn('HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post)', source)
+                self.assertIn('event.GetString("newname", newName, sizeof(newName))', source)
+                self.assertIn("PulseStats_PushClientName(client, newName)", source)
+        helper = read(SCRIPTING / "include" / "pulsestats_game.inc")
+        self.assertIn('push.SetString("action", "name")', helper)
+        self.assertIn("RequestManager.Push(request)", helper)
+
     def test_css_plugin_emits_each_configured_action_event(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         source = read(SCRIPTING / plugin.name)
