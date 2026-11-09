@@ -54,7 +54,19 @@ public void OnPluginStart()
 	HookEvent("player_hurt", Event_PlayerHurt);
 	HookEvent("round_end", Event_RoundEnd);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
+	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
 	CreateTimer(1.0, Timer_SendDamage, _, TIMER_REPEAT);
+}
+
+public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && IsClientInGame(client))
+	{
+		char newName[MAX_NAME_LENGTH];
+		event.GetString("newname", newName, sizeof(newName));
+		PulseStats_PushClientName(client, newName);
+	}
 }
 
 public void PulseStats_OnStart(int server_id)

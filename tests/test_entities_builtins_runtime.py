@@ -82,6 +82,33 @@ class NoJunkEntityTests(IntegrationBase):
 
 
 class BuiltinEventTests(IntegrationBase):
+    async def test_name_change_updates_profile_alias_history_and_fires_event(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", userid=11)
+
+        reply = await c.change_player_name(A, "Alice renamed")
+
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["accepted"], 1)
+        self.assertEqual(self.server.player_manager.sessions[A].name, "Alice renamed")
+        player = self.server.player_manager.get_player(A)
+        self.assertEqual(player.current_name, "Alice renamed")
+        self.assertEqual(self.repo.players[player.id]["current_name"], "Alice renamed")
+        self.assertEqual(self.repo.changes[(player.id, "name", "Alice renamed")], 1)
+        self.assertEqual(len(self.logged(self.server.event_buffer, "player_changename")), 1)
+
+        reply = await c.change_player_name(A, "Alice renamed")
+        self.assertEqual(reply["data"]["accepted"], 0)
+        self.assertEqual(self.repo.changes[(player.id, "name", "Alice renamed")], 1)
+        self.assertEqual(len(self.logged(self.server.event_buffer, "player_changename")), 1)
+
+    async def test_name_change_is_a_daemon_owned_builtin_event(self):
+        event = self.server.event_manager.get_event_by_name("player_changename")
+        self.assertIsNotNone(event)
+        self.assertTrue(event.builtin)
+        self.assertEqual(set(event.event_data), {"oldname", "newname"})
+        self.assertEqual(set(event.roles), {"player"})
+
     async def test_disabling_a_builtin_event_survives_restarts(self):
         self.repo.event_types[(1, "player_connect")]["is_active"] = False        # what an admin does in the panel
         for _ in range(2):

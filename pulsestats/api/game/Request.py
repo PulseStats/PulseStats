@@ -209,8 +209,10 @@ class PushRequest(Request):
         players = push.get("players")
         if players is None and isinstance(push.get("player"), dict):
             players = [push["player"]]
-        if action not in ("connect", "disconnect", "state") or not isinstance(players, list) or not players:
-            raise RequestError("player push needs action 'connect', 'disconnect' or 'state' and a 'player'/'players' value")
+        if action not in ("connect", "disconnect", "state", "name") or not isinstance(players, list) or not players:
+            raise RequestError(
+                "player push needs action 'connect', 'disconnect', 'state' or 'name' and a 'player'/'players' value"
+            )
 
         pm = self.server.player_manager
         accepted = 0
@@ -222,6 +224,8 @@ class PushRequest(Request):
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False))
                 )
                 accepted += 1 if session else 0
+            elif action == "name":
+                accepted += 1 if await pm.change_name(info.get("unique_id"), info.get("name")) else 0
             elif action == "state":     # {"unique_id" or "userid", "state": "active" | "afk" | "spec"}
                 accepted += 1 if await pm.set_state(info.get("unique_id"), info.get("userid"), info.get("state")) else 0
             else:
