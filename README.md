@@ -226,7 +226,8 @@ Placeholders can read `event.<payload_field>`, `<role>.current_name` (players), 
 use evaluator expressions and functions, for example `{format_num(attacker.stats.skill)}`. `change` is signed;
 `delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through for
 MultiColors. Private recipients must be player roles declared by the event. Invalid placeholders are left visible and
-logged; notification templates are limited to 1024 characters.
+logged (`tools/import_pack_to_defaults.py` and CI report them for a pack); notification templates are limited to 1024
+characters.
 
 ## Periods and awards
 

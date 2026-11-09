@@ -17,12 +17,27 @@ from __future__ import annotations
 
 import logging
 import keyword
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from pulsestats.Constants import Operation
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.utils.common import is_identifier
+
+# A notification template: "{green}You have {attacker.stats.skill} points". A token is a color tag or an expression.
+TEMPLATE_TOKEN = re.compile(r"\{([^{}]+)\}")
+_COLOR_TAGS = {
+    "default", "team", "teamcolor", "green", "lightgreen", "olive", "blue", "red", "yellow", "darkred", "purple",
+    "grey", "gray", "grey2", "lime", "lightred", "lightred2", "lightblue", "lightgrey", "darkblue", "darkgrey", "darkgray",
+    "bluegrey", "orange", "orchid",
+}
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
+
+
+def is_color_token(token: str) -> bool:
+    """A token MultiColors replaces: one of its color names, or a #RRGGBB / #RRGGBBAA color."""
+    return token.lower() in _COLOR_TAGS or _HEX_COLOR.fullmatch(token) is not None
 
 
 @dataclass
