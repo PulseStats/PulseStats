@@ -36,7 +36,15 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(repo.settings["PulseStats.port"], 27132)                  # missing default inserted for the panel
         self.assertEqual(repo.settings["ServerConfig_Default.MinPlayers"], 0)
         self.assertIn("PulseStats.WhitelistedIPs", repo.settings)
-        self.assertEqual(config.get("ServerConfig_Default.IncludeBots"), False)
+        self.assertEqual(config.get("ServerConfig_Default.IncludeBotsPlayers"), False)
+        self.assertEqual(config.get("ServerConfig_Default.IncludeBotsInvoled"), False)
+
+    def test_legacy_include_bots_setting_migrates_to_both_bot_options(self):
+        repo = MemoryRepository()
+        repo.settings["ServerConfig_Default.IncludeBots"] = True
+        Config.from_env({}).load_settings(repo)
+        self.assertIs(repo.settings["ServerConfig_Default.IncludeBotsPlayers"], True)
+        self.assertIs(repo.settings["ServerConfig_Default.IncludeBotsInvoled"], True)
 
     def test_invalid_settings_are_reported(self):
         for key, value in (("PulseStats.port", "abc"), ("PulseStats.WhitelistedIPs", "1.2.3.4"), ("Logging.level", "LOUD"),

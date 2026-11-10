@@ -326,13 +326,33 @@ class StatsTests(IntegrationBase):
         await self.c.push_events({"name": "round_end", "data": {"winner": "humans"}}, {"name": "round_end", "data": {}})
         self.assertEqual(self.server.entity.get_stat_value("rounds_played"), 2)
 
-    async def test_bots_are_ignored_unless_enabled(self):
+    async def test_bot_events_and_bot_player_entities_are_independent(self):
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
         await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
-        self.assertEqual(self.stat("player", A, "deaths"), 0)           # IncludeBots is off: whole event ignored
-        self.server.config.set_overrides({"IncludeBots": True})
+        self.assertEqual(self.stat("player", A, "deaths"), 0)
+
+        self.server.config.set_overrides({"IncludeBotsInvoled": True})
         await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
         self.assertEqual(self.stat("player", A, "deaths"), 1)
+        self.assertIsNone(self.server.entity_manager.player_entity_type.get_entity_by_targetname("BOT"))
+
+        self.server.config.set_overrides({"IncludeBotsPlayers": True, "IncludeBotsInvoled": False})
+        await self.server.player_manager.remove_player("BOT")
+        await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
+        self.assertIsNotNone(self.server.entity_manager.player_entity_type.get_entity_by_targetname("BOT"))
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
+        self.assertEqual(self.stat("player", A, "deaths"), 1)
+
+        self.server.config.set_overrides({"IncludeBotsPlayers": True, "IncludeBotsInvoled": True})
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
+        self.assertEqual(self.stat("player", A, "deaths"), 2)
+
+    async def test_legacy_include_bots_override_enables_both_options(self):
+        self.server.config.set_overrides({"IncludeBots": True})
+        await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
+        await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
+        self.assertEqual(self.stat("player", A, "deaths"), 1)
+        self.assertIsNotNone(self.server.entity_manager.player_entity_type.get_entity_by_targetname("BOT"))
 
     async def test_disable_and_min_players(self):
         self.server.config.set_overrides({"Disable": True})

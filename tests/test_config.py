@@ -44,6 +44,8 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(config.get("PulseStats.WhitelistedIPs"), ["10.0.0.0/8"])
         self.assertEqual(config.get("PulseStats.port"), 27200)
         self.assertIs(config.get("ServerConfig_Default.IncludeBots"), True)
+        self.assertIs(config.get("ServerConfig_Default.IncludeBotsPlayers"), True)
+        self.assertIs(config.get("ServerConfig_Default.IncludeBotsInvoled"), True)
         self.assertEqual(config.get("PulseStats.host"), "0.0.0.0")
         self.assertEqual(config.get("Logging.level"), "DEBUG")
         config.validate()
