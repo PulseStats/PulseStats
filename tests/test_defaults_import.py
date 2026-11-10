@@ -140,6 +140,48 @@ class ValidationTests(unittest.TestCase):
             "{variables.attacker_kills_change} {variables.victim_deaths_old} {event.headshot}")}
         self.assertEqual(imp.validate_pack(bundle), [])
 
+    def test_notification_enabled_is_checked(self):
+        cases = {
+            "evnt.headshot": "evnt",
+            "this.stats.kills > 1": "this",
+            "variables.nope": "nope",
+            "attacker.stats.nope > 1": "stat 'nope'",
+        }
+        for expression, expected in cases.items():
+            for name, notification in (("per recipient", {"attacker": {"message": "x", "enabled": expression}}),
+                                       ("whole rule", {"attacker": "x", "enabled": expression})):
+                with self.subTest(name, expression=expression):
+                    bundle = mini()
+                    self.kills_rule(bundle)["notification"] = notification
+                    self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+
+    def test_a_valid_notification_enabled_is_accepted(self):
+        bundle = mini()
+        self.kills_rule(bundle)["notification"] = {"enabled": "server.players >= 2", "attacker": {
+            "message": "x", "enabled": "event.headshot and attacker.stats.kdr > 1 and variables.attacker_kills_change > 0"}}
+        self.assertEqual(imp.validate_pack(bundle), [])
+
+    def info_rule_problems(self, events):
+        bundle = mini()
+        bundle["infos"].append({"entity_type": "player", "info_key": "flag", "display_name": "Flag",
+                                "value_config": {"type": "bool", "initial": False, "events": events}})
+        return imp.validate_pack(bundle)
+
+    def test_info_rules_are_checked(self):
+        cases = {
+            "unknown event": ({"player_dead": {"role": "victim", "absolute": "event.mother"}}, "unknown event"),
+            "unknown role": ({"player_infect": {"role": "nobody", "absolute": 1}}, "no role 'nobody'"),
+            "ambiguous role": ({"player_infect": {"absolute": 1}}, "has 2 'player' roles"),
+            "typo in a name": ({"player_infect": {"role": "victim", "absolute": "attacker2.stats.kills"}}, "attacker2"),
+            "missing stat": ({"player_infect": {"role": "victim", "absolute": "victim.stats.nope"}}, "stat 'nope'"),
+        }
+        for name, (events, expected) in cases.items():
+            with self.subTest(name):
+                self.assertIn(expected, " | ".join(self.info_rule_problems(events)))
+
+    def test_a_valid_info_rule_is_accepted(self):
+        self.assertEqual(self.info_rule_problems({"player_infect": {"role": "victim", "absolute": "event.mother"}}), [])
+
     def test_every_other_check_of_the_pack(self):
         def rule(b, entity_type, key, event):
             return self.stat(b, entity_type, key)["value_config"]["events"][event]
@@ -224,7 +266,7 @@ DDL = []
 for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
     DDL += [
         table(f"pulsestats_entity_types{suffix}", f"{owner} INT, code TEXT, display_name TEXT, data TEXT", f"{owner}, code"),
-        table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
+        table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, value_config TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
         table(f"pulsestats_stat_definitions{suffix}", f"{owner} INT, entity_type_id INT, stat_key TEXT, display_name TEXT, description TEXT, value_config TEXT, is_main INT, is_leaderboard INT, is_hidden INT", "entity_type_id, stat_key"),
         table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, is_active INT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
@@ -262,7 +304,9 @@ class SqliteStore:
     def upsert_info(self, game_id, type_id, d):
         return self._upsert("pulsestats_info_definitions_defaults", ["entity_type_id", "info_key"], [type_id, d["info_key"]],
                             {"game_id": game_id, "display_name": d["display_name"], "description": d.get("description"), "value_type": d["value_type"],
-                             "default_value": json.dumps(d["default_value"]), "is_hidden": int(d.get("is_hidden", False)), "web_only": int(d.get("web_only", False))})
+                             "default_value": json.dumps(d["default_value"]),
+                             "value_config": json.dumps(d.get("value_config") or {"type": d["value_type"], "initial": d["default_value"]}),
+                             "is_hidden": int(d.get("is_hidden", False)), "web_only": int(d.get("web_only", False))})
 
     def upsert_stat(self, game_id, type_id, d):
         return self._upsert("pulsestats_stat_definitions_defaults", ["entity_type_id", "stat_key"], [type_id, d["stat_key"]],

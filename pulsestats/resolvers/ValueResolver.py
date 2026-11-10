@@ -63,6 +63,8 @@ class EventValueRule:
     variables: dict[str, Any] = field(default_factory=dict)
     operations: list[OperationContext] = field(default_factory=list)
     notification: dict[str, str] = field(default_factory=dict)
+    notification_enabled: Any = 1
+    recipient_enabled: dict[str, Any] = field(default_factory=dict)
 
 
 class ValueResolver:
@@ -113,24 +115,37 @@ class ValueResolver:
             variables[name] = self._check_operand(value, f"variable '{name}'")
 
         notification = spec.get("notification", {})
-        if (
-            not isinstance(notification, Mapping)
-            or len(notification) > 17
-            or any(
-                (recipient != "broadcast" and not is_identifier(recipient))
-                or not isinstance(template, str)
-                or len(template) > 1024
-                for recipient, template in notification.items()
-            )
-        ):
-            raise ValueError(
-                f"'notification' of event '{event_name}' must map recipients to template strings (max 1024)"
-            )
+        notification_enabled: Any = 1
+        parsed_notifications: dict[str, str] = {}
+        recipient_enabled: dict[str, Any] = {}
+        if not isinstance(notification, Mapping) or len(notification) > 18:
+            raise ValueError(f"'notification' of event '{event_name}' must map recipients to templates")
+        for recipient, config in notification.items():
+            if recipient == "enabled":
+                notification_enabled = self._check_notification_enabled(config, event_name)
+                continue
+            if recipient != "broadcast" and not is_identifier(recipient):
+                raise ValueError(f"Invalid notification recipient '{recipient}' in event '{event_name}'")
+            enabled: Any = 1
+            if isinstance(config, str):
+                message = config
+            elif isinstance(config, Mapping) and set(config).issubset({"message", "enabled"}) and isinstance(config.get("message"), str):
+                message = config["message"]
+                if "enabled" in config:
+                    enabled = self._check_notification_enabled(config["enabled"], event_name)
+            else:
+                raise ValueError(f"'notification' for '{recipient}' in event '{event_name}' needs a message string")
+            if len(message) > 1024:
+                raise ValueError(f"'notification' for '{recipient}' in event '{event_name}' exceeds 1024 characters")
+            parsed_notifications[recipient] = message
+            recipient_enabled[recipient] = enabled
         rule = EventValueRule(
             event_name=event_name,
             role=role,
             variables=variables,
-            notification=dict(notification),
+            notification=parsed_notifications,
+            notification_enabled=notification_enabled,
+            recipient_enabled=recipient_enabled,
         )
         for key, raw in spec.items():
             if key in ("role", "variables", "notification"):
@@ -160,6 +175,20 @@ class ValueResolver:
         if not rule.operations:
             raise ValueError(f"Event '{event_name}' has no operation (increment/decrement/absolute)")
         return rule
+
+    @staticmethod
+    def _check_notification_enabled(value: Any, event_name: str) -> Any:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return value
+        if isinstance(value, str) and value.strip():
+            try:
+                Evaluator.check_syntax(value)
+            except EvaluationError as e:
+                raise ValueError(f"'notification.enabled' of event '{event_name}': {e}") from None
+            return value
+        raise ValueError(f"'notification.enabled' of event '{event_name}' must be a boolean, number or expression")
 
     @staticmethod
     def _check_variable_name(name: Any, where: str) -> None:
