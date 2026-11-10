@@ -1,7 +1,7 @@
 """
 server/ServerConfig.py
 
-Per-server settings (Disable, MinPlayers, IncludeBots and any game-specific section such as
+Per-server settings (Disable, MinPlayers, bot handling and any game-specific section such as
 `css_zescape`). They are used by the daemon AND exposed to rule expressions as `config.*`, e.g.
     "then": "config.css_zescape.zombie_infect_points_normal"
 so you tune point values per server without touching the stat definitions.
@@ -71,6 +71,8 @@ class ServerConfig:
     def get(self, key: str, default: Any = None) -> Any:
         if key in self._overrides:
             return self._overrides[key]
+        if key in ("IncludeBotsPlayers", "IncludeBotsInvoled") and "IncludeBots" in self._overrides:
+            return self._overrides["IncludeBots"]
         if key in self._defaults:
             return self._defaults[key]
         definition = self._definitions.get(key)
@@ -86,6 +88,10 @@ class ServerConfig:
         flat = {key: d.default_value for key, d in self._definitions.items()}
         flat.update(self._defaults)
         flat.update(self._overrides)
+        if "IncludeBots" in self._overrides:
+            for key in ("IncludeBotsPlayers", "IncludeBotsInvoled"):
+                if key not in self._overrides:
+                    flat[key] = self._overrides["IncludeBots"]
         return flat
 
     def to_flat(self) -> dict[str, Any]:

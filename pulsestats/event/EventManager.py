@@ -148,7 +148,7 @@ class EventManager:
                 involves_bot = involves_bot or is_bot
                 if entity is not None:
                     participants[key] = entity
-        if involves_bot and not self.server.config.get("IncludeBots", False):
+        if involves_bot and not self.server.config.get("IncludeBotsInvoled", False):
             return []
 
         config_context = self.server.config.to_context()
@@ -385,22 +385,23 @@ class EventManager:
         """Find the entity a role value points to. Returns (entity or None, involves_a_bot)."""
         server = self.server
         entity_manager = server.entity_manager
-        include_bots = bool(server.config.get("IncludeBots", False))
+        include_bot_players = bool(server.config.get("IncludeBotsPlayers", False))
 
         if role.entity_type.is_player:
             session = server.player_manager.find(raw)
             if session is not None:
-                if session.is_bot and not include_bots:
+                if session.is_bot and not include_bot_players:
                     return None, True
                 return session.player, session.is_bot
             if isinstance(raw, str):
                 unique_id = normalize_unique_id(raw)
                 if unique_id is None:
                     return None, False          # STEAM_ID_PENDING / STEAM_ID_LAN / "0": would become one shared fake player
-                if is_bot_id(unique_id) and not include_bots:
+                is_bot = is_bot_id(unique_id)
+                if is_bot and not include_bot_players:
                     return None, True
                 # player not connected through this server right now (late event): resolve by SteamID anyway
-                return await entity_manager.get_or_create_entity(role.entity_type, unique_id), False
+                return await entity_manager.get_or_create_entity(role.entity_type, unique_id), is_bot
             return None, False  # an unknown userid cannot be resolved
 
         return await entity_manager.get_or_create_entity(role.entity_type, raw), False
@@ -465,7 +466,7 @@ class EventManager:
             if entity is not None:
                 participants[key] = entity
 
-        if involves_bot and not config.get("IncludeBots", False):
+        if involves_bot and not config.get("IncludeBotsInvoled", False):
             return []
 
         # ---- raw event log --------------------------------------------------------------------

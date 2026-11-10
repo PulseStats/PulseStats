@@ -278,9 +278,9 @@ class PushRequest(Request):
         return self.ok()
 
     def _is_untracked_bot(self, entity_type: EntityType, target_name: Any) -> bool:
-        """A bot has no entity while IncludeBots is off: a push about one must not create it (the row would stay forever)."""
+        """A bot has no entity while IncludeBotsPlayers is off: a push must not create a permanent row."""
         return (entity_type.is_player and isinstance(target_name, str) and is_bot_id(target_name.strip())
-                and not self.server.config.get("IncludeBots", False))
+                and not self.server.config.get("IncludeBotsPlayers", False))
 
     # ---- direct stat change (the plugin computed it itself) ------------------------------------------
     async def _push_entity_stat(self, push: dict[str, Any]) -> Response:

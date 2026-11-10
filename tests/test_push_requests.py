@@ -1,6 +1,6 @@
 """
 `push info` and `push entity_stat` name a target directly, without an event: a bot must not become a player entity through
-them while IncludeBots is off, and a value of the wrong type is a normal error.
+them while IncludeBotsPlayers is off, and a value of the wrong type is a normal error.
 """
 from tests.test_integration import A, IntegrationBase
 
@@ -39,8 +39,8 @@ class BotPushTests(PushRequestBase):
         self.assertEqual(reply["data"], {"ignored": "bot"})
         self.assertFalse(self.has_entity(BOT))
 
-    async def test_with_include_bots_a_bot_is_a_player_like_the_others(self):
-        self.server.config.set_override("IncludeBots", True)
+    async def test_with_include_bots_players_a_bot_is_a_player_like_the_others(self):
+        self.server.config.set_override("IncludeBotsPlayers", True)
         reply = await self.push_team(BOT)
         self.assertEqual(reply["data"]["new"], "ct")
         self.assertTrue(self.has_entity(BOT))

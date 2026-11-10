@@ -51,7 +51,7 @@ class PlayerSession:
     ip: str
     userid: int | None
     is_bot: bool
-    player: Player | None          # None for a bot while IncludeBots is off (bots have no entity then)
+    player: Player | None          # None for a bot while IncludeBotsPlayers is off
     connected_at: float
     # session bookkeeping (see pulsestats_player_sessions)
     db_id: int | None = None                                   # row id in pulsestats_player_sessions
@@ -121,7 +121,7 @@ class PlayerManager:
         if unique_id in self.sessions:
             await self.remove_player(unique_id)
 
-        include_bots = bool(self.server.config.get("IncludeBots", False))
+        include_bots = bool(self.server.config.get("IncludeBotsPlayers", False))
         player: Player | None = None
         if not is_bot or include_bots:
             entity_manager = self.server.entity_manager

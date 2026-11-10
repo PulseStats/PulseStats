@@ -82,7 +82,8 @@ Settings (`pulsestats_settings`):
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
 | `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged). |
-| `ServerConfig_Default.IncludeBots` | `false` | Count events that involve bots. |
+| `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
+| `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
 
 ## Add a game and a server
@@ -103,6 +104,11 @@ is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in 
 nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`. Empty,
 or a stat that is not a leaderboard stat of the player type: the player stat with `is_main`, then the first leaderboard
 stat. Like the rest of the row, it is read at startup.
+
+Bot handling is split per server: `IncludeBotsPlayers` controls whether bots get player entities, while
+`IncludeBotsInvoled` controls whether events involving bots are processed. Existing
+`ServerConfig_Default.IncludeBots` values are copied to both new settings when the daemon upgrades settings.
+Per-server `IncludeBots` overrides remain supported as a fallback unless the corresponding new setting is set.
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
 - the CS:S plugin registers the pack on connect: copy `games/css_default.json` to
