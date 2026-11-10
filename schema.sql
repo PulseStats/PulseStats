@@ -198,6 +198,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions (
     description    VARCHAR(256) NULL DEFAULT NULL,
     value_type     VARCHAR(74) NOT NULL,
     default_value  JSON NOT NULL,          -- typed JSON (0 stays a number, false stays a bool)
+    value_config   JSON NULL,               -- event-driven info updates; migration 001 fills legacy rows
     is_hidden      TINYINT(1) NOT NULL DEFAULT 0,
     web_only       BOOLEAN NULL DEFAULT FALSE,
 
@@ -493,6 +494,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_info_definitions_defaults (
     description    VARCHAR(256) NULL DEFAULT NULL,
     value_type     VARCHAR(74) NOT NULL,
     default_value  JSON NOT NULL,
+    value_config   JSON NULL,
     is_hidden      TINYINT(1) NOT NULL DEFAULT 0,
     web_only       TINYINT(1) NOT NULL DEFAULT 0,
 

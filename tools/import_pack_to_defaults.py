@@ -144,12 +144,17 @@ def validate_pack(bundle: dict) -> list[str]:
             if key in seen:
                 raise ValueError("duplicate")
             seen.add(key)
+            info_config = item.get("value_config")
+            value_type = info_config["type"] if info_config else item.get("value_type")
+            default_value = info_config["initial"] if info_config else item.get("default_value")
+            item["value_type"], item["default_value"] = value_type, default_value
             definition = EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
-                                              item["value_type"], item["default_value"], item.get("is_hidden", False))
+                                              value_type, default_value, item.get("is_hidden", False),
+                                              value_config=info_config)
             info_definitions[key] = definition
             target = definition.value_entity_type_code          # entity_<type>: the daemon skips it when <type> is missing
             if target is not None and target not in types:
-                raise ValueError(f"value_type '{item['value_type']}' names an unknown entity type '{target}'")
+                raise ValueError(f"value_type '{value_type}' names an unknown entity type '{target}'")
         guard(label, check)
 
     # ---- default entities ------------------------------------------------------------------------------
@@ -234,9 +239,43 @@ def validate_pack(bundle: dict) -> list[str]:
                 if type_code is not None and key not in avail[kind].get(type_code, set()):
                     raise ValueError(f"{where}: reads {kind[:-1]} '{key}' of '{type_code}', which does not exist in this pack")
 
+    def generated_variables(roles):
+        return {f"{role_key}_{stat_key}_{suffix}" for role_key, role in roles.items()
+                for stat_key in all_stats.get(role.entity_type.code, ()) for suffix in ("change", "delta", "old", "new")}
+
+    def check_notification_refs(expression, roles, where):
+        for base, kind, key in stat_refs(expression):
+            type_code = "server" if base == "server" else (roles[base].entity_type.code if base in roles else None)
+            known = (all_stats if kind == "stats" else avail["infos"]).get(type_code, set())
+            if type_code is not None and key not in known:
+                raise ValueError(f"{where} reads {kind[:-1]} '{key}', which does not exist in this pack")
+
+    def check_notification_enabled(expression, event_name, roles):
+        """`enabled` runs where the message is rendered: no `this`, and `variables` only holds the generated ones."""
+        where = f"event '{event_name}': notification enabled"
+        bad = names_used(expression) - (BASE_NAMES - {"this"}) - set(roles)
+        if bad:
+            raise ValueError(f"{where} uses unknown names {sorted(bad)}")
+        if isinstance(expression, str):
+            unknown = variables_used(expression) - generated_variables(roles)
+            if unknown:
+                raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (it has <role>_<stat>_change, _delta, _old, _new)")
+        check_notification_refs(expression, roles, where)
+
+    def check_rule_role(rule, event_name, ev, et_code):
+        if rule.role is None:
+            keys = [k for k, r in ev.roles.items() if r.entity_type.code == et_code]
+            if len(keys) != 1:
+                raise ValueError(f"event '{event_name}' has {len(keys)} '{et_code}' roles ({keys}); add \"role\"")
+        else:
+            role = ev.roles.get(rule.role)
+            if role is None:
+                raise ValueError(f"event '{event_name}' has no role '{rule.role}'")
+            if role.entity_type.code != et_code:
+                raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
+
     def check_notification(template, event_name, roles):
-        generated = {f"{role_key}_{stat_key}_{suffix}" for role_key, role in roles.items()
-                     for stat_key in all_stats.get(role.entity_type.code, ()) for suffix in ("change", "delta", "old", "new")}
+        generated = generated_variables(roles)
         for token in TEMPLATE_TOKEN.findall(template):
             if is_color_token(token):
                 continue
@@ -245,10 +284,7 @@ def validate_pack(bundle: dict) -> list[str]:
             bad = names_used(token) - {"event", "variables"} - set(roles)       # no server, config, now or this in a template
             if bad:
                 raise ValueError(f"{where} uses unknown names {sorted(bad)}")
-            for base, kind, key in stat_refs(token):
-                known = (all_stats if kind == "stats" else avail["infos"]).get(roles[base].entity_type.code, set()) if base in roles else None
-                if known is not None and key not in known:
-                    raise ValueError(f"{where} reads {kind[:-1]} '{key}', which does not exist in this pack")
+            check_notification_refs(token, roles, where)
             unknown = variables_used(token) - generated
             if unknown:
                 raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (a template has <role>_<stat>_change, _delta, _old, _new)")
@@ -281,16 +317,7 @@ def validate_pack(bundle: dict) -> list[str]:
                     raise ValueError(f"reacts to unknown event '{event_name}'")
                 allowed = BASE_NAMES | set(ev.roles)
                 for rule in rules:
-                    if rule.role is None:
-                        keys = [k for k, r in ev.roles.items() if r.entity_type.code == et_code]
-                        if len(keys) != 1:
-                            raise ValueError(f"event '{event_name}' has {len(keys)} '{et_code}' roles ({keys}); add \"role\"")
-                    else:
-                        role = ev.roles.get(rule.role)
-                        if role is None:
-                            raise ValueError(f"event '{event_name}' has no role '{rule.role}'")
-                        if role.entity_type.code != et_code:
-                            raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
+                    check_rule_role(rule, event_name, ev, et_code)
                     for recipient in rule.notification:
                         if recipient == "broadcast":
                             continue
@@ -299,8 +326,10 @@ def validate_pack(bundle: dict) -> list[str]:
                             raise ValueError(
                                 f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
                             )
-                    for template in rule.notification.values():
-                        check_notification(template, event_name, ev.roles)
+                    check_notification_enabled(rule.notification_enabled, event_name, ev.roles)
+                    for recipient, notification in rule.notification.items():
+                        check_notification(notification, event_name, ev.roles)
+                        check_notification_enabled(rule.recipient_enabled.get(recipient, 1), event_name, ev.roles)
                     used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
                     for limit in (d.min_expression, d.max_expression):
                         used |= names_used(limit)
@@ -309,6 +338,23 @@ def validate_pack(bundle: dict) -> list[str]:
                         raise ValueError(f"event '{event_name}': unknown names {sorted(bad)} (available: {sorted(allowed)})")
                     check_refs([*rule_expressions(d, rule), d.min_expression, d.max_expression], et_code, ev.roles, f"event '{event_name}'")
         guard(label, check)
+
+    # ---- info rules: same checks as the stat rules, now that every event, stat and info is known --------------
+    for (et_code, info_key), d in info_definitions.items():
+        def check(et_code=et_code, d=d):
+            for event_name, rules in d.value_resolver.event_rules.items():
+                ev = events.get(event_name)
+                if ev is None:
+                    raise ValueError(f"reacts to unknown event '{event_name}'")
+                allowed = BASE_NAMES | set(ev.roles)
+                for rule in rules:
+                    check_rule_role(rule, event_name, ev, et_code)
+                    expressions = rule_expressions(d, rule)
+                    bad = set().union(*(names_used(e) for e in expressions), set()) - allowed
+                    if bad:
+                        raise ValueError(f"event '{event_name}': unknown names {sorted(bad)} (available: {sorted(allowed)})")
+                    check_refs(expressions, et_code, ev.roles, f"event '{event_name}'")
+        guard(f"infos[{et_code}.{info_key}]", check)
 
     # ---- period types ---------------------------------------------------------------------------------------
     kinds: dict[str, dict] = {}
@@ -508,11 +554,13 @@ class MysqlStore:
     def upsert_info(self, game_id, type_id, d):
         self.cur.execute(
             "INSERT INTO pulsestats_info_definitions_defaults "
-            "(game_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden, web_only) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "(game_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden, web_only) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), value_type = VALUES(value_type), "
-            "default_value = VALUES(default_value), is_hidden = VALUES(is_hidden), web_only = VALUES(web_only), id = LAST_INSERT_ID(id)",
+            "default_value = VALUES(default_value), value_config = VALUES(value_config), is_hidden = VALUES(is_hidden), "
+            "web_only = VALUES(web_only), id = LAST_INSERT_ID(id)",
             (game_id, type_id, d["info_key"], d["display_name"], d.get("description"), d["value_type"], json.dumps(d["default_value"]),
+             json.dumps(d.get("value_config") or {"type": d["value_type"], "initial": d["default_value"]}),
              int(d.get("is_hidden", False)), int(d.get("web_only", False))))
         return int(self.cur.lastrowid)
 

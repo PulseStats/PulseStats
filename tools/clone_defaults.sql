@@ -23,8 +23,9 @@ WHERE game_id = @game;
 
 -- 2. infos
 INSERT IGNORE INTO pulsestats_info_definitions
-    (server_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden, web_only)
-SELECT @srv, t.id, d.info_key, d.display_name, d.description, d.value_type, d.default_value, d.is_hidden, d.web_only
+    (server_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden, web_only)
+SELECT @srv, t.id, d.info_key, d.display_name, d.description, d.value_type, d.default_value,
+       COALESCE(d.value_config, JSON_OBJECT('type', d.value_type, 'initial', d.default_value)), d.is_hidden, d.web_only
 FROM pulsestats_info_definitions_defaults d
 JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code

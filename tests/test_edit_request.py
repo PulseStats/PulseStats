@@ -1,6 +1,7 @@
 """The `edit` request: change or extend part of a stat, info or event definition, or set values of one entity."""
 import unittest
 
+from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.utils.common import merge_patch
 from tests.test_integration import IntegrationBase, death, A, B
 
@@ -77,6 +78,91 @@ class EditStatTests(EditBase):
 
 
 class EditInfoTests(EditBase):
+    async def test_info_value_config_updates_info_on_events(self):
+        registration = await self.c.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "player", "info_key": "event_count", "display_name": "Event count",
+            "value_config": {
+                "type": "int", "initial": 0,
+                "events": {"player_death": {"role": "attacker", "increment": 1}},
+            },
+        }}})
+        self.assertTrue(registration["success"], registration)
+        await self.c.push_events(death(1, A, B))
+        attacker = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(A)
+        self.assertEqual(attacker.get_info_value("event_count"), 1)
+        self.assertEqual(
+            self.repo.info_defs[(self.server.entity_manager.player_entity_type.id, "event_count")]["value_config"]["events"],
+            {"player_death": {"role": "attacker", "increment": 1}},
+        )
+
+    async def register_info(self, **fields):
+        reply = await self.c.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "player", "display_name": "Test info", **fields,
+        }}})
+        self.assertTrue(reply["success"], reply)
+
+    @property
+    def player_type(self):
+        return self.server.entity_manager.get_entity_type(code="player")
+
+    def player_info(self, target, info_key):
+        return self.player_type.get_entity_by_targetname(target).get_info_value(info_key)
+
+    async def test_a_coerced_initial_value_survives_a_reload(self):
+        await self.register_info(info_key="rounded", value_config={"type": "int", "initial": 1.5})
+        await self.register_info(info_key="text", value_type="string", default_value=5)
+        for info_key, expected in (("rounded", 1), ("text", "5")):
+            with self.subTest(info_key):
+                self.player_type.infos.pop(info_key)
+                self.server.entity_manager.info_manager.fetch_definitions()
+                definition = self.player_type.infos[info_key]
+                self.assertEqual((definition.default_value, definition.value_config["initial"]), (expected, expected))
+
+    async def test_a_legacy_registration_keeps_the_stored_rules(self):
+        rules = {"player_death": {"role": "attacker", "increment": 1}}
+        await self.register_info(info_key="counted", value_config={"type": "int", "initial": 0, "events": rules})
+        await self.register_info(info_key="counted", value_type="int", default_value=0)
+        self.assertEqual(self.player_type.infos["counted"].value_config["events"], rules)
+        await self.c.push_events(death(1, A, B))
+        self.assertEqual(self.player_info(A, "counted"), 1)
+
+    async def test_info_rules_share_variables_and_read_the_values_from_before_the_event(self):
+        await self.register_info(info_key="streak", value_config={"type": "int", "initial": 0, "events": {
+            "player_death": {"role": "attacker", "increment": 1},
+        }})
+        await self.register_info(info_key="seen_streak", value_config={"type": "int", "initial": 0, "events": {"player_death": [
+            {"role": "attacker", "variables": {"bonus": "attacker.infos.streak + 10"}, "absolute": "variables.bonus"},
+            {"role": "victim", "absolute": "variables.bonus"},
+        ]}})
+        await self.c.push_events(death(1, A, B))
+        self.assertEqual(self.player_info(A, "streak"), 1)
+        self.assertEqual(self.player_info(A, "seen_streak"), 10)            # streak was still 0 for every rule
+        self.assertEqual(self.player_info(B, "seen_streak"), 10)            # the variable of the first block
+
+    async def test_a_misspelled_role_is_reported(self):
+        await self.register_info(info_key="typo", value_config={"type": "int", "initial": 0, "events": {
+            "player_death": {"role": "atacker", "increment": 1},
+        }})
+        with self.assertLogs("EntityInfoManager", level="WARNING") as logs:
+            await self.c.push_events(death(1, A, B))
+        self.assertIn("invalid role 'atacker'", str(logs.output))
+
+    async def test_an_entity_info_can_only_be_set(self):
+        definition = EntityInfoDefinition(0, "owner", "Owner", None, "entity_player", "")
+        self.assertEqual(definition.handle_operation("absolute", "", A), A)
+        for operation in ("increment", "decrement"):
+            with self.subTest(operation), self.assertRaises(ValueError):
+                definition.handle_operation(operation, "", A)
+
+    async def test_removing_a_required_field_is_a_clear_error(self):
+        await self.register_info(info_key="editable", value_config={"type": "int", "initial": 0})
+        for fields in ({"default_value": None}, {"value_type": None}, {"value_config": None},
+                       {"value_config": {"type": None}}, {"value_config": 5}):
+            with self.subTest(fields=fields):
+                reply = await self.edit(type="info", entity_type="player", info_key="editable", fields=fields)
+                self.assertFalse(reply["success"])
+                self.assertNotIn("Internal server error", reply["error"]["message"])
+
     async def test_change_a_default_and_refuse_a_wrong_type(self):
         reply = await self.edit(type="info", entity_type="weapon", info_key="slot", fields={"default_value": "primary"})
         self.assertTrue(reply["success"], reply)

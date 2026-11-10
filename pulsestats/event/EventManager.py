@@ -177,7 +177,13 @@ class EventManager:
                 variables[f"{change_key}_old"] = old_value
                 variables[f"{change_key}_new"] = new_value
 
-        context: dict[str, Any] = {"event": {"name": event_name, **payload}, "variables": variables}
+        context: dict[str, Any] = {
+            "event": {"name": event_name, **payload},
+            "variables": variables,
+            "config": config_context,
+            "now": now_ts(),
+            "server": self.server.to_context(),
+        }
         for role_key, entity in participants.items():
             role_context = entity.to_context()
             stats = role_context["stats"]
@@ -192,6 +198,18 @@ class EventManager:
         for change in changes:
             for recipient, template in change.notification.items():
                 if recipient != "broadcast" and recipient not in participants:
+                    continue
+                try:
+                    if not Evaluator.evaluate_condition(change.notification_enabled, context):
+                        continue
+                    if not Evaluator.evaluate_condition(change.recipient_enabled.get(recipient, 1), context):
+                        continue
+                except EvaluationError as e:
+                    self._warn_once(
+                        ("notification-enabled", event_name, recipient, str(e)),
+                        "Notification for event '%s' (%s) could not evaluate enabled: %s",
+                        event_name, recipient, e,
+                    )
                     continue
                 message = TEMPLATE_TOKEN.sub(
                     lambda match: self._format_template_token(match.group(1), context, event_name),
@@ -480,6 +498,8 @@ class EventManager:
 
         # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
         below_minimum = server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
+        if not below_minimum:
+            await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
         changes = [] if below_minimum else self._apply_rules(event, payload, participants)
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
@@ -506,7 +526,7 @@ class EventManager:
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
         # computed from the values BEFORE the event, whatever order the stats are in.
-        pending: list[tuple[Entity, Any, Any, Any, dict, dict[str, str]]] = []
+        pending: list[tuple[Entity, Any, Any, Any, dict, dict[str, str], Any, dict[str, Any]]] = []
         for definition, rule in rules:
             try:
                 role_key = rule.role or event.infer_role(definition.entity_type)
@@ -536,11 +556,12 @@ class EventManager:
                                 definition.stat_key, event.event_name, e)
                 continue
             for operation, operand in operations:
-                pending.append((entity, definition, operation, operand, rule_context, rule.notification))
+                pending.append((entity, definition, operation, operand, rule_context, rule.notification,
+                                rule.notification_enabled, rule.recipient_enabled))
 
         # ---- phase 2: apply -------------------------------------------------------------------------------
         changes: list[StatChange] = []
-        for entity, definition, operation, operand, rule_context, notification in pending:
+        for entity, definition, operation, operand, rule_context, notification, notification_enabled, recipient_enabled in pending:
             old = entity.get_stat_value(definition.stat_key)
             try:
                 new = definition.handle_operation(operation, old, operand)
@@ -552,5 +573,6 @@ class EventManager:
             if new == old and definition.stat_key in entity.stats:
                 continue
             entity.set_stat_value(definition.stat_key, new)
-            changes.append(StatChange(entity, definition.stat_key, old, new, notification))
+            changes.append(StatChange(entity, definition.stat_key, old, new, notification,
+                                      notification_enabled, recipient_enabled))
         return changes

@@ -85,6 +85,8 @@ class StatChange:
     old_value: Any
     new_value: Any
     notification: dict[str, str] = field(default_factory=dict)
+    notification_enabled: Any = 1
+    recipient_enabled: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         definition = self.entity.type.stats.get(self.stat_key)
