@@ -304,14 +304,16 @@ def validate_pack(bundle: dict) -> list[str]:
                             raise ValueError(
                                 f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
                             )
-                    for notification in rule.notification.values():
+                    enabled = rule.notification_enabled
+                    for recipient, notification in rule.notification.items():
                         check_notification(notification, event_name, ev.roles)
-                        notification_used = names_used(rule.notification_enabled[notification])
-                        bad = notification_used - allowed
+                        per_recipient = enabled.get(recipient) if isinstance(enabled, dict) else enabled
+                        bad = names_used(per_recipient) - allowed
                         if bad:
                             raise ValueError(f"event '{event_name}': notification enabled uses unknown names {sorted(bad)}")
-                        check_refs([rule.notification_enabled[notification]] if isinstance(rule.notification_enabled[notification], str) else [],
-                                   et_code, ev.roles, f"event '{event_name}' notification enabled")
+                        check_refs([per_recipient] if isinstance(per_recipient, str) else [],
+                                et_code, ev.roles, f"event '{event_name}' notification enabled")
+
                     global_enabled_used = names_used(rule.notification_enabled)
                     bad = global_enabled_used - allowed
                     if bad:
