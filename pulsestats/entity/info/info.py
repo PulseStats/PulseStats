@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, Mapping
 
 from pulsestats.Constants import ValueType
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation
