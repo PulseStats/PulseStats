@@ -118,14 +118,15 @@ class MemoryRepository:
                     for (g, _), r in self.info_defs.items() if r["server_id"] == server_id]
 
     def upsert_info_definition(self, server_id, entity_type_id, info_key, display_name, description, value_type,
-                               default_value, is_hidden):
+                               default_value, is_hidden, value_config=None):
         with self._lock:
             row = self.info_defs.get((entity_type_id, info_key))
             if row is None:
                 row = {"id": self._id("info_defs"), "info_key": info_key, "entity_type_id": entity_type_id}
                 self.info_defs[(entity_type_id, info_key)] = row
             row.update(display_name=display_name, description=description, value_type=value_type,
-                       default_value=default_value, is_hidden=is_hidden, server_id=server_id)
+                       default_value=default_value, value_config=dict(value_config or {"type": value_type, "initial": default_value}),
+                       is_hidden=is_hidden, server_id=server_id)
             return row["id"]
 
     def load_event_types(self, server_id):

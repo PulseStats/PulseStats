@@ -224,7 +224,7 @@ DDL = []
 for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
     DDL += [
         table(f"pulsestats_entity_types{suffix}", f"{owner} INT, code TEXT, display_name TEXT, data TEXT", f"{owner}, code"),
-        table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
+        table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, value_config TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
         table(f"pulsestats_stat_definitions{suffix}", f"{owner} INT, entity_type_id INT, stat_key TEXT, display_name TEXT, description TEXT, value_config TEXT, is_main INT, is_leaderboard INT, is_hidden INT", "entity_type_id, stat_key"),
         table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, is_active INT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
@@ -262,7 +262,9 @@ class SqliteStore:
     def upsert_info(self, game_id, type_id, d):
         return self._upsert("pulsestats_info_definitions_defaults", ["entity_type_id", "info_key"], [type_id, d["info_key"]],
                             {"game_id": game_id, "display_name": d["display_name"], "description": d.get("description"), "value_type": d["value_type"],
-                             "default_value": json.dumps(d["default_value"]), "is_hidden": int(d.get("is_hidden", False)), "web_only": int(d.get("web_only", False))})
+                             "default_value": json.dumps(d["default_value"]),
+                             "value_config": json.dumps(d.get("value_config") or {"type": d["value_type"], "initial": d["default_value"]}),
+                             "is_hidden": int(d.get("is_hidden", False)), "web_only": int(d.get("web_only", False))})
 
     def upsert_stat(self, game_id, type_id, d):
         return self._upsert("pulsestats_stat_definitions_defaults", ["entity_type_id", "stat_key"], [type_id, d["stat_key"]],

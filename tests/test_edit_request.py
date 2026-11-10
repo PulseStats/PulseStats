@@ -77,6 +77,23 @@ class EditStatTests(EditBase):
 
 
 class EditInfoTests(EditBase):
+    async def test_info_value_config_updates_info_on_events(self):
+        registration = await self.c.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "player", "info_key": "event_count", "display_name": "Event count",
+            "value_config": {
+                "type": "int", "initial": 0,
+                "events": {"player_death": {"role": "attacker", "increment": 1}},
+            },
+        }}})
+        self.assertTrue(registration["success"], registration)
+        await self.c.push_events(death(1, A, B))
+        attacker = self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(A)
+        self.assertEqual(attacker.get_info_value("event_count"), 1)
+        self.assertEqual(
+            self.repo.info_defs[(self.server.entity_manager.player_entity_type.id, "event_count")]["value_config"]["events"],
+            {"player_death": {"role": "attacker", "increment": 1}},
+        )
+
     async def test_change_a_default_and_refuse_a_wrong_type(self):
         reply = await self.edit(type="info", entity_type="weapon", info_key="slot", fields={"default_value": "primary"})
         self.assertTrue(reply["success"], reply)

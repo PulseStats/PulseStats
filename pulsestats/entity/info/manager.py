@@ -11,7 +11,10 @@ import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.resolvers.ContextResolver import ContextResolver
+from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import check_patch_keys, merge_patch, validate_data
+from pulsestats.utils.common import now_ts
 
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
@@ -22,6 +25,8 @@ class EntityInfoManager:
     def __init__(self, entity_manager: EntityManager):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.entity_manager = entity_manager
+        self.event_index: dict[str, list[tuple[EntityInfoDefinition, Any]]] = {}
+        self._warned: set[tuple[str, str, str]] = set()
 
     def fetch_definitions(self) -> None:
         rows = self.entity_manager.repository.load_info_definitions(self.entity_manager.server.id)
@@ -35,16 +40,19 @@ class EntityInfoManager:
                     id=row["id"], info_key=row["info_key"], display_name=row["display_name"],
                     description=row["description"], value_type=row["value_type"],
                     default_value=row["default_value"], is_hidden=row["is_hidden"],
+                    value_config=row.get("value_config"),
                 )
                 self._bind_value_entity_type(candidate)
                 entity_type.add_or_modify_entity_info(
                     id=row["id"], info_key=row["info_key"], display_name=row["display_name"],
                     description=row["description"], value_type=row["value_type"],
                     default_value=row["default_value"], is_hidden=row["is_hidden"],
+                    value_config=row.get("value_config"),
                 )
                 entity_type.infos[row["info_key"]].set_value_entity_type(candidate.value_entity_type)
             except ValueError as e:
                 self.logger.error("Skipping invalid info definition '%s': %s", row["info_key"], e)
+        self.rebuild_index()
 
     @staticmethod
     def normalize(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -55,6 +63,15 @@ class EntityInfoManager:
 
     async def manage_info_registry(self, data: Mapping[str, Any]) -> int:
         data = self.normalize(data)
+        data = dict(data)
+        if "value_config" not in data:
+            if "value_type" not in data or "default_value" not in data:
+                raise ValueError("Info needs 'value_config' or both 'value_type' and 'default_value'")
+            data["value_config"] = {"type": data["value_type"], "initial": data["default_value"]}
+        value_config = data["value_config"]
+        if not isinstance(value_config, Mapping) or "type" not in value_config or "initial" not in value_config:
+            raise ValueError("value_config must be an object with 'type' and 'initial' keys")
+        data["value_type"], data["default_value"] = value_config["type"], value_config["initial"]
         validate_data(EntityInfoDefinition.FIELDS, data)
 
         em = self.entity_manager
@@ -68,6 +85,7 @@ class EntityInfoManager:
             "description": data.get("description"),
             "value_type": data["value_type"],
             "default_value": data["default_value"],
+            "value_config": dict(value_config),
             "is_hidden": data.get("is_hidden", False),
         }
 
@@ -80,10 +98,11 @@ class EntityInfoManager:
         definition_id = await asyncio.to_thread(
             em.repository.upsert_info_definition, em.server.id, entity_type.id, info_key,
             fields["display_name"], fields["description"], candidate.value_type_str,
-            candidate.default_value, fields["is_hidden"],
+            candidate.default_value, fields["is_hidden"], fields["value_config"],
         )
         entity_type.add_or_modify_entity_info(id=definition_id, info_key=info_key, **fields)
         entity_type.infos[info_key].set_value_entity_type(candidate.value_entity_type)
+        self.rebuild_index()
         return definition_id
 
     def _bind_value_entity_type(self, definition: EntityInfoDefinition) -> None:
@@ -105,8 +124,69 @@ class EntityInfoManager:
             raise ValueError(f"Unknown info '{entity_type.code}.{info_key}' (use register to create it)")
         check_patch_keys(patch, EntityInfoDefinition.UPDATABLE, "info")
         merged = merge_patch(existing.persisted_fields(), patch)
+        if "value_config" in patch:
+            merged["value_type"] = merged["value_config"]["type"]
+            merged["default_value"] = merged["value_config"]["initial"]
+        elif "value_type" in patch or "default_value" in patch:
+            config = dict(existing.value_config)
+            if "value_type" in patch:
+                config["type"] = merged["value_type"]
+            if "default_value" in patch:
+                config["initial"] = merged["default_value"]
+            merged["value_config"] = config
         definition_id = await self.manage_info_registry({"entity_type": entity_type.code, "info_key": existing.info_key, **merged})
         return definition_id, entity_type.infos[existing.info_key].persisted_fields()
+
+    def rebuild_index(self) -> None:
+        index: dict[str, list[tuple[EntityInfoDefinition, Any]]] = {}
+        for entity_type in self.entity_manager.entity_types.values():
+            for definition in entity_type.infos.values():
+                for event_name, rules in definition.value_resolver.event_rules.items():
+                    index.setdefault(event_name, []).extend((definition, rule) for rule in rules)
+        self.event_index = index
+
+    def rules_for_event(self, event_name: str) -> list[tuple[EntityInfoDefinition, Any]]:
+        return self.event_index.get(event_name, [])
+
+    async def apply_event_rules(self, event: Any, payload: Mapping[str, Any], participants: Mapping[str, Entity]) -> None:
+        for definition, rule in self.rules_for_event(event.event_name):
+            try:
+                role_key = rule.role or event.infer_role(definition.entity_type)
+            except ValueError as e:
+                self._warn_once(event.event_name, definition.info_key, str(e))
+                continue
+            entity = participants.get(role_key) if role_key is not None else None
+            if entity is None:
+                continue
+            role = event.roles.get(role_key) if role_key is not None else None
+            if role is None or role.entity_type is not definition.entity_type:
+                self._warn_once(event.event_name, definition.info_key, f"invalid role '{role_key}'")
+                continue
+            resolver = ContextResolver({"now": now_ts()})
+            resolver.add_object("event", {"name": event.event_name, **payload})
+            for key, participant in participants.items():
+                resolver.add_object(key, participant)
+            resolver.add_object("server", self.entity_manager.server)
+            resolver.add_object("config", self.entity_manager.server.config.to_context())
+            rule_context = {**resolver.build(), "variables": {}}
+            rule_context["this"] = entity.to_context()
+            try:
+                operations = definition.value_resolver.evaluate_rule(rule, rule_context)
+                for operation, operand in operations:
+                    old = entity.get_info_value(definition.info_key)
+                    value = definition.handle_operation(operation, old, operand)
+                    value = await self.entity_manager.check_info_value(definition, value)
+                    if value != old:
+                        entity.set_info_value(definition.info_key, value)
+            except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
+                self._warn_once(event.event_name, definition.info_key, str(e))
+
+    def _warn_once(self, event_name: str, info_key: str, message: str) -> None:
+        key = (event_name, info_key, message)
+        if key in self._warned:
+            return
+        self._warned.add(key)
+        self.logger.warning("Info '%s' on event '%s': %s", info_key, event_name, message)
 
     def populate_entity(self, entity: Entity, rows: list[dict[str, Any]]) -> None:
         for row in rows:

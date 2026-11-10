@@ -124,7 +124,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
 | **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
-| **Info** | A descriptive value that events do not change: a weapon's slot, a map's display name. It has a type and a default; `edit` and `push info` set values. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
+| **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect`, `player_disconnect` and `player_changename` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`; `player_changename` carries `oldname` and `newname`. A plugin cannot push these events directly. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
@@ -195,8 +195,14 @@ are logged once.
 
 Notifications belong to the stat rule that causes the change, not to the event definition. Add `notification` beside
 the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles or `broadcast`; its
-values are chat templates. A message is sent only when that rule changes its stat. The daemon renders the message after
+values can be chat templates or `{ "message": "...", "enabled": "expression" }` objects. `enabled` may also be set on
+the notification object to gate all recipients; it defaults to `1` (true). The expression uses the event/role context,
+so a notification can be sent only for a headshot, for example. A message is sent only when that rule changes its stat. The daemon renders the message after
 the event's stat rules run and the SourceMod plugin sends it to the configured recipient(s).
+
+Infos also accept stat-style `value_config` with `type`, `initial`, and `events`, for example:
+`{"type":"int","initial":0,"events":{"player_death":{"role":"attacker","increment":1}}}`.
+Legacy `value_type` / `default_value` definitions remain supported.
 
 ```json
 "value_config": {

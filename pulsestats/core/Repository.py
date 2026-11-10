@@ -119,30 +119,32 @@ class Repository:
     def load_info_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT d.id, t.code AS entity_type_code, d.info_key, d.display_name, d.description, d.value_type, "
-            "d.default_value, d.is_hidden "
+            "d.default_value, d.value_config, d.is_hidden "
             "FROM pulsestats_info_definitions d JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
             "WHERE d.server_id = %s AND (d.web_only IS NULL OR d.web_only = FALSE)",   # web_only may be NULL
             (server_id,),
         )
         for row in rows:
             row["default_value"] = json_loads_maybe(row["default_value"])
+            row["value_config"] = json_loads_maybe(row["value_config"]) if row.get("value_config") else None
             row["is_hidden"] = bool(row["is_hidden"])
         return rows
 
     def upsert_info_definition(
         self, server_id: int, entity_type_id: int, info_key: str, display_name: str, description: str | None,
-        value_type: str, default_value: Any, is_hidden: bool,
+        value_type: str, default_value: Any, is_hidden: bool, value_config: dict[str, Any] | None = None,
     ) -> int:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_info_definitions "
-                "(server_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "(server_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), "
-                "value_type = VALUES(value_type), default_value = VALUES(default_value), "
+                "value_type = VALUES(value_type), default_value = VALUES(default_value), value_config = VALUES(value_config), "
                 "is_hidden = VALUES(is_hidden), id = LAST_INSERT_ID(id)",
                 (server_id, entity_type_id, info_key, display_name, description, value_type,
-                 json.dumps(default_value), int(is_hidden)),
+                 json.dumps(default_value), json.dumps(value_config or {"type": value_type, "initial": default_value}),
+                 int(is_hidden)),
             )
             return int(cur.lastrowid)
 

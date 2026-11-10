@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
+from pulsestats.Constants import MAX_STRING_LENGTH, Operation
+from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier, valid_target_name
 
 if TYPE_CHECKING:
@@ -59,12 +61,12 @@ class EntityInfoDefinition:
             "error_msg": "description must be a string (max 256)",
         },
         "value_type": {
-            "essential": True,
+            "essential": False,
             "validator": _is_valid_value_type,
             "error_msg": "value_type must be int, float, bool, string, or entity_<entity_type_code>",
         },
         "default_value": {
-            "essential": True,
+            "essential": False,
             "validator": lambda x: isinstance(x, (str, int, float, bool)),
             "error_msg": "default_value must match value_type (entity defaults must be strings)",
         },
@@ -73,9 +75,14 @@ class EntityInfoDefinition:
             "validator": lambda x: isinstance(x, bool),
             "error_msg": "is_hidden must be a boolean",
         },
+        "value_config": {
+            "essential": False,
+            "validator": lambda x: isinstance(x, dict) and "type" in x and "initial" in x,
+            "error_msg": "value_config must be an object with 'type' and 'initial' keys",
+        },
     }
 
-    UPDATABLE = ("display_name", "description", "value_type", "default_value", "is_hidden")
+    UPDATABLE = ("display_name", "description", "value_type", "default_value", "value_config", "is_hidden")
 
     def __init__(
         self,
@@ -87,6 +94,7 @@ class EntityInfoDefinition:
         default_value: Any,
         is_hidden: bool = False,
         entity_type: EntityType | None = None,  # This can be set later.
+        value_config: Mapping[str, Any] | None = None,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.id: int = id
@@ -96,10 +104,20 @@ class EntityInfoDefinition:
         self.is_hidden: bool = is_hidden
         self.entity_type: EntityType | None = entity_type
 
+        if value_config is None:
+            value_config = {"type": value_type, "initial": default_value}
+        elif value_config.get("type") != value_type or value_config.get("initial") != default_value:
+            raise ValueError("value_config type/initial must match value_type/default_value")
+        self.value_config: dict[str, Any] = dict(value_config)
         self.value_type_str: str = value_type
         self.value_type, self.value_entity_type_code = self._check_value_type(value_type)
         self.value_entity_type: EntityType | None = None
         self.default_value: Any = self._check_default(self.value_type, default_value)
+        self.value_resolver = ValueResolver(self.value_config)
+        try:
+            self.value_resolver.resolve()
+        except ValueError as e:
+            raise ValueError(f"Invalid value_config for info '{info_key}': {e}") from None
 
     @staticmethod
     def _check_value_type(value_type: str) -> tuple[ValueType, str | None]:
@@ -122,19 +140,28 @@ class EntityInfoDefinition:
         if unknown:
             raise ValueError(f"Cannot update fields: {', '.join(unknown)}")
 
-        new_type_str = fields.get("value_type", self.value_type_str)
+        config = dict(fields["value_config"]) if "value_config" in fields else dict(self.value_config)
+        if "value_type" in fields:
+            config["type"] = fields["value_type"]
+        if "default_value" in fields:
+            config["initial"] = fields["default_value"]
+        new_type_str = config.get("type")
         new_type, new_entity_type_code = self._check_value_type(new_type_str)
-        new_default = self._check_default(new_type, fields.get("default_value", self.default_value), new_type_str)
+        new_default = self._check_default(new_type, config.get("initial"), new_type_str)
+        resolver = ValueResolver(config)
+        resolver.resolve()
 
-        for key, value in fields.items():
-            if key not in ("value_type", "default_value"):
-                setattr(self, key, value)
+        for key in ("display_name", "description", "is_hidden"):
+            if key in fields:
+                setattr(self, key, fields[key])
         self.value_type = new_type
         if new_entity_type_code != self.value_entity_type_code:
             self.value_entity_type = None
         self.value_entity_type_code = new_entity_type_code
         self.value_type_str = new_type_str
         self.default_value = new_default
+        self.value_config = config
+        self.value_resolver = resolver
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type
@@ -152,8 +179,31 @@ class EntityInfoDefinition:
             "description": self.description,
             "value_type": self.value_type_str,
             "default_value": self.default_value,
+            "value_config": self.value_config,
             "is_hidden": self.is_hidden,
         }
+
+    def handle_operation(self, operation: Operation | str, current_value: Any, operation_value: Any) -> Any:
+        if isinstance(operation, str):
+            operation = Operation(operation)
+        if self.value_type is ValueType.BOOL:
+            return self.value_type.coerce(operation_value)
+        if current_value is None:
+            current_value = self.default_value
+        if operation is Operation.ABSOLUTE:
+            result = operation_value
+        elif operation is Operation.INCREMENT:
+            result = f"{current_value}{operation_value}" if self.value_type is ValueType.STRING else current_value + operation_value
+        elif operation is Operation.DECREMENT:
+            if self.value_type in (ValueType.STRING, ValueType.ENTITY):
+                raise ValueError(f"Cannot decrement info '{self.info_key}'")
+            result = current_value - operation_value
+        else:
+            raise ValueError(f"Unknown operation {operation!r}")
+        result = self.value_type.coerce(result) if self.value_type is not ValueType.ENTITY else result
+        if self.value_type is ValueType.STRING and len(result) > MAX_STRING_LENGTH:
+            raise ValueError(f"Info '{self.info_key}' would be longer than {MAX_STRING_LENGTH} characters")
+        return result
 
     def check_value(self, val: Any) -> bool:
         return self.value_type.check(val)

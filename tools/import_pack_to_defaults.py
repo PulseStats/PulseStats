@@ -144,12 +144,17 @@ def validate_pack(bundle: dict) -> list[str]:
             if key in seen:
                 raise ValueError("duplicate")
             seen.add(key)
+            info_config = item.get("value_config")
+            value_type = info_config["type"] if info_config else item.get("value_type")
+            default_value = info_config["initial"] if info_config else item.get("default_value")
+            item["value_type"], item["default_value"] = value_type, default_value
             definition = EntityInfoDefinition(0, item["info_key"], item["display_name"], item.get("description"),
-                                              item["value_type"], item["default_value"], item.get("is_hidden", False))
+                                              value_type, default_value, item.get("is_hidden", False),
+                                              value_config=info_config)
             info_definitions[key] = definition
             target = definition.value_entity_type_code          # entity_<type>: the daemon skips it when <type> is missing
             if target is not None and target not in types:
-                raise ValueError(f"value_type '{item['value_type']}' names an unknown entity type '{target}'")
+                raise ValueError(f"value_type '{value_type}' names an unknown entity type '{target}'")
         guard(label, check)
 
     # ---- default entities ------------------------------------------------------------------------------
@@ -299,8 +304,20 @@ def validate_pack(bundle: dict) -> list[str]:
                             raise ValueError(
                                 f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
                             )
-                    for template in rule.notification.values():
-                        check_notification(template, event_name, ev.roles)
+                    for notification in rule.notification.values():
+                        check_notification(notification.message, event_name, ev.roles)
+                        notification_used = names_used(notification.enabled)
+                        bad = notification_used - allowed
+                        if bad:
+                            raise ValueError(f"event '{event_name}': notification enabled uses unknown names {sorted(bad)}")
+                        check_refs([notification.enabled] if isinstance(notification.enabled, str) else [],
+                                   et_code, ev.roles, f"event '{event_name}' notification enabled")
+                    global_enabled_used = names_used(rule.notification_enabled)
+                    bad = global_enabled_used - allowed
+                    if bad:
+                        raise ValueError(f"event '{event_name}': notification enabled uses unknown names {sorted(bad)}")
+                    check_refs([rule.notification_enabled] if isinstance(rule.notification_enabled, str) else [],
+                               et_code, ev.roles, f"event '{event_name}' notification enabled")
                     used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
                     for limit in (d.min_expression, d.max_expression):
                         used |= names_used(limit)
@@ -508,11 +525,13 @@ class MysqlStore:
     def upsert_info(self, game_id, type_id, d):
         self.cur.execute(
             "INSERT INTO pulsestats_info_definitions_defaults "
-            "(game_id, entity_type_id, info_key, display_name, description, value_type, default_value, is_hidden, web_only) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "(game_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden, web_only) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), value_type = VALUES(value_type), "
-            "default_value = VALUES(default_value), is_hidden = VALUES(is_hidden), web_only = VALUES(web_only), id = LAST_INSERT_ID(id)",
+            "default_value = VALUES(default_value), value_config = VALUES(value_config), is_hidden = VALUES(is_hidden), "
+            "web_only = VALUES(web_only), id = LAST_INSERT_ID(id)",
             (game_id, type_id, d["info_key"], d["display_name"], d.get("description"), d["value_type"], json.dumps(d["default_value"]),
+             json.dumps(d.get("value_config") or {"type": d["value_type"], "initial": d["default_value"]}),
              int(d.get("is_hidden", False)), int(d.get("web_only", False))))
         return int(self.cur.lastrowid)
 
