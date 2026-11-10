@@ -66,7 +66,12 @@ class Config:
             "TLS": {"certfile": "", "keyfile": ""},
         },
         # fallback for every server; a server's own rows in pulsestats_servers_config win
-        "ServerConfig_Default": {"Disable": False, "MinPlayers": 0, "IncludeBots": False},
+        "ServerConfig_Default": {
+            "Disable": False,
+            "MinPlayers": 0,
+            "IncludeBotsPlayers": False,
+            "IncludeBotsInvoled": False,
+        },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
     }
 
@@ -84,7 +89,8 @@ class Config:
         "PulseStats.TLS.keyfile": "Private key file for TLS.",
         "ServerConfig_Default.Disable": "Ignore all events of a server.",
         "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online.",
-        "ServerConfig_Default.IncludeBots": "Count events that involve bots.",
+        "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
+        "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
     }
 
@@ -163,6 +169,11 @@ class Config:
         """
         stored = repository.load_settings()
         missing = {k: (v, self.DESCRIPTIONS.get(k)) for k, v in self.flat_defaults().items() if k not in stored}
+        legacy_include_bots = stored.get("ServerConfig_Default.IncludeBots")
+        if isinstance(legacy_include_bots, bool):
+            for key in ("ServerConfig_Default.IncludeBotsPlayers", "ServerConfig_Default.IncludeBotsInvoled"):
+                if key not in stored:
+                    missing[key] = (legacy_include_bots, self.DESCRIPTIONS.get(key))
         if missing:
             repository.seed_settings(missing)
             stored = {**{k: v for k, (v, _d) in missing.items()}, **stored}
@@ -174,6 +185,12 @@ class Config:
     def _rebuild(self) -> None:
         merged = deep_merge(self.DEFAULTS, unflatten_dict(self._stored))
         merged = deep_merge(merged, unflatten_dict(self.overrides))
+        legacy_key = "ServerConfig_Default.IncludeBots"
+        if legacy_key in self.overrides:
+            for key in ("IncludeBotsPlayers", "IncludeBotsInvoled"):
+                dotted_key = f"ServerConfig_Default.{key}"
+                if dotted_key not in self.overrides:
+                    merged["ServerConfig_Default"][key] = self.overrides[legacy_key]
         merged["Database"] = dict(self.bootstrap.get("Database", {}))
         merged["sql_schema"] = self.bootstrap.get("sql_schema", str(_PROJECT_ROOT / "schema.sql"))
         merged["sql_migrations"] = self.bootstrap.get("sql_migrations", str(_PROJECT_ROOT / "migrations"))
