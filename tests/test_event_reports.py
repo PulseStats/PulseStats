@@ -109,6 +109,18 @@ class EventReportTests(ReportBase):
         reply = await self.c.push_events(death(2, A, B, headshot=True))
         self.assertIn("Headshot!", str(reported(reply)[2]["notifications"]))
 
+    async def test_notification_enabled_reads_the_same_server_context_as_the_rules(self):
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "server_notice_stat", "display_name": "Server notice",
+            "value_config": {"type": "int", "initial": 0, "events": {"player_death": {
+                "role": "attacker", "increment": 1,
+                "notification": {"attacker": {"message": "Enough players", "enabled": "server.players >= 2"}},
+            }}},
+        }}})
+        self.assertTrue(registration["success"], registration)
+        reply = await self.c.push_events(death(1, A, B))
+        self.assertIn("Enough players", str(reported(reply)[1]["notifications"]))
+
     async def test_notification_enabled_defaults_to_true(self):
         registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
             "entity_type": "player", "stat_key": "default_enabled_notice", "display_name": "Default enabled",

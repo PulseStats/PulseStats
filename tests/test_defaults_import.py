@@ -140,6 +140,48 @@ class ValidationTests(unittest.TestCase):
             "{variables.attacker_kills_change} {variables.victim_deaths_old} {event.headshot}")}
         self.assertEqual(imp.validate_pack(bundle), [])
 
+    def test_notification_enabled_is_checked(self):
+        cases = {
+            "evnt.headshot": "evnt",
+            "this.stats.kills > 1": "this",
+            "variables.nope": "nope",
+            "attacker.stats.nope > 1": "stat 'nope'",
+        }
+        for expression, expected in cases.items():
+            for name, notification in (("per recipient", {"attacker": {"message": "x", "enabled": expression}}),
+                                       ("whole rule", {"attacker": "x", "enabled": expression})):
+                with self.subTest(name, expression=expression):
+                    bundle = mini()
+                    self.kills_rule(bundle)["notification"] = notification
+                    self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+
+    def test_a_valid_notification_enabled_is_accepted(self):
+        bundle = mini()
+        self.kills_rule(bundle)["notification"] = {"enabled": "server.players >= 2", "attacker": {
+            "message": "x", "enabled": "event.headshot and attacker.stats.kdr > 1 and variables.attacker_kills_change > 0"}}
+        self.assertEqual(imp.validate_pack(bundle), [])
+
+    def info_rule_problems(self, events):
+        bundle = mini()
+        bundle["infos"].append({"entity_type": "player", "info_key": "flag", "display_name": "Flag",
+                                "value_config": {"type": "bool", "initial": False, "events": events}})
+        return imp.validate_pack(bundle)
+
+    def test_info_rules_are_checked(self):
+        cases = {
+            "unknown event": ({"player_dead": {"role": "victim", "absolute": "event.mother"}}, "unknown event"),
+            "unknown role": ({"player_infect": {"role": "nobody", "absolute": 1}}, "no role 'nobody'"),
+            "ambiguous role": ({"player_infect": {"absolute": 1}}, "has 2 'player' roles"),
+            "typo in a name": ({"player_infect": {"role": "victim", "absolute": "attacker2.stats.kills"}}, "attacker2"),
+            "missing stat": ({"player_infect": {"role": "victim", "absolute": "victim.stats.nope"}}, "stat 'nope'"),
+        }
+        for name, (events, expected) in cases.items():
+            with self.subTest(name):
+                self.assertIn(expected, " | ".join(self.info_rule_problems(events)))
+
+    def test_a_valid_info_rule_is_accepted(self):
+        self.assertEqual(self.info_rule_problems({"player_infect": {"role": "victim", "absolute": "event.mother"}}), [])
+
     def test_every_other_check_of_the_pack(self):
         def rule(b, entity_type, key, event):
             return self.stat(b, entity_type, key)["value_config"]["events"][event]

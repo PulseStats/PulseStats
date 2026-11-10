@@ -182,9 +182,8 @@ class EventManager:
             "variables": variables,
             "config": config_context,
             "now": now_ts(),
+            "server": self.server.to_context(),
         }
-        if self.server.entity is not None:
-            context["server"] = self.server.entity.to_context()
         for role_key, entity in participants.items():
             role_context = entity.to_context()
             stats = role_context["stats"]

@@ -113,6 +113,7 @@ class EntityInfoDefinition:
         self.value_type, self.value_entity_type_code = self._check_value_type(value_type)
         self.value_entity_type: EntityType | None = None
         self.default_value: Any = self._check_default(self.value_type, default_value)
+        self.value_config["initial"] = self.default_value  # both columns are compared on load: same coerced value
         self.value_resolver = ValueResolver(self.value_config)
         try:
             self.value_resolver.resolve()
@@ -148,6 +149,7 @@ class EntityInfoDefinition:
         new_type_str = config.get("type")
         new_type, new_entity_type_code = self._check_value_type(new_type_str)
         new_default = self._check_default(new_type, config.get("initial"), new_type_str)
+        config["initial"] = new_default
         resolver = ValueResolver(config)
         resolver.resolve()
 
@@ -186,6 +188,8 @@ class EntityInfoDefinition:
     def handle_operation(self, operation: Operation | str, current_value: Any, operation_value: Any) -> Any:
         if isinstance(operation, str):
             operation = Operation(operation)
+        if self.value_type is ValueType.ENTITY and operation is not Operation.ABSOLUTE:
+            raise ValueError(f"Info '{self.info_key}' references an entity, only 'absolute' can change it")
         if self.value_type is ValueType.BOOL:
             return self.value_type.coerce(operation_value)
         if current_value is None:
@@ -195,7 +199,7 @@ class EntityInfoDefinition:
         elif operation is Operation.INCREMENT:
             result = f"{current_value}{operation_value}" if self.value_type is ValueType.STRING else current_value + operation_value
         elif operation is Operation.DECREMENT:
-            if self.value_type in (ValueType.STRING, ValueType.ENTITY):
+            if self.value_type is ValueType.STRING:
                 raise ValueError(f"Cannot decrement info '{self.info_key}'")
             result = current_value - operation_value
         else:
