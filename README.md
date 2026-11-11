@@ -127,7 +127,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
-| **Built-in events** | `player_connect`, `player_disconnect` and `player_changename` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`; `player_changename` carries `oldname` and `newname`. A plugin cannot push these events directly. |
+| **Built-in events** | `player_connect`, `player_disconnect` and `player_changename` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`; `player_changename` carries `oldname` and `newname`. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
 
 Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
@@ -330,6 +330,45 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
   gives the existing awards their `value_config`), then re-import the pack and run `tools/clone_defaults.sql` to give
   the server's period types the pack's levels (a level the server set itself is kept).
 
+### Period events
+
+The daemon fires three built-in events, so stats and notifications can react to periods like to any other event:
+
+| event | roles | when |
+|---|---|---|
+| `period_start` | `srv` (this server) | a period opens |
+| `period_end` | `srv` | a period closes, once its end and awards are written |
+| `award_given` | `srv`, `player` (the winner, when the award ranks players) | after `period_end`, once per rank of every award, best rank first |
+
+Each one carries its period in flat fields, with the same names in all three:
+
+- `period_id`, `period_kind` (`map`, `day`...), `period_name` (display name), `period_level` (`0` without a level),
+  `period_parent_id` / `period_parent_kind` (the super period, `0` / `""` without one), `period_scope` /
+  `period_scope_type` (the scope entity, `ze_mako_reactor` / `map`), `period_started_at` (unix time);
+- `period_end` and `award_given`: `period_ended_at`, `period_duration` (seconds);
+- `period_end`: `period_participants`, `period_players`, `period_awards` (ranks given), `period_replaced` (closed by
+  the next open event because its close event was missed);
+- `award_given`: `award_key`, `award_name`, `award_entity_type`, `award_target` (the winner's target name),
+  `award_rank` (`1` = the winner), `award_value`.
+
+A stat that counts the awards a player won and tells the winner:
+
+```json
+{"entity_type": "player", "stat_key": "awards_won", "display_name": "Awards won", "value_config": {
+  "type": "int", "initial": 0, "events": {"award_given": {
+    "role": "player", "increment": [{"if": "event.award_rank == 1", "then": 1}],
+    "notification": {"player": "{green}[PulseStats]{default} You are {event.award_name} of {event.period_scope}!"}}}}}
+```
+
+- No plugin push waits for these events, so their notifications are sent to the game server on their own:
+  `{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [...]}}`. The core plugin
+  gives them to the game plugins (`PulseStats_OnNotify`), which show them. The notifications of `player_connect`,
+  `player_disconnect` and `player_changename` are sent the same way. A message is sent only while the server is
+  connected (a day that ends while it is not just has its stats).
+- They ignore `MinPlayers`: a weekly award given at midnight on an empty server still counts.
+- They never open or close a period: a period type bound to one of them would open a period on every period.
+- The older periods that a restart closes (see above) fire nothing.
+
 ## Player sessions
 
 `pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
@@ -370,6 +409,11 @@ UTF-8 (a player name cut in the middle of a character) and lone surrogate escape
 **Requests.** `{"request_id": n, "method": "<method>", "<method>": {...}}`. Every request gets a reply
 `{"request_id": n, "success": true, "data": {...}}` or `{"request_id": n, "success": false, "error": {"message": "..."}}`,
 unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` seconds.
+
+**Messages from the daemon.** A frame with a `method` and no `request_id` is not a reply:
+`{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [{"recipient": "player",
+"target_name": "7656...", "message": "..."}]}}` brings the notifications of an event the daemon fired itself
+([Period events](#period-events)). `success: true` keeps an older core plugin quiet.
 
 | Method | Body | Reply `data` |
 |---|---|---|

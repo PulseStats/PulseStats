@@ -138,3 +138,14 @@ public void OnDeathReport(const char[] name, bool success, const char[] result, 
 
 `PulseStats_PushJsonEventShown(name, data, "skill")` (`pulsestats_game.inc`) does that and shows each player their
 changes in chat.
+
+The daemon also fires events of its own (`period_end`, `award_given` when a map ends, `player_connect`...). No push
+waits for them, so the daemon sends their notifications on their own and the core gives them to `PulseStats_OnNotify`.
+`pulsestats_css` and `pulsestats_css_ze` show them; a game plugin of its own does the same:
+
+```sourcepawn
+public void PulseStats_OnNotify(const char[] event_name, const char[] result)
+{
+    PulseStats_ShowConfiguredEvent(event_name, true, result, 0);     // result: {"event": "...", "notifications": [...]}
+}
+```

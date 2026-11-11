@@ -6,6 +6,9 @@
  * Wire format (both directions): 4 bytes big-endian length + a UTF-8 JSON object.
  *   1. handshake: {"token": "...", "version": 1}  ->  {"success": true, "id": 1, "last_seq": 41, "heartbeat": 40.0, ...}
  *   2. requests:  {"request_id": 7, "method": "push", "push": {...}}  ->  {"request_id": 7, "success": true, "data": {...}}
+ *   3. from the daemon on its own: {"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [...]}}
+ *      the notifications of an event the daemon fired itself (period_end, award_given, player_connect...), given to
+ *      the game plugins through PulseStats_OnNotify.
  *
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
@@ -83,6 +86,7 @@ ConVar g_cvAfkTime;
 
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
+GlobalForward g_fwdOnNotify;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -129,6 +133,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 	g_fwdOnStart = new GlobalForward("PulseStats_OnStart", ET_Ignore, Param_Cell);
 	g_fwdOnStop = new GlobalForward("PulseStats_OnStop", ET_Ignore);
+	g_fwdOnNotify = new GlobalForward("PulseStats_OnNotify", ET_Ignore, Param_String, Param_String);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -447,6 +452,14 @@ void HandleHandshake(JSON_Object reply)
 
 void HandleReply(JSON_Object reply, const char[] message)
 {
+	char method[16];
+	if (reply.GetString("method", method, sizeof(method)))
+	{
+		if (StrEqual(method, "notify"))
+			HandleNotify(reply.GetObject("notify"));
+		return;                                          // a message of the daemon, not a reply
+	}
+
 	int requestId = reply.GetInt("request_id", -1);
 	bool success = reply.GetBool("success", false);
 
@@ -489,6 +502,22 @@ void HandleReply(JSON_Object reply, const char[] message)
 	}
 	if (data != null && data.HasKey("stored_seq"))
 		ForgetStoredEvents(data.GetInt("stored_seq", 0));
+}
+
+/** {"event": "award_given", "notifications": [{"recipient", "target_name", "message"}, ...]} -> PulseStats_OnNotify */
+void HandleNotify(JSON_Object notify)
+{
+	if (notify == null)
+		return;
+	char eventName[PS_EVENT_NAME];
+	notify.GetString("event", eventName, sizeof(eventName));
+	int size = notify.EncodeSize() + 1;
+	char[] encoded = new char[size];
+	notify.Encode(encoded, size);
+	Call_StartForward(g_fwdOnNotify);
+	Call_PushString(eventName);
+	Call_PushString(encoded);
+	Call_Finish();
 }
 
 // ==================================================================================================

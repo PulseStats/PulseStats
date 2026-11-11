@@ -14,7 +14,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.core.Batch import BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
-from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
+from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
@@ -426,16 +426,33 @@ class EventManager:
 
         return await entity_manager.get_or_create_entity(role.entity_type, raw), False
 
-    async def fire_builtin(self, event_name: str, data: Mapping[str, Any]) -> list[StatChange]:
+    async def fire_builtin(self, event_name: str, data: Mapping[str, Any], occurred_at: datetime | None = None) -> list[StatChange]:
         """
-        Fire one of the daemon's own player events. Never raises:
-        a failing stat rule must not make a player's join fail.
+        Fire one of the daemon's own events (player_connect, period_end, award_given...). Never raises:
+        a failing stat rule must not make a player's join or a period's close fail.
+
+        No plugin push is waiting for a reply, so the notifications of its stat rules are sent to the game server on
+        their own: {"method": "notify", "success": true, "notify": {"event": name, "notifications": [...]}}.
         """
         try:
-            return await self.process_event(event_name, data, internal=True)
+            changes = await self.process_event(event_name, data, occurred_at=occurred_at, internal=True)
         except Exception:
             self.logger.exception("[%s] built-in event '%s' failed", self.server.short_name, event_name)
             return []
+        await self._send_notifications(event_name, data, changes)
+        return changes
+
+    async def _send_notifications(self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]) -> None:
+        server = self.server
+        if not changes or not server.is_online or not server.entity_manager.stat_manager.has_notifications_for_event(event_name):
+            return
+        try:
+            notifications = await self.render_notifications(event_name, data, changes)
+            if notifications and server.connection is not None:
+                await server.connection.send({"method": "notify", "success": True,
+                                              "notify": {"event": event_name, "notifications": notifications}})
+        except Exception:
+            self.logger.exception("[%s] could not send the notifications of '%s'", server.short_name, event_name)
 
     async def process_event(
         self,
@@ -503,13 +520,16 @@ class EventManager:
         await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
 
         # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
-        below_minimum = server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
+        # (not for the period events: a weekly award given at midnight on an empty server still counts)
+        period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
+        below_minimum = not period_event and server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
         changes = [] if below_minimum else self._apply_rules(event, payload, participants)
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
             server.period_manager.count_change(change.entity, change.stat_key, change.old_value, change.new_value)
-        await server.period_manager.handle_event(event.event_name, participants, occurred)
+        if not period_event:              # fired by the period manager itself: a period type bound to it could loop
+            await server.period_manager.handle_event(event.event_name, participants, occurred)
         return changes
 
     def _apply_rules(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> list[StatChange]:

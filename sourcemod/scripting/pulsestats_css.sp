@@ -76,6 +76,12 @@ public void OnPluginStart()
 	HookEvent("round_mvp", Event_RoundMVP);
 }
 
+/** The notifications of the daemon's own events (an award at the end of a map, a period that ends). */
+public void PulseStats_OnNotify(const char[] event_name, const char[] result)
+{
+	PulseStats_ShowConfiguredEvent(event_name, true, result, 0);
+}
+
 public void PulseStats_OnStart(int server_id)
 {
 	char pack[PLATFORM_MAX_PATH];
