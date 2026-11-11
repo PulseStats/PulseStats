@@ -246,23 +246,59 @@ characters.
 A **period** is a time window of a server. What opens and closes it is data (`pulsestats_period_types`), so the daemon
 never needs to know what a map is:
 
-| kind | definition | scope |
-|---|---|---|
-| `map` | `open_event = 'map_start'`, `close_event = 'map_end'`, `scope_role = 'map'` | the map entity of the event |
-| `round` | `open_event = 'round_start'`, `close_event = 'round_end'` | none |
-| `day` | `interval_days = 1` | none: calendar days, 00:00 UTC |
-| `week` | `interval_days = 7` | none: ISO weeks, Monday 00:00 UTC |
+| kind | definition | level | scope |
+|---|---|---|---|
+| `round` | `open_event = 'round_start'`, `close_event = 'round_end'` | none | none |
+| `map` | `open_event = 'map_start'`, `close_event = 'map_end'`, `scope_role = 'map'` | 10 | the map entity of the event |
+| `event` | `open_event = 'event_start'`, `close_event = 'event_end'` | 20 | none |
+| `day` | `interval_days = 1` | 30 | none: calendar days, 00:00 UTC |
+| `week` | `interval_days = 7` | 40 | none: ISO weeks, Monday 00:00 UTC |
 
 A period does **not** need an entity: a daily or weekly period, or an event period without `scope_role`, has none.
 
-While a period is open, every change of a stat that one of its awards uses is also counted for that period
-(`pulsestats_period_stats`). When it closes, each **award definition** (`pulsestats_award_definitions`) is computed on
-those counters: `value_expression` is an expression over stat keys (`kills + headshots`, `infections * 2 + damage_total // 1000`),
-the `top_n` best (`sort_order` desc or asc, at least `min_value`) are written to `pulsestats_awards`, and the period
-gets `ended_at` and a `data` summary.
+### Super and sub periods
+
+Periods nest by `level` (higher = wider). When a period opens, its **super period** (`pulsestats_periods.parent_id`) is
+the open period of the nearest higher level. With the table above, a day is a sub-period of its week, a ZE event of the
+day it started in, and a map of the running event, or of the day when no event is running.
+
+- The super is chosen once, when the period opens: a map that started before midnight stays a sub-period of the day it
+  started in, and a map that was already running when an event started is not part of that event.
+- Wider periods open first (the week before the day), so a period always finds its super.
+- Two open types on the same level: the newest one is the super. A type without a level (`NULL`) is never nested.
+
+### What a period keeps
+
+While a period is open, everything that changes in the game is kept for it, not only what awards use:
+
+| table | one row per | columns |
+|---|---|---|
+| `pulsestats_period_stats` | entity and stat it changed | `value` = the sum of the changes (numeric stats, `0` for text and bool), `start_value` / `end_value` = the stat before its first change in the period and after its last one (JSON, any type) |
+| `pulsestats_period_infos` | entity and info it changed | `start_value` / `end_value` |
+| `pulsestats_period_players` | player who played in it | online when it opened, connected while it was open, or changed by an event |
+
+Event rules and plugin pushes (`push entity_stat`, `push info`) are counted; admin `edit` requests are corrections and
+are not. Every entity type is kept (a weapon's kills during the event too). All the players of a period and how their
+stats changed:
 
 ```sql
-INSERT INTO pulsestats_period_types (server_id, kind, display_name, interval_days) VALUES (1, 'day', 'Day', 1);
+SELECT pl.current_name, d.stat_key, s.value, s.start_value, s.end_value
+FROM pulsestats_period_players pp
+JOIN pulsestats_players pl ON pl.entity_id = pp.player_id
+LEFT JOIN pulsestats_period_stats s ON s.period_id = pp.period_id AND s.entity_id = pp.player_id
+LEFT JOIN pulsestats_stat_definitions d ON d.id = s.stat_id
+WHERE pp.period_id = 42;                              -- the sub-periods of 42: WHERE parent_id = 42
+```
+
+### Awards
+
+When a period closes, each **award definition** (`pulsestats_award_definitions`) is computed on its counters:
+`value_expression` is an expression over stat keys (`kills + headshots`, `infections * 2 + damage_total // 1000`),
+the `top_n` best (`sort_order` desc or asc, at least `min_value`) are written to `pulsestats_awards`, and the period
+gets `ended_at` and a `data` summary (`participants`: entities with a stat change, `players`).
+
+```sql
+INSERT INTO pulsestats_period_types (server_id, kind, display_name, interval_days, level) VALUES (1, 'day', 'Day', 1, 30);
 INSERT INTO pulsestats_award_definitions (server_id, period_kind, award_key, display_name, entity_type_id, value_expression, top_n)
 VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
         (SELECT id FROM pulsestats_entity_types WHERE server_id = 1 AND code = 'player'), 'kills + headshots', 3);
@@ -270,9 +306,13 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
 
 - A definition with `scope_target = 'ze_mako_reactor'` applies to that map only and replaces the global award with the same key.
 - Award definitions are checked again whenever stats are registered, so an award may use a stat the plugin registers after the daemon started.
-- Open periods survive a restart. A new `open_event` closes a period whose close event was missed. A close that
-  cannot be written is retried; if the daemon stops first, the restart closes the older period and resumes the newest.
+- Open periods survive a restart, with their super, counters, values and players. A new `open_event` closes a period
+  whose close event was missed. A close that cannot be written is retried; if the daemon stops first, the restart
+  closes the older period and resumes the newest.
 - Period types and award definitions are read at startup.
+- A database from before levels existed: `migrations/002_period_nesting.sql` adds the columns at the next start, then
+  re-import the pack and run `tools/clone_defaults.sql` to give the server's period types the pack's levels (a level
+  the server set itself is kept).
 
 ## Player sessions
 

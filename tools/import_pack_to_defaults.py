@@ -379,6 +379,9 @@ def validate_pack(bundle: dict) -> list[str]:
                 role = item.get("scope_role")
                 if role is not None and role not in events[open_e].roles:
                     raise ValueError(f"scope_role '{role}' is not a role of '{open_e}'")
+            level = item.get("level")
+            if level is not None and (not isinstance(level, int) or isinstance(level, bool) or not -2**31 <= level < 2**31):
+                raise ValueError("level must be an integer (higher = wider: a period nests in the open period of the nearest higher level)")
             kinds[item["kind"]] = item
         guard(label, check)
 
@@ -530,11 +533,12 @@ class MysqlStore:
 
     def upsert_period_type(self, game_id, d):
         self.cur.execute(
-            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
-            "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), is_active = VALUES(is_active)",
+            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
+            "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), level = VALUES(level), "
+            "is_active = VALUES(is_active)",
             (game_id, d["kind"], d["display_name"], d.get("open_event"), d.get("close_event"), d.get("scope_role"),
-             d.get("interval_days"), int(d.get("is_active", True))))
+             d.get("interval_days"), d.get("level"), int(d.get("is_active", True))))
 
     def upsert_award(self, game_id, type_id, d):
         self.cur.execute(

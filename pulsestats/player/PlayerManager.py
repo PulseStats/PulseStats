@@ -144,10 +144,16 @@ class PlayerManager:
                     if country is None:
                         self.logger.warning("Could not create country entity %s", country_code)
                     else:
+                        periods = self.server.period_manager
+                        old_name, old_country = country.get_info_value("name"), player.get_info_value("country")
                         if not country.set_info_value("name", country_name):
                             self.logger.warning("Country entity type has no writable 'name' info")
+                        else:
+                            periods.count_info_change(country, "name", old_name, country_name)
                         if not player.set_info_value("country", country_code):
                             self.logger.warning("Player entity type has no writable 'country' info")
+                        else:
+                            periods.count_info_change(player, "country", old_country, country_code)
             except geoip2.errors.AddressNotFoundError:
                 self.logger.debug("Could not look up the country of %s: address not found", ip)
             except Exception:
@@ -163,6 +169,8 @@ class PlayerManager:
         self.sessions[unique_id] = session
         if userid is not None:
             self._by_userid[userid] = unique_id
+        if player is not None:
+            self.server.period_manager.add_player(player)          # it plays in every open period
 
         # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(

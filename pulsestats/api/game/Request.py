@@ -308,6 +308,7 @@ class PushRequest(Request):
         except TypeError:                      # `5 + "abc"`: a value that is not a number, for a number stat
             raise RequestError(f"Invalid value for stat '{definition.stat_key}'") from None
         entity.set_stat_value(definition.stat_key, new)
+        self.server.period_manager.count_change(entity, definition.stat_key, old, new)      # gameplay, unlike an `edit`
         return self.ok({"old": old, "new": new})
 
     # ---- direct info change (the plugin computed it itself) ------------------------------------------
@@ -336,6 +337,7 @@ class PushRequest(Request):
             raise RequestError(str(e)) from None
         if not entity.set_info_value(definition.info_key, new):
             raise RequestError(f"Invalid value for info '{definition.info_key}'")
+        self.server.period_manager.count_info_change(entity, definition.info_key, old, new)
         return self.ok({"old": old, "new": new})
 
 # ======================================================================================

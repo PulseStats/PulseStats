@@ -138,12 +138,19 @@ async def main() -> int:
         return {"name": name, "seq": seq, "data": data}
 
     events = [ev("map_start", map="ze_smoke")] + [ev("player_death", attacker=A, victim=B, weapon="ak47") for _ in range(3)] \
-        + [ev("player_infect", attacker=A, victim=B) for _ in range(2)] + [ev("map_end", map="ze_smoke")]
+        + [ev("player_infect", attacker=A, victim=B) for _ in range(2)]
     events[1]["report"] = ["player.kills"]                                     # the first kill reports its changes
     reply = await client.request("push", push={"type": "event", "events": events})
     check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
     check("the event with a report is reported", reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "processed", "changes": [
         {"entity_type": "player", "target_name": A, "stat_key": "kills", "display_name": "Kills", "old": 0, "new": 1}]}], reply)
+    reply = await client.request("push", push={"type": "info", "entity_type": "weapon", "target_name": "ak47", "info_key": "slot", "value": "rifle"})
+    check("info pushed during the map", reply["success"], reply)
+    await server.flush()                                                       # the open periods' rows go through the normal flush
+    end = ev("map_end", map="ze_smoke")
+    events.append(end)
+    reply = await client.request("push", push={"type": "event", "events": [end]})
+    check("map_end processed", reply["success"] and reply["data"]["processed"] == 1, reply)
 
     # what a client can send (Python's json writes NaN, sm-json writes "\ud800" for some bytes): MySQL refuses these
     # values, and one refused value would fail every later flush of the server
@@ -183,6 +190,22 @@ async def main() -> int:
         (period["id"],))} if period else {}
     check("best killer awarded", awards.get(("best_killer", 1)) == (A, 3.0), awards)
     check("best infector awarded (infections * 2)", awards.get(("best_infector", 1)) == (A, 4.0), awards)
+    week = db.fetch_one("SELECT id, parent_id FROM pulsestats_periods WHERE server_id = %s AND kind = 'week' AND ended_at IS NULL", (srv,))
+    check("the map is a sub-period of the week (level 10 < 40)", period is not None and week is not None and week["parent_id"] is None
+          and one(db, "SELECT parent_id FROM pulsestats_periods WHERE id = %s", (period["id"],)) == week["id"], (period, week))
+    deaths = db.fetch_one("""SELECT s.value, s.start_value, s.end_value FROM pulsestats_period_stats s
+        JOIN pulsestats_stat_definitions d ON d.id = s.stat_id JOIN pulsestats_entities e ON e.id = s.entity_id
+        WHERE s.period_id = %s AND d.stat_key = 'deaths' AND e.target_name = %s""", (period["id"] if period else 0, B))
+    check("every stat is kept in the period, with its values (deaths 0 -> 3)", deaths is not None and deaths["value"] == 3.0
+          and (json.loads(deaths["start_value"]), json.loads(deaths["end_value"])) == (0, 3), deaths)
+    slot = db.fetch_one("""SELECT i.start_value, i.end_value FROM pulsestats_period_infos i
+        JOIN pulsestats_info_definitions d ON d.id = i.info_id WHERE i.period_id = %s AND d.info_key = 'slot'""", (period["id"] if period else 0,))
+    check("infos are kept in the period (slot primary -> rifle)", slot is not None
+          and (json.loads(slot["start_value"]), json.loads(slot["end_value"])) == ("primary", "rifle"), slot)
+    played = {r["target_name"] for r in db.fetch_all("""SELECT e.target_name FROM pulsestats_period_players p
+        JOIN pulsestats_entities e ON e.id = p.player_id WHERE p.period_id = %s""", (period["id"] if period else 0,))}
+    check("the players of the period", played == {A, B}, played)
+    check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
 
     print("5. restart: everything is reloaded from MySQL")
     await handler.shutdown()

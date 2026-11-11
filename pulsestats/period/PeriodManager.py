@@ -7,16 +7,22 @@ Periods and awards, driven by DATA so the daemon never needs to know what a "map
 
   * pulsestats_period_types   say which events open/close a period of a kind ("map": map_start .. map_end, the entity of
                               role `scope_role` is the period's scope) or that it is a fixed window ("week": interval_days 7).
-  * While a period is open, every change of a stat that an award uses is also added to the period's COUNTERS.
+  * Periods NEST: a type with a `level` is a sub-period of the open period of the nearest higher level when it opens
+    (map 10 < event 20 < day 30 < week 40). The super period is the period's `parent_id`; it is chosen once, when the
+    period opens, so a map that started before midnight stays a sub-period of the day it started in.
+  * While a period is open, every stat change of every entity is added to it: COUNTERS (the sum of the changes, numeric
+    stats), the value before the first change and after the last one (any stat, and infos too), and the players who
+    played (online when it opened, connected later, or changed by an event).
   * When the period closes, each applicable award definition is evaluated on those counters (an expression over stat
     keys, e.g. "infections * 2 + damage_total // 1000"), the top N are written to pulsestats_awards, and the period row
     gets its end time and a small `data` summary. A map can have its own awards: a definition with scope_target = the
     map's target_name REPLACES the global one with the same award_key for that map.
 
 Safety:
-  * Counters are written with the normal flush (same transaction as the stats). Closing a period takes the server's flush lock
-    so no older flush can overwrite the final counters.
-  * Open periods are RESUMED after a restart (their counters are reloaded), so a weekly period survives a daemon restart.
+  * Counters, values and players are written with the normal flush (same transaction as the stats). Closing a period
+    takes the server's flush lock so no older flush can overwrite the final counters.
+  * Open periods are RESUMED after a restart (their counters, values and players are reloaded), so a weekly period
+    survives a daemon restart.
   * A new `open_event` while a period of that kind is still open closes the old one first (the map_end was missed).
   * A close that cannot be written is kept and retried on the next tick. If the daemon stops first, the restart finds
     several open periods of that kind: the older ones are closed (each ended when the next one started), the newest resumes.
@@ -58,6 +64,7 @@ class PeriodType:
     scope_role: str | None
     interval_days: int | None
     is_active: bool = True
+    level: int | None = None                      # nesting: a period is a sub-period of the nearest higher level (None: not nested)
 
 
 @dataclass
@@ -81,15 +88,26 @@ class Period:
     started_at: datetime
     scope_entity_id: int | None = None
     scope_target: str | None = None
-    counters: dict[tuple[int, int], float] = field(default_factory=dict)      # (entity_id, stat_id) -> value in this period
+    parent_id: int | None = None                                              # the super period
+    counters: dict[tuple[int, int], float] = field(default_factory=dict)      # (entity_id, stat_id) -> sum of the changes (numeric)
+    values: dict[tuple[int, int], list] = field(default_factory=dict)        # (entity_id, stat_id) -> [before first change, after last]
+    infos: dict[tuple[int, int], list] = field(default_factory=dict)         # (entity_id, info_id) -> [before first change, after last]
+    players: set[int] = field(default_factory=set)                           # player entity ids that played in this period
     meta: dict[int, tuple[str, str]] = field(default_factory=dict)            # entity_id -> (entity type code, target_name)
-    dirty: set[tuple[int, int]] = field(default_factory=set)
+    dirty: set[tuple[int, int]] = field(default_factory=set)                 # (entity_id, stat_id) not written yet
+    dirty_infos: set[tuple[int, int]] = field(default_factory=set)           # (entity_id, info_id) not written yet
+    dirty_players: set[int] = field(default_factory=set)
 
 
 def window_start(now: datetime, days: int) -> datetime:
     """Start of the fixed window of `days` days that contains `now` (UTC, counted from Monday 1970-01-05)."""
     day = (now.date() - _WINDOW_ANCHOR).days // days * days
     return datetime.combine(_WINDOW_ANCHOR + timedelta(days=day), dtime.min)
+
+
+def widest_first(types) -> list[PeriodType]:
+    """Highest level first (types without a level last, longest window first): a super period opens before its subs."""
+    return sorted(types, key=lambda t: (t.level is None, -(t.level or 0), -(t.interval_days or 0)))
 
 
 class PeriodManager:
@@ -100,7 +118,6 @@ class PeriodManager:
         self.types: dict[str, PeriodType] = {}
         self.awards: dict[str, list[AwardDef]] = {}                # period kind -> definitions
         self.open: dict[str, Period] = {}
-        self._tracked: dict[int, set[str]] = {}                    # stat definition id -> kinds that count it
         self._award_rows: list[dict[str, Any]] = []                # as stored; resolved by refresh_awards()
         self._award_errors: dict[str, str] = {}                    # "kind.award_key" -> the problem last logged
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
@@ -136,10 +153,16 @@ class PeriodManager:
                          len(self.types), sum(len(v) for v in self.awards.values()), len(self.open))
 
     def _load_period(self, row: dict[str, Any]) -> Period:
-        period = Period(row["id"], row["kind"], row["started_at"], row["scope_entity_id"], row["scope_target"])
+        period = Period(row["id"], row["kind"], row["started_at"], row["scope_entity_id"], row["scope_target"], row.get("parent_id"))
         for c in self.repository.load_period_counters(row["id"]):
-            period.counters[(c["entity_id"], c["stat_id"])] = float(c["value"])
+            key = (c["entity_id"], c["stat_id"])
+            period.counters[key] = float(c["value"])
+            if c["start_value"] is not None or c["end_value"] is not None:      # NULL: a row written before values were kept
+                period.values[key] = [c["start_value"], c["end_value"]]
             period.meta[c["entity_id"]] = (c["type_code"], c["target_name"])
+        for i in self.repository.load_period_infos(row["id"]):
+            period.infos[(i["entity_id"], i["info_id"])] = [i["start_value"], i["end_value"]]
+        period.players.update(self.repository.load_period_players(row["id"]))
         return period
 
     def refresh_awards(self) -> None:
@@ -149,7 +172,6 @@ class PeriodManager:
         """
         em = self.server.entity_manager
         awards: dict[str, list[AwardDef]] = {}
-        tracked: dict[int, set[str]] = {}
         for row in self._award_rows:
             if not row["is_active"] or row["period_kind"] not in self.types:
                 continue
@@ -165,9 +187,7 @@ class PeriodManager:
             if self._award_errors.pop(label, None) is not None:
                 self.logger.info("[%s] award %s is valid now", self.server.short_name, label)
             awards.setdefault(definition.period_kind, []).append(definition)
-            for stat_id in definition.stat_ids.values():
-                tracked.setdefault(stat_id, set()).add(definition.period_kind)
-        self.awards, self._tracked = awards, tracked
+        self.awards = awards
 
     @staticmethod
     def _resolve_award(row: dict[str, Any], em: Any) -> AwardDef:
@@ -194,67 +214,146 @@ class PeriodManager:
     # Counting
     # ----------------------------------------------------------------------------------------------
     def count_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
-        """Called for every stat change. Adds the DELTA to the counters of the open periods that use this stat."""
+        """
+        Called for every gameplay stat change (event rules and plugin pushes; not admin edits). Every open period gets it:
+        the DELTA of a numeric stat is added to its counter, and the value before the first change and after the last one
+        are kept for any stat type.
+        """
         definition = entity.type.stats.get(stat_key)
-        if definition is None:
+        if definition is None or definition.is_derived or not self.open:
             return
-        kinds = self._tracked.get(definition.id)
-        if not kinds or definition.stat_type not in (ValueType.INT, ValueType.FLOAT):
+        if old is None:
+            old = definition.initial_value
+        if new == old:
             return
-        try:
-            delta = float(new) - float(old if old is not None else definition.initial_value)
-        except (TypeError, ValueError):
-            return
-        if delta == 0:
+        numeric = definition.stat_type in (ValueType.INT, ValueType.FLOAT)
+        delta = 0.0
+        if numeric:
+            try:
+                delta = float(new) - float(old)
+            except (TypeError, ValueError):
+                numeric = False
+        key = (entity.id, definition.id)
+        for period in self.open.values():
+            if numeric:
+                period.counters[key] = period.counters.get(key, 0.0) + delta
+            self._keep_change(period.values, key, old, new)
+            period.meta[entity.id] = (entity.type.code, entity.target_name)
+            period.dirty.add(key)
+            if entity.is_player():
+                self._add_player(period, entity.id)
+
+    def count_info_change(self, entity: Entity, info_key: str, old: Any, new: Any) -> None:
+        """Called for every info change outside admin edits: every open period keeps its value before and after."""
+        definition = entity.type.infos.get(info_key)
+        if definition is None or new == old or not self.open:
             return
         key = (entity.id, definition.id)
-        for kind in kinds:
-            period = self.open.get(kind)
-            if period is not None:
-                period.counters[key] = period.counters.get(key, 0.0) + delta
-                period.meta[entity.id] = (entity.type.code, entity.target_name)
-                period.dirty.add(key)
+        for period in self.open.values():
+            self._keep_change(period.infos, key, old, new)
+            period.dirty_infos.add(key)
+            if entity.is_player():
+                self._add_player(period, entity.id)
 
-    def collect_dirty(self, batch) -> list[tuple[Period, set]]:
-        """Move changed counters into the flush batch. Returns what is needed to undo it if the write fails."""
+    def add_player(self, player: Entity) -> None:
+        """A player connected: it plays in every open period."""
+        for period in self.open.values():
+            self._add_player(period, player.id)
+
+    @staticmethod
+    def _keep_change(values: dict[tuple[int, int], list], key: tuple[int, int], old: Any, new: Any) -> None:
+        entry = values.get(key)
+        if entry is None:
+            values[key] = [old, new]
+        else:
+            entry[1] = new
+
+    @staticmethod
+    def _add_player(period: Period, player_id: int) -> None:
+        if player_id not in period.players:
+            period.players.add(player_id)
+            period.dirty_players.add(player_id)
+
+    def collect_dirty(self, batch) -> list[tuple[Period, set, set, set]]:
+        """Move what changed into the flush batch. Returns what is needed to undo it if the write fails."""
         restore = []
         for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
-            if period.dirty:
-                keys, period.dirty = period.dirty, set()
-                batch.period_stats.extend((period.id, e, s, period.counters[(e, s)]) for e, s in keys)
-                restore.append((period, keys))
+            if not (period.dirty or period.dirty_infos or period.dirty_players):
+                continue
+            stats, infos, players = period.dirty, period.dirty_infos, period.dirty_players
+            period.dirty, period.dirty_infos, period.dirty_players = set(), set(), set()
+            batch.period_stats.extend(self._stat_row(period, key) for key in stats)
+            batch.period_infos.extend((period.id, e, i, *period.infos[(e, i)]) for e, i in infos)
+            batch.period_players.extend((period.id, player_id) for player_id in players)
+            restore.append((period, stats, infos, players))
         return restore
 
-    def restore_dirty(self, restore: list[tuple[Period, set]]) -> None:
-        for period, keys in restore:
-            period.dirty |= keys
+    def restore_dirty(self, restore: list[tuple[Period, set, set, set]]) -> None:
+        for period, stats, infos, players in restore:
+            period.dirty |= stats
+            period.dirty_infos |= infos
+            period.dirty_players |= players
+
+    @staticmethod
+    def _stat_row(period: Period, key: tuple[int, int]) -> tuple:
+        """(period_id, entity_id, stat_id, counter, value before, value after) for pulsestats_period_stats."""
+        start, end = period.values.get(key) or (None, None)
+        return (period.id, *key, period.counters.get(key, 0.0), start, end)
 
     # ----------------------------------------------------------------------------------------------
     # Opening / closing
     # ----------------------------------------------------------------------------------------------
     async def handle_event(self, event_name: str, participants: dict[str, Entity], occurred_at: datetime) -> None:
-        """Called after every processed event: open/close the periods that are bound to it."""
-        for ptype in list(self.types.values()):
-            if not ptype.is_active:
-                continue
-            try:
-                if ptype.close_event == event_name:
+        """
+        Called after every processed event: close the periods bound to it, then open the ones it starts, the highest
+        level first so that a super period exists before its sub-periods look for it.
+        """
+        active = [ptype for ptype in self.types.values() if ptype.is_active]
+        for ptype in active:
+            if ptype.close_event == event_name:
+                try:
                     await self.close_period(ptype.kind, occurred_at)
-                if ptype.open_event == event_name:
+                except Exception:
+                    self.logger.exception("[%s] '%s' could not close the '%s' period", self.server.short_name, event_name, ptype.kind)
+        for ptype in widest_first(active):
+            if ptype.open_event == event_name:
+                try:
                     scope = participants.get(ptype.scope_role) if ptype.scope_role else None
                     await self.open_period(ptype, occurred_at, scope)
-            except Exception:
-                # the event itself is processed; a period that could not be opened starts with the next open event
-                self.logger.exception("[%s] '%s' could not open/close the '%s' period", self.server.short_name, event_name, ptype.kind)
+                except Exception:
+                    # the event itself is processed; a period that could not be opened starts with the next open event
+                    self.logger.exception("[%s] '%s' could not open the '%s' period", self.server.short_name, event_name, ptype.kind)
 
     async def open_period(self, ptype: PeriodType, started_at: datetime, scope: Entity | None = None) -> Period:
         if ptype.kind in self.open:
             await self.close_period(ptype.kind, started_at, replaced=True)       # the close event was missed
+        parent = self.super_period(ptype)
+        parent_id = parent.id if parent else None
         period_id = await asyncio.to_thread(self.repository.insert_period, self.server.id, ptype.kind,
-                                            scope.id if scope else None, started_at)
-        period = Period(period_id, ptype.kind, started_at, scope.id if scope else None, scope.target_name if scope else None)
+                                            scope.id if scope else None, started_at, parent_id)
+        period = Period(period_id, ptype.kind, started_at, scope.id if scope else None, scope.target_name if scope else None, parent_id)
+        for session in self.server.player_manager.sessions.values():           # who is online plays in it from the start
+            if session.player is not None:
+                self._add_player(period, session.player.id)
         self.open[ptype.kind] = period
         return period
+
+    def super_period(self, ptype: PeriodType) -> Period | None:
+        """
+        The open period a new period of `ptype` is a sub-period of: the one with the nearest HIGHER level (the newest if
+        two types share that level). None when `ptype` has no level or nothing above it is open.
+        """
+        if ptype.level is None:
+            return None
+        candidates = []
+        for period in self.open.values():
+            other = self.types.get(period.kind)
+            if other is not None and other.level is not None and other.level > ptype.level:
+                candidates.append((other.level, period))
+        if not candidates:
+            return None
+        nearest = min(level for level, _period in candidates)
+        return max((period for level, period in candidates if level == nearest), key=lambda p: (p.started_at, p.id))
 
     def applicable_awards(self, period: Period) -> list[AwardDef]:
         """Global awards, each replaced by the one scoped to this period's entity when there is one."""
@@ -302,13 +401,16 @@ class PeriodManager:
         await self._write_close(period, ended_at, replaced)
         return period
 
-    def _close_rows(self, period: Period, ended_at: datetime, replaced: bool) -> tuple[dict, list[tuple], list[tuple]]:
-        """(data, counters, awards), the arguments of Repository.close_period after the period id and end time."""
+    def _close_rows(self, period: Period, ended_at: datetime, replaced: bool) -> tuple[dict, list[tuple], list[tuple], list[tuple], list[tuple]]:
+        """(data, stats, infos, players, awards), the arguments of Repository.close_period after the period id and end time."""
         awards = self.compute_awards(period)
-        counters = [(period.id, e, s, v) for (e, s), v in period.counters.items()]
+        stats = [self._stat_row(period, key) for key in {*period.counters, *period.values}]
+        infos = [(period.id, e, i, start, end) for (e, i), (start, end) in period.infos.items()]
+        players = [(period.id, player_id) for player_id in period.players]
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
-                "participants": len(period.meta), "scope": period.scope_target, "replaced": replaced}
-        return data, counters, awards
+                "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
+                "replaced": replaced}
+        return data, stats, infos, players, awards
 
     async def _write_close(self, period: Period, ended_at: datetime, replaced: bool) -> bool:
         async with self.server._flush_lock:        # no older flush may overwrite the final counters
@@ -321,7 +423,9 @@ class PeriodManager:
                                       self.server.short_name, period.id, period.kind)
                 self._closing.append((period, ended_at, replaced))
                 return False
-            period.dirty.clear()                   # the close wrote every counter
+            period.dirty.clear()                   # the close wrote every counter, value and player
+            period.dirty_infos.clear()
+            period.dirty_players.clear()
         return True
 
     async def retry_closes(self) -> None:
@@ -333,7 +437,7 @@ class PeriodManager:
         """Fixed-window periods (interval_days): close the finished window and open the current one."""
         now = now or utcnow()
         await self.retry_closes()
-        for ptype in self.types.values():
+        for ptype in widest_first(self.types.values()):          # the week opens before the day that nests in it
             if not ptype.is_active or not ptype.interval_days:
                 continue
             days = ptype.interval_days

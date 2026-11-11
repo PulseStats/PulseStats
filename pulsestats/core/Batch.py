@@ -32,8 +32,12 @@ class FlushBatch:
     info_values: list[tuple[int, int, Any]] = field(default_factory=list)             # entity_id, info_id, value
     events: list[BufferedEvent] = field(default_factory=list)
     server_seqs: dict[int, int] = field(default_factory=dict)                         # server_id -> last seq
-    period_stats: list[tuple[int, int, int, float]] = field(default_factory=list)    # period_id, entity_id, stat_id, value
+    # period_id, entity_id, stat_id, counter, value before the first change, value after the last one
+    period_stats: list[tuple[int, int, int, float, Any, Any]] = field(default_factory=list)
+    period_infos: list[tuple[int, int, int, Any, Any]] = field(default_factory=list)  # period_id, entity_id, info_id, before, after
+    period_players: list[tuple[int, int]] = field(default_factory=list)              # period_id, player entity id
 
     @property
     def is_empty(self) -> bool:
-        return not (self.stat_values or self.info_values or self.events or self.server_seqs or self.period_stats)
+        return not (self.stat_values or self.info_values or self.events or self.server_seqs or self.period_stats
+                    or self.period_infos or self.period_players)
