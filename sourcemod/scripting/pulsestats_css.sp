@@ -6,7 +6,8 @@
  *   player_hurt    attacker, victim, damage (health damage)
  *   bomb, hostage, MVP and kill events    individual CSS actions
  *   round_end      winner: "t", "ct" or "none", plus round outcome actions
- *   map_start / map_end    map (opens and closes the "map" period)
+ *   map_start / map_end    map (opens and closes the "map" period; map_start also sets server.current_map)
+ *   player_team    player, team, oldteam: "t", "ct", "spec" or "none" (sets the player's current_team)
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
@@ -96,7 +97,6 @@ public void OnMapStart()
 	data.SetBool("is_change", g_bHasStartedMap);
 	PulseStats_PushJsonEvent("map_start", data);
 	g_bHasStartedMap = true;
-	PulseStats_PushCurrentMap();
 }
 
 public void OnMapEnd()
@@ -437,21 +437,52 @@ public void PulseStats_ShowTeamReward(const char[] name, bool success, const cha
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
+	int oldteam = event.GetInt("oldteam");
 	if (client > 0)
-		PushClientTeam(client, event.GetInt("team"));
+		PushClientTeam(client, event.GetInt("team"), oldteam);
 }
 
-void PushClientTeam(int client, int team = -1)
+void PushClientTeam(int client, int team = -1, int oldteam = -1)
 {
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
 	if (team == -1)
 		team = GetClientTeam(client);
 
-	switch (team)
+	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
 	{
-		case TEAM_CT: PulseStats_SetClientInfo(client, "current_team", "ct");
-		case TEAM_T:  PulseStats_SetClientInfo(client, "current_team", "t");
-		case 1:       PulseStats_SetClientInfo(client, "current_team", "spec");
+		json_cleanup_and_delete(data);
+		return;
+	}
+
+	char team_str[5], oldteam_str[5];
+	GetTeamNameShortened(team, team_str, sizeof(team_str));
+	GetTeamNameShortened(oldteam, oldteam_str, sizeof(oldteam_str));
+	data.SetString("team", team_str);
+	data.SetString("oldteam", oldteam_str);
+	PulseStats_PushJsonEvent("player_team", data);
+}
+
+void GetTeamNameShortened(int team_id, char[] buff, int max_len)
+{
+	switch (team_id)
+	{
+		case TEAM_T:
+		{
+			FormatEx(buff, max_len, "t");
+		}
+		case TEAM_CT:
+		{
+			FormatEx(buff, max_len, "ct");
+		}
+		case CS_TEAM_SPECTATOR:
+		{
+			FormatEx(buff, max_len, "spec");
+		}
+		default:
+		{
+			FormatEx(buff, max_len, "none");
+		}
 	}
 }

@@ -496,10 +496,12 @@ class EventManager:
             )
         )
 
+        # ---- infos are state, not stats: they follow the game even below MinPlayers ------------------
+        # (the players reconnect after a map change: map_start must still set server.infos.current_map)
+        await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
+
         # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
         below_minimum = server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
-        if not below_minimum:
-            await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
         changes = [] if below_minimum else self._apply_rules(event, payload, participants)
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
