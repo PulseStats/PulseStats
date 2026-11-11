@@ -281,7 +281,7 @@ def validate_pack(bundle: dict) -> list[str]:
                 continue
             where = f"event '{event_name}': notification placeholder {{{token}}}"
             Evaluator.check_syntax(token)
-            bad = names_used(token) - {"event", "variables"} - set(roles)       # no server, config, now or this in a template
+            bad = names_used(token) - {"event", "variables", "config"} - set(roles)       # no server, config, now or this in a template
             if bad:
                 raise ValueError(f"{where} uses unknown names {sorted(bad)}")
             check_notification_refs(token, roles, where)
