@@ -33,6 +33,7 @@ _COLOR_TAGS = {
     "bluegrey", "orange", "orchid",
 }
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
+TRUSTED_PREFIXES = ("config.", "server.", "event.", "variables.") # The prefixes where it is trusted to evaluate color strings from them.
 
 
 def is_color_token(token: str) -> bool:
