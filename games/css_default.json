@@ -607,7 +607,7 @@
                                 ]
                             },
                             "notification": {
-                                "attacker": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         },
                         {
@@ -656,7 +656,7 @@
                                 ]
                             },
                             "notification": {
-                                "victim": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                "victim": "{config.ChatTag} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         }
                     ],
@@ -897,14 +897,14 @@
                         "role": "team",
                         "increment": 2,
                         "notification": {
-                            "broadcast": "{green}[PulseStats]{default} Counter-Terrorists earned {variables.team_team_points_change} team points for winning the round."
+                            "broadcast": "{config.ChatTag} Counter-Terrorists earned {variables.team_team_points_change} team points for winning the round."
                         }
                     },
                     "terrorists_win": {
                         "role": "team",
                         "increment": 2,
                         "notification": {
-                            "broadcast": "{green}[PulseStats]{default} Terrorists earned {variables.team_team_points_change} team points for winning the round."
+                            "broadcast": "{config.ChatTag} Terrorists earned {variables.team_team_points_change} team points for winning the round."
                         }
                     },
                     "all_hostages_rescued": {
@@ -3542,7 +3542,8 @@
         "SkillMinChange": 2,
         "SkillMaxChange": 25,
         "SkillRatioCap": 0.0,
-        "SkillMode": 4
+        "SkillMode": 4,
+        "ChatTag": "{green}[PulseStats]{default}"
     },
     "entities": [
         {

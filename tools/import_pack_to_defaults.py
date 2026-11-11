@@ -110,6 +110,24 @@ def variables_used(expression: str) -> set[str]:
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "variables"}
 
 
+def config_refs(expression) -> list[str]:
+    """Dotted paths an expression reads from `config`: config.ChatTag -> 'ChatTag', config.a.b -> 'a.b'."""
+    if not isinstance(expression, str):
+        return []
+    tree = ast.parse(expression.strip(), mode="eval")
+    inner = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}   # skip the inner links of a chain
+    refs = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and id(n) not in inner:
+            parts, cur = [], n
+            while isinstance(cur, ast.Attribute):
+                parts.append(cur.attr)
+                cur = cur.value
+            if isinstance(cur, ast.Name) and cur.id == "config":
+                refs.append(".".join(reversed(parts)))
+    return refs
+
+
 def validate_pack(bundle: dict) -> list[str]:
     errors: list[str] = []
 
@@ -243,6 +261,8 @@ def validate_pack(bundle: dict) -> list[str]:
         return {f"{role_key}_{stat_key}_{suffix}" for role_key, role in roles.items()
                 for stat_key in all_stats.get(role.entity_type.code, ()) for suffix in ("change", "delta", "old", "new")}
 
+    config_keys = set((bundle.get("server_config") or {}) if isinstance(bundle.get("server_config"), dict) else ())
+
     def check_notification_refs(expression, roles, where):
         for base, kind, key in stat_refs(expression):
             type_code = "server" if base == "server" else (roles[base].entity_type.code if base in roles else None)
@@ -281,9 +301,12 @@ def validate_pack(bundle: dict) -> list[str]:
                 continue
             where = f"event '{event_name}': notification placeholder {{{token}}}"
             Evaluator.check_syntax(token)
-            bad = names_used(token) - {"event", "variables"} - set(roles)       # no server, config, now or this in a template
+            bad = names_used(token) - {"event", "variables", "config"} - set(roles)       # no server, now or this in a template
             if bad:
                 raise ValueError(f"{where} uses unknown names {sorted(bad)}")
+            for path in config_refs(token):
+                if path not in config_keys:
+                    raise ValueError(f"{where} reads config '{path}', which is not in server_config")
             check_notification_refs(token, roles, where)
             unknown = variables_used(token) - generated
             if unknown:
