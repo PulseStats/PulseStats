@@ -6,7 +6,8 @@
  *   player_hurt    attacker, victim, damage (health damage)
  *   bomb, hostage, MVP and kill events    individual CSS actions
  *   round_end      winner: "t", "ct" or "none", plus round outcome actions
- *   map_start / map_end    map (opens and closes the "map" period)
+ *   map_start / map_end    map (opens and closes the "map" period; map_start also sets server.current_map)
+ *   player_team    player, team, oldteam: "t", "ct", "spec" or "none" (sets the player's current_team)
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
@@ -169,13 +170,13 @@ bool PulseStats_PushCssDeath(Event event, const char[] report = "",
 		json_cleanup_and_delete(data);
 		return false;
 	}
-	PulseStats_SetClient(data, "attacker", attacker);
+	bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker);
 	char weapon[64];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
-	data.SetBool("attacker_present", attacker > 0);
+	data.SetBool("attacker_present", attackerPresent);
 	data.SetString("map", g_sMap);
 	if (callback != INVALID_FUNCTION)
 		return PulseStats_PushJsonEvent("player_death", data, callback, callbackData, report);
@@ -449,11 +450,15 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 		team = GetClientTeam(client);
 
 	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
+	{
+		json_cleanup_and_delete(data);
+		return;
+	}
+
 	char team_str[5], oldteam_str[5];
 	GetTeamNameShortened(team, team_str, sizeof(team_str));
 	GetTeamNameShortened(oldteam, oldteam_str, sizeof(oldteam_str));
-
-	PulseStats_SetClient(data, "player", client);
 	data.SetString("team", team_str);
 	data.SetString("oldteam", oldteam_str);
 	PulseStats_PushJsonEvent("player_team", data);

@@ -607,7 +607,7 @@
                                 ]
                             },
                             "notification": {
-                                "attacker": "{green}[PulseStats]{default} {{attacker.infos.current_team.color}}{attacker.current_name}{default}(format_num(attacker.stats.skill + variables.attacker_skill_change)) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default}({format_num(victim.stats.skill)})."
+                                "attacker": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         },
                         {
@@ -656,7 +656,7 @@
                                 ]
                             },
                             "notification": {
-                                "victim": "{green}[PulseStats]{default} {{attacker.infos.current_team.color}}{attacker.current_name}{default}(format_num(attacker.stats.skill + variables.attacker_skill_change)) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default}({format_num(victim.stats.skill)})."
+                                "victim": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         }
                     ],

@@ -139,6 +139,15 @@ class EditInfoTests(EditBase):
         self.assertEqual(self.player_info(A, "seen_streak"), 10)            # streak was still 0 for every rule
         self.assertEqual(self.player_info(B, "seen_streak"), 10)            # the variable of the first block
 
+    async def test_info_rules_still_run_below_min_players(self):
+        await self.register_info(info_key="streak", value_config={"type": "int", "initial": 0, "events": {
+            "player_death": {"role": "attacker", "increment": 1},
+        }})
+        self.server.config.set_overrides({"MinPlayers": 5})              # only 2 humans online
+        await self.c.push_events(death(1, A, B))
+        self.assertEqual(self.stat("player", A, "kills"), 0)              # no stats...
+        self.assertEqual(self.player_info(A, "streak"), 1)                # ...but the infos follow the game
+
     async def test_a_misspelled_role_is_reported(self):
         await self.register_info(info_key="typo", value_config={"type": "int", "initial": 0, "events": {
             "player_death": {"role": "atacker", "increment": 1},
