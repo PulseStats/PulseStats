@@ -18,7 +18,7 @@ from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
-from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token
+from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
 if TYPE_CHECKING:
@@ -244,6 +244,8 @@ class EventManager:
         if isinstance(value, float):
             return _format_float(value)
         if isinstance(value, str):
+            if token.startswith(TRUSTED_PREFIXES):
+                return value
             # a player's name is not a template: MultiColors would read "{red}" in it as a color tag
             return value.replace("{", "(").replace("}", ")")
         return str(value)
