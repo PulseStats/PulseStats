@@ -135,8 +135,10 @@ class ValidationTests(unittest.TestCase):
 
     def test_a_valid_notification_is_accepted(self):
         bundle = mini()
+        bundle["server_config"] = {"css_zescape": {"human_damage_points": 100}}
         self.kills_rule(bundle)["notification"] = {"attacker": (
-            "{green}{#ff0000}{TeamColor}{attacker.current_name} {format_num(attacker.stats.kills)} {attacker.stats.kdr} "
+            "{green}{#ff0000}{TeamColor}{config.css_zescape.human_damage_points}{attacker.current_name} "
+            "{format_num(attacker.stats.kills)} {attacker.stats.kdr} "
             "{variables.attacker_kills_change} {variables.victim_deaths_old} {event.headshot}")}
         self.assertEqual(imp.validate_pack(bundle), [])
 
