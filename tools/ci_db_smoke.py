@@ -206,6 +206,20 @@ async def main() -> int:
         JOIN pulsestats_entities e ON e.id = p.player_id WHERE p.period_id = %s""", (period["id"] if period else 0,))}
     check("the players of the period", played == {A, B}, played)
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
+    check("value_config award: variables and an if without else (Bob has no kills, no rank)",
+          awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
+    # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
+    pid = period["id"] if period else 0
+    details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "
+                                    "(SELECT COUNT(*) FROM pulsestats_period_infos WHERE period_id = %s) + "
+                                    "(SELECT COUNT(*) FROM pulsestats_period_players WHERE period_id = %s)", (p, p, p)))
+    db.execute("UPDATE pulsestats_periods SET ended_at = ended_at - INTERVAL 100 DAY WHERE id = %s", (pid,))
+    week_rows = details(week["id"]) if week else 0
+    deleted = repo.cleanup_period_details(90, batch_size=2)                   # several batches
+    check("old period details deleted in batches", deleted > 2 and details(pid) == 0, (deleted, details(pid)))
+    check("the period, its summary and its awards are kept", int(one(db, "SELECT COUNT(*) FROM pulsestats_awards WHERE period_id = %s", (pid,))) == len(awards)
+          and one(db, "SELECT data FROM pulsestats_periods WHERE id = %s", (pid,)) is not None)
+    check("an open period keeps its details", week_rows > 0 and details(week["id"]) == week_rows, week_rows)
 
     print("5. restart: everything is reloaded from MySQL")
     await handler.shutdown()

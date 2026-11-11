@@ -279,6 +279,21 @@ class MemoryRepository:
             self.events = [e for e in self.events if e["occurred_at"] >= cutoff]
             return before - len(self.events)
 
+    def cleanup_period_details(self, older_than_days, batch_size=5000):
+        if older_than_days <= 0:
+            return 0
+        with self._lock:
+            cutoff = utcnow() - timedelta(days=older_than_days)
+            old = {pid for pid, p in self.periods.items() if p["ended_at"] is not None and p["ended_at"] < cutoff}
+            total = 0
+            for rows in (self.period_stats, self.period_values, self.period_infos):
+                for key in [k for k in rows if k[0] in old]:
+                    del rows[key]
+                    total += rows is not self.period_values          # one database row per (period, entity, stat)
+            players = {row for row in self.period_players if row[0] in old}
+            self.period_players -= players
+            return total + len(players)
+
     # ---- settings -------------------------------------------------------------------------------
     def load_settings(self):
         with self._lock:

@@ -55,6 +55,8 @@ MINI = {
         {"period_kind": "map", "award_key": "best_infector", "display_name": "Best infector", "entity_type": "player", "value_expression": "infections * 2"},
         {"period_kind": "map", "award_key": "best_infector", "display_name": "Best infector (mako)", "entity_type": "player",
          "value_expression": "infections", "scope_target": "ze_mako_reactor"},
+        {"period_kind": "map", "award_key": "clean_killer", "display_name": "Clean killer", "entity_type": "player",
+         "value_config": {"variables": {"kd": "kills / max(deaths, 1)"}, "value": [{"if": "kills >= 3", "then": "variables.kd"}]}},
     ],
     "server_config": {"css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1},
 }
@@ -229,6 +231,18 @@ class ValidationTests(unittest.TestCase):
             "empty award expression": (lambda b: b["awards"][0].update(value_expression=""), "value_expression must be a string (max 512)"),
             "award expression too long": (lambda b: b["awards"][0].update(value_expression="kills+" * 90 + "kills"), "max 512"),
             "award expression syntax": (lambda b: b["awards"][0].update(value_expression="kills +"), "Syntax error"),
+            "award with both forms": (lambda b: b["awards"][0].update(value_config={"value": "kills"}), "value_expression or value_config (not both)"),
+            "award with neither form": (lambda b: b["awards"][0].pop("value_expression"), "value_expression or value_config (not both)"),
+            "value_config that is a string": (lambda b: b["awards"][3].update(value_config="kills"), "must be an object with 'value'"),
+            "value_config without a value": (lambda b: b["awards"][3]["value_config"].pop("value"), "must be an object with 'value'"),
+            "value_config with an unknown key": (lambda b: b["awards"][3]["value_config"].update(min=1), "must be an object with 'value'"),
+            "value_config condition syntax": (lambda b: b["awards"][3]["value_config"].update(value=[{"if": "kills >", "then": 1}]), "Syntax error"),
+            "value_config else first": (lambda b: b["awards"][3]["value_config"].update(value=[{"else": "kills"}]), "no matching `if`"),
+            "value_config reads a non-stat": (lambda b: b["awards"][3]["value_config"].update(value=[{"if": "headshots > 1", "then": "kills"}]), "['headshots']"),
+            "variable read before it exists": (lambda b: b["awards"][3]["value_config"]["variables"].update(kd="variables.later"), "variables.later"),
+            "variable that is not an identifier": (lambda b: b["awards"][3]["value_config"].update(variables={"k d": "kills"}), "must be an identifier"),
+            "value_config that reads no stat": (lambda b: b["awards"][3].update(value_config={"value": 5}), "reads no stat"),
+            "value_config too long": (lambda b: b["awards"][3]["value_config"].update(value="kills" + " + kills" * 600), "longer than"),
             "award reads a stat of another type": (lambda b: b["awards"][0].update(entity_type="weapon", value_expression="infections"),
                                                    "not numeric stored stats of 'weapon'"),
             "top_n of zero": (lambda b: b["awards"][0].update(top_n=0), "top_n must be an integer between 1 and 255"),
@@ -250,7 +264,7 @@ class MemoryImportTests(unittest.TestCase):
         counts = imp.import_pack(store, 1, mini())
         self.assertEqual((counts["entity_types"], counts["infos"], counts["stats"], counts["entities"], counts["events"]),
                          (4, 2, 5, 1, 4))
-        self.assertEqual((counts["period_types"], counts["awards"], counts["server_config"]), (2, 3, 2))
+        self.assertEqual((counts["period_types"], counts["awards"], counts["server_config"]), (2, 4, 2))
         ids = {k: v["id"] for k, v in store.stats.items()}
         imp.import_pack(store, 1, mini())
         self.assertEqual(ids, {k: v["id"] for k, v in store.stats.items()})
@@ -276,7 +290,7 @@ for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
         table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, is_active INT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
         table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, level INT, is_active INT", f"{owner}, kind"),
-        table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
+        table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, value_config TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
         f"CREATE TABLE pulsestats_servers_config{suffix} ({owner} INT, config_key TEXT, config_value TEXT, PRIMARY KEY ({owner}, config_key))",
     ]
     if suffix == "_defaults":
@@ -343,6 +357,7 @@ class SqliteStore:
         return self._upsert("pulsestats_award_definitions_defaults", ["game_id", "period_kind", "award_key", "scope_target"],
                             [game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")],
                             {"display_name": d["display_name"], "description": d.get("description"), "entity_type_id": type_id, "value_expression": d["value_expression"],
+                             "value_config": json.dumps(d["value_config"]),
                              "sort_order": d.get("sort_order", "desc"), "min_value": d.get("min_value", 1), "top_n": d.get("top_n", 1), "is_active": int(d.get("is_active", True))})
 
     def upsert_server_config(self, game_id, key, value):
@@ -380,7 +395,7 @@ class CloneTests(unittest.TestCase):
         self.clone(10)
         self.assertEqual([self.count(t, 10) for t in ("pulsestats_entity_types", "pulsestats_info_definitions", "pulsestats_stat_definitions", "pulsestats_event_types")], [4, 2, 5, 4])
         self.assertEqual(self.count("pulsestats_entities", 10), 1)
-        self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions", "pulsestats_servers_config")], [2, 3, 2])
+        self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions", "pulsestats_servers_config")], [2, 4, 2])
         bad = self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
                                 WHERE s.server_id = 10 AND t.server_id != 10""").fetchone()[0]
         self.assertEqual(bad, 0)
@@ -396,7 +411,12 @@ class CloneTests(unittest.TestCase):
         # awards point at THIS server's entity type, with the scoped (per-map) variant kept
         awards = self.c.execute("""SELECT a.award_key, a.scope_target, t.code, t.server_id FROM pulsestats_award_definitions a
                                    JOIN pulsestats_entity_types t ON t.id = a.entity_type_id WHERE a.server_id = 10 ORDER BY a.award_key, a.scope_target""").fetchall()
-        self.assertEqual(awards, [("best_infector", "", "player", 10), ("best_infector", "ze_mako_reactor", "player", 10), ("best_killer", "", "player", 10)])
+        self.assertEqual(awards, [("best_infector", "", "player", 10), ("best_infector", "ze_mako_reactor", "player", 10), ("best_killer", "", "player", 10),
+                                  ("clean_killer", "", "player", 10)])
+        configs = {key: (expression, json.loads(config)) for key, expression, config in self.c.execute(
+            "SELECT award_key, value_expression, value_config FROM pulsestats_award_definitions WHERE server_id = 10 AND scope_target = ''")}
+        self.assertEqual(configs["best_killer"], ("kills", {"value": "kills"}))                  # the plain form gets its value_config
+        self.assertEqual(configs["clean_killer"], (None, MINI["awards"][3]["value_config"]))      # no plain expression to show
         config = dict(self.c.execute("SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = 10").fetchall())
         self.assertEqual({k: json.loads(v) for k, v in config.items()}, MINI["server_config"])
         web = {r[0] for r in self.c.execute("SELECT info_key FROM pulsestats_info_definitions WHERE server_id = 10 AND web_only = 1")}
@@ -407,7 +427,7 @@ class CloneTests(unittest.TestCase):
         self.c.execute("UPDATE pulsestats_servers_config SET config_value = '500' WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'")
         self.c.execute("DELETE FROM pulsestats_award_definitions WHERE server_id = 10 AND award_key = 'best_killer'")
         self.clone(10)
-        self.assertEqual(self.count("pulsestats_award_definitions", 10), 3)                       # restored, nothing duplicated
+        self.assertEqual(self.count("pulsestats_award_definitions", 10), 4)                       # restored, nothing duplicated
         value = self.c.execute("SELECT config_value FROM pulsestats_servers_config WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'").fetchone()[0]
         self.assertEqual(value, "500")                                                              # the server's own edit survived
 
@@ -434,7 +454,7 @@ class CloneTests(unittest.TestCase):
     def test_servers_and_games_are_independent(self):
         ze = mini()
         ze["stats"] = [s for s in ze["stats"] if not (s["entity_type"] == "player" and s["stat_key"] in ("kills", "kdr"))]
-        ze["awards"] = [a for a in ze["awards"] if a["award_key"] != "best_killer"]
+        ze["awards"] = [a for a in ze["awards"] if a["award_key"] not in ("best_killer", "clean_killer")]
         self.assertEqual(imp.validate_pack(ze), [])
         imp.import_pack(SqliteStore(self.c), 2, ze)
         self.clone(10, game_id=1)
@@ -442,7 +462,7 @@ class CloneTests(unittest.TestCase):
         has_kills = lambda srv: self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
                                                   WHERE s.server_id = ? AND t.code = 'player' AND s.stat_key = 'kills'""", (srv,)).fetchone()[0]
         self.assertEqual((has_kills(10), has_kills(20)), (1, 0))
-        self.assertEqual((self.count("pulsestats_award_definitions", 10), self.count("pulsestats_award_definitions", 20)), (3, 2))
+        self.assertEqual((self.count("pulsestats_award_definitions", 10), self.count("pulsestats_award_definitions", 20)), (4, 2))
 
 
 if __name__ == "__main__":

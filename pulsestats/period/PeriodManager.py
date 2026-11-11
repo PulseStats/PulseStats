@@ -13,9 +13,10 @@ Periods and awards, driven by DATA so the daemon never needs to know what a "map
   * While a period is open, every stat change of every entity is added to it: COUNTERS (the sum of the changes, numeric
     stats), the value before the first change and after the last one (any stat, and infos too), and the players who
     played (online when it opened, connected later, or changed by an event).
-  * When the period closes, each applicable award definition is evaluated on those counters (an expression over stat
-    keys, e.g. "infections * 2 + damage_total // 1000"), the top N are written to pulsestats_awards, and the period row
-    gets its end time and a small `data` summary. A map can have its own awards: a definition with scope_target = the
+  * When the period closes, each applicable award definition is evaluated on those counters: its value_config is an
+    expression over stat keys ("infections * 2 + damage_total // 1000") or an if/elif/else list with variables, like a
+    stat rule. The candidates are the entities that changed a stat the award reads, minus those no branch applies to.
+    The top N are written to pulsestats_awards, and the period row gets its end time and a small `data` summary. A map can have its own awards: a definition with scope_target = the
     map's target_name REPLACES the global one with the same award_key for that map.
 
 Safety:
@@ -34,6 +35,8 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import json
+import keyword
 import logging
 import math
 from dataclasses import dataclass, field
@@ -43,7 +46,8 @@ from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
-from pulsestats.utils.common import utcnow
+from pulsestats.resolvers.ValueResolver import ValueResolver
+from pulsestats.utils.common import is_identifier, utcnow
 
 if TYPE_CHECKING:
     from pulsestats.core.Repository import Repository
@@ -53,6 +57,8 @@ if TYPE_CHECKING:
 # Windows are counted from this Monday, so a 7-day window is an ISO week (Monday 00:00 UTC) and a 1-day window a calendar day.
 _WINDOW_ANCHOR = date(1970, 1, 5)
 MAX_AWARD_RANKS = 255        # pulsestats_awards.rank_position is a TINYINT UNSIGNED
+MAX_AWARD_CONFIG_LENGTH = 4096
+_RESOLVER = ValueResolver({})   # parses and evaluates award values; it keeps no state between calls
 
 
 @dataclass
@@ -73,12 +79,13 @@ class AwardDef:
     award_key: str
     display_name: str
     entity_type_code: str
-    expression: str
+    value: Any                                    # parsed value_config.value: a number, an expression or an if/elif/else list
+    variables: dict[str, Any]                     # parsed value_config.variables, evaluated in order before the value
     sort_order: str
     min_value: float
     top_n: int
     scope_target: str
-    stat_ids: dict[str, int]                      # stat key -> definition id (the keys the expression reads)
+    stat_ids: dict[str, int]                      # stat key -> definition id (every stat key the expressions read)
 
 
 @dataclass
@@ -103,6 +110,78 @@ def window_start(now: datetime, days: int) -> datetime:
     """Start of the fixed window of `days` days that contains `now` (UTC, counted from Monday 1970-01-05)."""
     day = (now.date() - _WINDOW_ANCHOR).days // days * days
     return datetime.combine(_WINDOW_ANCHOR + timedelta(days=day), dtime.min)
+
+
+def award_config(row: dict[str, Any]) -> Any:
+    """The value_config of an award row; a row with only the legacy value_expression is {"value": value_expression}."""
+    config = row.get("value_config")
+    if config is None and row.get("value_expression") is not None:
+        config = {"value": row["value_expression"]}
+    return config
+
+
+def parse_award_config(config: Any) -> tuple[Any, dict[str, Any], set[str]]:
+    """
+    Check an award's value_config: {"value": <operand>, "variables": {"name": <operand>, ...}}. An operand is what a stat
+    rule takes: a number, an expression or an if/elif/else list (nested lists too). The expressions read the period
+    counters by stat key (`kills`) and the variables declared before (`variables.kd`).
+    Returns (value, variables, the names the expressions read); raises ValueError (or EvaluationError).
+    """
+    if not isinstance(config, dict) or "value" not in config or not set(config) <= {"value", "variables"}:
+        raise ValueError("value_config must be an object with 'value' and optional 'variables'")
+    if len(json.dumps(config)) > MAX_AWARD_CONFIG_LENGTH:
+        raise ValueError(f"value_config is longer than {MAX_AWARD_CONFIG_LENGTH} characters")
+    raw_variables = config.get("variables") or {}
+    if not isinstance(raw_variables, dict):
+        raise ValueError("value_config.variables must be an object")
+    variables: dict[str, Any] = {}
+    for name, operand in raw_variables.items():
+        if not is_identifier(name) or keyword.iskeyword(name):
+            raise ValueError(f"variable '{name}' must be an identifier")
+        variables[name] = _RESOLVER.resolve_this_value(operand)
+    value = _RESOLVER.resolve_this_value(config["value"])
+
+    names: set[str] = set()
+    declared: set[str] = set()
+    for scope, operand in [*variables.items(), (None, value)]:
+        for expression in _operand_expressions(operand):
+            for node in ast.walk(ast.parse(expression.strip(), mode="eval")):
+                if isinstance(node, ast.Name):
+                    names.add(node.id)
+                elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "variables":
+                    if node.attr not in declared:
+                        raise ValueError(f"'variables.{node.attr}' is not a variable declared before it")
+        if scope is not None:
+            declared.add(scope)
+    names -= set(Evaluator.FUNCTIONS) | set(Evaluator.NAME_CONSTANTS) | {"variables"}
+    if not names:
+        raise ValueError("value_config reads no stat")
+    return value, variables, names
+
+
+def _operand_expressions(operand: Any) -> list[str]:
+    """Every expression string of a parsed operand (the conditions and values of an if/elif/else list too)."""
+    if isinstance(operand, str):
+        return [operand]
+    if not isinstance(operand, list):
+        return []
+    out = []
+    for condition in operand:
+        if isinstance(condition.expression, str):
+            out.append(condition.expression)
+        out += _operand_expressions(condition.then_expression)
+    return out
+
+
+def evaluate_award(definition: AwardDef, counters: dict[str, float]) -> tuple[bool, Any]:
+    """(True, value) for one entity, or (False, None) when no branch of its if/elif list applies (not a candidate)."""
+    variables: dict[str, Any] = {}
+    context = {**counters, "variables": variables}
+    for name, operand in definition.variables.items():
+        matched, result = _RESOLVER.evaluate_operand(operand, context)
+        if matched:
+            variables[name] = result
+    return _RESOLVER.evaluate_operand(definition.value, context)
 
 
 def widest_first(types) -> list[PeriodType]:
@@ -194,9 +273,7 @@ class PeriodManager:
         entity_type = em.get_entity_type(code=row["entity_type_code"])
         if entity_type is None:
             raise ValueError(f"unknown entity type '{row['entity_type_code']}'")
-        Evaluator.check_syntax(row["value_expression"])
-        names = {n.id for n in ast.walk(ast.parse(row["value_expression"].strip(), mode="eval")) if isinstance(n, ast.Name)}
-        names -= set(Evaluator.FUNCTIONS) | {"true", "false", "null"}
+        value, variables, names = parse_award_config(award_config(row))
         stat_ids = {}
         for name in names:
             stat = entity_type.stats.get(name)
@@ -207,7 +284,7 @@ class PeriodManager:
             raise ValueError("sort_order must be asc or desc")
         if not 1 <= int(row["top_n"]) <= MAX_AWARD_RANKS:
             raise ValueError(f"top_n must be between 1 and {MAX_AWARD_RANKS}")
-        return AwardDef(row["period_kind"], row["award_key"], row["display_name"], entity_type.code, row["value_expression"],
+        return AwardDef(row["period_kind"], row["award_key"], row["display_name"], entity_type.code, value, variables,
                         row["sort_order"], float(row["min_value"]), int(row["top_n"]), row["scope_target"] or "", stat_ids)
 
     # ----------------------------------------------------------------------------------------------
@@ -374,9 +451,14 @@ class PeriodManager:
             for entity_id, (type_code, target_name) in period.meta.items():
                 if type_code != d.entity_type_code:
                     continue
-                values = {key: period.counters.get((entity_id, stat_id), 0.0) for key, stat_id in d.stat_ids.items()}
+                keys = {key: (entity_id, stat_id) for key, stat_id in d.stat_ids.items()}
+                if not any(k in period.counters for k in keys.values()):
+                    continue                                      # changed none of the stats this award reads
                 try:
-                    value = float(Evaluator.evaluate(d.expression, values))
+                    matched, value = evaluate_award(d, {key: period.counters.get(k, 0.0) for key, k in keys.items()})
+                    if not matched:
+                        continue                                  # no branch of the if/elif list applies to it
+                    value = float(value)
                 except (EvaluationError, TypeError, ValueError, ArithmeticError) as e:
                     skipped, problem = skipped + 1, str(e)        # e.g. kills / deaths for someone with 0 deaths
                     continue

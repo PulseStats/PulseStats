@@ -91,8 +91,8 @@ WHERE server_id = @srv AND level IS NULL;
 
 -- 9. award definitions
 INSERT IGNORE INTO pulsestats_award_definitions
-    (server_id, period_kind, award_key, display_name, description, entity_type_id, value_expression, sort_order, min_value, top_n, scope_target, is_active)
-SELECT @srv, d.period_kind, d.award_key, d.display_name, d.description, t.id, d.value_expression, d.sort_order, d.min_value, d.top_n, d.scope_target, d.is_active
+    (server_id, period_kind, award_key, display_name, description, entity_type_id, value_expression, value_config, sort_order, min_value, top_n, scope_target, is_active)
+SELECT @srv, d.period_kind, d.award_key, d.display_name, d.description, t.id, d.value_expression, d.value_config, d.sort_order, d.min_value, d.top_n, d.scope_target, d.is_active
 FROM pulsestats_award_definitions_defaults d
 JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code

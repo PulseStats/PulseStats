@@ -50,6 +50,7 @@ class Config:
     # ---- the settings that live in the database, with their built-in defaults --------------------------
     DEFAULTS: dict[str, Any] = {
         "CleanupTimeDays": 28,                   # raw events older than this are deleted (0 = keep forever)
+        "PeriodCleanupTimeDays": 90,             # stats/infos/players of periods ended longer ago are deleted (0 = keep)
         "Logging": {
             "level": "INFO",
             "output": "default",                 # "default" = console, anything else = a log file path
@@ -77,6 +78,8 @@ class Config:
 
     DESCRIPTIONS: dict[str, str] = {
         "CleanupTimeDays": "Delete raw events older than this many days (0 = never).",
+        "PeriodCleanupTimeDays": "Delete the stats, infos and players of periods that ended more than this many days ago "
+                                 "(0 = never). The periods and their awards are kept.",
         "Logging.level": "DEBUG, INFO, WARNING or ERROR.",
         "Logging.output": "'default' (console) or a log file path.",
         "PulseStats.host": "Address the daemon listens on (0.0.0.0 for all interfaces).",
@@ -210,9 +213,10 @@ class Config:
         level = str(self.config["Logging"].get("level", "INFO")).upper()
         if level not in logging.getLevelNamesMapping():
             raise ConfigError(f"Logging.level {level!r} is not a valid log level")
-        days = self.config["CleanupTimeDays"]
-        if not isinstance(days, (int, float)) or isinstance(days, bool) or days < 0:
-            raise ConfigError("CleanupTimeDays must be a number >= 0")
+        for key in ("CleanupTimeDays", "PeriodCleanupTimeDays"):
+            days = self.config[key]
+            if not isinstance(days, (int, float)) or isinstance(days, bool) or days < 0:
+                raise ConfigError(f"{key} must be a number >= 0")
         for key in ("FlushIntervalSeconds", "MaxMessagesPerSecond", "IdleTimeoutSeconds"):
             value = ps.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:

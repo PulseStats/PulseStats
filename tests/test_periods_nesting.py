@@ -269,3 +269,36 @@ class SafetyTests(TrackingBase):
         self.assertIsNotNone(self.repo.periods[game]["ended_at"])
         self.assertEqual(self.stat_row(game, A, "kills"), (1.0, 0, 1))
         self.assertEqual(self.played(game), sorted([A, B, C]))
+
+
+class RetentionTests(TrackingBase):
+    """PeriodCleanupTimeDays: the details of periods that ended long ago go, the periods and their awards stay."""
+
+    async def test_old_period_details_are_deleted_and_the_awards_kept(self):
+        old = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C), {"name": "map_end", "data": {"map": "ze_a"}})
+        recent = await self.start("map", map="ze_b")
+        await self.c.push_events(death(None, B, C), {"name": "map_end", "data": {"map": "ze_b"}})
+        await self.server.flush()
+        self.repo.periods[old]["ended_at"] -= timedelta(days=91)                    # PeriodCleanupTimeDays is 90 by default
+        has_rows = lambda pid: (any(k[0] == pid for k in self.repo.period_stats), any(p == pid for p, _ in self.repo.period_players))
+        self.assertEqual(has_rows(old), (True, True))
+        await self.handler.run_cleanup()
+        self.assertEqual(has_rows(old), (False, False))
+        self.assertEqual(has_rows(recent), (True, True))
+        self.assertEqual(has_rows(self.pm.open["week"].id), (True, True))         # an open period is never touched
+        self.assertEqual(self.awards(old, "best_killer"), [("best_killer", A, 1, 1.0)])
+        self.assertEqual(self.repo.periods[old]["data"]["players"], 3)
+
+    async def test_infos_go_too_and_zero_keeps_everything(self):
+        game = await self.start("map", map="ze_a")
+        await self.push(type="info", entity_type="player", target_name=A, info_key="current_team", value="ct")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        self.repo.periods[game]["ended_at"] -= timedelta(days=400)
+        self.handler._period_cleanup_days = 0
+        await self.handler.run_cleanup()
+        self.assertIsNotNone(self.info_row(game, A, "current_team"))
+        self.handler._period_cleanup_days = 365
+        await self.handler.run_cleanup()
+        self.assertIsNone(self.info_row(game, A, "current_team"))
+        self.assertEqual(self.played(game), [])

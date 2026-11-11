@@ -458,12 +458,13 @@ class Repository:
     def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
-            "a.value_expression, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
+            "a.value_expression, a.value_config, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
             "FROM pulsestats_award_definitions a JOIN pulsestats_entity_types t ON t.id = a.entity_type_id "
             "WHERE a.server_id = %s", (server_id,))
         for row in rows:
             row["is_active"] = bool(row["is_active"])
             row["min_value"] = float(row["min_value"])
+            row["value_config"] = json_loads_maybe(row["value_config"])
         return rows
 
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
@@ -520,6 +521,26 @@ class Repository:
     # ======================================================================================
     # Maintenance
     # ======================================================================================
+    def cleanup_period_details(self, older_than_days: float, batch_size: int = 5000) -> int:
+        """
+        Delete the stats, infos and players of the periods that ENDED more than N days ago, in small batches. The period
+        rows, their `data` summary and their awards stay. Open periods are never touched.
+        """
+        if older_than_days <= 0:
+            return 0
+        cutoff = utcnow() - timedelta(days=older_than_days)
+        total = 0
+        for table in ("pulsestats_period_stats", "pulsestats_period_infos", "pulsestats_period_players"):
+            while True:
+                deleted = self.db.execute(
+                    f"DELETE FROM {table} WHERE period_id IN "
+                    "(SELECT id FROM pulsestats_periods WHERE ended_at IS NOT NULL AND ended_at < %s) LIMIT %s",
+                    (cutoff, int(batch_size)))
+                total += deleted
+                if deleted < batch_size:
+                    break
+        return total
+
     def cleanup_events(self, older_than_days: float, batch_size: int = 5000) -> int:
         """
         Delete raw events older than N days in small batches (a single huge DELETE locks the

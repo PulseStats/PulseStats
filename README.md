@@ -80,6 +80,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
+| `PeriodCleanupTimeDays` | `90` | The stats, infos and players of periods that ended longer ago than this are deleted (0 = keep them). The periods, their summary and their awards stay. |
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
 | `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). |
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
@@ -278,7 +279,8 @@ While a period is open, everything that changes in the game is kept for it, not 
 | `pulsestats_period_players` | player who played in it | online when it opened, connected while it was open, or changed by an event |
 
 Event rules and plugin pushes (`push entity_stat`, `push info`) are counted; admin `edit` requests are corrections and
-are not. Every entity type is kept (a weapon's kills during the event too). All the players of a period and how their
+are not. Every entity type is kept (a weapon's kills during the event too). These rows add up: `PeriodCleanupTimeDays`
+(90 days by default) deletes them once a period has ended that long ago, the period and its awards stay. All the players of a period and how their
 stats changed:
 
 ```sql
@@ -292,10 +294,24 @@ WHERE pp.period_id = 42;                              -- the sub-periods of 42: 
 
 ### Awards
 
-When a period closes, each **award definition** (`pulsestats_award_definitions`) is computed on its counters:
-`value_expression` is an expression over stat keys (`kills + headshots`, `infections * 2 + damage_total // 1000`),
-the `top_n` best (`sort_order` desc or asc, at least `min_value`) are written to `pulsestats_awards`, and the period
-gets `ended_at` and a `data` summary (`participants`: entities with a stat change, `players`).
+When a period closes, each **award definition** (`pulsestats_award_definitions`) is computed on its counters, for
+every entity of its type that changed at least one stat the award reads. The `top_n` best (`sort_order` desc or asc, at
+least `min_value`) are written to `pulsestats_awards`, and the period gets `ended_at` and a `data` summary
+(`participants`: entities with a stat change, `players`).
+
+`value_config` says what is ranked. It takes what a stat rule takes: `value` is a number, an expression over the stat
+keys (`kills + headshots`, `infections * 2 + damage_total // 1000`) or an `if` / `elif` / `else` list, and `variables`
+are computed first, in order, and read as `variables.<name>`. An entity that no branch applies to (an `if` without an
+`else`) is not ranked, whatever `min_value` is:
+
+```json
+{"period_kind": "event", "award_key": "clean_killer", "display_name": "Cleanest killer", "entity_type": "player",
+ "value_config": {"variables": {"kd": "kills / max(deaths, 1)"},
+                  "value": [{"if": "kills >= 10", "then": "variables.kd"}, {"elif": "kills >= 5", "then": "variables.kd / 2"}]}}
+```
+
+`value_expression` (a plain expression) still works and means `{"value": value_expression}`; a pack award has one or
+the other.
 
 ```sql
 INSERT INTO pulsestats_period_types (server_id, kind, display_name, interval_days, level) VALUES (1, 'day', 'Day', 1, 30);
@@ -310,9 +326,9 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
   whose close event was missed. A close that cannot be written is retried; if the daemon stops first, the restart
   closes the older period and resumes the newest.
 - Period types and award definitions are read at startup.
-- A database from before levels existed: `migrations/002_period_nesting.sql` adds the columns at the next start, then
-  re-import the pack and run `tools/clone_defaults.sql` to give the server's period types the pack's levels (a level
-  the server set itself is kept).
+- A database from before levels existed: `migrations/002_period_nesting.sql` adds the columns at the next start (and
+  gives the existing awards their `value_config`), then re-import the pack and run `tools/clone_defaults.sql` to give
+  the server's period types the pack's levels (a level the server set itself is kept).
 
 ## Player sessions
 

@@ -383,9 +383,12 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions (
     display_name     VARCHAR(128) NOT NULL,
     description      VARCHAR(256) NULL,
     entity_type_id   INT NOT NULL,
-    -- an expression over the STAT KEYS of that entity type, evaluated on the period's counters: "infections"
-    -- or "infections * 2 + damage_total // 1000"
-    value_expression VARCHAR(512) NOT NULL,
+    -- what is ranked, evaluated on the period's counters of each entity that changed a stat it reads:
+    -- {"value": "infections * 2 + damage_total // 1000"}, or a stat-rule style if/elif/else list with variables:
+    -- {"variables": {"kd": "kills / max(deaths, 1)"}, "value": [{"if": "kills >= 10", "then": "variables.kd"}]}
+    -- (an entity no branch applies to is not ranked). value_expression is the older plain form ({"value": ...}).
+    value_expression VARCHAR(512) NULL,
+    value_config     JSON NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',     -- 'desc' (highest wins) or 'asc'
     min_value        DOUBLE NOT NULL DEFAULT 1,              -- needs at least this value to be awarded
     top_n            INT NOT NULL DEFAULT 1,                 -- how many ranks are awarded
@@ -623,7 +626,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions_defaults (
     display_name     VARCHAR(128) NOT NULL,
     description      VARCHAR(256) NULL,
     entity_type_id   INT NOT NULL,
-    value_expression VARCHAR(512) NOT NULL,
+    value_expression VARCHAR(512) NULL,
+    value_config     JSON NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',
     min_value        DOUBLE NOT NULL DEFAULT 1,
     top_n            INT NOT NULL DEFAULT 1,
