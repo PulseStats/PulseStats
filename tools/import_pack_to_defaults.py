@@ -295,6 +295,7 @@ def validate_pack(bundle: dict) -> list[str]:
                 raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
 
     def check_notification(template, event_name, roles):
+        generated = generated_variables(roles)
         for token in TEMPLATE_TOKEN.findall(template):
             if is_color_token(token):
                 continue
@@ -307,6 +308,9 @@ def validate_pack(bundle: dict) -> list[str]:
                 if path not in config_keys:
                     raise ValueError(f"{where} reads config '{path}', which is not in server_config")
             check_notification_refs(token, roles, where)
+            unknown = variables_used(token) - generated
+            if unknown:
+                raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (a template has <role>_<stat>_change, _delta, _old, _new)")
 
     seen = set()
     for item in bundle.get("stats") or []:
