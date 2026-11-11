@@ -96,7 +96,6 @@ public void OnMapStart()
 	data.SetBool("is_change", g_bHasStartedMap);
 	PulseStats_PushJsonEvent("map_start", data);
 	g_bHasStartedMap = true;
-	PulseStats_PushCurrentMap();
 }
 
 public void OnMapEnd()
@@ -170,13 +169,13 @@ bool PulseStats_PushCssDeath(Event event, const char[] report = "",
 		json_cleanup_and_delete(data);
 		return false;
 	}
-	bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker);
+	PulseStats_SetClient(data, "attacker", attacker);
 	char weapon[64];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
-	data.SetBool("attacker_present", attackerPresent);
+	data.SetBool("attacker_present", attacker > 0);
 	data.SetString("map", g_sMap);
 	if (callback != INVALID_FUNCTION)
 		return PulseStats_PushJsonEvent("player_death", data, callback, callbackData, report);
@@ -437,21 +436,48 @@ public void PulseStats_ShowTeamReward(const char[] name, bool success, const cha
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
+	int oldteam = event.GetInt("oldteam");
 	if (client > 0)
-		PushClientTeam(client, event.GetInt("team"));
+		PushClientTeam(client, event.GetInt("team"), oldteam);
 }
 
-void PushClientTeam(int client, int team = -1)
+void PushClientTeam(int client, int team = -1, int oldteam = -1)
 {
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
 	if (team == -1)
 		team = GetClientTeam(client);
 
-	switch (team)
+	JSON_Object data = new JSON_Object();
+	char team_str[5], oldteam_str[5];
+	GetTeamNameShortened(team, team_str, sizeof(team_str));
+	GetTeamNameShortened(oldteam, oldteam_str, sizeof(oldteam_str));
+
+	PulseStats_SetClient(data, "player", client);
+	data.SetString("team", team_str);
+	data.SetString("oldteam", oldteam_str);
+	PulseStats_PushJsonEvent("player_team", data);
+}
+
+void GetTeamNameShortened(int team_id, char[] buff, int max_len)
+{
+	switch (team_id)
 	{
-		case TEAM_CT: PulseStats_SetClientInfo(client, "current_team", "ct");
-		case TEAM_T:  PulseStats_SetClientInfo(client, "current_team", "t");
-		case 1:       PulseStats_SetClientInfo(client, "current_team", "spec");
+		case TEAM_T:
+		{
+			FormatEx(buff, max_len, "t");
+		}
+		case TEAM_CT:
+		{
+			FormatEx(buff, max_len, "ct");
+		}
+		case CS_TEAM_SPECTATOR:
+		{
+			FormatEx(buff, max_len, "spec");
+		}
+		default:
+		{
+			FormatEx(buff, max_len, "none");
+		}
 	}
 }
