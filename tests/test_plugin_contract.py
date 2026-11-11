@@ -312,7 +312,9 @@ class GamePluginTests(unittest.TestCase):
         action_events = {
             event["event_name"]
             for event in plugin.pack["events"]
-            if event["event_name"] not in {"player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire"}
+            if event["event_name"] not in {
+                "player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire", "player_team",
+            }
         }
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))
         generated_streaks = {f"kill_streak_{count}" for count in range(2, 13)}
@@ -341,7 +343,7 @@ class GamePluginTests(unittest.TestCase):
         self.assertEqual(imp.validate_pack(pack), [])
         self.assertEqual(
             {entity["target_name"] for entity in pack["entities"] if entity["entity_type"] == "team"},
-            {"ct", "t", "spec"},
+            {"ct", "t", "spec", "none"},
         )
         weapons = [entity for entity in pack["entities"] if entity["entity_type"] == "weapon"]
         self.assertTrue(weapons)
@@ -435,6 +437,22 @@ class GamePluginTests(unittest.TestCase):
             with self.subTest(body=body[:40]):
                 self.assertIn(expected, body)
                 self.assertIn('data.SetBool("attacker_present", attackerPresent)', body)
+
+    def test_css_team_and_map_infos_follow_their_events(self):
+        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        infos = {(info["entity_type"], info["info_key"]): info for info in plugin.pack["infos"]}
+        self.assertEqual(
+            infos[("player", "current_team")]["value_config"]["events"],
+            {"player_team": {"role": "player", "absolute": "team.target_name"}},
+        )
+        self.assertEqual(
+            infos[("server", "current_map")]["value_config"]["events"],
+            {"map_start": {"role": "srv", "absolute": "map.target_name"}},
+        )
+        push = plugin.code["PushClientTeam"][1]
+        self.assertIn('if (!PulseStats_SetClient(data, "player", client))', push)
+        self.assertIn('PulseStats_PushJsonEvent("player_team", data)', push)
+        self.assertIn('PushClientTeam(client, event.GetInt("team"), oldteam)', plugin.code["Event_PlayerTeam"][1])
 
 
 class CommandPluginTests(unittest.TestCase):

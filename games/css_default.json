@@ -36,8 +36,16 @@
             "info_key": "current_team",
             "display_name": "Current team",
             "description": "The team the player is currently on",
-            "value_type": "entity_team",
-            "default_value": ""
+            "value_config": {
+                "initial": "",
+                "type": "entity_team",
+                "events": {
+                    "player_team": {
+                        "role": "player",
+                        "absolute": "team.target_name"
+                    }
+                }
+            }
         },
         {
             "entity_type": "player",
@@ -68,8 +76,16 @@
             "info_key": "current_map",
             "display_name": "Current map",
             "description": "The map the game server is currently running",
-            "value_type": "entity_map",
-            "default_value": ""
+            "value_config": {
+                "initial": "",
+                "type": "entity_map",
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "absolute": "map.target_name"
+                    }
+                }
+            }
         },
         {
             "entity_type": "team",
@@ -133,6 +149,15 @@
                     "type": "int",
                     "required": true
                 }
+            }
+        },
+        {
+            "event_name": "player_team",
+            "event_displayname": "Player team",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "oldteam": "team"
             }
         },
         {
@@ -582,7 +607,7 @@
                                 ]
                             },
                             "notification": {
-                                "attacker": "{green}[PulseStats]{default} You gained {olive}{variables.attacker_skill_delta} skill point(s){default} for killing {lightgreen}{victim.current_name}{default}. Your skill: {olive}{format_num(attacker.stats.skill)} ({variables.attacker_skill_change})."
+                                "attacker": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         },
                         {
@@ -631,7 +656,7 @@
                                 ]
                             },
                             "notification": {
-                                "victim": "{green}[PulseStats]{default} You died. Your skill is now {olive}{victim.stats.skill} ({variables.victim_skill_change})."
+                                "victim": "{green}[PulseStats]{default} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         }
                     ],
@@ -3522,7 +3547,8 @@
             "target_name": "ct",
             "display_name": "Counter-Terrorist",
             "infos": {
-                "name": "Counter-Terrorist"
+                "name": "Counter-Terrorist",
+                "color": "blue"
             }
         },
         {
@@ -3530,7 +3556,8 @@
             "target_name": "t",
             "display_name": "Terrorist",
             "infos": {
-                "name": "Terrorist"
+                "name": "Terrorist",
+                "color": "red"
             }
         },
         {
@@ -3538,7 +3565,16 @@
             "target_name": "spec",
             "display_name": "Spectator",
             "infos": {
-                "name": "Spectator"
+                "name": "Spectator",
+                "color": "grey"
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "none",
+            "display_name": "None",
+            "infos": {
+                "name": "None"
             }
         },
         {
