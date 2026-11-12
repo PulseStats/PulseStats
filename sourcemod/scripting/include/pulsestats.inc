@@ -49,8 +49,7 @@ methodmap RequestManager
  * @param result    The event's result as JSON:
  *                    {"seq": 42, "status": "processed", "changes": [{"entity_type": "player", "target_name": "7656...",
  *                     "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005}, ...]}
- *                  `changes` has the stats asked for in `report` that moved, for every participant of the event (the
- *                  attacker and the victim of a kill...). Other statuses, with an empty `changes`:
+ *                  `changes` has the stats that notifications have.
  *                    "error"      the daemon refused the event ("error" says why);
  *                    "failed"     the connection was lost before the reply: the event is sent again after the
  *                                 reconnection, without its callback;
@@ -73,12 +72,9 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
  * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
  * @param data         Passed to the callback.
- * @param report       With a callback, the stats whose changes the result lists, separated by commas or spaces:
- *                     "skill", "skill, infect_points", "player.kills" (one entity type: not the weapon's kills);
- *                     "*" = every leaderboard stat; "" = no change, only the status.
- * @return             False when the data is not a JSON object or is too long, or the report is invalid (an error is logged).
+ * @return             False when the data is not a JSON object or is too long.
  */
-native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, const char[] report = "");
+native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0);
 
 /** True once the daemon accepted this server's token (and until the connection is lost). */
 native bool PulseStats_IsReady();

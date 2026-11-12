@@ -14,6 +14,7 @@
  * the infection and damage point stats, and their css_zescape.* config defaults).
  */
 
+/*
 #pragma semicolon 1
 #pragma newdecls required
 
@@ -46,8 +47,6 @@ int g_iDamage[MAXPLAYERS + 1][MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
-	g_cvPack = CreateConVar("sm_pulsestats_ze_pack", "css.json", "Pack file in addons/sourcemod/configs/pulsestats/ registered on connect.");
-	g_cvChatStats = CreateConVar("sm_pulsestats_ze_chat_stats", "skill, infect_points", "Stats whose change the players see in chat: stat keys separated by commas, * = every leaderboard stat, empty = main player stat only.");
 	AutoExecConfig(true, "pulsestats_css_ze");
 
 	HookEvent("player_death", Event_PlayerDeath);
@@ -69,30 +68,17 @@ public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroa
 	}
 }
 
-/** The notifications of the daemon's own events (an award at the end of a map, a period that ends). */
-public void PulseStats_OnNotify(const char[] event_name, const char[] result)
-{
-	PulseStats_ShowConfiguredEvent(event_name, true, result, 0);
-}
-
 public void PulseStats_OnStart(int server_id)
 {
-	char pack[PLATFORM_MAX_PATH];
-	g_cvPack.GetString(pack, sizeof(pack));
-	PulseStats_RegisterSchema(pack);
-	PulseStats_RegisterTeamSchema();
 	PulseStats_SetTeamNames("Humans", "Zombies", "Spectator");
 	for (int client = 1; client <= MaxClients; client++)
 		PushClientTeam(client);
-	PulseStats_PushCurrentMap();          // after the schema: the daemon handles the requests in order
-	PulseStats_GetServerMainPlayerStat(g_sMainPlayerStat, sizeof(g_sMainPlayerStat));
 }
 
 public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
 	PulseStats_PushMapEvent("map_start", g_sMap);
-	PulseStats_PushCurrentMap();
 }
 
 public void OnMapEnd()
@@ -125,8 +111,7 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 		PulseStats_SetClient(data, "attacker", attacker);
 	data.SetBool("mother", motherInfect);
 	char report[256];
-	PulseStats_GetChatReport(report, sizeof(report));
-	PulseStats_PushJsonEvent("player_infect", data, PulseStats_ShowInfectionChanges, 0, report);
+	PulseStats_PushJsonEvent("player_infect", data);
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
@@ -140,29 +125,22 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		&& (ZR_IsClientHuman(victim) || ZR_IsClientZombie(victim)))
 		return;
 
+	// Here it usually means a suicide or a boss-fight death for humans, or a knife for zombies or even humans that die by nemesis
+	// It could also be for humans who die during boss fights.
 	JSON_Object data = new JSON_Object();
 	if (!PulseStats_SetClient(data, "victim", victim))
 	{
 		json_cleanup_and_delete(data);
 		return;
 	}
-	bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker);
+	PulseStats_SetClient(data, "attacker", attacker);
 	char weapon[64];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 	data.SetBool("headshot", event.GetBool("headshot"));
-	data.SetBool("attacker_present", attackerPresent);
 
-	char report[256];
-	PulseStats_GetChatReport(report, sizeof(report));
-	PulseStats_PushJsonEvent("player_death", data, PulseStats_ShowEventChanges, 0, report);
-}
-
-void PulseStats_GetChatReport(char[] report, int maxlen)
-{
-	g_cvChatStats.GetString(report, maxlen);
-	PulseStats_AddReportStat(report, maxlen, g_sMainPlayerStat);
+	PulseStats_PushJsonEvent("player_death", data);
 }
 
 stock void PulseStats_ShowEventChanges(const char[] name, bool success, const char[] result, any data)
@@ -246,3 +224,4 @@ void SendPairDamage(int attacker, int victim)
 	PulseStats_GetChatReport(report, sizeof(report));
 	PulseStats_PushHurt(attacker, victim, damage, PulseStats_ShowEventChanges, 0, report);
 }
+*/

@@ -41,7 +41,6 @@
 #define PS_RECEIVE_BUFFER     262144      // bytes kept while a frame is incomplete (the daemon's replies are small)
 #define PS_EVENT_NAME         64
 #define PS_EVENT_DATA         768
-#define PS_REPORT_SIZE        256         // what an event asks the daemon to report: ["skill","player.kills"] or true
 #define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
 #define PS_EVENTS_PER_PUSH    500         // the daemon accepts up to 1000 events in one push
 #define PS_ID_SIZE            32
@@ -104,7 +103,7 @@ int g_iReceived;
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
 
-StringMap g_smEventCallbacks;             // event callback id -> DataPack (plugin, function, data, name, report)
+StringMap g_smEventCallbacks;             // event callback id -> DataPack (plugin, function, data, name)
 StringMap g_smEventPushes;                // request id of an event push -> ArrayList of {seq, callback id}
 int g_iLastEventCallback;
 
@@ -466,7 +465,7 @@ void HandleReply(JSON_Object reply, const char[] message)
 	char key[16];
 	IntToString(requestId, key, sizeof(key));
 	ArrayList pushed;
-	if (g_smEventPushes.GetValue(key, pushed))           // an event push with callbacks: give each event its report
+	if (g_smEventPushes.GetValue(key, pushed))           // an event push with callbacks
 	{
 		g_smEventPushes.Remove(key);
 		ReportEvents(pushed, reply, success);
@@ -688,20 +687,11 @@ public any Native_PushEvent(Handle plugin, int numParams)
 	event.time = GetTime();
 	event.callback = 0;
 
-	// (name, data_json, callback, data, report): a plugin compiled before the callback passes only the first two
+	// (name, data_json, callback, data): a plugin compiled before the callback passes only the first two
 	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
 	if (callback != INVALID_FUNCTION)
 	{
-		char keys[PS_REPORT_SIZE];
-		char report[PS_REPORT_SIZE];
-		if (numParams >= 5)
-			GetNativeString(5, keys, sizeof(keys));
-		if (!BuildReport(keys, report, sizeof(report)))
-		{
-			LogError("Invalid (or too long) report for PulseStats event '%s': \"%s\" (stat keys separated by commas, \"type.key\" for one type, or *)", event.name, keys);
-			return false;
-		}
-		event.callback = AddEventCallback(plugin, callback, numParams >= 4 ? GetNativeCell(4) : 0, event.name, report);
+		event.callback = AddEventCallback(plugin, callback, numParams >= 4 ? GetNativeCell(4) : 0, event.name);
 	}
 	g_alEvents.PushArray(event);
 
@@ -782,7 +772,7 @@ void SendQueuedEvents()
 	if (count > PS_EVENTS_PER_PUSH)
 		count = PS_EVENTS_PER_PUSH;
 
-	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + PS_REPORT_SIZE + 64;
+	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 64;
 	int size = count * itemSize + 128;
 	char[] request = new char[size];
 	int requestId = NextRequestId();
@@ -790,7 +780,6 @@ void SendQueuedEvents()
 
 	QueuedEvent event;
 	char[] item = new char[itemSize];
-	char report[PS_REPORT_SIZE];
 	ArrayList pushed = null;          // {seq, callback id} of the events of this push that have a callback
 	for (int i = 0; i < count; i++)
 	{
@@ -803,16 +792,16 @@ void SendQueuedEvents()
 		}
 		if (i > 0)
 			request[written++] = ',';
-		if (GetEventReport(event.callback, report, sizeof(report)))
+
+		if (event.callback != 0)
 		{
-			FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s,\"report\":%s}", event.name, event.seq, event.time, event.data, report);
 			if (pushed == null)
 				pushed = new ArrayList(2);
-			int entry = pushed.Push(event.seq);
-			pushed.Set(entry, event.callback, 1);
+			int idx = pushed.Push(event.seq);
+			pushed.Set(idx, event.callback, 1);
 		}
-		else
-			FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s}", event.name, event.seq, event.time, event.data);
+
+		FormatEx(item, itemSize, "{\"name\":\"%s\",\"seq\":%d,\"time\":%d,\"data\":%s}", event.name, event.seq, event.time, event.data);
 		written += strcopy(request[written], size - written, item);
 	}
 	written += strcopy(request[written], size - written, "]}}");
@@ -829,58 +818,7 @@ void SendQueuedEvents()
 // ==================================================================================================
 // Event callbacks
 // ==================================================================================================
-/**
- * "skill, player.kills" -> ["skill","player.kills"], "*" -> true (every leaderboard stat), "" -> [] (no change, only
- * what happened to the event). False when a key is not a stat key (letters, digits, _, and "type.key").
- */
-bool BuildReport(const char[] keys, char[] json, int maxlen)
-{
-	char trimmed[PS_REPORT_SIZE];
-	strcopy(trimmed, sizeof(trimmed), keys);
-	TrimString(trimmed);
-	if (StrEqual(trimmed, "*"))
-		return strcopy(json, maxlen, "true") > 0;
-
-	int written = strcopy(json, maxlen, "[");
-	char key[PS_STAT_KEY_SIZE];
-	int length = 0;
-	for (int i = 0; ; i++)
-	{
-		int c = trimmed[i];
-		if (c == '\0' || c == ',' || IsCharSpace(c))
-		{
-			if (length > 0)
-			{
-				key[length] = '\0';
-				if (!IsValidStatKey(key) || written + length + 4 >= maxlen)
-					return false;
-				written += FormatEx(json[written], maxlen - written, "%s\"%s\"", written > 1 ? "," : "", key);
-				length = 0;
-			}
-			if (c == '\0')
-				break;
-			continue;
-		}
-		if (length >= sizeof(key) - 1)
-			return false;
-		key[length++] = c;
-	}
-	strcopy(json[written], maxlen - written, "]");
-	return true;
-}
-
-/** "skill" or "player.skill". */
-bool IsValidStatKey(const char[] key)
-{
-	int dot = FindCharInString(key, '.');
-	if (dot == -1)
-		return IsValidEventName(key);
-	char type[PS_STAT_KEY_SIZE];
-	strcopy(type, dot + 1, key);
-	return IsValidEventName(type) && IsValidEventName(key[dot + 1]);
-}
-
-int AddEventCallback(Handle plugin, Function callback, any data, const char[] name, const char[] report)
+int AddEventCallback(Handle plugin, Function callback, any data, const char[] name)
 {
 	g_iLastEventCallback = (g_iLastEventCallback % 2000000000) + 1;
 	DataPack pack = new DataPack();
@@ -888,7 +826,6 @@ int AddEventCallback(Handle plugin, Function callback, any data, const char[] na
 	pack.WriteFunction(callback);
 	pack.WriteCell(data);
 	pack.WriteString(name);
-	pack.WriteString(report);
 	char key[16];
 	IntToString(g_iLastEventCallback, key, sizeof(key));
 	g_smEventCallbacks.SetValue(key, pack);
@@ -902,22 +839,6 @@ bool GetEventCallback(int id, DataPack &pack)
 	char key[16];
 	IntToString(id, key, sizeof(key));
 	return g_smEventCallbacks.GetValue(key, pack);
-}
-
-/** The report the event of callback `id` asks for. False when it has no callback (none given, or already called). */
-bool GetEventReport(int id, char[] report, int maxlen)
-{
-	DataPack pack;
-	if (!GetEventCallback(id, pack))
-		return false;
-	pack.Reset();
-	pack.ReadCell();
-	pack.ReadFunction();
-	pack.ReadCell();
-	char name[PS_EVENT_NAME];
-	pack.ReadString(name, sizeof(name));
-	pack.ReadString(report, maxlen);
-	return true;
 }
 
 /** Call the callback of an event once: it is forgotten before the call. */
@@ -946,7 +867,7 @@ void CallEventCallback(int id, bool success, const char[] result)
 	Call_Finish();
 }
 
-/** The callback of an event without a report of the daemon: {"seq": n, "status": status, "error": error, "changes": []}. */
+/** The callback of an event  the daemon: {"seq": n, "status": status, "error": error, "changes": []}. */
 void FailEventCallback(int id, int seq, const char[] status, const char[] error)
 {
 	DataPack pack;
