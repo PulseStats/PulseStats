@@ -17,7 +17,6 @@ from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
-from pulsestats.event.Event import change_filter
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix
 
