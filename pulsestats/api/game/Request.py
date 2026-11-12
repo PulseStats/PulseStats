@@ -17,7 +17,6 @@ from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
-from pulsestats.event.Event import change_filter
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix
 
@@ -180,25 +179,22 @@ class PushRequest(Request):
             has_notification = self.server.entity_manager.stat_manager.has_notifications_for_event(
                 event_name if isinstance(event_name, str) else ""
             )
-            report = isinstance(item, dict) and ("report" in item or has_notification)
             try:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str):
                     raise ValueError("every event needs a 'name'")
                 if not self.server.accept_seq(seq):
                     duplicates += 1          # already processed (replay after a reconnect)
-                    if report:               # its changes were in the reply that the plugin did not get
-                        reports.append({"seq": seq, "status": "duplicate", "changes": []})
+                    reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
-                wanted = change_filter(item["report"]) if "report" in item else None
                 changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
                 )
                 processed += 1
-                if wanted is not None or has_notification:
+                if has_notification:
                     report_data = {
                         "seq": seq,
                         "status": "processed",
-                        "changes": [change.to_dict() for change in changes if wanted(change)] if wanted else [],
+                        "changes": [change.to_dict() for change in changes],
                     }
                     if has_notification:
                         report_data["notifications"] = await manager.render_notifications(
@@ -209,8 +205,7 @@ class PushRequest(Request):
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever
                 errors.append({"seq": seq, "error": str(e)})
-                if report:
-                    reports.append({"seq": seq, "status": "error", "error": str(e), "changes": []})
+                reports.append({"seq": seq, "status": "error", "error": str(e), "changes": []})
         # every event up to stored_seq is in the database: the plugin can forget it (it keeps the others to send them
         # again after a reconnection, in case the daemon stopped before writing them)
         reply = {"processed": processed, "duplicates": duplicates, "errors": errors, "stored_seq": self.server.flushed_seq}
@@ -461,9 +456,9 @@ class GetRequest(Request):
 class TriggerRequest(Request):
     """
     Process one event NOW and get the resulting stat changes back (e.g. to show "+2 points" in chat):
-      {"method":"trigger","trigger":{"event":"player_death","data":{...},"report":["skill"]}}
+      {"method":"trigger","trigger":{"event":"player_death","data":{...}}}
     Unlike push/event it has no `seq` (it is not replayed). It is logged like any other event. Without `report` every
-    change is returned; `report` filters them like in an event push (event.Event.change_filter).
+    change is returned.
     """
 
     async def run(self) -> Response | None:
@@ -472,11 +467,10 @@ class TriggerRequest(Request):
         if not isinstance(name, str):
             raise RequestError("Missing 'event' name")
         try:
-            wanted = change_filter(trigger["report"]) if "report" in trigger else None
             changes = await self.server.event_manager.process_event(name, trigger.get("data") or {})
         except ValueError as e:
             raise RequestError(str(e)) from None
-        return self.ok({"changes": [c.to_dict() for c in changes if wanted is None or wanted(c)]})
+        return self.ok({"changes": [c.to_dict() for c in changes]})
 
 
 # ======================================================================================
