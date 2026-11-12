@@ -161,6 +161,14 @@
             }
         },
         {
+            "event_name": "round_start",
+            "event_displayname": "Round start",
+            "roles": {
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
             "event_name": "round_end",
             "event_displayname": "Round end",
             "roles": {
@@ -775,6 +783,18 @@
                     "assassinated_the_vip": {
                         "role": "attacker",
                         "increment": 6
+                    },
+                    "award_given": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.award_rank == 1",
+                                "then": 10
+                            }
+                        ],
+                        "notification": {
+                            "player": "{config.ChatTag} {player.current_name} earned 10 skill points for receiving the award '{event.award_name}'."
+                        }
                     }
                 }
             }
@@ -2793,6 +2813,14 @@
             "display_name": "Week",
             "interval_days": 7,
             "level": 40
+        },
+        {
+            "kind": "round",
+            "display_name": "Round",
+            "open_event": "round_start",
+            "close_event": "round_end",
+            "scope_role": "map",
+            "level": 20
         }
     ],
     "awards": [
@@ -3534,6 +3562,15 @@
             "entity_type": "player",
             "value_expression": "kills_prop_physics",
             "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "round",
+            "award_key": "best_round_mvp",
+            "display_name": "Round MVP",
+            "entity_type": "player",
+            "value_expression": "kills + headshots",
             "top_n": 1,
             "min_value": 1
         }
