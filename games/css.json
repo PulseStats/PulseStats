@@ -344,9 +344,9 @@
     ],
 
     "period_types": [
-        { "kind": "map", "display_name": "Map", "open_event": "map_start", "close_event": "map_end", "scope_role": "map" },
-        { "kind": "day", "display_name": "Day", "interval_days": 1 },
-        { "kind": "week", "display_name": "Week", "interval_days": 7 }
+        { "kind": "map", "display_name": "Map", "open_event": "map_start", "close_event": "map_end", "scope_role": "map", "level": 10 },
+        { "kind": "day", "display_name": "Day", "interval_days": 1, "level": 30 },
+        { "kind": "week", "display_name": "Week", "interval_days": 7, "level": 40 }
     ],
 
     "awards": [

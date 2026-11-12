@@ -69,6 +69,7 @@ class ValidateTests(unittest.TestCase):
     def test_accepted_values(self):
         for settings in ({"PulseStats": {"port": 0}}, {"PulseStats": {"port": 65535}}, {"Logging": {"level": "debug"}},
                          {"CleanupTimeDays": 0}, {"CleanupTimeDays": 2.5}, {"PulseStats": {"FlushIntervalSeconds": 0.5}},
+                         {"PeriodCleanupTimeDays": 0}, {"PeriodCleanupTimeDays": 365},
                          {"PulseStats": {"WhitelistedIPs": ["10.0.0.0/8", "1.2.3.4"]}}):
             with self.subTest(settings=settings):
                 self.check(settings)
@@ -84,6 +85,9 @@ class ValidateTests(unittest.TestCase):
             ({"Logging": {"level": "LOUD"}}, "Logging.level"),
             ({"CleanupTimeDays": True}, "CleanupTimeDays"),
             ({"CleanupTimeDays": "7"}, "CleanupTimeDays"),
+            ({"PeriodCleanupTimeDays": -1}, "PeriodCleanupTimeDays"),
+            ({"PeriodCleanupTimeDays": False}, "PeriodCleanupTimeDays"),
+            ({"PeriodCleanupTimeDays": None}, "PeriodCleanupTimeDays"),
         ]
         for key in ("FlushIntervalSeconds", "MaxMessagesPerSecond", "IdleTimeoutSeconds"):
             cases += [({"PulseStats": {key: value}}, f"PulseStats.{key}") for value in (0, -1, "5", True, None)]

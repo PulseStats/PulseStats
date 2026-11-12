@@ -195,8 +195,8 @@ class EntityInfoManager:
                 old = entity.get_info_value(definition.info_key)
                 value = definition.handle_operation(operation, old, operand)
                 value = await self.entity_manager.check_info_value(definition, value)
-                if value != old:
-                    entity.set_info_value(definition.info_key, value)
+                if value != old and entity.set_info_value(definition.info_key, value):
+                    self.entity_manager.server.period_manager.count_info_change(entity, definition.info_key, old, value)
             except (ValueError, TypeError, ArithmeticError) as e:
                 self._warn_once(event.event_name, definition.info_key, str(e))
 

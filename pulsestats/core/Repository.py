@@ -28,6 +28,34 @@ def _db_value(value_type: ValueType, value: Any) -> Any:
     return int(value) if value_type is ValueType.BOOL else value
 
 
+def _json_or_null(value: Any) -> str | None:
+    """A nullable JSON column: None stays SQL NULL (not the JSON literal null)."""
+    return None if value is None else json.dumps(value)
+
+
+_PERIOD_STATS_UPSERT = (
+    "INSERT INTO pulsestats_period_stats (period_id, entity_id, stat_id, value, start_value, end_value) VALUES (%s, %s, %s, %s, %s, %s) "
+    "ON DUPLICATE KEY UPDATE value = VALUES(value), start_value = VALUES(start_value), end_value = VALUES(end_value)")
+_PERIOD_INFOS_UPSERT = (
+    "INSERT INTO pulsestats_period_infos (period_id, entity_id, info_id, start_value, end_value) VALUES (%s, %s, %s, %s, %s) "
+    "ON DUPLICATE KEY UPDATE start_value = VALUES(start_value), end_value = VALUES(end_value)")
+# not INSERT IGNORE: it would also hide a foreign key error, only an already known player is skipped
+_PERIOD_PLAYERS_INSERT = ("INSERT INTO pulsestats_period_players (period_id, player_id) VALUES (%s, %s) "
+                          "ON DUPLICATE KEY UPDATE player_id = VALUES(player_id)")
+
+
+def _write_period_rows(cur: Any, stats: list[tuple], infos: list[tuple], players: list[tuple]) -> None:
+    """The rows of pulsestats_period_stats / _infos / _players (a flush and a period close write the same way)."""
+    if stats:
+        cur.executemany(_PERIOD_STATS_UPSERT, [(p, e, s, v, _json_or_null(start), _json_or_null(end))
+                                               for p, e, s, v, start, end in stats])
+    if infos:
+        cur.executemany(_PERIOD_INFOS_UPSERT, [(p, e, i, _json_or_null(start), _json_or_null(end))
+                                               for p, e, i, start, end in infos])
+    if players:
+        cur.executemany(_PERIOD_PLAYERS_INSERT, players)
+
+
 class Repository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -364,10 +392,7 @@ class Repository:
                         [(event_id, role, entity_id) for role, entity_id in event.participants.items()],
                     )
 
-            if batch.period_stats:
-                cur.executemany(
-                    "INSERT INTO pulsestats_period_stats (period_id, entity_id, stat_id, value) VALUES (%s, %s, %s, %s) "
-                    "ON DUPLICATE KEY UPDATE value = VALUES(value)", batch.period_stats)
+            _write_period_rows(cur, batch.period_stats, batch.period_infos, batch.period_players)
 
             for server_id, seq in batch.server_seqs.items():
                 cur.execute(
@@ -424,7 +449,7 @@ class Repository:
     # ======================================================================================
     def load_period_types(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT kind, display_name, open_event, close_event, scope_role, interval_days, is_active "
+            "SELECT kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active "
             "FROM pulsestats_period_types WHERE server_id = %s", (server_id,))
         for row in rows:
             row["is_active"] = bool(row["is_active"])
@@ -433,39 +458,55 @@ class Repository:
     def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
-            "a.value_expression, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
+            "a.value_expression, a.value_config, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
             "FROM pulsestats_award_definitions a JOIN pulsestats_entity_types t ON t.id = a.entity_type_id "
             "WHERE a.server_id = %s", (server_id,))
         for row in rows:
             row["is_active"] = bool(row["is_active"])
             row["min_value"] = float(row["min_value"])
+            row["value_config"] = json_loads_maybe(row["value_config"])
         return rows
 
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT p.id, p.kind, p.scope_entity_id, p.started_at, e.target_name AS scope_target "
+            "SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, e.target_name AS scope_target "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.ended_at IS NULL ORDER BY p.id", (server_id,))
 
     def load_period_counters(self, period_id: int) -> list[dict[str, Any]]:
-        return self.db.fetch_all(
-            "SELECT s.entity_id, s.stat_id, s.value, t.code AS type_code, e.target_name "
+        rows = self.db.fetch_all(
+            "SELECT s.entity_id, s.stat_id, s.value, s.start_value, s.end_value, t.code AS type_code, e.target_name "
             "FROM pulsestats_period_stats s JOIN pulsestats_entities e ON e.id = s.entity_id "
             "JOIN pulsestats_entity_types t ON t.id = e.type_id WHERE s.period_id = %s", (period_id,))
+        for row in rows:
+            row["start_value"], row["end_value"] = json_loads_maybe(row["start_value"]), json_loads_maybe(row["end_value"])
+        return rows
 
-    def insert_period(self, server_id: int, kind: str, scope_entity_id: int | None, started_at: Any) -> int:
+    def load_period_infos(self, period_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT entity_id, info_id, start_value, end_value FROM pulsestats_period_infos WHERE period_id = %s", (period_id,))
+        for row in rows:
+            row["start_value"], row["end_value"] = json_loads_maybe(row["start_value"]), json_loads_maybe(row["end_value"])
+        return rows
+
+    def load_period_players(self, period_id: int) -> list[int]:
+        return [int(r["player_id"]) for r in self.db.fetch_all(
+            "SELECT player_id FROM pulsestats_period_players WHERE period_id = %s", (period_id,))]
+
+    def insert_period(self, server_id: int, kind: str, scope_entity_id: int | None, started_at: Any, parent_id: int | None = None) -> int:
         with self.db.transaction() as cur:
-            cur.execute("INSERT INTO pulsestats_periods (server_id, kind, scope_entity_id, started_at) VALUES (%s, %s, %s, %s)",
-                        (server_id, kind, scope_entity_id, started_at))
+            cur.execute("INSERT INTO pulsestats_periods (server_id, kind, parent_id, scope_entity_id, started_at) VALUES (%s, %s, %s, %s, %s)",
+                        (server_id, kind, parent_id, scope_entity_id, started_at))
             return int(cur.lastrowid)
 
-    def close_period(self, period_id: int, ended_at: Any, data: dict, counters: list[tuple], awards: list[tuple]) -> None:
-        """counters = [(period_id, entity_id, stat_id, value)], awards = [(award_key, entity_id, rank, value)]. One transaction."""
+    def close_period(self, period_id: int, ended_at: Any, data: dict, stats: list[tuple], infos: list[tuple],
+                     players: list[tuple], awards: list[tuple]) -> None:
+        """
+        stats = [(period_id, entity_id, stat_id, counter, before, after)], infos = [(period_id, entity_id, info_id, before, after)],
+        players = [(period_id, player_id)], awards = [(award_key, entity_id, rank, value)]. One transaction.
+        """
         with self.db.transaction() as cur:
-            if counters:
-                cur.executemany(
-                    "INSERT INTO pulsestats_period_stats (period_id, entity_id, stat_id, value) VALUES (%s, %s, %s, %s) "
-                    "ON DUPLICATE KEY UPDATE value = VALUES(value)", counters)
+            _write_period_rows(cur, stats, infos, players)
             cur.execute("DELETE FROM pulsestats_awards WHERE period_id = %s", (period_id,))
             if awards:
                 cur.executemany(
@@ -480,6 +521,26 @@ class Repository:
     # ======================================================================================
     # Maintenance
     # ======================================================================================
+    def cleanup_period_details(self, older_than_days: float, batch_size: int = 5000) -> int:
+        """
+        Delete the stats, infos and players of the periods that ENDED more than N days ago, in small batches. The period
+        rows, their `data` summary and their awards stay. Open periods are never touched.
+        """
+        if older_than_days <= 0:
+            return 0
+        cutoff = utcnow() - timedelta(days=older_than_days)
+        total = 0
+        for table in ("pulsestats_period_stats", "pulsestats_period_infos", "pulsestats_period_players"):
+            while True:
+                deleted = self.db.execute(
+                    f"DELETE FROM {table} WHERE period_id IN "
+                    "(SELECT id FROM pulsestats_periods WHERE ended_at IS NOT NULL AND ended_at < %s) LIMIT %s",
+                    (cutoff, int(batch_size)))
+                total += deleted
+                if deleted < batch_size:
+                    break
+        return total
+
     def cleanup_events(self, older_than_days: float, batch_size: int = 5000) -> int:
         """
         Delete raw events older than N days in small batches (a single huge DELETE locks the

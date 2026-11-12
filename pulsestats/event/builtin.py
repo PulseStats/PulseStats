@@ -6,6 +6,9 @@ Events every server has by default, fired by the DAEMON (not pushed by the plugi
     player_connect     {"player": <role>, name, is_bot}
     player_disconnect  {"player": <role>, name, playtime}   playtime = seconds of that session
     player_changename  {"player": <role>, oldname, newname}
+    period_start       {"srv": <role>, period_*}                       a period opened (PeriodManager)
+    period_end         {"srv": <role>, period_*, period_ended_at ...}  a period closed, its awards written
+    award_given        {"srv": <role>, "player": <role>, award_*, period_*}  one rank of an award of a closed period
 
 They exist so stats can react to them like to any other event, for example (see games/css.json):
 
@@ -15,6 +18,10 @@ They exist so stats can react to them like to any other event, for example (see 
 They are fired from `push player connect/disconnect` (PlayerManager). A plugin cannot push them as plain
 events (that would count every join twice); a mod that wants different behaviour registers its own event
 with `event_override_name: "player_connect"` and the built-in one stops firing (see EventManager.is_overridden).
+
+The period events carry the whole period as flat fields (`period_*`, the same names in all three), so a stat rule or a
+notification reads `event.period_kind`, `event.award_key` or `event.award_rank` without a lookup. They do not open or
+close periods themselves and they ignore MinPlayers (a weekly award at midnight on an empty server still counts).
 """
 from __future__ import annotations
 
@@ -56,5 +63,65 @@ BUILTIN_EVENTS: list[dict] = [
         "description": "Fired by the daemon when a connected player changes their name.",
     },
 ]
+
+# what period_start, period_end and award_given all carry about the period
+_PERIOD_FIELDS: dict[str, dict] = {
+    "period_id": {"type": "int", "default": 0},
+    "period_kind": {"type": "string", "default": ""},            # pulsestats_period_types.kind: "map", "day", "event"
+    "period_name": {"type": "string", "default": ""},            # its display_name
+    "period_level": {"type": "int", "default": 0},               # 0 when the type has no level
+    "period_parent_id": {"type": "int", "default": 0},           # the super period, 0 when there is none
+    "period_parent_kind": {"type": "string", "default": ""},
+    "period_scope": {"type": "string", "default": ""},           # target_name of the scope entity ("ze_mako_reactor"), "" without one
+    "period_scope_type": {"type": "string", "default": ""},      # its entity type code ("map")
+    "period_started_at": {"type": "int", "default": 0},          # unix time
+}
+_PERIOD_END_FIELDS: dict[str, dict] = {
+    **_PERIOD_FIELDS,
+    "period_ended_at": {"type": "int", "default": 0},
+    "period_duration": {"type": "int", "default": 0},            # seconds
+}
+
+BUILTIN_EVENTS += [
+    {
+        "event_name": "period_start",
+        "event_displayname": "Period started",
+        "roles": {"srv": "server"},
+        "event_data": _PERIOD_FIELDS,
+        "description": "Fired by the daemon when a period opens.",
+    },
+    {
+        "event_name": "period_end",
+        "event_displayname": "Period ended",
+        "roles": {"srv": "server"},
+        "event_data": {
+            **_PERIOD_END_FIELDS,
+            "period_participants": {"type": "int", "default": 0},  # entities with a stat change
+            "period_players": {"type": "int", "default": 0},       # players who played in it
+            "period_awards": {"type": "int", "default": 0},        # award ranks given (one award_given each)
+            "period_replaced": {"type": "bool", "default": False}, # closed by the next open event (its close event was missed)
+        },
+        "description": "Fired by the daemon when a period closes, once its awards are written.",
+    },
+    {
+        "event_name": "award_given",
+        "event_displayname": "Award given",
+        "roles": {"srv": "server", "player": "player"},
+        "event_data": {
+            "award_key": {"type": "string", "default": ""},
+            "award_name": {"type": "string", "default": ""},       # its display_name
+            "award_entity_type": {"type": "string", "default": ""},
+            "award_target": {"type": "string", "default": ""},     # target_name of the winner (the SteamID64 for a player)
+            "award_rank": {"type": "int", "default": 0},           # 1 = the winner
+            "award_value": {"type": "float", "default": 0.0},
+            **_PERIOD_END_FIELDS,
+        },
+        "description": "Fired by the daemon for every rank of an award when its period closes (after period_end). "
+                       "`player` is the winner when the award ranks players.",
+    },
+]
+
+# fired by PeriodManager; they never open or close a period (a period type bound to them could loop)
+PERIOD_EVENT_NAMES: frozenset[str] = frozenset({"period_start", "period_end", "award_given"})
 
 BUILTIN_EVENT_NAMES: frozenset[str] = frozenset(e["event_name"] for e in BUILTIN_EVENTS)

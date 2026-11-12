@@ -9,6 +9,7 @@ can only be tested against a real MySQL/MariaDB).
 """
 from __future__ import annotations
 
+import json
 import threading
 from datetime import timedelta
 from typing import Any
@@ -50,7 +51,10 @@ class MemoryRepository:
         self.period_types: list[dict] = []
         self.award_defs: list[dict] = []
         self.periods: dict[int, dict] = {}
-        self.period_stats: dict[tuple[int, int, int], float] = {}
+        self.period_stats: dict[tuple[int, int, int], float] = {}                  # (period, entity, stat) -> counter
+        self.period_values: dict[tuple[int, int, int], tuple] = {}                 # (period, entity, stat) -> (before, after)
+        self.period_infos: dict[tuple[int, int, int], tuple] = {}                  # (period, entity, info) -> (before, after)
+        self.period_players: set[tuple[int, int]] = set()                          # (period, player)
         self.awards: list[tuple] = []
 
     def _id(self, table: str) -> int:
@@ -262,8 +266,7 @@ class MemoryRepository:
                                     "server_seq": event.seq, "event_data": event.data, "occurred_at": event.occurred_at})
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
-            for p, e, st, v in batch.period_stats:
-                self.period_stats[(p, e, st)] = v
+            self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)
             for server_id, seq in batch.server_seqs.items():
                 for server in self.servers:
                     if server["id"] == server_id:
@@ -275,6 +278,21 @@ class MemoryRepository:
             before = len(self.events)
             self.events = [e for e in self.events if e["occurred_at"] >= cutoff]
             return before - len(self.events)
+
+    def cleanup_period_details(self, older_than_days, batch_size=5000):
+        if older_than_days <= 0:
+            return 0
+        with self._lock:
+            cutoff = utcnow() - timedelta(days=older_than_days)
+            old = {pid for pid, p in self.periods.items() if p["ended_at"] is not None and p["ended_at"] < cutoff}
+            total = 0
+            for rows in (self.period_stats, self.period_values, self.period_infos):
+                for key in [k for k in rows if k[0] in old]:
+                    del rows[key]
+                    total += rows is not self.period_values          # one database row per (period, entity, stat)
+            players = {row for row in self.period_players if row[0] in old}
+            self.period_players -= players
+            return total + len(players)
 
     # ---- settings -------------------------------------------------------------------------------
     def load_settings(self):
@@ -329,27 +347,47 @@ class MemoryRepository:
     def load_open_periods(self, server_id):
         with self._lock:
             names = {eid: t for (_, t), eid in self.entities.items()}
-            return [{"id": p["id"], "kind": p["kind"], "scope_entity_id": p["scope_entity_id"], "started_at": p["started_at"],
-                     "scope_target": names.get(p["scope_entity_id"])}
+            return [{"id": p["id"], "kind": p["kind"], "parent_id": p["parent_id"], "scope_entity_id": p["scope_entity_id"],
+                     "started_at": p["started_at"], "scope_target": names.get(p["scope_entity_id"])}
                     for p in self.periods.values() if p["server_id"] == server_id and p["ended_at"] is None]
 
     def load_period_counters(self, period_id):
         with self._lock:
             names = {eid: (self._type_code(tid), t) for (tid, t), eid in self.entities.items()}
-            return [{"entity_id": e, "stat_id": s, "value": v, "type_code": names[e][0], "target_name": names[e][1]}
+            return [{"entity_id": e, "stat_id": s, "value": v, "type_code": names[e][0], "target_name": names[e][1],
+                     "start_value": self.period_values.get((p, e, s), (None, None))[0],
+                     "end_value": self.period_values.get((p, e, s), (None, None))[1]}
                     for (p, e, s), v in self.period_stats.items() if p == period_id]
 
-    def insert_period(self, server_id, kind, scope_entity_id, started_at):
+    def load_period_infos(self, period_id):
+        with self._lock:
+            return [{"entity_id": e, "info_id": i, "start_value": start, "end_value": end}
+                    for (p, e, i), (start, end) in self.period_infos.items() if p == period_id]
+
+    def load_period_players(self, period_id):
+        with self._lock:
+            return [player for p, player in self.period_players if p == period_id]
+
+    def insert_period(self, server_id, kind, scope_entity_id, started_at, parent_id=None):
         with self._lock:
             pid = self._id("periods")
-            self.periods[pid] = {"id": pid, "server_id": server_id, "kind": kind, "scope_entity_id": scope_entity_id,
-                                 "started_at": started_at, "ended_at": None, "data": None}
+            self.periods[pid] = {"id": pid, "server_id": server_id, "kind": kind, "parent_id": parent_id,
+                                 "scope_entity_id": scope_entity_id, "started_at": started_at, "ended_at": None, "data": None}
             return pid
 
-    def close_period(self, period_id, ended_at, data, counters, awards):
+    def _write_period_rows(self, stats, infos, players):
+        # through JSON like the real JSON columns: what cannot be stored fails here too
+        as_json = lambda v: None if v is None else json.loads(json.dumps(v))
+        for p, e, s, v, start, end in stats:
+            self.period_stats[(p, e, s)] = v
+            self.period_values[(p, e, s)] = (as_json(start), as_json(end))
+        for p, e, i, start, end in infos:
+            self.period_infos[(p, e, i)] = (as_json(start), as_json(end))
+        self.period_players.update(players)
+
+    def close_period(self, period_id, ended_at, data, stats, infos, players, awards):
         with self._lock:
-            for p, e, s, v in counters:
-                self.period_stats[(p, e, s)] = v
+            self._write_period_rows(stats, infos, players)
             self.awards = [a for a in self.awards if a[0] != period_id] + [(period_id, k, e, r, v) for k, e, r, v in awards]
             self.periods[period_id].update(ended_at=ended_at, data=dict(data))
 
