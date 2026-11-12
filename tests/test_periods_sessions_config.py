@@ -168,6 +168,11 @@ class PeriodTests(IntegrationBase):
         names = {eid: t for (_, t), eid in self.repo.entities.items()}
         return sorted((key, names[e], rank, value) for p, key, e, rank, value in self.repo.awards if p == period_id)
 
+    def kills(self, period_id):
+        """Every stat is counted in a period: the sum of the players' kills counters only."""
+        kills = self.server.entity_manager.player_entity_type.stats["kills"].id
+        return sum(v for (p, e, s), v in self.repo.period_stats.items() if p == period_id and s == kills)
+
     async def test_map_session_awards(self):
         self.assertEqual(sorted(self.server.period_manager.types), ["map", "week"])
         await self.c.push_events({"name": "map_start", "data": {"map": "ze_mako_reactor"}})
@@ -180,7 +185,8 @@ class PeriodTests(IntegrationBase):
         self.assertNotIn("map", self.server.period_manager.open)
         period = self.repo.periods[pid]
         self.assertIsNotNone(period["ended_at"])
-        self.assertEqual((period["data"]["participants"], period["data"]["scope"]), (2, "ze_mako_reactor"))   # entities with counters: Alice and Bob (Carl only died)
+        # entities with a stat change: Alice, Bob, Carl (deaths) and the ak47; players: the three who are online
+        self.assertEqual((period["data"]["participants"], period["data"]["players"], period["data"]["scope"]), (4, 3, "ze_mako_reactor"))
         got = self.awards(pid)
         self.assertEqual([g for g in got if g[0] == "best_killer"], [("best_killer", "76561198000000001", 1, 3.0), ("best_killer", "76561198000000002", 2, 2.0)])
         self.assertEqual([g for g in got if g[0] == "best_infector"], [("best_infector", "76561198000000002", 1, 8.0)])   # infect_points 4 * 2
@@ -190,12 +196,12 @@ class PeriodTests(IntegrationBase):
         await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}}, death(2, A, C), death(3, A, C))
         await self.server.flush()
         pid = self.server.period_manager.open["map"].id
-        self.assertEqual(sum(v for (p, e, s), v in self.repo.period_stats.items() if p == pid), 2.0)
+        self.assertEqual(self.kills(pid), 2.0)
         # the daemon restarts in the middle of the map: the period is resumed with its counters
         handler2 = await self.make_handler(self.repo)
         server2 = handler2.server_manager.get_server_by_id(1)
         self.assertEqual(server2.period_manager.open["map"].id, pid)
-        self.assertEqual(sum(server2.period_manager.open["map"].counters.values()), 2.0)
+        self.assertEqual(server2.period_manager.open["map"].counters, self.server.period_manager.open["map"].counters)
 
     async def test_a_map_can_override_a_global_award(self):
         await self.c.push_events({"name": "map_start", "data": {"map": "ze_special"}}, death(1, A, C), death(2, A, C),
@@ -252,7 +258,7 @@ class PeriodTests(IntegrationBase):
         self.repo.write_batch = good
         await self.server.flush()
         pid = self.server.period_manager.open["map"].id
-        self.assertEqual(sum(v for (p, e, s), v in self.repo.period_stats.items() if p == pid), 1.0)
+        self.assertEqual(self.kills(pid), 1.0)
 
 
 if __name__ == "__main__":

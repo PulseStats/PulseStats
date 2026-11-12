@@ -353,7 +353,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_participants (
 -- close it is DATA, so the daemon never needs to know what a "map" is:
 --   kind 'map'    open_event 'map_start'  close_event 'map_end'  scope_role 'map'   (the entity of that role = the map)
 --   kind 'week'   interval_days 7                                                    (aligned windows, no events)
--- While a period is open, every change of a stat that an award uses is also added to period_stats. When the period
+-- Periods nest by `level`: when a period opens, its super period (parent_id) is the open period of the nearest higher
+-- level (map 10 < event 20 < day 30 < week 40). A type without a level is not nested.
+-- While a period is open, every stat change is added to period_stats (the sum of the changes, and the value before
+-- and after), every info change to period_infos, and the players who play in it to period_players. When the period
 -- closes, the awards are computed from those counters and written to pulsestats_awards.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_period_types (
@@ -365,6 +368,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_types (
     close_event   VARCHAR(64) NULL,
     scope_role    VARCHAR(64) NULL,
     interval_days INT NULL,
+    level         INT NULL,                                  -- nesting: higher = wider (week 40 > day 30 > map 10); NULL = not nested
     is_active     TINYINT(1) NOT NULL DEFAULT 1,
 
     UNIQUE KEY uq_period_type (server_id, kind),
@@ -379,9 +383,12 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions (
     display_name     VARCHAR(128) NOT NULL,
     description      VARCHAR(256) NULL,
     entity_type_id   INT NOT NULL,
-    -- an expression over the STAT KEYS of that entity type, evaluated on the period's counters: "infections"
-    -- or "infections * 2 + damage_total // 1000"
-    value_expression VARCHAR(512) NOT NULL,
+    -- what is ranked, evaluated on the period's counters of each entity that changed a stat it reads:
+    -- {"value": "infections * 2 + damage_total // 1000"}, or a stat-rule style if/elif/else list with variables:
+    -- {"variables": {"kd": "kills / max(deaths, 1)"}, "value": [{"if": "kills >= 10", "then": "variables.kd"}]}
+    -- (an entity no branch applies to is not ranked). value_expression is the older plain form ({"value": ...}).
+    value_expression VARCHAR(512) NULL,
+    value_config     JSON NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',     -- 'desc' (highest wins) or 'asc'
     min_value        DOUBLE NOT NULL DEFAULT 1,              -- needs at least this value to be awarded
     top_n            INT NOT NULL DEFAULT 1,                 -- how many ranks are awarded
@@ -399,28 +406,62 @@ CREATE TABLE IF NOT EXISTS pulsestats_periods (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     server_id       INT NOT NULL,
     kind            VARCHAR(32) COLLATE utf8mb4_bin NOT NULL,
+    parent_id       BIGINT UNSIGNED NULL,                    -- the super period (the open period of the nearest higher level)
     scope_entity_id BIGINT UNSIGNED NULL,
     started_at      DATETIME NOT NULL,
     ended_at        DATETIME NULL,                           -- NULL = running now
-    data            JSON NULL,                               -- {"duration_seconds": .., "participants": .., "aborted": false}
+    data            JSON NULL,                               -- {"duration_seconds": .., "participants": .., "players": .., "aborted": false}
 
     INDEX idx_periods_server (server_id, kind, ended_at),
     INDEX idx_periods_scope (scope_entity_id, started_at),
+    INDEX idx_periods_parent (parent_id),
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE RESTRICT,
+    FOREIGN KEY (parent_id) REFERENCES pulsestats_periods(id) ON DELETE SET NULL,
     FOREIGN KEY (scope_entity_id) REFERENCES pulsestats_entities(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- One row per stat an entity changed during the period (every stat, not only the ones awards use; admin edits do not
+-- count). value = the sum of the changes (numeric stats, 0 for text/bool); start_value / end_value = the stat before
+-- its first change in the period and after its last one, for every type (NULL on rows written before they existed).
 CREATE TABLE IF NOT EXISTS pulsestats_period_stats (
-    period_id BIGINT UNSIGNED NOT NULL,
-    entity_id BIGINT UNSIGNED NOT NULL,
-    stat_id   INT NOT NULL,
-    value     DOUBLE NOT NULL,
+    period_id   BIGINT UNSIGNED NOT NULL,
+    entity_id   BIGINT UNSIGNED NOT NULL,
+    stat_id     INT NOT NULL,
+    value       DOUBLE NOT NULL,
+    start_value JSON NULL,
+    end_value   JSON NULL,
 
     PRIMARY KEY (period_id, entity_id, stat_id),
     INDEX idx_period_stats_entity (entity_id),
     FOREIGN KEY (period_id) REFERENCES pulsestats_periods(id) ON DELETE CASCADE,
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
     FOREIGN KEY (stat_id) REFERENCES pulsestats_stat_definitions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The infos an entity changed during the period: the value before the first change and after the last one.
+CREATE TABLE IF NOT EXISTS pulsestats_period_infos (
+    period_id   BIGINT UNSIGNED NOT NULL,
+    entity_id   BIGINT UNSIGNED NOT NULL,
+    info_id     INT NOT NULL,
+    start_value JSON NULL,
+    end_value   JSON NULL,
+
+    PRIMARY KEY (period_id, entity_id, info_id),
+    INDEX idx_period_infos_entity (entity_id),
+    FOREIGN KEY (period_id) REFERENCES pulsestats_periods(id) ON DELETE CASCADE,
+    FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (info_id) REFERENCES pulsestats_info_definitions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The players who played in the period: online when it opened, connected while it was open, or changed by an event.
+CREATE TABLE IF NOT EXISTS pulsestats_period_players (
+    period_id BIGINT UNSIGNED NOT NULL,
+    player_id BIGINT UNSIGNED NOT NULL,
+
+    PRIMARY KEY (period_id, player_id),
+    INDEX idx_period_players_player (player_id),
+    FOREIGN KEY (period_id) REFERENCES pulsestats_periods(id) ON DELETE CASCADE,
+    FOREIGN KEY (player_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS pulsestats_awards (
@@ -570,6 +611,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_types_defaults (
     close_event   VARCHAR(64) NULL,
     scope_role    VARCHAR(64) NULL,
     interval_days INT NULL,
+    level         INT NULL,
     is_active     TINYINT(1) NOT NULL DEFAULT 1,
 
     UNIQUE KEY uq_period_type_default (game_id, kind),
@@ -584,7 +626,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions_defaults (
     display_name     VARCHAR(128) NOT NULL,
     description      VARCHAR(256) NULL,
     entity_type_id   INT NOT NULL,
-    value_expression VARCHAR(512) NOT NULL,
+    value_expression VARCHAR(512) NULL,
+    value_config     JSON NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',
     min_value        DOUBLE NOT NULL DEFAULT 1,
     top_n            INT NOT NULL DEFAULT 1,

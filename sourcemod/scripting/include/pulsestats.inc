@@ -100,6 +100,16 @@ forward void PulseStats_OnStart(int server_id);
 forward void PulseStats_OnStop();
 
 /**
+ * Notifications of an event the daemon fired itself (period_start, period_end, award_given, player_connect...): no
+ * event push waits for them, so the daemon sends them on their own.
+ *
+ * @param event_name   The daemon's event, e.g. "award_given".
+ * @param result       {"event": "...", "notifications": [{"recipient": "player", "target_name": "7656...", "message": "..."}]},
+ *                     what PulseStats_ShowConfiguredEvent (pulsestats_game.inc) reads.
+ */
+forward void PulseStats_OnNotify(const char[] event_name, const char[] result);
+
+/**
  * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot.
  * Returns false when the client is not in game or not authorized yet.
  */

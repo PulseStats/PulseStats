@@ -156,7 +156,7 @@ class Server:
         async with self._flush_lock:
             batch = FlushBatch()
             restore = self.entity_manager.collect_dirty(batch)
-            period_restore = self.period_manager.collect_dirty(batch)      # counters of the open periods
+            period_restore = self.period_manager.collect_dirty(batch)      # counters, values and players of the open periods
             events = self.take_buffered_events()
             batch.events.extend(events)
             if self.last_seq > self.flushed_seq:
@@ -176,7 +176,8 @@ class Server:
             if self.id in batch.server_seqs:
                 self.flushed_seq = batch.server_seqs[self.id]
             self._evict_offline_players()
-            return len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
+            return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
+                    + len(batch.period_infos) + len(batch.period_players))
 
     def _evict_offline_players(self) -> None:
         """Players are only kept in memory while they are online (the database has everything else)."""

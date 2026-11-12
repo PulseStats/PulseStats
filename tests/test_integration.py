@@ -25,6 +25,7 @@ class FakeGameServer:
 
     def __init__(self, reader, writer):
         self.reader, self.writer, self._rid = reader, writer, 0
+        self.notified = []      # the "notify" messages of the daemon's own events, kept aside like the plugin does
 
     @classmethod
     async def connect(cls, port, token="secret-token", handshake=True):
@@ -49,6 +50,9 @@ class FakeGameServer:
         self._rid += 1
         await self.send({"request_id": self._rid, **obj})
         response = await self.recv()
+        while response.get("method") == "notify":
+            self.notified.append(response["notify"])
+            response = await self.recv()
         assert response["request_id"] == self._rid
         return response
 

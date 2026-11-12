@@ -79,15 +79,20 @@ JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
 WHERE de.game_id = @game;
 
 -- 8. period types (what opens/closes a map session, weekly windows ...)
-INSERT IGNORE INTO pulsestats_period_types (server_id, kind, display_name, open_event, close_event, scope_role, interval_days, is_active)
-SELECT @srv, kind, display_name, open_event, close_event, scope_role, interval_days, is_active
+INSERT IGNORE INTO pulsestats_period_types (server_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active)
+SELECT @srv, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active
 FROM pulsestats_period_types_defaults
 WHERE game_id = @game;
 
+-- a period type cloned before levels existed gets the default's level (a level the server set itself is kept)
+UPDATE pulsestats_period_types
+SET level = (SELECT d.level FROM pulsestats_period_types_defaults d WHERE d.game_id = @game AND d.kind = pulsestats_period_types.kind)
+WHERE server_id = @srv AND level IS NULL;
+
 -- 9. award definitions
 INSERT IGNORE INTO pulsestats_award_definitions
-    (server_id, period_kind, award_key, display_name, description, entity_type_id, value_expression, sort_order, min_value, top_n, scope_target, is_active)
-SELECT @srv, d.period_kind, d.award_key, d.display_name, d.description, t.id, d.value_expression, d.sort_order, d.min_value, d.top_n, d.scope_target, d.is_active
+    (server_id, period_kind, award_key, display_name, description, entity_type_id, value_expression, value_config, sort_order, min_value, top_n, scope_target, is_active)
+SELECT @srv, d.period_kind, d.award_key, d.display_name, d.description, t.id, d.value_expression, d.value_config, d.sort_order, d.min_value, d.top_n, d.scope_target, d.is_active
 FROM pulsestats_award_definitions_defaults d
 JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code

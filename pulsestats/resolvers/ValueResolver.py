@@ -303,6 +303,10 @@ class ValueResolver:
             return self.evaluate_rules(value, context)
         return True, Evaluator.evaluate(value, context)
 
+    def evaluate_operand(self, value: Any, context: Mapping[str, Any]) -> tuple[bool, Any]:
+        """A value from resolve_this_value(): (True, result), or (False, None) when no if/elif branch applies."""
+        return self._value(value, context)
+
     def evaluate_rule(self, rule: EventValueRule, context: Mapping[str, Any]) -> list[tuple[Operation, Any]]:
         if not self.resolved:
             raise RuntimeError("ValueResolver.resolve() must be called before evaluate()")

@@ -102,6 +102,51 @@ class RankingTests(PeriodBase):
         self.assertEqual(self.awards(pid, "kd"), [("kd", A, 1, 2.0)])      # Alice: 2 kills / 1 death
 
 
+def configured(key, value_config, order="desc", top=3, minimum=0):
+    """An award stored with a value_config only (value_expression NULL), like the pack import writes it."""
+    return {**award(key, None, top=top, minimum=minimum), "value_config": value_config, "sort_order": order}
+
+
+class AwardCandidateTests(PeriodBase):
+    """The candidates of an award are the entities that changed a stat it reads, minus those no if/elif branch applies to."""
+    AWARDS = [
+        {**award("fewest_deaths", "deaths", top=3, minimum=0), "sort_order": "asc"},
+        configured("clean_killer", {"variables": {"kd": "kills / max(deaths, 1)"},
+                                    "value": [{"if": "kills >= 2", "then": "variables.kd"}, {"elif": "kills == 1", "then": 0.5}]}),
+        configured("fewest_deaths_of_killers", {"value": [{"if": "kills >= 1", "then": "deaths"}]}, order="asc"),
+    ]
+
+    async def close_a_map(self):
+        pid = await self.play_a_map()                               # Alice kills Carl twice, Bob kills Carl once
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        return pid
+
+    async def test_an_asc_award_only_ranks_who_changed_a_stat_it_reads(self):
+        pid = await self.close_a_map()
+        # Alice and Bob changed kills and skill, not deaths: they are not "0 deaths" candidates
+        self.assertEqual(self.awards(pid, "fewest_deaths"), [("fewest_deaths", C, 1, 3.0)])
+
+    async def test_conditions_and_variables(self):
+        pid = await self.play_a_map()
+        with self.assertNoLogs("PeriodManager", logging.WARNING):                 # no branch for Carl is not an error
+            await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        # Carl has no kills: no branch applies to him, so min_value 0 does not make him a candidate
+        self.assertEqual(self.awards(pid, "clean_killer"), [("clean_killer", A, 1, 2.0), ("clean_killer", B, 2, 0.5)])
+
+    async def test_a_condition_chooses_the_candidates_of_an_asc_award(self):
+        pid = await self.close_a_map()
+        self.assertEqual(self.awards(pid, "fewest_deaths_of_killers"),
+                         [("fewest_deaths_of_killers", A, 1, 0.0), ("fewest_deaths_of_killers", B, 2, 0.0)])
+
+    async def test_a_value_config_that_reads_no_stat_is_not_used(self):
+        self.repo.award_defs.append(configured("constant", {"value": 1}))
+        self.pm._award_rows = self.repo.load_award_definitions(1)
+        with self.assertLogs("PeriodManager", logging.WARNING) as logs:
+            self.pm.refresh_awards()
+        self.assertTrue(any("constant" in line and "reads no stat" in line for line in logs.output), logs.output)
+        self.assertNotIn("constant", {d.award_key for d in self.pm.awards["map"]})
+
+
 class FailedCloseTests(PeriodBase):
     async def test_a_failed_close_is_retried_on_the_next_tick(self):
         pid = await self.play_a_map()

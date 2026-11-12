@@ -35,6 +35,7 @@ from pulsestats.entity.info.info import EntityInfoDefinition             # noqa:
 from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa: E402
 from pulsestats.event.Event import Event                                  # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
+from pulsestats.period.PeriodManager import award_config, parse_award_config  # noqa: E402
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token  # noqa: E402
 from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
@@ -81,6 +82,13 @@ def stat_refs(expression) -> list[tuple]:
             elif isinstance(v, ast.Name) and v.id in ("stats", "infos"):
                 refs.append((None, v.id, n.attr))          # formula style: stats.kills
     return refs
+
+
+def award_columns(item: dict) -> dict:
+    """An award with both columns filled: value_config always, value_expression when the value is one plain expression."""
+    config = award_config(item)
+    plain = config["value"] if isinstance(config["value"], str) and not config.get("variables") else None
+    return {**item, "value_config": config, "value_expression": item.get("value_expression") or plain}
 
 
 def operand_expressions(value) -> list:
@@ -402,6 +410,9 @@ def validate_pack(bundle: dict) -> list[str]:
                 role = item.get("scope_role")
                 if role is not None and role not in events[open_e].roles:
                     raise ValueError(f"scope_role '{role}' is not a role of '{open_e}'")
+            level = item.get("level")
+            if level is not None and (not isinstance(level, int) or isinstance(level, bool) or not -2**31 <= level < 2**31):
+                raise ValueError("level must be an integer (higher = wider: a period nests in the open period of the nearest higher level)")
             kinds[item["kind"]] = item
         guard(label, check)
 
@@ -421,12 +432,14 @@ def validate_pack(bundle: dict) -> list[str]:
             if item.get("entity_type") not in types:
                 raise ValueError(f"unknown entity type '{item.get('entity_type')}'")
             expression = item.get("value_expression")
-            if not isinstance(expression, str) or not 0 < len(expression) <= 512:
+            if (expression is None) == (item.get("value_config") is None):
+                raise ValueError("an award needs value_expression or value_config (not both)")
+            if expression is not None and (not isinstance(expression, str) or not 0 < len(expression) <= 512):
                 raise ValueError("value_expression must be a string (max 512)")
-            Evaluator.check_syntax(expression)
-            bad = [n for n in names_used(expression) if (item["entity_type"], n) not in numeric]
+            _value, _variables, names = parse_award_config(award_config(item))
+            bad = [n for n in names if (item["entity_type"], n) not in numeric]
             if bad:
-                raise ValueError(f"value_expression reads {sorted(bad)}: not numeric stored stats of '{item['entity_type']}' in this pack")
+                raise ValueError(f"the award reads {sorted(bad)}: not numeric stored stats of '{item['entity_type']}' in this pack")
             if item.get("sort_order", "desc") not in ("asc", "desc"):
                 raise ValueError("sort_order must be asc or desc")
             if not isinstance(item.get("top_n", 1), int) or not 1 <= item.get("top_n", 1) <= 255:
@@ -477,7 +490,7 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
     for p in bundle.get("period_types") or []:
         store.upsert_period_type(game_id, p)
     for a in bundle.get("awards") or []:
-        store.upsert_award(game_id, type_ids[a["entity_type"]], a)
+        store.upsert_award(game_id, type_ids[a["entity_type"]], award_columns(a))
     for key, value in (bundle.get("server_config") or {}).items():
         store.upsert_server_config(game_id, key, value)
 
@@ -553,20 +566,23 @@ class MysqlStore:
 
     def upsert_period_type(self, game_id, d):
         self.cur.execute(
-            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
-            "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), is_active = VALUES(is_active)",
+            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
+            "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), level = VALUES(level), "
+            "is_active = VALUES(is_active)",
             (game_id, d["kind"], d["display_name"], d.get("open_event"), d.get("close_event"), d.get("scope_role"),
-             d.get("interval_days"), int(d.get("is_active", True))))
+             d.get("interval_days"), d.get("level"), int(d.get("is_active", True))))
 
     def upsert_award(self, game_id, type_id, d):
         self.cur.execute(
             "INSERT INTO pulsestats_award_definitions_defaults (game_id, period_kind, award_key, display_name, description, entity_type_id, "
-            "value_expression, sort_order, min_value, top_n, scope_target, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "value_expression, value_config, sort_order, min_value, top_n, scope_target, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), entity_type_id = VALUES(entity_type_id), "
-            "value_expression = VALUES(value_expression), sort_order = VALUES(sort_order), min_value = VALUES(min_value), top_n = VALUES(top_n), "
-            "is_active = VALUES(is_active)",
+            "value_expression = VALUES(value_expression), value_config = VALUES(value_config), sort_order = VALUES(sort_order), "
+            "min_value = VALUES(min_value), top_n = VALUES(top_n), is_active = VALUES(is_active)",
             (game_id, d["period_kind"], d["award_key"], d["display_name"], d.get("description"), type_id, d["value_expression"],
+             json.dumps(d["value_config"]),
              d.get("sort_order", "desc"), d.get("min_value", 1), d.get("top_n", 1), d.get("scope_target", ""), int(d.get("is_active", True))))
 
     def upsert_server_config(self, game_id, key, value):

@@ -14,7 +14,7 @@ The composition root: it creates the managers and runs the background tasks.
 
 - Background tasks:
 * periodic flush (memory -> DB, FlushIntervalSeconds)
-* old-event cleanup (CleanupTimeDays setting)
+* old-event cleanup (CleanupTimeDays setting) and old period details (PeriodCleanupTimeDays)
 * web API
 """
 from __future__ import annotations
@@ -56,6 +56,7 @@ class PulseStatsHandler:
             config.load_settings(repository)
         self._flush_interval_seconds = float(self.config.get("PulseStats.FlushIntervalSeconds", 5))
         self._cleanup_time_days = float(self.config.get("CleanupTimeDays", 0) or 0)
+        self._period_cleanup_days = float(self.config.get("PeriodCleanupTimeDays", 0) or 0)
 
         # ---- managers ----------------------------------------------------------------------------
         self.game_manager = GameManager(self)
@@ -142,15 +143,23 @@ class PulseStatsHandler:
                 last_heartbeat = time.monotonic()
 
     async def _cleanup_loop(self) -> None:
-        days = self._cleanup_time_days
-        if days <= 0:
+        if self._cleanup_time_days <= 0 and self._period_cleanup_days <= 0:
             return
         await asyncio.sleep(60)   # not during startup
         while True:
-            try:
-                deleted = await asyncio.to_thread(self.repository.cleanup_events, days)
-                if deleted:
-                    self.logger.info("Cleanup: deleted %d events older than %s days", deleted, days)
-            except Exception:
-                self.logger.exception("Cleanup failed")
+            await self.run_cleanup()
             await asyncio.sleep(24 * 3600)
+
+    async def run_cleanup(self) -> None:
+        """Once a day: old raw events, and the details of old periods (a setting of 0 keeps them)."""
+        jobs = (("events", self.repository.cleanup_events, self._cleanup_time_days),
+                ("period detail rows", self.repository.cleanup_period_details, self._period_cleanup_days))
+        for label, job, days in jobs:
+            if days <= 0:
+                continue
+            try:
+                deleted = await asyncio.to_thread(job, days)
+                if deleted:
+                    self.logger.info("Cleanup: deleted %d %s older than %s days", deleted, label, days)
+            except Exception:
+                self.logger.exception("Cleanup of %s failed", label)
