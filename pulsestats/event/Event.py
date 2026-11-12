@@ -103,31 +103,6 @@ class StatChange:
 MAX_REPORT_KEYS = 64
 
 
-def change_filter(report: Any) -> Callable[[StatChange], bool]:
-    """
-    Which stat changes a plugin wants back for one event (`report` of an event push or a trigger):
-        true                       every leaderboard stat that is not hidden
-        false or []                none (the plugin only wants to know what happened to the event)
-        ["skill", "weapon.kills"]  these stats: "skill" is the skill of every entity type, "weapon.kills" only the weapon's
-    A change that keeps the value (the first value of a stat is recorded even when a rule adds 0) is never reported.
-    Raises ValueError for anything else.
-    """
-    if report is True:
-        def leaderboard(change: StatChange) -> bool:
-            definition = change.entity.type.stats.get(change.stat_key)
-            return (change.old_value != change.new_value and definition is not None
-                    and definition.is_leaderboard and not definition.is_hidden)
-        return leaderboard
-    if report is False:
-        return lambda change: False
-    if (not isinstance(report, list) or len(report) > MAX_REPORT_KEYS
-            or not all(isinstance(key, str) and 0 < len(key) <= 129 for key in report)):
-        raise ValueError(f"'report' must be true, false or a list of at most {MAX_REPORT_KEYS} stat keys")
-    wanted = set(report)
-    return lambda change: change.old_value != change.new_value and (
-        change.stat_key in wanted or f"{change.entity.type.code}.{change.stat_key}" in wanted)
-
-
 class Event:
     # Fields Validation
     FIELDS = {
