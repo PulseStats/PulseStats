@@ -1,8 +1,9 @@
 """
 What a plugin gets back about its events and entities:
-- `report` on an event of a push: the reply's `reports` gives, per seq, what happened to the event and the stat changes
-  it asked for (a push carries many events under one request_id, so the plugin matches them by seq);
-- `report` on a trigger filters its changes the same way;
+- the reply's `reports` of a push gives, per seq, what happened to the event: every duplicate and refused event, and the
+  processed events that have notifications, with their stat changes and rendered notifications (a push carries many
+  events under one request_id, so the plugin matches them by seq). Since #83 a plugin no longer asks for a `report`;
+- a trigger returns every stat change of its event;
 - the main stat of a type (`main_player_stat` of the server for players), used by `get leaderboard` without stat_key;
 - the display names next to the values of `get entity`.
 """
@@ -46,7 +47,8 @@ class EventReportTests(ReportBase):
     async def test_stat_rule_notifications_render_post_event_values_and_stat_deltas(self):
         reply = await self.c.push_events(death(1, A, B))
         entry = reported(reply)[1]
-        self.assertEqual(entry["changes"], [])
+        self.assertEqual(changed(entry)[(A, "skill")], (1000, 1005))
+        self.assertEqual(changed(entry)[(B, "skill")], (1000, 997))
         self.assertEqual(
             entry["notifications"],
             [
@@ -132,42 +134,35 @@ class EventReportTests(ReportBase):
         reply = await self.c.push_events(death(1, A, B))
         self.assertIn("Always", str(reported(reply)[1]["notifications"]))
 
-    async def test_a_report_lists_only_the_stats_asked_for_of_every_participant(self):
-        r = await self.c.push_events({**death(1, A, B), "report": ["skill"]})
+    async def test_a_processed_event_with_notifications_reports_every_change(self):
+        r = await self.c.push_events(death(1, A, B))
         entry = reported(r)[1]
         self.assertEqual(entry["status"], "processed")
-        self.assertEqual(changed(entry), {(A, "skill"): (1000, 1005), (B, "skill"): (1000, 997)})
-        self.assertEqual({c["display_name"] for c in entry["changes"]}, {"Skill"})
-        self.assertEqual({c["entity_type"] for c in entry["changes"]}, {"player"})
+        self.assertEqual(changed(entry)[(A, "kills")], (0, 1))
+        self.assertEqual(changed(entry)[(B, "deaths")], (0, 1))
+        self.assertEqual(changed(entry)[("ak47", "kills")], (0, 1))
+        self.assertEqual({c["display_name"] for c in entry["changes"] if c["stat_key"] == "skill"}, {"Skill"})
 
-    async def test_report_true_is_every_leaderboard_stat(self):
-        r = await self.c.push_events({**death(1, A, B), "report": True})
-        keys = {(c["entity_type"], c["stat_key"]) for c in reported(r)[1]["changes"]}
-        # headshots and damage_total are not leaderboard stats; the weapon's kills is one
-        self.assertEqual(keys, {("player", "kills"), ("player", "deaths"), ("player", "skill"), ("weapon", "kills")})
+    async def test_a_report_key_sent_by_an_old_plugin_is_ignored(self):
+        r = await self.c.push_events({**death(1, A, B), "report": "not a list"})
+        self.assertEqual((r["data"]["processed"], r["data"]["errors"]), (1, []))
+        self.assertEqual(reported(r)[1]["status"], "processed")
+        self.assertEqual(self.stat("player", A, "kills"), 1)
 
-    async def test_a_key_with_its_type_matches_only_that_type(self):
-        r = await self.c.push_events({**death(1, A, B), "report": ["player.kills"]})
-        self.assertEqual(changed(reported(r)[1]), {(A, "kills"): (0, 1)})
-        r = await self.c.push_events({**death(2, A, B), "report": ["kills"]})
-        self.assertEqual({(c["entity_type"], c["stat_key"]) for c in reported(r)[2]["changes"]},
-                         {("player", "kills"), ("weapon", "kills")})
-
-    async def test_events_without_report_or_notifications_keep_the_old_reply(self):
+    async def test_events_without_notifications_keep_the_old_reply(self):
         r = await self.c.push_events({
             "name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "damage": 1},
         })
         self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": [], "stored_seq": 0})
 
-    async def test_only_the_events_with_a_report_are_reported(self):
+    async def test_only_the_events_with_notifications_are_reported_when_processed(self):
         hurt = lambda seq: {"name": "player_hurt", "seq": seq, "data": {"attacker": A, "victim": B, "damage": 1}}
-        r = await self.c.push_events(hurt(1), {**hurt(2), "report": []}, hurt(3))
-        self.assertEqual(r["data"]["reports"], [{"seq": 2, "status": "processed", "changes": []}])
+        r = await self.c.push_events(hurt(1), death(2, A, B), hurt(3))
+        self.assertEqual([entry["seq"] for entry in r["data"]["reports"]], [2])
 
     async def test_a_duplicate_and_a_refused_event_are_reported(self):
         await self.c.push_events(death(1, A, B))
-        r = await self.c.push_events({**death(1, A, B), "report": ["skill"]},
-                                     {"name": "nope", "seq": 2, "data": {}, "report": ["skill"]})
+        r = await self.c.push_events(death(1, A, B), {"name": "nope", "seq": 2, "data": {}})
         entries = reported(r)
         self.assertEqual(entries[1], {"seq": 1, "status": "duplicate", "changes": []})
         self.assertEqual(entries[2]["status"], "error")
@@ -175,27 +170,15 @@ class EventReportTests(ReportBase):
         self.assertEqual(r["data"]["errors"][0]["seq"], 2)
 
     async def test_unhashable_event_name_is_reported_as_invalid(self):
-        reply = await self.c.push_events({"name": [], "seq": 1, "data": {}, "report": []})
+        reply = await self.c.push_events({"name": [], "seq": 1, "data": {}})
         self.assertEqual(reply["data"]["reports"][0]["status"], "error")
         self.assertEqual(reply["data"]["errors"][0]["error"], "every event needs a 'name'")
 
-    async def test_an_invalid_report_refuses_the_event_and_consumes_its_seq(self):
-        for report in ("skill", [1], {"skill": True}, ["x"] * 65):
-            with self.subTest(report=report):
-                seq = self.server.last_seq + 1
-                r = await self.c.push_events({**death(seq, A, B), "report": report})
-                self.assertEqual(reported(r)[seq]["status"], "error")
-                self.assertEqual(r["data"]["processed"], 0)
-                again = await self.c.push_events({**death(seq, A, B), "report": ["skill"]})
-                self.assertEqual(reported(again)[seq]["status"], "duplicate")   # not resent forever
-        self.assertEqual(self.stat("player", A, "kills"), 0)
-
-    async def test_a_value_that_does_not_move_is_not_reported(self):
-        # a suicide: the player's kills and skill get their first value (+0), deaths moves (and the weapon's kills)
-        r = await self.c.push_events({**death(1, A, A), "report": ["player.kills", "skill", "deaths"]})
-        self.assertEqual(changed(reported(r)[1]), {(A, "deaths"): (0, 1)})
-        r = await self.c.push_events({**death(2, A, A), "report": True})
-        self.assertEqual(changed(reported(r)[2]), {(A, "deaths"): (1, 2), ("ak47", "kills"): (1, 2)})
+    async def test_a_refused_event_consumes_its_seq(self):
+        r = await self.c.push_events({"name": "nope", "seq": 1, "data": {}})
+        self.assertEqual(reported(r)[1]["status"], "error")
+        again = await self.c.push_events({"name": "nope", "seq": 1, "data": {}})
+        self.assertEqual(reported(again)[1]["status"], "duplicate")       # not resent forever
 
 
 class TriggerReportTests(ReportBase):
@@ -207,13 +190,12 @@ class TriggerReportTests(ReportBase):
         self.assertEqual(names[("weapon", "kills")], "Kills with this weapon")
         self.assertIn(("player", "skill"), names)
 
-    async def test_trigger_report_filters_the_changes(self):
+    async def test_trigger_ignores_a_report_and_returns_every_change(self):
         r = await self.c.request({"method": "trigger", "trigger": {"event": "player_death",
-                                  "data": {"attacker": A, "victim": B, "weapon": "awp"}, "report": ["skill"]}})
-        self.assertEqual({(c["target_name"], c["stat_key"]) for c in r["data"]["changes"]}, {(A, "skill"), (B, "skill")})
-        r = await self.c.request({"method": "trigger", "trigger": {"event": "player_death",
-                                  "data": {"attacker": A, "victim": B}, "report": "skill"}})
-        self.assertFalse(r["success"])
+                                  "data": {"attacker": A, "victim": B, "weapon": "awp"}, "report": "skill"}})
+        self.assertTrue(r["success"], r)
+        keys = {(c["target_name"], c["stat_key"]) for c in r["data"]["changes"]}
+        self.assertTrue({(A, "skill"), (B, "skill"), (A, "kills"), (B, "deaths"), ("awp", "kills")} <= keys, keys)
 
 
 class MainStatTests(ReportBase):
