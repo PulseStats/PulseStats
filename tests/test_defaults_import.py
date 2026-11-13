@@ -146,7 +146,8 @@ class ValidationTests(unittest.TestCase):
     def test_notification_enabled_is_checked(self):
         cases = {
             "evnt.headshot": "evnt",
-            "this.stats.kills > 1": "this",
+            "thiss.stats.kills > 1": "thiss",
+            "this.stats.nope > 1": "stat 'nope'",
             "variables.nope": "nope",
             "attacker.stats.nope > 1": "stat 'nope'",
         }
@@ -163,6 +164,33 @@ class ValidationTests(unittest.TestCase):
         self.kills_rule(bundle)["notification"] = {"enabled": "server.players >= 2", "attacker": {
             "message": "x", "enabled": "event.headshot and attacker.stats.kdr > 1 and variables.attacker_kills_change > 0"}}
         self.assertEqual(imp.validate_pack(bundle), [])
+
+    def this_rule_problems(self, entity_type, event_name, rule):
+        bundle = mini()
+        bundle["stats"].append({"entity_type": entity_type, "stat_key": "maps_seen", "display_name": "Maps seen",
+                                "value_config": {"type": "int", "initial": 0, "events": {event_name: rule}}})
+        return " | ".join(imp.validate_pack(bundle))
+
+    def test_a_this_rule_on_an_event_without_player_role_is_accepted(self):
+        rule = {"role": "this", "increment": 1, "notification": {
+            "this": "{this.name}: {this.stats.kills} kills, {variables.this_maps_seen_new} maps ({map.target_name})",
+            "enabled": "this.stats.kills >= 0 and variables.this_maps_seen_change > 0"}}
+        self.assertEqual(self.this_rule_problems("player", "map_start", rule), "")
+
+    def test_a_this_rule_is_checked(self):
+        cases = {
+            "event with player roles": ("player", "player_death", {"role": "this", "increment": 1}, "has player roles"),
+            "not a player stat": ("weapon", "map_start", {"role": "this", "increment": 1}, "only works for player"),
+            "broadcast": ("player", "map_start", {"role": "this", "increment": 1, "notification": {"broadcast": "x"}},
+                          "use the 'this' recipient instead of 'broadcast'"),
+            "this recipient of a weapon stat": ("weapon", "player_death", {"increment": 1, "notification": {"this": "x"}},
+                                                "needs a player stat"),
+            "unknown this variable": ("player", "map_start", {"role": "this", "increment": 1,
+                                      "notification": {"this": "{variables.this_nope_new}"}}, "this_nope_new"),
+        }
+        for name, (entity_type, event_name, rule, expected) in cases.items():
+            with self.subTest(name):
+                self.assertIn(expected, self.this_rule_problems(entity_type, event_name, rule))
 
     def info_rule_problems(self, events):
         bundle = mini()
