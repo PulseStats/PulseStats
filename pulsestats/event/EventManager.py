@@ -223,6 +223,8 @@ class EventManager:
         rendered: list[dict[str, str]] = []
         seen: set[tuple[str, str, str]] = set()
         for change in changes:
+            if not change.notification:
+                continue    # `this` costs a read of every stat of the entity: only for the changes that notify
             this_context, this_variables = this_data(change.entity)
             change_context = {**context, "this": this_context, "variables": {**variables, **this_variables}}
             for recipient, template in change.notification.items():
@@ -249,7 +251,8 @@ class EventManager:
                     )
                     continue
                 message = TEMPLATE_TOKEN.sub(
-                    lambda match: self._format_template_token(match.group(1), change_context, event_name),
+                    lambda match, token_context=change_context: self._format_template_token(
+                        match.group(1), token_context, event_name),
                     template,
                 )
                 if len(message) > 1024:
