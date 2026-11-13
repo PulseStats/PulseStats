@@ -106,6 +106,14 @@ class Evaluator:
         "floor": _floor,
         "ceil": _ceil,
         "format_num": lambda x: f"{x:,}",
+        # String Functions
+        "to_upper": lambda x: str(x).upper() if x is not None else "",
+        "to_lower": lambda x: str(x).lower() if x is not None else "",
+        "startswith": lambda x, prefix: str(x).startswith(str(prefix)) if x is not None and prefix is not None else False,
+        "endswith": lambda x, suffix: str(x).endswith(str(suffix)) if x is not None and suffix is not None else False,
+        "contains": lambda x, sub: str(sub) in str(x) if x is not None and sub is not None else False,
+        "replace": lambda x, target, rep: str(x).replace(str(target or ""), str(rep or "")) if x is not None else "",
+        "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None)
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}
