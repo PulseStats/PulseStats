@@ -220,7 +220,8 @@ class StatsTests(IntegrationBase):
         r = await self.c.push_events(death(1, A, B, headshot=True))
         self.assertEqual((r["data"]["processed"], r["data"]["duplicates"], r["data"]["errors"]), (1, 0, []))
         self.assertEqual(r["data"]["reports"][0]["seq"], 1)
-        self.assertEqual(r["data"]["reports"][0]["changes"], [])
+        changes = {(c["target_name"], c["stat_key"]) for c in r["data"]["reports"][0]["changes"]}
+        self.assertTrue({(A, "kills"), (B, "deaths"), ("ak47", "kills")} <= changes, changes)
         self.assertEqual(
             [notification["recipient"] for notification in r["data"]["reports"][0]["notifications"]],
             ["attacker", "victim"],
@@ -246,11 +247,11 @@ class StatsTests(IntegrationBase):
         reply = await self.c.push_events({
             "name": "player_infect", "seq": 1,
             "data": {"attacker": A, "victim": B, "mother": False},
-            "report": ["skill", "infect_points"],
         })
         changes = {(c["target_name"], c["stat_key"]): (c["old"], c["new"])
                    for c in reply["data"]["reports"][0]["changes"]}
-        self.assertEqual(changes, {(A, "skill"): (1000, 1002), (A, "infect_points"): (0, 2)})
+        self.assertEqual(changes[(A, "skill")], (1000, 1002))
+        self.assertEqual(changes[(A, "infect_points")], (0, 2))
         self.assertEqual(
             reply["data"]["reports"][0]["notifications"][0]["message"],
             "{green}[PulseStats]{default} You infected {lightgreen}Bob{default}. "

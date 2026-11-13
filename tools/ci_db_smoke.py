@@ -139,11 +139,12 @@ async def main() -> int:
 
     events = [ev("map_start", map="ze_smoke")] + [ev("player_death", attacker=A, victim=B, weapon="ak47") for _ in range(3)] \
         + [ev("player_infect", attacker=A, victim=B) for _ in range(2)]
-    events[1]["report"] = ["player.kills"]                                     # the first kill reports its changes
     reply = await client.request("push", push={"type": "event", "events": events})
     check("events processed", reply["success"] and reply["data"]["processed"] == len(events) and not reply["data"]["errors"], reply)
-    check("the event with a report is reported", reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "processed", "changes": [
-        {"entity_type": "player", "target_name": A, "stat_key": "kills", "display_name": "Kills", "old": 0, "new": 1}]}], reply)
+    check("events without notifications are not reported", "reports" not in reply["data"], reply)
+    reply = await client.request("push", push={"type": "event", "events": [events[1]]})   # a replay after a reconnect
+    check("a replayed event is reported as a duplicate", reply["success"] and reply["data"]["duplicates"] == 1
+          and reply["data"].get("reports") == [{"seq": events[1]["seq"], "status": "duplicate", "changes": []}], reply)
     reply = await client.request("push", push={"type": "info", "entity_type": "weapon", "target_name": "ak47", "info_key": "slot", "value": "rifle"})
     check("info pushed during the map", reply["success"], reply)
     await server.flush()                                                       # the open periods' rows go through the normal flush
