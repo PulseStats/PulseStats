@@ -4,10 +4,11 @@ The SourceMod plugins and the daemon must agree: protocol version, limits, and t
 The plugins only run on a game server, so these tests read their source instead: the #define values of
 pulsestats_core.sp, and for every game plugin (a .sp that includes <pulsestats_game>):
 - optional FALLBACK_SCHEMA, what it registers when the server has no pack file,
-- the default of its `sm_..._pack` cvar, the pack in games/ it registers otherwise,
+- its pack in games/ (PACKS below): the daemon gets the schema from the defaults imported from it,
 - the events, event keys and infos it sends, its own code and the pulsestats_game.inc helpers it calls.
 
-The source is read with regular expressions: a function is `<return type> Name(<params>)` followed by a body between a
+A plugin whose code is commented out (`/* ... */`, while it is being rewritten) is not a game plugin until it is
+enabled again. The source is read with regular expressions: a function is `<return type> Name(<params>)` followed by a body between a
 `{` and a `}` at the start of a line, the way the plugins are written today.
 """
 import importlib.util
@@ -29,12 +30,19 @@ spec.loader.exec_module(imp)
 FUNCTION_RE = re.compile(r"^(?:(?:public|stock|static)\s+)*\w+\s+(\w+)\(([^)]*)\)\s*\n\{\n(.*?)^\}", re.M | re.S)
 DEFINE_RE = re.compile(r"^#define\s+(\w+)\s+(\S+)", re.M)
 FALLBACK_RE = re.compile(r'^#define\s+FALLBACK_SCHEMA\s+"((?:[^"\\]|\\.)*)"', re.M)
-PACK_CVAR_RE = re.compile(r'CreateConVar\("\w+_pack",\s*"([^"]+)"')
+BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+# the pack of every game plugin: the plugins no longer register it, its defaults are imported into the database
+PACKS = {"pulsestats_css.sp": "css_default.json", "pulsestats_css_ze.sp": "css_ze.json"}
 PUSH_RE = re.compile(r'PulseStats_PushJsonEvent(?:Shown)?\((\w+|"\w+"),\s*(\w+)[,)]')
 
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def code(path: Path) -> str:
+    """The source without its block comments: a plugin commented out while it is rewritten has no code."""
+    return BLOCK_COMMENT_RE.sub("", read(path))
 
 
 def param_name(param: str) -> str:
@@ -67,13 +75,12 @@ def core_int(name: str) -> int:
 class GamePlugin:
     def __init__(self, path: Path):
         self.name = path.name
-        text = read(path)
+        text = code(path)
         fallback = FALLBACK_RE.search(text)
-        pack = PACK_CVAR_RE.search(text)
-        if pack is None:
-            raise AssertionError(f"{self.name}: the tests read its pack from the default of a `sm_<name>_pack` cvar")
+        if self.name not in PACKS:
+            raise AssertionError(f"{self.name}: add its pack to PACKS")
         self.fallback = json.loads(re.sub(r"\\(.)", r"\1", fallback.group(1))) if fallback else None
-        self.pack_path = ROOT / "games" / pack.group(1)
+        self.pack_path = ROOT / "games" / PACKS[self.name]
 
         # its own functions, then every helper of pulsestats_game.inc they call (and the helpers those call)
         self.code = functions(text)
@@ -126,7 +133,12 @@ class GamePlugin:
         return infos
 
 
-PLUGINS = [GamePlugin(path) for path in sorted(SCRIPTING.glob("*.sp")) if "#include <pulsestats_game>" in read(path)]
+PLUGINS = [GamePlugin(path) for path in sorted(SCRIPTING.glob("*.sp")) if "#include <pulsestats_game>" in code(path)]
+def plugin_code(name: str) -> dict[str, tuple[list[str], str]]:
+    return next(plugin for plugin in PLUGINS if plugin.name == name).code
+
+
+CSS_ZE_ENABLED = any(plugin.name == "pulsestats_css_ze.sp" for plugin in PLUGINS)
 
 
 def by_key(bundle: dict, kind: str) -> dict:
@@ -139,8 +151,8 @@ class CoreLimitsTests(unittest.TestCase):
 
     def test_a_full_push_is_accepted(self):
         self.assertLessEqual(core_int("PS_EVENTS_PER_PUSH"), MAX_EVENTS_PER_PUSH)
-        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + PS_REPORT_SIZE + 64) + 128
-        item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + core_int("PS_REPORT_SIZE") + 64
+        # the request buffer of SendQueuedEvents(): count * (PS_EVENT_NAME + PS_EVENT_DATA + 64) + 128
+        item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 64
         largest = core_int("PS_EVENTS_PER_PUSH") * item + 128
         self.assertLessEqual(largest, MAX_PACKET_SIZE)
 
@@ -155,7 +167,8 @@ class CoreLimitsTests(unittest.TestCase):
 
 class GamePluginTests(unittest.TestCase):
     def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
-        others = sorted(p.name for p in SCRIPTING.glob("*.sp") if p.name not in ("pulsestats_core.sp", "pulsestats_commands.sp"))
+        others = sorted(p.name for p in SCRIPTING.glob("*.sp")
+                        if p.name not in ("pulsestats_core.sp", "pulsestats_commands.sp") and code(p).strip())
         self.assertTrue(others)
         self.assertEqual(sorted(p.name for p in PLUGINS), others)
 
@@ -163,15 +176,6 @@ class GamePluginTests(unittest.TestCase):
         for plugin in PLUGINS:
             with self.subTest(plugin=plugin.name):
                 self.assertTrue(plugin.pack_path.is_file(), plugin.pack_path)
-
-    def test_the_game_plugins_have_the_heap_to_read_their_pack(self):
-        # json_read_from_file() allocates the whole file on the heap: without `#pragma dynamic` a plugin has about 16 KB
-        pragma = re.search(r"^#pragma\s+dynamic\s+(\d+)", read(SCRIPTING / "include" / "pulsestats_game.inc"), re.M)
-        self.assertIsNotNone(pragma, "pulsestats_game.inc must set the heap of the game plugins")
-        heap_bytes = int(pragma.group(1)) * 4          # the pragma counts cells
-        for plugin in PLUGINS:
-            with self.subTest(plugin=plugin.name):
-                self.assertGreaterEqual(heap_bytes, plugin.pack_path.stat().st_size * 4)
 
     def test_the_fallback_schema_is_valid(self):
         for plugin in PLUGINS:
@@ -234,12 +238,12 @@ class GamePluginTests(unittest.TestCase):
                 with self.subTest(plugin=plugin.name, schema="fallback and team schema"):
                     self.assertEqual(infos - plugin.infos_registered_without_pack(), set())
 
+    @unittest.skipUnless(CSS_ZE_ENABLED, "pulsestats_css_ze.sp is commented out while it is rewritten")
     def test_css_ze_does_not_register_a_fallback_schema(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
         self.assertIsNone(plugin.fallback)
-        body = plugin.code["PulseStats_OnStart"][1]
-        self.assertRegex(body, r"PulseStats_RegisterSchema\(pack\)")
 
+    @unittest.skipUnless(CSS_ZE_ENABLED, "pulsestats_css_ze.sp is commented out while it is rewritten")
     def test_css_ze_suppresses_infection_deaths_and_uses_configured_notifications(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
         source = read(SCRIPTING / plugin.name)
@@ -266,21 +270,24 @@ class GamePluginTests(unittest.TestCase):
         self.assertNotIn("RequestManager.Get", source)
         self.assertNotIn("JSON_Type_Null", source)
 
-    def test_player_events_request_and_display_main_stat_changes_in_both_css_plugins(self):
-        for plugin_name in ("pulsestats_css.sp", "pulsestats_css_ze.sp"):
-            source = read(SCRIPTING / plugin_name)
-            with self.subTest(plugin=plugin_name):
+    def test_player_events_display_the_notifications_rendered_by_the_daemon_in_both_css_plugins(self):
+        # since #83 the plugins no longer ask for a `report`: the daemon renders the pack's notifications
+        helper = functions(read(SCRIPTING / "include" / "pulsestats_game.inc"))
+        self.assertNotIn("PulseStats_ShowChanges", helper["PulseStats_ShowConfiguredEvent"][1])
+        for plugin in PLUGINS:
+            source = read(SCRIPTING / plugin.name)
+            with self.subTest(plugin=plugin.name):
                 self.assertIn("PulseStats_GetServerMainPlayerStat", source)
-                self.assertIn("PulseStats_AddReportStat(report", source)
-                self.assertIn("PulseStats_PushCssHurt(" if plugin_name == "pulsestats_css.sp" else "PulseStats_PushHurt(", source)
-                helper = functions(read(SCRIPTING / "include" / "pulsestats_game.inc"))
-                self.assertNotIn("PulseStats_ShowChanges", helper["PulseStats_ShowConfiguredEvent"][1])
+                self.assertNotIn("PulseStats_AddReportStat", source)
                 self.assertNotIn("You %s", source)
-        ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
-        self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
+        if CSS_ZE_ENABLED:
+            ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+            self.assertIn("PulseStats_PushHurt(", read(SCRIPTING / ze.name))
+            self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
         css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
-        self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerDeath"][1])
-        self.assertIn("PulseStats_ShowPlayerEventChanges", css.code["Event_PlayerHurt"][1])
+        self.assertIn("PulseStats_PushCssHurt(", css.code["Event_PlayerHurt"][1])
+        self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerDeath"][1])
+        self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerHurt"][1])
         css_source = read(SCRIPTING / css.name)
         self.assertIn("stock void PulseStats_RefreshMainPlayerStat()", css_source)
         self.assertIn("PulseStats_IsReady()", css_source)
@@ -292,9 +299,9 @@ class GamePluginTests(unittest.TestCase):
         )
 
     def test_both_css_plugins_push_player_name_changes(self):
-        for plugin_name in ("pulsestats_css.sp", "pulsestats_css_ze.sp"):
-            source = read(SCRIPTING / plugin_name)
-            with self.subTest(plugin=plugin_name):
+        for plugin in PLUGINS:
+            source = read(SCRIPTING / plugin.name)
+            with self.subTest(plugin=plugin.name):
                 self.assertIn('HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post)', source)
                 self.assertIn('event.GetString("newname", newName, sizeof(newName))', source)
                 self.assertIn("PulseStats_PushClientName(client, newName)", source)
@@ -306,14 +313,14 @@ class GamePluginTests(unittest.TestCase):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         source = read(SCRIPTING / plugin.name)
         team_reward = plugin.code["PulseStats_PushTeamRewardAnnouncement"][1]
-        self.assertIn('"team.team_points"', team_reward)
         self.assertIn("PulseStats_ShowTeamReward", team_reward)
         self.assertIn("PulseStats_ShowConfiguredEvent", plugin.code["PulseStats_ShowTeamReward"][1])
         action_events = {
             event["event_name"]
             for event in plugin.pack["events"]
             if event["event_name"] not in {
-                "player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire", "player_team",
+                "player_death", "player_hurt", "round_start", "round_end", "map_start", "map_end", "weapon_fire",
+                "player_team",
             }
         }
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))
@@ -360,7 +367,6 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("GetClientTeam(client) == team", helper)
         self.assertIn("PulseStats_PushCssAction(action, client)", helper)
         announcement = functions_by_name["PulseStats_PushTeamRewardAnnouncement"][1]
-        self.assertIn('"team.team_points"', announcement)
         self.assertIn("PulseStats_ShowTeamReward", announcement)
         callback = functions_by_name["PulseStats_ShowTeamReward"][1]
         self.assertIn("PulseStats_ShowConfiguredEvent", callback)
@@ -425,18 +431,14 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('HookEvent("weapon_fire", Event_WeaponFire)', source)
         self.assertIn('PulseStats_PushJsonEvent("weapon_fire", data)', source)
         self.assertIn("PulseStats_PushCssRoundEnd", source)
-        self.assertIn('bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker)', source)
         self.assertIn('data.SetBool("attacker_present", attackerPresent)', source)
 
-    def test_death_events_only_mark_a_resolved_attacker_as_present(self):
-        css = functions(read(SCRIPTING / "pulsestats_css.sp"))["PulseStats_PushCssDeath"][1]
-        ze = functions(read(SCRIPTING / "pulsestats_css_ze.sp"))["Event_PlayerDeath"][1]
-        shared = HELPERS["PulseStats_PushDeath"][1]
-        expected = 'bool attackerPresent = attacker > 0 && PulseStats_SetClient(data, "attacker", attacker)'
-        for body in (css, ze, shared):
-            with self.subTest(body=body[:40]):
-                self.assertIn(expected, body)
-                self.assertIn('data.SetBool("attacker_present", attackerPresent)', body)
+    def test_a_death_whose_attacker_cannot_be_resolved_is_not_pushed(self):
+        # since #83: a player attacker that is not authorized drops the death instead of sending it without attacker
+        css = plugin_code("pulsestats_css.sp")["PulseStats_PushCssDeath"][1]
+        self.assertIn('if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))', css)
+        self.assertIn("bool attackerPresent = attacker > 0;", css)
+        self.assertIn('data.SetBool("attacker_present", attackerPresent)', css)
 
     def test_css_team_and_map_infos_follow_their_events(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
