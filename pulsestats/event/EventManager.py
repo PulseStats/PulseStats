@@ -34,14 +34,6 @@ def _format_float(value: float) -> str:
     return "0" if text == "-0" else text
 
 
-def player_targets(self, event: Event) -> list[Entity] | None:
-    """Targets of a `"role": "this"` rule: every connected player. None if the event already has a player role."""
-    if any(role.entity_type.is_player for role in event.roles.values()):
-        return None
-    # session.player is None for a bot while IncludeBotsPlayers is off, so bots follow that setting by themselves
-    return [s.player for s in list(self.server.player_manager.sessions.values()) if s.player is not None]
-
-
 class EventManager:
     def __init__(self, server: Server, repository: Repository):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -127,6 +119,13 @@ class EventManager:
 
     def get_event_by_id(self, event_id: int) -> Event | None:
         return self.events.get(event_id)
+
+    def player_targets(self, event: Event) -> list[Entity] | None:
+        """Targets of a `"role": "this"` rule: every connected player. None if the event already has a player role."""
+        if any(role.entity_type.is_player for role in event.roles.values()):
+            return None
+        # session.player is None for a bot while IncludeBotsPlayers is off, so bots follow that setting by themselves
+        return [s.player for s in list(self.server.player_manager.sessions.values()) if s.player is not None]
 
     def _change_variables(
         self, prefix: str, entity: Entity, changes: list[StatChange], config_context: Mapping[str, Any]

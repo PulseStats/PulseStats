@@ -86,6 +86,23 @@
                     "round_start": {
                         "role": "this",
                         "absolute": false
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": false
+                    },
+                    "player_team": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "this.infos.is_mz == true",
+                                "then": false
+                            }
+                        ]
+                    },
+                    "player_death": {
+                        "role": "victim",
+                        "absolute": false
                     }
                 }
             }
