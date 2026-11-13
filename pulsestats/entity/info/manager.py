@@ -168,27 +168,41 @@ class EntityInfoManager:
 
         pending: list[tuple[Entity, EntityInfoDefinition, Any, Any]] = []
         for definition, rule in rules:
-            try:
-                role_key = rule.role or event.infer_role(definition.entity_type)
-            except ValueError as e:
-                self._warn_once(event.event_name, definition.info_key, str(e))
-                continue
-            if role_key is None:
-                continue  # event has no participant of this info's entity type
-            role = event.roles.get(role_key)
-            if role is None or role.entity_type is not definition.entity_type:
-                self._warn_once(event.event_name, definition.info_key, f"invalid role '{role_key}'")
-                continue
-            entity = participants.get(role_key)
-            if entity is None:
-                continue
-            rule_context = {**context, "this": entity.to_context()}
-            try:
-                operations = definition.value_resolver.evaluate_rule(rule, rule_context)
-            except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
-                self._warn_once(event.event_name, definition.info_key, str(e))
-                continue
-            pending.extend((entity, definition, operation, operand) for operation, operand in operations)
+            if rule.role == "this":
+                if not definition.entity_type.is_player:
+                    self._warn_once(event.event_name, definition.info_key, "role 'this' only works for player infos")
+                    continue
+                targets = self.entity_manager.server.event_manager.player_targets(event)
+                if targets is None:
+                    self._warn_once(event.event_name, definition.info_key,
+                                    f"role 'this' cannot be used on event '{event.event_name}' (it has a player role)")
+                    continue
+            else:
+                try:
+                    role_key = rule.role or event.infer_role(definition.entity_type)
+                except ValueError as e:
+                    self._warn_once(event.event_name, definition.info_key, str(e))
+                    continue
+                if role_key is None:
+                    continue  # event has no participant of this info's entity type
+                role = event.roles.get(role_key)
+                if role is None or role.entity_type is not definition.entity_type:
+                    self._warn_once(event.event_name, definition.info_key, f"invalid role '{role_key}'")
+                    continue
+                entity = participants.get(role_key)
+                targets = [entity] if entity is not None else []
+
+            for entity in targets:
+                rule_context = {**context, "this": entity.to_context()}
+                if rule.role == "this":
+                    # one variables scope per player, otherwise the 2nd player fails with "Duplicate variable"
+                    rule_context["variables"] = dict(context["variables"])
+                try:
+                    operations = definition.value_resolver.evaluate_rule(rule, rule_context)
+                except (ValueError, EvaluationError, TypeError, ArithmeticError) as e:
+                    self._warn_once(event.event_name, definition.info_key, str(e))
+                    continue
+                pending.extend((entity, definition, operation, operand) for operation, operand in operations)
 
         for entity, definition, operation, operand in pending:
             try:
