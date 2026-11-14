@@ -138,8 +138,11 @@ class Entity:
         Every non-derived stat of the type is present (value or initial value), so an
         expression never fails just because this entity has no row yet.
         Derived stats are excluded on purpose: they are computed from this very dict.
-        Entity-valued infos expand one referenced entity level; that entity's own infos
-        remain target names so shared references cannot recursively rebuild the graph.
+        Entity-valued infos always expand to an object with "target_name" and "type" so
+        a rule can rely on `.target_name` regardless of cache state; "id", "stats" and
+        "infos" are added on top when the referenced entity happens to be loaded. That
+        entity's own infos remain target names so shared references cannot recursively
+        rebuild the graph.
         """
         context = self._base_context()
         infos = context["infos"]
@@ -153,8 +156,10 @@ class Entity:
                 if entity_type is not None and isinstance(target_name, str)
                 else None
             )
+            info_context = {"target_name": target_name, "type": definition.value_entity_type_code}
             if referenced is not None:
-                infos[info_key] = referenced._base_context()
+                info_context.update(referenced._base_context())
+            infos[info_key] = info_context
         return context
 
     def __repr__(self) -> str:
