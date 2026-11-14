@@ -200,6 +200,10 @@ class EditInfoTests(EditBase):
         self.assertIs(definition.value_entity_type, em.player_entity_type)
 
         weapon = weapon_type.create_entity(999, "test-weapon")
+        # a target that is not in memory yet still expands to an object, not a plain string
+        no_one = "76561198099999999"
+        self.assertTrue(weapon.set_info_value("owner", no_one))
+        self.assertEqual(weapon.to_context()["infos"]["owner"], {"target_name": no_one, "type": "player"})
         self.assertTrue(weapon.set_info_value("owner", A))
         self.assertEqual(weapon.get_info_value("owner"), A)
         player = em.player_entity_type.create_entity(1000, A)
