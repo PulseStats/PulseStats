@@ -190,6 +190,12 @@ class EntityStatManager:
                         for recipient in rule.notification:
                             if recipient == "broadcast":
                                 continue
+                            # Allow "this" if this was a player entity.
+                            if recipient == "this":
+                                definition_type = definition.entity_type or candidate_type
+                                if definition_type is None or not definition_type.is_player:
+                                    raise ValueError(f"Notification recipient 'this' in stat '{definition.stat_key}' needs a player stat")
+                                continue
                             role = event.roles.get(recipient)
                             if role is None or not role.entity_type.is_player:
                                 raise ValueError(

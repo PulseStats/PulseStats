@@ -166,7 +166,8 @@ A stat says what each event does to it:
   Names must be unique within that event, and values do not carry across events.
 - `role` says which participant the stat belongs to. It can be left out when the event has exactly one role of the
   stat's entity type. A list of blocks lets a stat react once per role (`skill` in `games/css.json`: the attacker gains,
-  the victim loses).
+  the victim loses). `"role": "this"` applies the rule to every connected player, for events that have no player
+  ([Events without a player](#events-without-a-player-role-this)).
 - All rules of an event are computed from the values **before** the event, then applied: `attacker.stats.skill` and
   `victim.stats.skill` are fair whatever order the stats are in.
 - `"min": 0`, `"max": "config.css_zescape.zombie_infect_points_max_normal"` clamp the result.
@@ -178,7 +179,7 @@ What an expression can read:
 |---|---|
 | `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
 | `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` |
-| `this` | the entity the rule applies to |
+| `this` | the entity the rule applies to: the participant of its `role`, or each connected player in turn for `"role": "this"` |
 | `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
 | `config` | the server config: `config.css_zescape.human_damage_points` |
 | `now` | unix time (seconds) |
@@ -192,14 +193,52 @@ of strings or lists at 10,000 characters or items, nested lists included), and `
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and
 are logged once.
 
+### Events without a player (`"role": "this"`)
+
+Some events name no player: `round_start`, `round_end`, `map_start`. A rule acts on a participant of its event, so a
+player stat's rule on such an event would have nobody to apply to and is skipped. `"role": "this"` applies the rule
+to **every player connected to the server**, once each, with `this` bound to that player:
+
+```json
+"events": {
+  "round_start": {"role": "this", "increment": 1}
+}
+```
+
+Infos take the same rules. This info marks the Mother Zombie and clears it for everyone when a round starts:
+
+```json
+{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother-Zombie", "value_config": {
+  "type": "bool", "initial": false, "events": {
+    "player_infect": {"role": "victim", "absolute": [{"if": "event.mother == true", "then": true}, {"else": false}]},
+    "round_start":   {"role": "this", "absolute": false},
+    "player_connect": {"role": "player", "absolute": false}}}}
+```
+
+- `"this"` works for **player** stats and infos only, and only on events that have **no player role**. Anything else
+  skips the rule and logs a warning once.
+- The targets are the players online when the event fires. A player who connects later is not changed; their
+  `initial` value applies. Bots are included only with `IncludeBotsPlayers`.
+- Like every rule, all targets are computed from the values before the event, then applied. Each player has their
+  own `variables`, so the same variable name in the rule is not a duplicate.
+- A value that does not change is not a change: no counter, no notification.
+- Stats follow `MinPlayers`; info rules still run below it (see [Configuration](#configuration)).
+- Info rules of an event are applied **before** its stat rules, so a stat rule on the same event that reads
+  `this.infos.is_mz` sees the value the info rule just set.
+- The rule is evaluated once per player, so use it on rare events (`round_start`, `map_start`), not on events that
+  fire constantly such as `player_hurt`.
+
 ### Stat event notifications
 
 Notifications belong to the stat rule that causes the change, not to the event definition. Add `notification` beside
-the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles or `broadcast`; its
+the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles, `this` or `broadcast`; its
 values can be chat templates or `{ "message": "...", "enabled": "expression" }` objects. `enabled` may also be set on
 the notification object to gate all recipients; it defaults to `1` (true). The expression uses the event/role context,
 so a notification can be sent only for a headshot, for example. A message is sent only when that rule changes its stat. The daemon renders the message after
 the event's stat rules run and the SourceMod plugin sends it to the configured recipient(s).
+`this` sends the message to the player whose stat the rule changed. It works with any rule of a **player** stat
+(`"role": "attacker"` with a `this` recipient notifies the attacker), and with `"role": "this"` every player gets
+their own message.
 
 Infos also accept stat-style `value_config` with `type`, `initial`, and `events`, for example:
 `{"type":"int","initial":0,"events":{"player_death":{"role":"attacker","increment":1}}}`.
@@ -238,9 +277,11 @@ Placeholders can read `event.<payload_field>`, `<role>.current_name` (players), 
 `variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. They can also
 use evaluator expressions and functions, for example `{format_num(attacker.stats.skill)}`. `change` is signed;
 `delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through for
-MultiColors. Private recipients must be player roles declared by the event. Invalid placeholders are left visible and
+MultiColors. Private recipients must be player roles declared by the event, or `this`. Invalid placeholders are left visible and
 logged (`tools/import_pack_to_defaults.py` and CI report them for a pack); notification templates are limited to 1024
 characters.
+For a `this` rule or recipient the same data is available as `this.current_name`, `this.stats.<stat_key>`,
+`this.infos.<info_key>` and `variables.this_<stat_key>_change` / `_delta` / `_old` / `_new`.
 
 ## Periods and awards
 
@@ -360,6 +401,13 @@ A stat that counts the awards a player won and tells the winner:
     "notification": {"player": "{green}[PulseStats]{default} You are {event.award_name} of {event.period_scope}!"}}}}}
 ```
 
+```json
+"round_start": {
+  "role": "this",
+  "increment": 1,
+  "notification": {"this": "{green}[PulseStats]{default} {this.current_name}, you have played {this.stats.rounds_played} rounds."}
+}
+```
 - No plugin push waits for these events, so their notifications are sent to the game server on their own:
   `{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [...]}}`. The core plugin
   gives them to the game plugins (`PulseStats_OnNotify`), which show them. The notifications of `player_connect`,

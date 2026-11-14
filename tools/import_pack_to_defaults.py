@@ -265,33 +265,46 @@ def validate_pack(bundle: dict) -> list[str]:
                 if type_code is not None and key not in avail[kind].get(type_code, set()):
                     raise ValueError(f"{where}: reads {kind[:-1]} '{key}' of '{type_code}', which does not exist in this pack")
 
-    def generated_variables(roles):
-        return {f"{role_key}_{stat_key}_{suffix}" for role_key, role in roles.items()
-                for stat_key in all_stats.get(role.entity_type.code, ()) for suffix in ("change", "delta", "old", "new")}
+    def generated_variables(roles, this_type=None):
+        # a notification also has this_<stat>_change/_delta/_old/_new for the entity whose stat changed (`this`)
+        typed = [(role_key, role.entity_type.code) for role_key, role in roles.items()]
+        if this_type is not None:
+            typed.append(("this", this_type))
+        return {f"{role_key}_{stat_key}_{suffix}" for role_key, type_code in typed
+                for stat_key in all_stats.get(type_code, ()) for suffix in ("change", "delta", "old", "new")}
 
     config_keys = set((bundle.get("server_config") or {}) if isinstance(bundle.get("server_config"), dict) else ())
 
-    def check_notification_refs(expression, roles, where):
+    def check_notification_refs(expression, roles, where, this_type=None):
         for base, kind, key in stat_refs(expression):
-            type_code = "server" if base == "server" else (roles[base].entity_type.code if base in roles else None)
+            type_code = ("server" if base == "server" else this_type if base == "this"
+                         else roles[base].entity_type.code if base in roles else None)
             known = (all_stats if kind == "stats" else avail["infos"]).get(type_code, set())
             if type_code is not None and key not in known:
                 raise ValueError(f"{where} reads {kind[:-1]} '{key}', which does not exist in this pack")
 
-    def check_notification_enabled(expression, event_name, roles):
-        """`enabled` runs where the message is rendered: no `this`, and `variables` only holds the generated ones."""
+    def check_notification_enabled(expression, event_name, roles, this_type):
+        """`enabled` runs where the message is rendered: `this` is the entity whose stat changed, and `variables` only
+        holds the generated ones."""
         where = f"event '{event_name}': notification enabled"
-        bad = names_used(expression) - (BASE_NAMES - {"this"}) - set(roles)
+        bad = names_used(expression) - BASE_NAMES - set(roles)
         if bad:
             raise ValueError(f"{where} uses unknown names {sorted(bad)}")
         if isinstance(expression, str):
-            unknown = variables_used(expression) - generated_variables(roles)
+            unknown = variables_used(expression) - generated_variables(roles, this_type)
             if unknown:
                 raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (it has <role>_<stat>_change, _delta, _old, _new)")
-        check_notification_refs(expression, roles, where)
+        check_notification_refs(expression, roles, where, this_type)
 
     def check_rule_role(rule, event_name, ev, et_code):
-        if rule.role is None:
+        if rule.role == "this":
+            # every connected player, on an event that has no player role (EventManager.player_targets)
+            if not types[et_code].is_player:
+                raise ValueError(f"role 'this' of '{event_name}' only works for player stats and infos, not '{et_code}'")
+            player_roles = [k for k, r in ev.roles.items() if r.entity_type.is_player]
+            if player_roles:
+                raise ValueError(f"role 'this' cannot be used on '{event_name}', it has player roles {player_roles}")
+        elif rule.role is None:
             keys = [k for k, r in ev.roles.items() if r.entity_type.code == et_code]
             if len(keys) != 1:
                 raise ValueError(f"event '{event_name}' has {len(keys)} '{et_code}' roles ({keys}); add \"role\"")
@@ -302,20 +315,20 @@ def validate_pack(bundle: dict) -> list[str]:
             if role.entity_type.code != et_code:
                 raise ValueError(f"role '{rule.role}' of '{event_name}' is a '{role.entity_type.code}', not a '{et_code}'")
 
-    def check_notification(template, event_name, roles):
-        generated = generated_variables(roles)
+    def check_notification(template, event_name, roles, this_type):
+        generated = generated_variables(roles, this_type)
         for token in TEMPLATE_TOKEN.findall(template):
             if is_color_token(token):
                 continue
             where = f"event '{event_name}': notification placeholder {{{token}}}"
             Evaluator.check_syntax(token)
-            bad = names_used(token) - {"event", "variables", "config"} - set(roles)       # no server, now or this in a template
+            bad = names_used(token) - {"event", "variables", "config", "this"} - set(roles)   # no server or now in a template
             if bad:
                 raise ValueError(f"{where} uses unknown names {sorted(bad)}")
             for path in config_refs(token):
                 if path not in config_keys:
                     raise ValueError(f"{where} reads config '{path}', which is not in server_config")
-            check_notification_refs(token, roles, where)
+            check_notification_refs(token, roles, where, this_type)
             unknown = variables_used(token) - generated
             if unknown:
                 raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (a template has <role>_<stat>_change, _delta, _old, _new)")
@@ -352,15 +365,19 @@ def validate_pack(bundle: dict) -> list[str]:
                     for recipient in rule.notification:
                         if recipient == "broadcast":
                             continue
+                        if recipient == "this":     # the player whose stat changed
+                            if not types[et_code].is_player:
+                                raise ValueError(f"notification recipient 'this' of '{event_name}' needs a player stat, not '{et_code}'")
+                            continue
                         recipient_role = ev.roles.get(recipient)
                         if recipient_role is None or not recipient_role.entity_type.is_player:
                             raise ValueError(
-                                f"notification recipient '{recipient}' must be a player role of '{event_name}' or 'broadcast'"
+                                f"notification recipient '{recipient}' must be a player role of '{event_name}', 'this' or 'broadcast'"
                             )
-                    check_notification_enabled(rule.notification_enabled, event_name, ev.roles)
+                    check_notification_enabled(rule.notification_enabled, event_name, ev.roles, et_code)
                     for recipient, notification in rule.notification.items():
-                        check_notification(notification, event_name, ev.roles)
-                        check_notification_enabled(rule.recipient_enabled.get(recipient, 1), event_name, ev.roles)
+                        check_notification(notification, event_name, ev.roles, et_code)
+                        check_notification_enabled(rule.recipient_enabled.get(recipient, 1), event_name, ev.roles, et_code)
                     used = set().union(*(names_used(e) for e in rule_expressions(d, rule)), set())
                     for limit in (d.min_expression, d.max_expression):
                         used |= names_used(limit)

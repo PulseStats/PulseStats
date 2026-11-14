@@ -125,6 +125,8 @@ class ValueResolver:
             if recipient == "enabled":
                 notification_enabled = self._check_notification_enabled(config, event_name)
                 continue
+            if role == "this" and recipient == "broadcast":
+                raise ValueError(f"Event '{event_name}': a 'role': 'this' rule runs once per player, use the 'this' recipient instead of 'broadcast'")
             if recipient != "broadcast" and not is_identifier(recipient):
                 raise ValueError(f"Invalid notification recipient '{recipient}' in event '{event_name}'")
             enabled: Any = 1
