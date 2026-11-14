@@ -127,6 +127,29 @@ class EventManager:
         # session.player is None for a bot while IncludeBotsPlayers is off, so bots follow that setting by themselves
         return [s.player for s in list(self.server.player_manager.sessions.values()) if s.player is not None]
 
+    def resolve_rule_targets(
+        self, event: Event, rule: Any, entity_type: Any, participants: Mapping[str, Entity]
+    ) -> list[Entity]:
+        """
+        The entities a stat/info rule applies to. [] = nothing to do (silent).
+        Raises ValueError for a config mistake; the caller logs it once.
+        """
+        if rule.role == "this":
+            if not entity_type.is_player:
+                raise ValueError("role 'this' only works for player stats and infos")
+            targets = self.player_targets(event)
+            if targets is None:
+                raise ValueError(f"role 'this' cannot be used on event '{event.event_name}' (it has a player role)")
+            return targets
+        role_key = rule.role or event.infer_role(entity_type)    # may raise ValueError
+        if role_key is None:
+            return []   # the event has no participant of this type
+        role = event.roles.get(role_key)
+        if role is None or role.entity_type is not entity_type:
+            raise ValueError(f"invalid role '{role_key}' on event '{event.event_name}' for type '{entity_type.code}'")
+        entity = participants.get(role_key)
+        return [entity] if entity is not None else []
+
     def _change_variables(
         self, prefix: str, entity: Entity, changes: list[StatChange], config_context: Mapping[str, Any]
     ) -> dict[str, Any]:
@@ -221,7 +244,7 @@ class EventManager:
             return cached
 
         rendered: list[dict[str, str]] = []
-        seen: set[tuple[str, str, str]] = set()
+        seen: set[tuple[int, str, str, str]] = set()
         for change in changes:
             if not change.notification:
                 continue    # `this` costs a read of every stat of the entity: only for the changes that notify
@@ -259,9 +282,10 @@ class EventManager:
                     self.logger.warning("Notification for event '%s' exceeded 1024 characters; truncating", event_name)
                     message = message[:1024]
                 target_name = target.target_name if target is not None else ""
-                if (recipient, target_name, message) in seen:
-                    continue    # two operations of one rule changed the stat: send the message once
-                seen.add((recipient, target_name, message))
+                key = (id(change.notification), recipient, target_name, message)
+                if key in seen:
+                    continue    # the same rule changed the stat more than once: send the message once
+                seen.add(key)
                 rendered.append({"recipient": recipient, "target_name": target_name, "message": message})
         return rendered
 
@@ -599,35 +623,11 @@ class EventManager:
         # computed from the values BEFORE the event, whatever order the stats are in.
         pending: list[tuple[Entity, Any, Any, Any, dict, dict[str, str], Any, dict[str, Any]]] = []
         for definition, rule in rules:
-            if rule.role == "this":
-                if not definition.entity_type.is_player:
-                    self._warn_once((event.event_name, definition.stat_key, "this-type"),
-                                    "Stat '%s': role 'this' only works for player stats", definition.stat_key)
-                    continue
-                targets = self.player_targets(event)
-                if targets is None:
-                    self._warn_once((event.event_name, definition.stat_key, "this-event"),
-                                    "Stat '%s': role 'this' cannot be used on event '%s' (it has a player role)",
-                                    definition.stat_key, event.event_name)
-                    continue
-            else:
-                try:
-                    role_key = rule.role or event.infer_role(definition.entity_type)
-                except ValueError as e:
-                    self._warn_once((event.event_name, definition.stat_key, "role"), "Stat '%s': %s", definition.stat_key, e)
-                    continue
-                if role_key is None:
-                    continue
-                role = event.roles.get(role_key)
-                if role is None or role.entity_type is not definition.entity_type:
-                    self._warn_once(
-                        (event.event_name, definition.stat_key, "badrole"),
-                        "Stat '%s' uses role '%s' that event '%s' does not have for type '%s'",
-                        definition.stat_key, role_key, event.event_name, definition.entity_type.code,
-                    )
-                    continue
-                entity = participants.get(role_key)
-                targets = [entity] if entity is not None else []
+            try:
+                targets = self.resolve_rule_targets(event, rule, definition.entity_type, participants)
+            except ValueError as e:
+                self._warn_once((event.event_name, definition.stat_key, str(e)), "Stat '%s': %s", definition.stat_key, e)
+                continue
 
             for entity in targets:
                 rule_context = {**context, "this": entity.to_context()}
