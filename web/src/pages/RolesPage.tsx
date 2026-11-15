@@ -8,32 +8,38 @@
  * The Administrator role is shown read-only: the API refuses to take `*` away from it, because that is the one
  * change that could lock everyone out of the panel.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { ApiError, api } from "../api/client";
+import { api } from "../api/client";
 import type { PermissionCatalog, Role } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Spinner } from "../components/ui";
+import { Badge, Can, Card, ErrorBox, Spinner, errorText, useConfirm } from "../components/ui";
+
+const EMPTY_DRAFT = { name: "", description: "", permissions: ["panel.view"] };
 
 export default function RolesPage() {
   const { refresh } = useAuth();
   const roles = useApi<{ items: Role[] }>("/api/roles");
   const catalog = useApi<PermissionCatalog>("/api/roles/permissions");
   const [selected, setSelected] = useState<number | "new" | null>(null);
-  const [draft, setDraft] = useState<{ name: string; description: string; permissions: string[] }>({
-    name: "",
-    description: "",
-    permissions: ["panel.view"],
-  });
+  const [draft, setDraft] = useState<{ name: string; description: string; permissions: string[] }>(EMPTY_DRAFT);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmDialog, confirm] = useConfirm();
 
   const current = typeof selected === "number" ? (roles.data?.items ?? []).find((role) => role.id === selected) : null;
 
-  useEffect(() => {
-    if (current) setDraft({ name: current.name, description: current.description ?? "", permissions: [...current.permissions] });
-    if (selected === "new") setDraft({ name: "", description: "", permissions: ["panel.view"] });
-  }, [selected, current?.id]);
+  // the draft is filled when an edit starts (an event), not synchronised from render: a reload of the list while
+  // editing must not wipe what was ticked
+  function startEdit(role: Role) {
+    setSelected(role.id);
+    setDraft({ name: role.name, description: role.description ?? "", permissions: [...role.permissions] });
+  }
+
+  function startNew() {
+    setSelected("new");
+    setDraft(EMPTY_DRAFT);
+  }
 
   function toggle(permission: string) {
     setDraft((previous) => ({
@@ -62,18 +68,24 @@ export default function RolesPage() {
       roles.reload();
       await refresh();        // our own permissions may have just changed
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
   async function remove(role: Role) {
-    if (!window.confirm(`Delete the role "${role.name}"?`)) return;
+    const confirmed = await confirm({
+      title: `Delete the role "${role.name}"?`,
+      body: "The role and its permission list are deleted. The API refuses while users still have it.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
     setMessage(null);
     try {
       await api.delete(`/api/roles/${role.id}`);
       roles.reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
@@ -94,31 +106,36 @@ export default function RolesPage() {
           </p>
         </div>
         <Can permission="roles.manage">
-          <button className="button" onClick={() => setSelected("new")}>
+          <button type="button" className="button" onClick={startNew}>
             New role
           </button>
         </Can>
       </header>
 
-      {message && <div className="notice">{message}</div>}
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
+      {confirmDialog}
 
       <div className="grid wide">
         {(roles.data?.items ?? []).map((role) => (
           <Card
             key={role.id}
             title={
-              <span>
+              <span className="row">
                 {role.name} {role.is_system && <Badge tone="info">built-in</Badge>}
               </span>
             }
             action={
               <Can permission="roles.manage">
                 <div className="row">
-                  <button className="button ghost small" onClick={() => setSelected(role.id)}>
+                  <button type="button" className="button ghost small" onClick={() => startEdit(role)}>
                     Edit
                   </button>
                   {!role.is_system && (
-                    <button className="button danger small" onClick={() => remove(role)}>
+                    <button type="button" className="button danger small" onClick={() => remove(role)}>
                       Delete
                     </button>
                   )}
@@ -145,10 +162,10 @@ export default function RolesPage() {
           title={selected === "new" ? "New role" : `Edit ${current?.name}`}
           action={
             <div className="row">
-              <button className="button ghost small" onClick={() => setSelected(null)}>
+              <button type="button" className="button ghost small" onClick={() => setSelected(null)}>
                 Cancel
               </button>
-              <button className="button small" onClick={save} disabled={!draft.name || editingAdministrator}>
+              <button type="button" className="button small" onClick={save} disabled={!draft.name || editingAdministrator}>
                 Save
               </button>
             </div>
@@ -191,7 +208,7 @@ export default function RolesPage() {
                 <div key={group}>
                   <h3>
                     {definition.label}{" "}
-                    <label className="checkbox" style={{ display: "inline-flex", fontWeight: 400 }}>
+                    <label className="checkbox inline">
                       <input
                         type="checkbox"
                         checked={wholeGroup}

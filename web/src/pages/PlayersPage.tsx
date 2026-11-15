@@ -36,7 +36,8 @@ export default function PlayersPage() {
         <div className="row">
           <input
             className="input"
-            style={{ maxWidth: 240 }}
+            type="search"
+            aria-label="Search players by name or SteamID"
             placeholder="Name or SteamID"
             value={search}
             onChange={(event) => {
@@ -45,8 +46,8 @@ export default function PlayersPage() {
             }}
           />
           <select
-            className="input"
-            style={{ maxWidth: 160 }}
+            className="input input-narrow"
+            aria-label="Sort by"
             value={sort}
             onChange={(event) => {
               setSort(event.target.value as typeof sort);
@@ -76,6 +77,7 @@ export default function PlayersPage() {
                 "Sessions",
                 ...(can("players.view_sensitive") ? ["IP"] : []),
               ]}
+              align={[undefined, undefined, undefined, undefined, "right"]}
               empty={(data?.items ?? []).length === 0}
             >
               {(data?.items ?? []).map((player) => (

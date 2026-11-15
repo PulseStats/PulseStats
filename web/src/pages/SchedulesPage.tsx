@@ -4,14 +4,43 @@
  *
  * `Run due now` asks the daemon to do its check immediately instead of waiting for
  * `ScheduleCheckIntervalSeconds` — each schedule still respects its own `interval_hours`.
+ *
+ * Both actions destroy data, so creating or enabling a schedule and "Run due now" spell out what will happen in a
+ * confirmation first ("reset" with no target and no stat keys is every resettable stat of every entity).
  */
 import { useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
 
-import { ApiError, api, serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { EntityTypeSummary, Schedule } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Spinner, Table, formatAgo } from "../components/ui";
+import { Badge, Can, Card, ErrorBox, Spinner, Table, errorText, formatAgo, useConfirm } from "../components/ui";
+
+type ScheduleShape = Pick<
+  Schedule,
+  "name" | "entity_type" | "action" | "target_name" | "stat_keys" | "older_than_days" | "interval_hours"
+>;
+
+/** What a schedule does each time it runs, in words. */
+function describe(schedule: ScheduleShape): string {
+  const every = `every ${schedule.interval_hours} hour(s)`;
+  if (schedule.action === "delete_entities") {
+    return (
+      `Deletes every "${schedule.entity_type}" entity untouched for ${schedule.older_than_days} day(s), with all ` +
+      `its values, sessions and awards, ${every}. Deleted entities cannot be restored.`
+    );
+  }
+  const stats = schedule.stat_keys?.length ? `the stats ${schedule.stat_keys.join(", ")}` : "every resettable stat";
+  const who = schedule.target_name
+    ? `of the "${schedule.entity_type}" entity ${schedule.target_name}`
+    : `of every "${schedule.entity_type}" entity`;
+  return `Resets ${stats} ${who} to their initial value, ${every}. The previous values are not kept.`;
+}
+
+/** The scariest case gets its own sentence. */
+function isEverything(schedule: ScheduleShape): boolean {
+  return schedule.action === "reset_stats" && !schedule.target_name && !schedule.stat_keys?.length;
+}
 
 export default function SchedulesPage() {
   const { serverRef = "" } = useParams();
@@ -28,55 +57,117 @@ export default function SchedulesPage() {
     interval_hours: 24,
   });
 
+  const [confirmDialog, confirm] = useConfirm();
+  const formValid =
+    Boolean(form.name) &&
+    Number.isInteger(form.interval_hours) &&
+    form.interval_hours >= 1 &&
+    (form.action !== "delete_entities" || (Number.isInteger(form.older_than_days) && form.older_than_days >= 1));
+
+  function confirmSchedule(schedule: ScheduleShape, verb: string) {
+    return confirm({
+      title: `${verb} "${schedule.name}"?`,
+      body: (
+        <>
+          {isEverything(schedule) && (
+            <p>
+              <strong>
+                No target and no stat keys: this resets every resettable stat of every "{schedule.entity_type}" entity.
+              </strong>
+            </p>
+          )}
+          <p>{describe(schedule)}</p>
+          <p className="muted">It first runs at the next schedule check, then on its interval.</p>
+        </>
+      ),
+      confirmLabel: verb,
+      danger: true,
+    });
+  }
+
   async function create(event: FormEvent) {
     event.preventDefault();
+    if (!formValid) return;
     setMessage(null);
+    const body: ScheduleShape = {
+      name: form.name,
+      entity_type: form.entity_type,
+      action: form.action,
+      target_name: form.action === "reset_stats" && form.target_name ? form.target_name : null,
+      stat_keys:
+        form.action === "reset_stats" && form.stat_keys.trim()
+          ? form.stat_keys.split(",").map((key) => key.trim()).filter(Boolean)
+          : null,
+      older_than_days: Number(form.older_than_days),
+      interval_hours: Number(form.interval_hours),
+    };
+    if (!(await confirmSchedule(body, "Create"))) return;
     try {
-      await api.post(serverPath(serverRef, "/schedules"), {
-        name: form.name,
-        entity_type: form.entity_type,
-        action: form.action,
-        target_name: form.action === "reset_stats" && form.target_name ? form.target_name : null,
-        stat_keys:
-          form.action === "reset_stats" && form.stat_keys.trim()
-            ? form.stat_keys.split(",").map((key) => key.trim()).filter(Boolean)
-            : null,
-        older_than_days: Number(form.older_than_days),
-        interval_hours: Number(form.interval_hours),
-      });
+      await api.post(serverPath(serverRef, "/schedules"), body);
       setForm({ ...form, name: "", target_name: "", stat_keys: "" });
+      setMessage(`Schedule "${body.name}" created.`);
       schedules.reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
   async function toggle(schedule: Schedule) {
+    if (!schedule.is_active && !(await confirmSchedule(schedule, "Enable"))) return;
     try {
       await api.patch(serverPath(serverRef, `/schedules/${schedule.id}`), { is_active: !schedule.is_active });
       schedules.reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
   async function remove(schedule: Schedule) {
-    if (!window.confirm(`Delete the schedule "${schedule.name}"?`)) return;
+    const confirmed = await confirm({
+      title: `Delete the schedule "${schedule.name}"?`,
+      body: "Only the schedule is deleted: nothing it already did is undone, and it stops running.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.delete(serverPath(serverRef, `/schedules/${schedule.id}`));
       schedules.reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
   async function runDue() {
+    const active = (schedules.data?.items ?? []).filter((schedule) => schedule.is_active);
+    const confirmed = await confirm({
+      title: "Run the due schedules now?",
+      body:
+        active.length === 0 ? (
+          <p>No schedule is active: nothing will run.</p>
+        ) : (
+          <>
+            <p>Every active schedule whose interval has elapsed runs now, instead of at the next check:</p>
+            <ul>
+              {active.map((schedule) => (
+                <li key={schedule.id}>
+                  <strong>{schedule.name}</strong> (last run {formatAgo(schedule.last_run_at)}): {describe(schedule)}
+                </li>
+              ))}
+            </ul>
+            <p>Deletions and resets cannot be undone.</p>
+          </>
+        ),
+      confirmLabel: "Run due now",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.post(serverPath(serverRef, "/schedules/run"));
       setMessage("The daemon ran every schedule that was due.");
       schedules.reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
@@ -91,13 +182,18 @@ export default function SchedulesPage() {
           </p>
         </div>
         <Can permission="schedules.manage">
-          <button className="button ghost small" onClick={runDue}>
+          <button type="button" className="button ghost small" onClick={runDue}>
             Run due now
           </button>
         </Can>
       </header>
 
-      {message && <div className="notice">{message}</div>}
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
+      {confirmDialog}
 
       <Card title="Configured schedules">
         {schedules.error ? (
@@ -107,6 +203,7 @@ export default function SchedulesPage() {
         ) : (
           <Table
             head={["Name", "Action", "Type", "Scope", "Every", "Last run", ""]}
+            align={[undefined, undefined, undefined, undefined, "right"]}
             empty={(schedules.data?.items ?? []).length === 0}
           >
             {(schedules.data?.items ?? []).map((schedule) => (
@@ -132,10 +229,10 @@ export default function SchedulesPage() {
                 <td>
                   <Can permission="schedules.manage">
                     <div className="row">
-                      <button className="button ghost small" onClick={() => toggle(schedule)}>
+                      <button type="button" className="button ghost small" onClick={() => toggle(schedule)}>
                         {schedule.is_active ? "Disable" : "Enable"}
                       </button>
-                      <button className="button danger small" onClick={() => remove(schedule)}>
+                      <button type="button" className="button danger small" onClick={() => remove(schedule)}>
                         Delete
                       </button>
                     </div>
@@ -195,6 +292,8 @@ export default function SchedulesPage() {
                   className="input"
                   type="number"
                   min={1}
+                  step={1}
+                  required
                   value={form.interval_hours}
                   onChange={(event) => setForm({ ...form, interval_hours: Number(event.target.value) })}
                 />
@@ -206,7 +305,9 @@ export default function SchedulesPage() {
                     id="schedule-days"
                     className="input"
                     type="number"
-                    min={0}
+                    min={1}
+                    step={1}
+                    required
                     value={form.older_than_days}
                     onChange={(event) => setForm({ ...form, older_than_days: Number(event.target.value) })}
                   />
@@ -235,7 +336,7 @@ export default function SchedulesPage() {
                 </>
               )}
             </div>
-            <button className="button" type="submit" disabled={!form.name}>
+            <button className="button" type="submit" disabled={!formValid}>
               Create schedule
             </button>
           </form>

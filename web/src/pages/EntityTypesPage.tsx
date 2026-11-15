@@ -36,14 +36,14 @@ export default function EntityTypesPage() {
               </Link>
             }
           >
-            <div className="row" style={{ marginBottom: 8 }}>
-              <strong style={{ fontSize: "1.3rem" }}>{(type.entities_count ?? 0).toLocaleString()}</strong>
+            <div className="row spaced">
+              <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
               <span className="muted">entities</span>
               {type.is_player && <Badge tone="info">players</Badge>}
               {!type.auto_create && <Badge>no auto-create</Badge>}
               {!type.keep_in_memory && <Badge>not cached</Badge>}
             </div>
-            <p className="muted" style={{ margin: 0 }}>
+            <p className="muted flush">
               {type.stats_count} stat(s) · {type.infos_count} info(s)
               {type.main_stat && (
                 <>

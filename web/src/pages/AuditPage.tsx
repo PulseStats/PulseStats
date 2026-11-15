@@ -30,7 +30,8 @@ export default function AuditPage() {
         <div className="row">
           <input
             className="input"
-            style={{ maxWidth: 200 }}
+            type="search"
+            aria-label="Filter by action prefix"
             placeholder="Action prefix (server., user.)"
             value={action}
             onChange={(event) => {
@@ -39,8 +40,9 @@ export default function AuditPage() {
             }}
           />
           <input
-            className="input"
-            style={{ maxWidth: 160 }}
+            className="input input-narrow"
+            type="search"
+            aria-label="Filter by username"
             placeholder="Username"
             value={username}
             onChange={(event) => {
@@ -48,7 +50,7 @@ export default function AuditPage() {
               setOffset(0);
             }}
           />
-          <button className="button ghost small" onClick={reload}>
+          <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>
         </div>

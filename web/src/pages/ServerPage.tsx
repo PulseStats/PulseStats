@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 
 import type { OnlinePlayer, ServerDetail } from "../api/types";
 import { serverPath } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
 import {
@@ -32,7 +33,12 @@ interface OnlinePayload {
 export default function ServerPage() {
   const { serverRef = "" } = useParams();
   const server = useApi<ServerDetail>(serverPath(serverRef), undefined, { refreshMs: 15000 });
-  const online = useApi<OnlinePayload>(serverPath(serverRef, "/players/online"), undefined, { refreshMs: 10000 });
+  const { can } = useAuth();
+  // the online list is a players.view endpoint: without it, do not poll a 403 every ten seconds
+  const canSeePlayers = can("players.view");
+  const online = useApi<OnlinePayload>(canSeePlayers ? serverPath(serverRef, "/players/online") : null, undefined, {
+    refreshMs: 10000,
+  });
 
   if (server.loading && !server.data) return <Spinner />;
   if (server.error) return <ErrorBox error={server.error} onRetry={server.reload} />;
@@ -48,7 +54,7 @@ export default function ServerPage() {
             Configuration
           </Link>
         </Can>
-        <button className="button ghost small" onClick={server.reload}>
+        <button type="button" className="button ghost small" onClick={server.reload}>
           Refresh
         </button>
       </ServerHeader>
@@ -61,36 +67,38 @@ export default function ServerPage() {
         <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} />
       </div>
 
-      <Card
-        title="Online now"
-        action={
-          <span className="muted">
-            {online.data?.source === "database" ? "from the last known sessions (server offline)" : "live from the daemon"}
-          </span>
-        }
-      >
-        {online.error ? (
-          <ErrorBox error={online.error} onRetry={online.reload} />
-        ) : (
-          <Table head={["Player", "State", "Session", "SteamID"]} empty={(online.data?.items ?? []).length === 0}>
-            {(online.data?.items ?? []).map((player) => (
-              <tr key={player.target_name}>
-                <td>
-                  <Link to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}>
-                    {player.name}
-                  </Link>
-                  {player.is_bot && <Badge>bot</Badge>}
-                </td>
-                <td>
-                  <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
-                </td>
-                <td className="numeric">{formatDuration(player.seconds?.total)}</td>
-                <td className="muted">{player.target_name}</td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </Card>
+      {canSeePlayers && (
+        <Card
+          title="Online now"
+          action={
+            <span className="muted">
+              {online.data?.source === "database" ? "from the last known sessions (server offline)" : "live from the daemon"}
+            </span>
+          }
+        >
+          {online.error ? (
+            <ErrorBox error={online.error} onRetry={online.reload} />
+          ) : (
+            <Table align={[undefined, undefined, "right"]} head={["Player", "State", "Session", "SteamID"]} empty={(online.data?.items ?? []).length === 0}>
+              {(online.data?.items ?? []).map((player) => (
+                <tr key={player.target_name}>
+                  <td>
+                    <Link to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}>
+                      {player.name}
+                    </Link>
+                    {player.is_bot && <Badge>bot</Badge>}
+                  </td>
+                  <td>
+                    <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
+                  </td>
+                  <td className="numeric">{formatDuration(player.seconds?.total)}</td>
+                  <td className="muted">{player.target_name}</td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Card>
+      )}
 
       <div className="grid wide">
         <Card
@@ -101,7 +109,7 @@ export default function ServerPage() {
             </Link>
           }
         >
-          <Table head={["Type", "Entities", "Stats", "Infos"]} empty={detail.entity_types.length === 0}>
+          <Table align={[undefined, "right", "right", "right"]} head={["Type", "Entities", "Stats", "Infos"]} empty={detail.entity_types.length === 0}>
             {detail.entity_types.map((type) => (
               <tr key={type.id}>
                 <td>
@@ -127,7 +135,7 @@ export default function ServerPage() {
           {detail.open_periods.length === 0 ? (
             <Empty>No period is running.</Empty>
           ) : (
-            <Table head={["Kind", "Scope", "Players", "Counters"]}>
+            <Table align={[undefined, undefined, "right", "right"]} head={["Kind", "Scope", "Players", "Counters"]}>
               {detail.open_periods.map((period) => (
                 <tr key={period.id}>
                   <td>
@@ -141,7 +149,7 @@ export default function ServerPage() {
             </Table>
           )}
           {detail.period_types.length > 0 && (
-            <p className="muted" style={{ marginBottom: 0 }}>
+            <p className="muted flush-bottom">
               Configured kinds:{" "}
               {detail.period_types
                 .map((type) => `${type.display_name}${type.is_active ? "" : " (inactive)"}`)

@@ -5,10 +5,23 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { ApiError, api, serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { OpenPeriod, Page, Period } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Pager, Spinner, Table, formatAgo, formatDate, formatDuration } from "../components/ui";
+import {
+  Badge,
+  Can,
+  Card,
+  ErrorBox,
+  Pager,
+  Spinner,
+  Table,
+  errorText,
+  formatAgo,
+  formatDate,
+  formatDuration,
+  useConfirm,
+} from "../components/ui";
 
 interface PeriodsPayload extends Page<Period> {
   open: OpenPeriod[];
@@ -20,6 +33,7 @@ export default function PeriodsPage() {
   const [kind, setKind] = useState("");
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmDialog, confirm] = useConfirm();
   const { data, error, loading, reload } = useApi<PeriodsPayload>(serverPath(serverRef, "/periods"), {
     kind: kind || undefined,
     limit: 50,
@@ -27,13 +41,19 @@ export default function PeriodsPage() {
   });
 
   async function close(periodKind: string) {
-    if (!window.confirm(`Close the open ${periodKind} period now? Its awards are computed as if it ended normally.`)) return;
+    const confirmed = await confirm({
+      title: `Close the open ${periodKind} period now?`,
+      body: "It ends now and its awards are computed as if it had ended normally. A closed period cannot be reopened.",
+      confirmLabel: "Close the period",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.post(serverPath(serverRef, `/periods/${encodeURIComponent(periodKind)}/close`));
       setMessage(`The ${periodKind} period was closed.`);
       reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
@@ -45,8 +65,8 @@ export default function PeriodsPage() {
           <p className="muted">Every window {serverRef} counted stats in, newest first.</p>
         </div>
         <select
-          className="input"
-          style={{ maxWidth: 200 }}
+          className="input input-filter"
+          aria-label="Period kind"
           value={kind}
           onChange={(event) => {
             setKind(event.target.value);
@@ -62,11 +82,16 @@ export default function PeriodsPage() {
         </select>
       </header>
 
-      {message && <div className="notice">{message}</div>}
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
+      {confirmDialog}
 
       {(data?.open ?? []).length > 0 && (
         <Card title="Running now">
-          <Table head={["Kind", "Scope", "Started", "Players", "Counters", ""]}>
+          <Table head={["Kind", "Scope", "Started", "Players", "Counters", ""]} align={[undefined, undefined, undefined, "right", "right"]}>
             {(data?.open ?? []).map((period) => (
               <tr key={period.id}>
                 <td>
@@ -78,7 +103,7 @@ export default function PeriodsPage() {
                 <td className="numeric">{period.counters_count}</td>
                 <td>
                   <Can permission="periods.manage">
-                    <button className="button ghost small" onClick={() => close(period.kind)}>
+                    <button type="button" className="button ghost small" onClick={() => close(period.kind)}>
                       Close now
                     </button>
                   </Can>
@@ -96,7 +121,11 @@ export default function PeriodsPage() {
           <Spinner />
         ) : (
           <>
-            <Table head={["Kind", "Scope", "Started", "Ended", "Duration", "Players", "Awards"]} empty={(data?.items ?? []).length === 0}>
+            <Table
+              head={["Kind", "Scope", "Started", "Ended", "Duration", "Players", "Awards"]}
+              align={[undefined, undefined, undefined, undefined, "right", "right", "right"]}
+              empty={(data?.items ?? []).length === 0}
+            >
               {(data?.items ?? []).map((period) => (
                 <tr key={period.id}>
                   <td>

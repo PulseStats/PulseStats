@@ -33,8 +33,8 @@ export default function AwardsPage() {
           <p className="muted">{(data?.total ?? 0).toLocaleString()} award(s) given on {serverRef}</p>
         </div>
         <select
-          className="input"
-          style={{ maxWidth: 260 }}
+          className="input input-filter"
+          aria-label="Award"
           value={awardKey}
           onChange={(event) => {
             setAwardKey(event.target.value);
@@ -57,7 +57,7 @@ export default function AwardsPage() {
           <Spinner />
         ) : (
           <>
-            <Table head={["Award", "Rank", "Winner", "Value", "Period", "When"]} empty={(data?.items ?? []).length === 0}>
+            <Table align={[undefined, "right", undefined, "right"]} head={["Award", "Rank", "Winner", "Value", "Period", "When"]} empty={(data?.items ?? []).length === 0}>
               {(data?.items ?? []).map((award, index) => (
                 <tr key={index}>
                   <td>{award.display_name}</td>

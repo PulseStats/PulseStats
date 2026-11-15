@@ -5,9 +5,10 @@
  * Deliberately not a data-fetching library: the panel's pages each load one or two endpoints, and a stale-while-
  * revalidate cache would hide exactly what the panel is for — what the daemon holds right now.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError, type Query } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 
 export interface AsyncState<T> {
   data: T | null;
@@ -17,50 +18,48 @@ export interface AsyncState<T> {
   reload: () => void;
 }
 
+interface Loaded<T> {
+  key: string | null;
+  data: T | null;
+  error: ApiError | null;
+}
+
 /**
- * GET `path` whenever it (or `query`) changes. `enabled: false` keeps it from firing, which is how a page waits
+ * GET `path` whenever it (or `query`) changes. A `null` path keeps it from firing, which is how a page waits
  * for a permission check or for a parameter it does not have yet.
+ *
+ * What was loaded is stored with the key it was loaded for (path + query + the auth `generation`), so a page
+ * never shows the previous player's profile while the next one loads, nor what the previous user was allowed to
+ * see. A request the key moved past is aborted.
  */
 export function useApi<T>(path: string | null, query?: Query, options: { refreshMs?: number } = {}): AsyncState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState<boolean>(path !== null);
-  const [tick, setTick] = useState(0);
+  const { generation } = useAuth();
   const serialized = JSON.stringify(query ?? {});
-  const alive = useRef(true);
+  const key = path === null ? null : `${generation} ${path} ${serialized}`;
+  const [loaded, setLoaded] = useState<Loaded<T>>({ key: null, data: null, error: null });
+  const [inFlight, setInFlight] = useState(false);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (path === null) {
-      setLoading(false);
-      return;
-    }
-    let current = true;
-    setLoading(true);
+    if (path === null || key === null) return;
+    const controller = new AbortController();
+    setInFlight(true);
     api
-      .get<T>(path, JSON.parse(serialized))
+      .get<T>(path, JSON.parse(serialized) as Query, controller.signal)
       .then((payload) => {
-        if (current && alive.current) {
-          setData(payload);
-          setError(null);
-        }
+        if (!controller.signal.aborted) setLoaded({ key, data: payload, error: null });
       })
-      .catch((caught: ApiError) => {
-        if (current && alive.current) setError(caught);
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        const error = caught instanceof ApiError ? caught : new ApiError(0, String(caught), caught);
+        // a failed poll keeps the data it had: the error says it is stale
+        setLoaded((previous) => ({ key, data: previous.key === key ? previous.data : null, error }));
       })
       .finally(() => {
-        if (current && alive.current) setLoading(false);
+        if (!controller.signal.aborted) setInFlight(false);
       });
-    return () => {
-      current = false;
-    };
-  }, [path, serialized, tick]);
+    return () => controller.abort();
+  }, [path, serialized, key, tick]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
 
@@ -72,7 +71,13 @@ export function useApi<T>(path: string | null, query?: Query, options: { refresh
     return () => clearInterval(timer);
   }, [refreshMs, path]);
 
-  return { data, error, loading, reload };
+  const current = key !== null && loaded.key === key;
+  return {
+    data: current ? loaded.data : null,
+    error: current ? loaded.error : null,
+    loading: key !== null && (!current || inFlight),
+    reload,
+  };
 }
 
 /** A value that only changes after `delay` ms of quiet: for search boxes, so typing is not one request per key. */

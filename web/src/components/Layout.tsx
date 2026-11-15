@@ -2,10 +2,11 @@
  * The frame around every page: the sidebar (server picker + navigation), the theme toggle and who is signed in.
  *
  * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The server
- * picker remembers the last server in localStorage: the server-scoped pages are the ones people live in.
+ * picker remembers the last server in localStorage: the server-scoped pages are the ones people live in. On a
+ * phone the sidebar is an off-canvas drawer behind a menu button in a compact top bar.
  */
-import type { ReactNode } from "react";
-import { NavLink, Outlet, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
@@ -18,20 +19,61 @@ interface NavItem {
   permission?: string;
 }
 
+type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
+const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
+const NEXT_THEME: Record<string, Theme> = { system: "light", light: "dark", dark: null };
+
+/** `/login?next=<here>`, so signing in comes back to the page that needed it. */
+export function loginHref(location: { pathname: string; search: string }): string {
+  const here = `${location.pathname}${location.search}`;
+  return here === "/" || here.startsWith("/login") ? "/login" : `/login?next=${encodeURIComponent(here)}`;
+}
+
 export default function Layout() {
-  const { me, signedIn, can, logout } = useAuth();
+  const auth = useAuth();
+  const { me, signedIn, can, logout } = auth;
   const navigate = useNavigate();
-  const params = useParams();
-  const [theme, setTheme] = useStored<"light" | "dark">("pulsestats.theme", "dark");
+  const location = useLocation();
+  const serverMatch = useMatch("/servers/:serverRef/*");
+  const [theme, setTheme] = useStored<Theme>("pulsestats.theme", null);
   const [lastServer, setLastServer] = useStored<string | null>("pulsestats.server", null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
     refreshMs: 30000,
   });
 
-  document.documentElement.dataset.theme = theme;
+  // the theme lives on <html> (index.html sets it before the first paint; this keeps it in sync afterwards)
+  useEffect(() => {
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }, [theme]);
 
-  const current = params.serverRef ?? lastServer ?? servers.data?.items[0]?.short_name ?? null;
+  // the drawer closes when a link is followed and on Escape
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
+  const items = servers.data?.items ?? [];
+  const find = (reference: string | null) =>
+    reference === null ? undefined : items.find((server) => server.short_name === reference || String(server.id) === reference);
+  const routeRef = serverMatch?.params.serverRef ?? null;
+  const routeServer = find(routeRef);
+
+  // the remembered server follows the one being looked at...
+  useEffect(() => {
+    if (routeServer && routeServer.short_name !== lastServer) setLastServer(routeServer.short_name);
+  }, [routeServer, lastServer, setLastServer]);
+
+  // ...and is only trusted when it still exists and is visible: otherwise the first visible server
+  const fallback = items.find((server) => !server.hidden) ?? items[0];
+  const current = routeRef ?? (servers.data ? (find(lastServer)?.short_name ?? fallback?.short_name ?? null) : null);
+  const pickerValue = (routeServer ?? find(current))?.short_name ?? "";
+
   const serverItems: NavItem[] = current
     ? [
         { to: `/servers/${current}`, label: "Overview", permission: "servers.view" },
@@ -41,7 +83,8 @@ export default function Layout() {
         { to: `/servers/${current}/awards`, label: "Awards", permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", permission: "events.view" },
         { to: `/servers/${current}/schedules`, label: "Schedules", permission: "schedules.view" },
-        { to: `/servers/${current}/config`, label: "Configuration", permission: "servers.view" },
+        // the API reads and writes the configuration with servers.manage (it holds the token's page too)
+        { to: `/servers/${current}/config`, label: "Configuration", permission: "servers.manage" },
       ]
     : [];
 
@@ -52,18 +95,45 @@ export default function Layout() {
     { to: "/audit", label: "Audit log", permission: "audit.view" },
   ];
 
-  const allowed = (items: NavItem[]) => items.filter((item) => !item.permission || can(item.permission));
+  const allowed = (navItems: NavItem[]) => navItems.filter((item) => !item.permission || can(item.permission));
+  const themeKey = theme ?? "system";
+
+  // the first /me decides what the whole panel shows: wait for it instead of flashing the visitor's view
+  if (auth.loading && !me) {
+    return (
+      <div className="splash">
+        <Spinner label="Loading PulseStats…" />
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <header className="topbar">
+        <button
+          type="button"
+          className="button ghost small"
+          aria-expanded={menuOpen}
+          aria-controls="sidebar"
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          {menuOpen ? "Close menu" : "Menu"}
+        </button>
+        <Link to="/" className="topbar-brand">
+          PulseStats
+        </Link>
+      </header>
+
+      {menuOpen && <div className="sidebar-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+
+      <aside id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`}>
         <div className="brand">
           <NavLink to="/">
             <strong>PulseStats</strong>
           </NavLink>
         </div>
 
-        <nav>
+        <nav aria-label="Main">
           <NavLink to="/" end className="nav-item">
             Dashboard
           </NavLink>
@@ -78,26 +148,27 @@ export default function Layout() {
               Server
             </label>
             {servers.loading && !servers.data ? (
-              <Spinner label="" />
+              <Spinner label="Loading servers…" />
             ) : (
               <select
                 id="server-picker"
                 className="input"
-                value={current ?? ""}
+                value={pickerValue}
                 onChange={(event) => {
                   setLastServer(event.target.value);
                   navigate(`/servers/${event.target.value}`);
                 }}
               >
-                {(servers.data?.items ?? []).map((server) => (
+                {pickerValue === "" && <option value="">Pick a server…</option>}
+                {items.map((server) => (
                   <option key={server.id} value={server.short_name}>
-                    {server.is_online ? "● " : "○ "}
                     {server.name}
+                    {server.is_online ? "" : " (offline)"}
                   </option>
                 ))}
               </select>
             )}
-            <nav>
+            <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
                 <NavLink key={item.to} to={item.to} end={item.label === "Overview"} className="nav-item">
                   {item.label}
@@ -110,7 +181,7 @@ export default function Layout() {
         {allowed(adminItems).length > 0 && (
           <>
             <span className="side-label">Administration</span>
-            <nav>
+            <nav aria-label="Administration">
               {allowed(adminItems).map((item) => (
                 <NavLink key={item.to} to={item.to} className="nav-item">
                   {item.label}
@@ -121,8 +192,13 @@ export default function Layout() {
         )}
 
         <div className="sidebar-foot">
-          <button className="button ghost small" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? "Light theme" : "Dark theme"}
+          <button
+            type="button"
+            className="button ghost small"
+            aria-label={`Theme: ${THEME_LABEL[themeKey]}. Switch to ${THEME_LABEL[NEXT_THEME[themeKey] ?? "system"]}`}
+            onClick={() => setTheme(NEXT_THEME[themeKey])}
+          >
+            Theme: {THEME_LABEL[themeKey]}
           </button>
           {signedIn ? (
             <div className="who">
@@ -132,6 +208,7 @@ export default function Layout() {
                 <span className="muted">{me?.role}</span>
               </span>
               <button
+                type="button"
                 className="button small"
                 onClick={async () => {
                   await logout();
@@ -142,14 +219,33 @@ export default function Layout() {
               </button>
             </div>
           ) : (
-            <NavLink to="/login" className="button small">
+            <Link to={loginHref(location)} className="button small">
               Sign in
-            </NavLink>
+            </Link>
           )}
         </div>
       </aside>
 
       <main className="content">
+        {auth.sessionExpired && (
+          <div className="notice warn row" role="alert">
+            <span>Your session has ended: you are now browsing as {me?.role || "a visitor"}.</span>
+            <Link to={loginHref(location)} className="button small">
+              Sign in again
+            </Link>
+            <button type="button" className="button ghost small" onClick={auth.dismissSessionExpired}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {auth.error && (
+          <div className="notice warn row" role="alert">
+            <span>Could not check your session: {auth.error}</span>
+            <button type="button" className="button ghost small" onClick={() => void auth.refresh()}>
+              Try again
+            </button>
+          </div>
+        )}
         <Outlet />
       </main>
     </div>
