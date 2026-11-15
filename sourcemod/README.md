@@ -3,7 +3,7 @@
 | Plugin | What it does |
 |---|---|
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
-| `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, and team infos (`ct`, `t`, `spec`). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
+| `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Chat after a kill or an infection: `sm_pulsestats_ze_chat_stats`. Use it **instead of** `pulsestats_css`. |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!top`, `!getstats`, `!getserver`, and `!ps_settings` (below). Optional. |
 
@@ -78,6 +78,16 @@ shows only main-stat changes. Only values that moved are shown.
 CSS round outcome rewards also announce the team's actual `team_points` change globally, for example when the
 Terrorists bomb the target or the Counter-Terrorists defuse it. Individual players on the rewarded team receive their
 configured player-stat reward separately.
+
+## Chat logging
+
+`PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from `pulsestats_css`'s `OnPluginStart`) hooks
+`say`/`say_team` and buffers chat lines locally instead of pushing one event per line: `sm_pulsestats_chat_batch_interval`
+(default `5.0` seconds) is how often the buffer is flushed as `chat_message` events, so a chat flood cannot spike the
+event rate the way `player_hurt` damage would without its own batching. Each message becomes a `chat` entity
+(`entity_types` in the pack: `{"keep_in_memory": false}`) — the daemon writes it once and evicts it from the cache
+right after, it does not keep every chat message resident the way it does weapons or maps. `get entity chat <id>`
+still finds an evicted one; it is a database read instead of a cache hit.
 
 ## Player commands (`pulsestats_commands`)
 

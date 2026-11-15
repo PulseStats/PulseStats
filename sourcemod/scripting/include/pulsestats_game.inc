@@ -218,3 +218,94 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 	data.SetString("map", map);
 	PulseStats_PushJsonEvent(name, data);
 }
+
+/**
+ * Chat ("chat_message", entity type "chat", pack: games/css.json, games/css_default.json). Buffered locally and
+ * pushed in one batch every sm_pulsestats_chat_batch_interval seconds (default 5) instead of one push per line, so
+ * a chat flood cannot spike the event rate. Call PulseStats_HookChat() once from OnPluginStart to enable it.
+ */
+enum struct PulseStatsChatMessage
+{
+	int client;
+	bool teamOnly;
+	char text[192];
+}
+
+ArrayList g_alPulseStatsChatBuffer;
+ConVar g_cvPulseStatsChatBatchInterval;
+int g_iPulseStatsChatCounter;
+
+stock void PulseStats_HookChat()
+{
+	g_alPulseStatsChatBuffer = new ArrayList(sizeof(PulseStatsChatMessage));
+	g_cvPulseStatsChatBatchInterval = CreateConVar("sm_pulsestats_chat_batch_interval", "5.0",
+		"Seconds between chat-message batches sent to PulseStats.", _, true, 1.0);
+	AddCommandListener(PulseStats_OnSayCommand, "say");
+	AddCommandListener(PulseStats_OnSayCommand, "say_team");
+	CreateTimer(g_cvPulseStatsChatBatchInterval.FloatValue, PulseStats_Timer_FlushChat);
+}
+
+public Action PulseStats_OnSayCommand(int client, const char[] command, int args)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	char text[192];
+	GetCmdArgString(text, sizeof(text));
+	// the engine wraps the chat text in double quotes: "hello there"
+	int length = strlen(text);
+	if (length >= 2 && text[0] == '"' && text[length - 1] == '"')
+	{
+		text[length - 1] = '\0';
+		strcopy(text, length, text[1]);
+	}
+	if (text[0] == '\0')
+		return Plugin_Continue;
+
+	PulseStatsChatMessage message;
+	message.client = client;
+	message.teamOnly = StrEqual(command, "say_team", false);
+	strcopy(message.text, sizeof(message.text), text);
+	g_alPulseStatsChatBuffer.PushArray(message);
+	return Plugin_Continue;
+}
+
+public Action PulseStats_Timer_FlushChat(Handle timer)
+{
+	PulseStats_FlushChatBuffer();
+	// re-read every tick: a changed sm_pulsestats_chat_batch_interval takes effect on the next flush
+	CreateTimer(g_cvPulseStatsChatBatchInterval.FloatValue, PulseStats_Timer_FlushChat);
+	return Plugin_Stop;
+}
+
+stock void PulseStats_FlushChatBuffer()
+{
+	int count = g_alPulseStatsChatBuffer.Length;
+	if (count <= 0)
+		return;
+
+	PulseStatsChatMessage message;
+	for (int i = 0; i < count; i++)
+	{
+		g_alPulseStatsChatBuffer.GetArray(i, message);
+		PulseStats_PushChatMessage(message.client, message.text, message.teamOnly);
+	}
+	g_alPulseStatsChatBuffer.Clear();
+}
+
+/** One buffered line: {"player": .., "chat": "<generated id>", "text": .., "team_only": ..}. No notification: chat isn't shown back. */
+stock bool PulseStats_PushChatMessage(int client, const char[] text, bool teamOnly)
+{
+	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
+	{
+		json_cleanup_and_delete(data);
+		return false;
+	}
+	char id[32];
+	FormatEx(id, sizeof(id), "%d.%d", GetTime(), g_iPulseStatsChatCounter++);
+	data.SetString("chat", id);
+	data.SetString("text", text);
+	data.SetBool("team_only", teamOnly);
+	return PulseStats_PushJsonEvent("chat_message", data);
+}
