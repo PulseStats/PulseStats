@@ -4,7 +4,7 @@
 |---|---|
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
 | `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
-| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect`; human → zombie damage is added up and sent once a second. Team entities use `Humans` and `Zombies` labels. Chat after a kill or an infection: `sm_pulsestats_ze_chat_stats`. Use it **instead of** `pulsestats_css`. |
+| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_ze_super_infect_window`), human → zombie damage added up and sent once a second, optional boss-fight stats (`boss_damage`/`boss_dead`/`boss_fight_end`) while [BossHP](https://github.com/srcdslab/sm-plugin-BossHP) is loaded, and chat logging (below). Team entities use `humans`/`zombies` labels. Use it **instead of** `pulsestats_css`. |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!top`, `!getstats`, `!getserver`, and `!ps_settings` (below). Optional. |
 
 ## Build
@@ -19,6 +19,7 @@ To build them yourself with SourceMod 1.12, put these includes next to SourceMod
 - [`socket.inc`](https://github.com/srcdslab/sm-ext-socket) of srcdslab/sm-ext-socket,
 - [`multicolors.inc` and its `multicolors/` includes](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) for the two CSS plugins (CI pins commit `2788ce59971727980285444f952d87a67d3640d3`),
 - for the ZE plugin, [`zombiereloaded.inc` and `zr/`](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include),
+- for the ZE plugin's optional boss-fight stats, [`BossHP.inc`, `CBoss.inc`, `CConfig.inc`](https://github.com/srcdslab/sm-plugin-BossHP/tree/master/addons/sourcemod/scripting/include) and the [`basic.inc`](https://github.com/srcdslab/sm-plugin-basic) class system they're built on (CI pins both by commit),
 
 then `spcomp pulsestats_core.sp -i include` (same for the two others).
 
@@ -41,7 +42,7 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
    on every connection. It does not use a fallback schema when the file is missing or invalid. The pack's `entities` section
    lists suggested default team and weapon entities, including each weapon's `multiplier` info; add those entities and infos
    to your database separately if you want to seed them. The plugin and daemon can still auto-create entities at runtime.
-   For Zombie Escape, use `games/css.json` and `pulsestats_css_ze` instead.
+   For Zombie Escape, import `games/css_ze.json` and use `pulsestats_css_ze` instead.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"
@@ -81,7 +82,7 @@ configured player-stat reward separately.
 
 ## Chat logging
 
-`PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from `pulsestats_css`'s `OnPluginStart`) hooks the
+`PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from each game plugin's `OnPluginStart`) hooks the
 `player_chat` game event and buffers chat lines locally instead of pushing one event per line: `sm_pulsestats_chat_batch_interval`
 (default `5.0` seconds) is how often the buffer is flushed as `chat_message` events, so a chat flood cannot spike the
 event rate the way `player_hurt` damage would without its own batching. Each message becomes a `chat` entity
