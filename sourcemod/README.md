@@ -81,8 +81,8 @@ configured player-stat reward separately.
 
 ## Chat logging
 
-`PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from `pulsestats_css`'s `OnPluginStart`) hooks
-`say`/`say_team` and buffers chat lines locally instead of pushing one event per line: `sm_pulsestats_chat_batch_interval`
+`PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from `pulsestats_css`'s `OnPluginStart`) hooks the
+`player_chat` game event and buffers chat lines locally instead of pushing one event per line: `sm_pulsestats_chat_batch_interval`
 (default `5.0` seconds) is how often the buffer is flushed as `chat_message` events, so a chat flood cannot spike the
 event rate the way `player_hurt` damage would without its own batching. Each message becomes a `chat` entity
 (`entity_types` in the pack: `{"keep_in_memory": false}`) — the daemon writes it once and evicts it from the cache

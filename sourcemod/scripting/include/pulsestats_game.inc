@@ -240,34 +240,26 @@ stock void PulseStats_HookChat()
 	g_alPulseStatsChatBuffer = new ArrayList(sizeof(PulseStatsChatMessage));
 	g_cvPulseStatsChatBatchInterval = CreateConVar("sm_pulsestats_chat_batch_interval", "5.0",
 		"Seconds between chat-message batches sent to PulseStats.", _, true, 1.0);
-	AddCommandListener(PulseStats_OnSayCommand, "say");
-	AddCommandListener(PulseStats_OnSayCommand, "say_team");
+	HookEvent("player_chat", PulseStats_Event_PlayerChat);
 	CreateTimer(g_cvPulseStatsChatBatchInterval.FloatValue, PulseStats_Timer_FlushChat);
 }
 
-public Action PulseStats_OnSayCommand(int client, const char[] command, int args)
+public void PulseStats_Event_PlayerChat(Event event, const char[] name, bool dontBroadcast)
 {
+	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
-		return Plugin_Continue;
+		return;
 
 	char text[192];
-	GetCmdArgString(text, sizeof(text));
-	// the engine wraps the chat text in double quotes: "hello there"
-	int length = strlen(text);
-	if (length >= 2 && text[0] == '"' && text[length - 1] == '"')
-	{
-		text[length - 1] = '\0';
-		strcopy(text, length, text[1]);
-	}
+	event.GetString("text", text, sizeof(text));
 	if (text[0] == '\0')
-		return Plugin_Continue;
+		return;
 
 	PulseStatsChatMessage message;
 	message.client = client;
-	message.teamOnly = StrEqual(command, "say_team", false);
+	message.teamOnly = event.GetBool("teamonly");
 	strcopy(message.text, sizeof(message.text), text);
 	g_alPulseStatsChatBuffer.PushArray(message);
-	return Plugin_Continue;
 }
 
 public Action PulseStats_Timer_FlushChat(Handle timer)
