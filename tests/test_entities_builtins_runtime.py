@@ -286,5 +286,58 @@ class RuntimeTests(IntegrationBase):
         )
 
 
+class KeepInMemoryTests(IntegrationBase):
+    """EntityType.keep_in_memory=false (chat messages are the first user): written, then thrown away."""
+
+    async def register_transient_type(self):
+        em = self.server.entity_manager
+        await em.manage_entity_type_registry({
+            "code": "region", "display_name": "Regions",
+            "data": {"auto_create": True, "keep_in_memory": False},
+        })
+        await em.info_manager.manage_info_registry({
+            "entity_type": "server", "info_key": "active_region", "display_name": "Active region",
+            "value_type": "entity_region", "default_value": "",
+        })
+
+    async def set_active_region(self, client, value):
+        return await client.request({"method": "push", "push": {
+            "type": "info", "entity_type": "server", "target_name": self.server.short_name,
+            "info_key": "active_region", "value": value,
+        }})
+
+    async def test_transient_entity_leaves_the_cache_after_flush(self):
+        await self.register_transient_type()
+        c = await self.client()
+        reply = await self.set_active_region(c, "west")
+        self.assertTrue(reply["success"], reply)
+
+        region_type = self.server.entity_manager.get_entity_type(code="region")
+        self.assertIsNotNone(region_type.get_entity_by_targetname("west"))
+
+        await self.server.flush()
+
+        self.assertIsNone(region_type.get_entity_by_targetname("west"))
+        self.assertIn((region_type.id, "west"), self.repo.entities)       # written, just not cached
+
+        reply = await c.request({"method": "get", "get": {
+            "type": "entity", "entity_type": "region", "target_name": "west",
+        }})
+        self.assertTrue(reply["success"], reply)      # a cache miss still loads it from the database
+
+    async def test_transient_type_is_not_bulk_loaded_at_startup(self):
+        await self.register_transient_type()
+        c = await self.client()
+        await self.set_active_region(c, "west")
+        await self.server.flush()
+
+        from pulsestats.entity.EntityManager import EntityManager
+        manager = EntityManager(self.server, self.repo)
+        manager.load()
+        region_type = manager.get_entity_type(code="region")
+        self.assertIsNotNone(region_type)
+        self.assertEqual(len(region_type.entities), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

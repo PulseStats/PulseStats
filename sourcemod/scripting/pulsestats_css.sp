@@ -70,6 +70,7 @@ public void OnPluginStart()
 	HookEvent("vip_escaped", Event_VipEscaped);
 	HookEvent("vip_killed", Event_VipKilled);
 	HookEvent("round_mvp", Event_RoundMVP);
+	PulseStats_HookChat();
 }
 
 /** The notifications of the daemon's own events (an award at the end of a map, a period that ends). */

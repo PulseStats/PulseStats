@@ -163,7 +163,7 @@ class Server:
                 batch.server_seqs[self.id] = self.last_seq
 
             if batch.is_empty:
-                self._evict_offline_players()
+                self._evict_after_flush()
                 return 0
             try:
                 await asyncio.to_thread(self.repository.write_batch, batch)
@@ -175,15 +175,18 @@ class Server:
 
             if self.id in batch.server_seqs:
                 self.flushed_seq = batch.server_seqs[self.id]
-            self._evict_offline_players()
+            self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
                     + len(batch.period_infos) + len(batch.period_players))
 
-    def _evict_offline_players(self) -> None:
-        """Players are only kept in memory while they are online (the database has everything else)."""
+    def _evict_after_flush(self) -> None:
+        """Players are only kept in memory while they are online; a keep_in_memory=false type never is."""
         evicted = self.entity_manager.evict_offline_players(self.player_manager.is_online)
         if evicted:
             self.logger.debug("[%s] %d offline player(s) left the cache", self.short_name, evicted)
+        evicted = self.entity_manager.evict_transient_entities()
+        if evicted:
+            self.logger.debug("[%s] %d transient entity/entities left the cache", self.short_name, evicted)
 
     # ----------------------------------------------------------------------------------
     @property
