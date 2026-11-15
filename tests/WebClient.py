@@ -46,6 +46,8 @@ class WebClient:
     app: Any
     cookies: dict[str, str] = field(default_factory=dict)
     client_ip: str = "127.0.0.1"
+    # the panel's client sends it on every request; API.py refuses cookie-authenticated writes without it (CSRF)
+    csrf_header: bool = True
 
     async def startup(self) -> None:
         """Run the app's lifespan (the panel's bootstrap: built-in roles, the first administrator)."""
@@ -78,6 +80,8 @@ class WebClient:
         raw_headers = [(b"host", b"testserver")]
         if body:
             raw_headers.append((b"content-type", b"application/json"))
+        if self.csrf_header:
+            raw_headers.append((b"x-requested-with", b"PulseStats"))
         if self.cookies:
             cookie = "; ".join(f"{name}={value}" for name, value in self.cookies.items())
             raw_headers.append((b"cookie", cookie.encode()))

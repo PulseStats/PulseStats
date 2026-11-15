@@ -37,6 +37,11 @@ from pulsestats.core.Config import Config
 router = APIRouter(prefix="/api", tags=["admin"])
 
 # Settings that would need the listener to be rebuilt: changing them only takes effect on a restart.
+# Settings that decide who gets in (the anonymous role, trusted proxies, CORS, sessions), where the daemon listens
+# where it logs, or which game servers may connect: only a full administrator ("*") may write them. `settings.manage` alone would
+# otherwise be a way to become administrator (e.g. WebAPI.AnonymousRole = "Administrator").
+_ADMIN_ONLY_PREFIXES = ("WebAPI.", "Database.", "PulseStats.", "Logging.")
+
 _RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
                  "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath")
 
@@ -88,6 +93,10 @@ async def update_settings(
     unknown = [key for key in body.values if key not in known]
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown settings: {', '.join(unknown)}")
+    restricted = sorted(key for key in body.values if key.startswith(_ADMIN_ONLY_PREFIXES))
+    if restricted and not perms.has_permission(viewer.granted, perms.WILDCARD):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"Only an administrator ('{perms.WILDCARD}') can change: {', '.join(restricted)}")
 
     # validate the whole change on a copy of the config first: one bad value and nothing is written
     probe = Config(bootstrap=context.config.bootstrap, overrides={**context.config.overrides, **body.values})
@@ -111,6 +120,8 @@ async def update_settings(
         "success": True,
         "changed": changed,
         "restart_required": sorted(key for key in changed if key in _RESTART_KEYS),
+        # an environment variable PULSESTATS__<Section>__<key> wins over the database: these writes have no effect
+        "overridden_by_environment": sorted(key for key in changed if key in context.config.overrides),
         "note": "Settings are read when the daemon starts: restart it to apply them.",
     }
 
@@ -129,7 +140,10 @@ async def create_game(
     if context.find_game(body.short_name) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The game '{body.short_name}' already exists")
     game_id = await context.run(repository.create_game, body.name, body.short_name, body.hidden, body.image)
-    await context.run(context.handler.game_manager.fetch_games)     # the daemon picks the new game up at once
+    # the daemon picks the new game up at once: the rows are read in a worker thread, the managers are only
+    # changed here on the event loop (the flush loop iterates them)
+    rows = await context.run(context.handler.repository.load_games)
+    context.handler.game_manager.fetch_games(rows)
     await context.audit(viewer, "game.create", f"game:{body.short_name}", body.model_dump(), client_ip(request))
     game = context.handler.game_manager.get_game_by_id(game_id)
     return ser.game(game, include_hidden=True) if game else {"id": game_id}
@@ -274,16 +288,19 @@ async def delete_server(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"'{server.short_name}' still owns data, so the database refuses to delete it "
                             f"({type(error).__name__}). Disable it instead.") from None
-    context.handler.server_manager.servers.pop(server.id, None)
-    server.game.remove_server(server)
+    context.handler.server_manager.remove_server(server)
     await context.audit(viewer, "server.delete", f"server:{server.short_name}", ip=client_ip(request))
     return {"success": True}
 
 
 async def _reload_servers(context: WebContext) -> None:
-    """Read the servers table again and prepare whatever is new (schema, server entity, periods)."""
+    """
+    Read the servers table again and prepare whatever is new (schema, server entity, periods). The new servers are
+    built and loaded in a worker thread but registered here, on the event loop, once they are complete.
+    """
     manager = context.handler.server_manager
-    await context.run(manager.fetch_servers)
+    for server in await context.run(manager.load_new_servers):
+        manager.add_server(server)
     await manager.prepare_servers()
 
 

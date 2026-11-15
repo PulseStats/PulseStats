@@ -69,10 +69,10 @@ def require(permission: str) -> Callable[..., Any]:
 
 
 def client_ip(request: Request) -> str:
-    """The real client address behind a reverse proxy (uvicorn is told to trust X-Forwarded-For)."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:45]
+    """
+    The client address. Behind a reverse proxy listed in WebAPI.TrustedProxies, uvicorn has already replaced it
+    with the one from X-Forwarded-For; the header itself is never read here, since the client controls it.
+    """
     return (request.client.host if request.client else "")[:45]
 
 
@@ -82,8 +82,12 @@ class Paging:
     offset: int
 
 
+# Deep OFFSETs make MySQL read and throw away every row before them: past this, use a filter or a search instead.
+MAX_OFFSET = 10_000
+
+
 def get_paging(context: WebContext = Depends(get_context), limit: int | None = Query(None, ge=1),
-               offset: int = Query(0, ge=0)) -> Paging:
+               offset: int = Query(0, ge=0, le=MAX_OFFSET)) -> Paging:
     return Paging(limit=context.clamp_limit(limit), offset=max(0, int(offset)))
 
 
@@ -102,9 +106,14 @@ async def get_server(
     return server
 
 
-def get_entity_type(server: Any, code: str) -> Any:
+def get_entity_type(server: Any, code: str, viewer: Viewer | None = None) -> Any:
+    """
+    The entity type `code` of `server`. Given the viewer, a hidden type is a 404 without `hidden.view`, like a
+    hidden server: the listing leaves it out (serializers.sorted_types), and its URLs must not serve it either.
+    """
     entity_type = server.entity_manager.get_entity_type(code=code)
-    if entity_type is None:
+    if entity_type is None or (viewer is not None and (entity_type.data or {}).get("hidden")
+                               and not viewer.can(perms.PERM_HIDDEN_VIEW)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
     return entity_type
 

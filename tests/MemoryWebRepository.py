@@ -207,12 +207,14 @@ class MemoryWebRepository:
 
     def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
-                      offset: int = 0) -> tuple[list[dict], int]:
+                      offset: int = 0, exclude_hidden_profiles: bool = False) -> tuple[list[dict], int]:
         rows = []
         for (entity_type_id, name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
                 continue
             profile = self.repository.players.get(entity_id) or {}
+            if exclude_hidden_profiles and profile.get("hide_profile"):
+                continue
             if search and search.lower() not in name.lower() and search.lower() not in str(
                     profile.get("current_name", "")).lower():
                 continue
@@ -223,8 +225,11 @@ class MemoryWebRepository:
                 row[sort_column] = value
             rows.append(row)
         if sort_stat_id is not None and sort_column:
-            # "<column> IS NULL, <column> DESC" in SQL: an entity with no row for that stat comes last either way
-            rows.sort(key=lambda r: (r.get(sort_column) is not None, r.get(sort_column) or 0), reverse=descending)
+            # "<column> IS NULL, <column> DESC|ASC, e.id" in SQL: an entity with no row for that stat comes last
+            # in BOTH directions
+            valued = sorted((r for r in rows if r.get(sort_column) is not None), key=lambda r: r["id"])
+            valued.sort(key=lambda r: r[sort_column], reverse=descending)
+            rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
         else:
             rows.sort(key=lambda r: r["id"], reverse=True)
         return rows[offset:offset + limit], len(rows)
@@ -245,11 +250,19 @@ class MemoryWebRepository:
         return {info_id: value for (eid, info_id), value in self.repository.info_values.items()
                 if eid == int(entity_id)}
 
-    def stat_rank(self, stat_id: int, column: str, value: Any) -> int | None:
+    def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,
+                  exclude_hidden_players: bool = True) -> int | None:
         if value is None:
             return None
-        above = sum(1 for (_eid, sid), row in self.repository.stat_values.items()
-                    if sid == int(stat_id) and (row.get(column) is not None) and row[column] > value)
+        above = 0
+        for (eid, sid), row in self.repository.stat_values.items():
+            if sid != int(stat_id) or row.get(column) is None:
+                continue
+            profile = self.repository.players.get(eid) or {}
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                continue
+            if row[column] > value or (entity_id is not None and row[column] == value and eid < int(entity_id)):
+                above += 1
         return above + 1
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
@@ -260,7 +273,7 @@ class MemoryWebRepository:
             if sid != int(stat_id) or row.get(column) is None:
                 continue
             profile = self.repository.players.get(entity_id) or {}
-            if exclude_hidden_players and profile.get("hide_rank"):
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
                 continue
             rows.append({"id": entity_id, "target_name": names[entity_id][1], "data": {},
                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
@@ -297,7 +310,9 @@ class MemoryWebRepository:
                                                if s["player_id"] == entity_id),
                          "is_online": any(s["player_id"] == entity_id and s.get("disconnected_at") is None
                                           for s in self.repository.sessions.values())})
-        rows.sort(key=lambda r: str(r.get("last_seen") or ""), reverse=descending)
+        column = {"last_seen": "last_seen", "first_joined": "first_joined", "name": "current_name"}.get(sort, "last_seen")
+        rows.sort(key=lambda r: r["id"])
+        rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows)
 
     def get_player(self, entity_id: int) -> dict | None:
@@ -364,15 +379,19 @@ class MemoryWebRepository:
         return {**period, "server_id": period.get("server_id", 1), "scope_target_name": None,
                 "data": period.get("data") or {}}
 
-    def period_stats(self, period_id: int, stat_id: int | None = None, limit: int = 200) -> list[dict]:
+    def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
+                     type_id: int | None = None) -> list[dict]:
         names = self._entity_ids()
         rows = []
         for (pid, entity_id, sid), value in self.repository.period_stats.items():
-            if pid != int(period_id) or (stat_id is not None and sid != int(stat_id)):
+            if pid != int(period_id) or (stat_ids and sid not in {int(i) for i in stat_ids}):
                 continue
-            type_id, target_name = names.get(entity_id, (None, None))
+            row_type_id, target_name = names.get(entity_id, (None, None))
+            if type_id is not None and row_type_id != int(type_id):
+                continue
+            type_id_value = row_type_id
             rows.append({"entity_id": entity_id, "stat_id": sid, "value": value, "start_value": None,
-                         "end_value": None, "target_name": target_name, "type_id": type_id,
+                         "end_value": None, "target_name": target_name, "type_id": type_id_value,
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
@@ -405,17 +424,35 @@ class MemoryWebRepository:
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
         rows = []
+        involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
+                    if entity_id is not None else None)
         for index, event in enumerate(reversed(self.repository.events), start=1):
+            if event.get("server_id", server_id) != int(server_id):
+                continue
             if event_type_id is not None and event["event_type_id"] != int(event_type_id):
+                continue
+            if involved is not None and event.get("id") not in involved:
                 continue
             rows.append({"id": event.get("id", index), "event_type_id": event["event_type_id"],
                          "server_seq": event.get("server_seq"), "event_data": event.get("event_data") or {},
                          "occurred_at": event.get("occurred_at"), "received_at": event.get("occurred_at"),
                          "event_name": "", "event_displayname": "", "participants": {}})
+        participants = self.event_participants([row["id"] for row in rows])
+        for row in rows:
+            row["participants"] = participants.get(row["id"], {})
         return rows[offset:offset + limit], len(rows)
 
     def event_participants(self, event_ids: Collection[int]) -> dict[int, dict]:
-        return {}
+        names = self._entity_ids()
+        wanted = {int(event_id) for event_id in event_ids}
+        result: dict[int, dict] = {}
+        for event_id, role, entity_id in self.repository.participants:
+            if event_id in wanted:
+                _type_id, target_name = names.get(entity_id, (None, None))
+                current_name = (self.repository.players.get(entity_id) or {}).get("current_name")
+                result.setdefault(event_id, {})[role] = {
+                    "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
+        return result
 
     # ---- settings, config, schedules ---------------------------------------------------------
     def list_settings(self) -> list[dict]:
@@ -448,6 +485,7 @@ class MemoryWebRepository:
         return dict(row)
 
     def create_schedule(self, server_id: int, **fields: Any) -> int:
+        self._check_schedule_name(server_id, fields.get("name", ""))
         schedule_id = self._id("schedules")
         row = {"id": schedule_id, "server_id": int(server_id), "target_name": None, "stat_keys": None,
                "older_than_days": 28, "interval_hours": 24, "is_active": 1, "last_run_at": None,
@@ -456,9 +494,20 @@ class MemoryWebRepository:
         return schedule_id
 
     def update_schedule(self, schedule_id: int, **fields: Any) -> None:
+        # like MySQL: these columns are NOT NULL, and (server_id, name) is unique
+        nulls = [key for key in ("name", "entity_type", "action", "older_than_days", "interval_hours", "is_active")
+                 if key in fields and fields[key] is None]
+        if nulls:
+            raise ValueError(f"Column cannot be null: {nulls}")
         row = self.repository.schedules.get(int(schedule_id))
         if row is not None:
+            self._check_schedule_name(row["server_id"], fields.get("name", row["name"]), int(schedule_id))
             row.update(fields)
+
+    def _check_schedule_name(self, server_id: int, name: str, schedule_id: int | None = None) -> None:
+        if any(other["server_id"] == int(server_id) and other["name"] == name and other["id"] != schedule_id
+               for other in self.repository.schedules.values()):
+            raise ValueError(f"Duplicate entry for uq_schedule_name: {name}")
 
     def delete_schedule(self, schedule_id: int) -> int:
         return 1 if self.repository.schedules.pop(int(schedule_id), None) else 0

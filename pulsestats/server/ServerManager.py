@@ -47,13 +47,19 @@ class ServerManager:
     # Loading
     # ----------------------------------------------------------------------------------
     def fetch_servers(self) -> None:
-        """
-        Synchronous load: each server loads ITS OWN schema from the database.
+        """Synchronous startup load: each server loads ITS OWN schema from the database."""
+        for server in self.load_new_servers():
+            self.add_server(server)
+        self.logger.info("%d server(s) loaded", len(self.servers))
 
-        A server that is already loaded is skipped, so this can be called again on a running daemon (the web API
-        does it after adding a server) without throwing away the in-memory state of the servers that are connected.
+    def load_new_servers(self) -> list[Server]:
         """
-        known = len(self.servers)
+        Build and load (schema, open periods) the servers of the table that are not loaded yet, WITHOUT registering
+        them. On a running daemon the web API calls this in a worker thread after adding a server, then registers
+        the result with add_server() on the event loop: the loops that iterate `servers` (flush, ticks, schedules)
+        only ever see fully loaded servers, and no dict is changed from another thread.
+        """
+        servers: list[Server] = []
         for row in self.pulsestats_handler.repository.load_servers():
             if row["id"] in self.servers:
                 continue
@@ -67,17 +73,21 @@ class ServerManager:
                 disabled=bool(row["disabled"]), last_event_seq=row["last_event_seq"],
                 main_player_stat=row.get("main_player_stat"),
             )
-            self.add_server(server)
             server.load()   # after construction: building a Server has no side effect
-        if known:
-            self.logger.info("%d new server(s) loaded (%d total)", len(self.servers) - known, len(self.servers))
-        else:
-            self.logger.info("%d server(s) loaded", len(self.servers))
+            servers.append(server)
+        return servers
 
     def add_server(self, server: Server) -> None:
         self.servers[server.id] = server
         self._by_token_hash[server.token_hash] = server
         server.game.add_server(server)
+
+    def remove_server(self, server: Server) -> None:
+        """The web API deleted `server`: forget it everywhere add_server() put it."""
+        self.servers.pop(server.id, None)
+        if self._by_token_hash.get(server.token_hash) is server:
+            del self._by_token_hash[server.token_hash]
+        server.game.remove_server(server)
 
     def set_token_hash(self, server: Server, token_hash: str) -> None:
         """
@@ -92,7 +102,7 @@ class ServerManager:
         """
         Create the 'server' entity of every server (needs the event loop because entities load lazily).
         """
-        for server in self.servers.values():
+        for server in list(self.servers.values()):     # a snapshot: the web API may add a server meanwhile
             await self.ensure_server_entity(server)
             overrides = await asyncio.to_thread(self.pulsestats_handler.repository.load_server_config, server.id)
             server.config.set_overrides(overrides)

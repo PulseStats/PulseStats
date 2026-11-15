@@ -11,14 +11,18 @@ route reaches everything through `Depends(get_context)` and nothing needs a modu
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Callable, Sequence, TYPE_CHECKING
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.security import LoginThrottle, generate_password, hash_password
+from pulsestats.api.web.security import MIN_PASSWORD_LENGTH, LoginThrottle, generate_password, hash_password
 from pulsestats.utils.common import utcnow
 
 if TYPE_CHECKING:
@@ -65,6 +69,7 @@ class Viewer:
 
 
 ANONYMOUS_USERNAME = "anonymous"
+_TOUCH_INTERVAL_SECONDS = 60.0
 
 
 class WebContext:
@@ -76,6 +81,15 @@ class WebContext:
         self.web_repository = web_repository
         self.throttle = LoginThrottle(int(self.settings.get("MaxLoginAttemptsPerMinute", 10) or 10))
         self._anonymous_role: tuple[str, list[str]] | None = None
+        # The panel's blocking work (SQL, password hashing) runs on its OWN few threads, never on the daemon's
+        # default executor: a burst of page loads cannot delay a flush or an entity load. The semaphore keeps the
+        # calls in flight at or below the panel's connection pool, which raises instead of waiting when exhausted.
+        workers = max(1, int(self.settings.get("DatabasePoolSize", 4) or 4))
+        self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="webapi")
+        self._slots = asyncio.Semaphore(workers)
+        self._touched: dict[int, float] = {}
+        self.users_lock = asyncio.Lock()
+        self._cache: dict[Any, tuple[float, Any]] = {}        # user changes that check "the last administrator" run one at a time
 
     # ---- settings ---------------------------------------------------------------------------
     def setting(self, key: str, default: Any = None) -> Any:
@@ -96,9 +110,29 @@ class WebContext:
         return max(1, min(int(limit or default), maximum))
 
     # ---- database (the routes never block the event loop) -----------------------------------
-    @staticmethod
-    async def run(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        return await asyncio.to_thread(function, *args, **kwargs)
+    async def run(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        async with self._slots:
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(self._executor, functools.partial(function, *args, **kwargs))
+
+    async def cached(self, key: Any, ttl_seconds: float, function: Callable[..., Any], *args: Any) -> Any:
+        """
+        run(function, *args), reusing the result for `ttl_seconds`: for the public pages' COUNT(*) totals, which
+        anonymous visitors could otherwise trigger on the biggest tables at every request.
+        """
+        now = time.monotonic()
+        hit = self._cache.get(key)
+        if hit is not None and now - hit[0] < ttl_seconds:
+            return hit[1]
+        value = await self.run(function, *args)
+        if len(self._cache) > 1_000:
+            self._cache.clear()
+        self._cache[key] = (now, value)
+        return value
+
+    def close(self) -> None:
+        """The app is shutting down: let the panel's threads finish on their own."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
 
     # ---- the anonymous viewer ---------------------------------------------------------------
     async def anonymous(self) -> Viewer:
@@ -151,13 +185,22 @@ class WebContext:
             logger.error("Panel: the %s role is missing, no administrator was created", perms.ADMINISTRATOR_ROLE)
             return
         username = str(self.setting("BootstrapAdminUsername", "admin") or "admin")
+        if admin_password and len(admin_password) < MIN_PASSWORD_LENGTH:
+            logger.error("Panel: %s is shorter than %d characters, a password is generated instead",
+                         ADMIN_PASSWORD_ENV, MIN_PASSWORD_LENGTH)
+            admin_password = None
         password = admin_password or generate_password()
-        await self.run(self.web_repository.create_user, username, hash_password(password), int(role["id"]), username)
+        password_hash = await self.run(hash_password, password)
+        await self.run(self.web_repository.create_user, username, password_hash, int(role["id"]), username)
         if admin_password:
             logger.warning("Panel: administrator '%s' created with the password from %s", username, ADMIN_PASSWORD_ENV)
         else:
-            logger.warning("Panel: administrator '%s' created with the password  %s  "
-                           "(shown once; change it after signing in)", username, password)
+            # Never through `logger`: log files, `docker logs` and log shippers keep it. stderr of the first start
+            # only, and the operator is told to change it.
+            logger.warning("Panel: administrator '%s' created with a generated password, printed once on stderr "
+                           "(set %s to choose it); change it after signing in", username, ADMIN_PASSWORD_ENV)
+            print(f"\n  PulseStats panel: administrator '{username}', password: {password}\n"
+                  f"  (shown once, change it after signing in)\n", file=sys.stderr, flush=True)
 
     # ---- sessions -------------------------------------------------------------------------------
     async def viewer_for_token(self, token_hash: str) -> Viewer | None:
@@ -167,7 +210,15 @@ class WebContext:
         row = await self.run(self.web_repository.get_session_user, token_hash)
         if row is None or not row.get("is_active"):
             return None
-        await self.run(self.web_repository.touch_session, int(row["session_id"]), utcnow())
+        # last_seen is informational ("where am I signed in"): one UPDATE a minute per session is plenty, not one per
+        # request (a panel page fires several at once)
+        session_id = int(row["session_id"])
+        now = time.monotonic()
+        if now - self._touched.get(session_id, -_TOUCH_INTERVAL_SECONDS) >= _TOUCH_INTERVAL_SECONDS:
+            if len(self._touched) > 10_000:
+                self._touched.clear()
+            self._touched[session_id] = now
+            await self.run(self.web_repository.touch_session, session_id, utcnow())
         return Viewer(
             username=row["username"],
             role_name=row["role_name"],

@@ -6,7 +6,7 @@ permissions to render (the anonymous visitor included, so the public pages know 
 
 A login creates a row in `pulsestats_web_sessions` and sets the session cookie. The token is also returned in the
 body for a script that cannot keep cookies; only its SHA-256 is stored, so a stolen database cannot be used to
-sign in. Failed logins are counted per IP (`WebAPI.MaxLoginAttemptsPerMinute`).
+sign in. Failed logins are counted per IP and per username (`WebAPI.MaxLoginAttemptsPerMinute`).
 """
 from __future__ import annotations
 
@@ -15,11 +15,18 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, session_token, web_repository
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import LoginBody, PasswordChangeBody
-from pulsestats.api.web.security import hash_password, needs_rehash, new_session_token, verify_password
+from pulsestats.api.web.security import (
+    hash_password,
+    needs_rehash,
+    new_session_token,
+    verify_password,
+    verify_password_or_dummy,
+)
 from pulsestats.utils.common import hash_token, utcnow
 
 logger = logging.getLogger("pulsestats.webapi")
@@ -48,24 +55,27 @@ async def login(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     ip = client_ip(request)
-    if context.throttle.is_blocked(ip):
+    keys = (ip, f"user:{body.username.lower()}")
+    if context.throttle.is_blocked(*keys):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed sign-ins, try again in a minute")
 
     user = await context.run(repository.get_user_by_username, body.username)
-    # The same message and the same work for "no such user" and "wrong password": a caller cannot probe usernames.
-    if user is None or not verify_password(body.password, user["password_hash"]):
-        context.throttle.note_failure(ip)
+    # The same message and the same work (PBKDF2 against a dummy hash) for "no such user" and "wrong password": a
+    # caller cannot probe usernames, by the answer or by its timing. The hashing runs off the event loop.
+    stored = user["password_hash"] if user is not None else None
+    if not await context.run(verify_password_or_dummy, body.password, stored):
+        context.throttle.note_failure(*keys)
         logger.info("Panel: failed sign-in for '%s' from %s", body.username, ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
     if not user["is_active"]:
-        context.throttle.note_failure(ip)
+        context.throttle.note_failure(*keys)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is disabled")
     if not perms.has_permission(user["role_permissions"], perms.PERM_PANEL_VIEW):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"The role '{user['role_name']}' cannot use the panel")
 
-    context.throttle.reset(ip)
+    context.throttle.reset(*keys)
     if needs_rehash(user["password_hash"]):
-        await context.run(repository.set_password, int(user["id"]), hash_password(body.password))
+        await context.run(repository.set_password, int(user["id"]), await context.run(hash_password, body.password))
 
     token, token_hash = new_session_token()
     expires_at = utcnow() + context.session_ttl
@@ -118,9 +128,9 @@ async def my_sessions(
             "id": int(row["id"]),
             "ip": row["ip"],
             "user_agent": row["user_agent"],
-            "created_at": row["created_at"],
-            "last_seen": row["last_seen"],
-            "expires_at": row["expires_at"],
+            "created_at": ser.iso(row["created_at"]),
+            "last_seen": ser.iso(row["last_seen"]),
+            "expires_at": ser.iso(row["expires_at"]),
             "current": int(row["id"]) == viewer.session_id,
         }
         for row in rows
@@ -155,12 +165,12 @@ async def change_password(
     if not viewer.is_authenticated:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first")
     user = await context.run(repository.get_user, viewer.user_id)
-    if user is None or not verify_password(body.current_password, user["password_hash"]):
+    if user is None or not await context.run(verify_password, body.current_password, user["password_hash"]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The current password is wrong")
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "The new password must be different")
 
-    await context.run(repository.set_password, viewer.user_id, hash_password(body.new_password))
+    await context.run(repository.set_password, viewer.user_id, await context.run(hash_password, body.new_password))
     if body.logout_other_sessions:
         await context.run(repository.delete_user_sessions, viewer.user_id, viewer.session_id)
     await context.audit(viewer, "auth.password", f"user:{viewer.username}", ip=client_ip(request))

@@ -27,7 +27,13 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.schemas import ScheduleCreateBody, ScheduleUpdateBody, ServerConfigUpdateBody
+from pulsestats.api.web.schemas import (
+    SCHEDULE_REQUIRED,
+    ScheduleCreateBody,
+    ScheduleUpdateBody,
+    ServerConfigUpdateBody,
+    check_schedule,
+)
 from pulsestats.api.web.security import new_server_token
 from pulsestats.api.web.serializers import schedule_row
 from pulsestats.server.ServerConfig import ServerConfig
@@ -68,7 +74,9 @@ async def get_server_detail(
             types[type_id]["entities_count"] = count
 
     player_type = server.entity_manager.player_entity_type
-    payload["totals"] = await context.run(repository.server_totals, server.id, player_type.id if player_type else None)
+    # COUNT(*) over the events and sessions tables: computed at most once a minute per server, not per page view
+    payload["totals"] = await context.cached(("server_totals", server.id), 60.0, repository.server_totals, server.id,
+                                             player_type.id if player_type else None)
     return payload
 
 
@@ -97,7 +105,7 @@ async def get_entity_type_detail(
     viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_VIEW)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
-    entity_type = get_entity_type(server, code)
+    entity_type = get_entity_type(server, code, viewer)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     counts = await context.run(repository.count_entities_by_type, [entity_type.id])
     payload = ser.entity_type_detail(entity_type, counts.get(entity_type.id, 0), include_hidden)
@@ -122,7 +130,8 @@ async def list_event_types(
 async def get_config(
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
-    viewer: Viewer = Depends(require(perms.PERM_SERVERS_VIEW)),
+    # the plugin's settings are operator data (and what the editor edits), not a public stats page
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
@@ -158,19 +167,40 @@ async def update_config(
     if invalid:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid config keys: {', '.join(invalid)}")
 
+    # validate everything first: one bad value and nothing is written (no half-applied change)
+    merged = server.config.merged()
+    for key, value in body.values.items():
+        if value is None:
+            continue
+        if not isinstance(value, (str, int, float, bool)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' must be a string, number or boolean")
+        current = merged.get(key)
+        if current is not None and not _same_kind(current, value):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
+
     changed: dict[str, Any] = {}
     for key, value in body.values.items():
         if value is None:
             await context.run(repository.delete_server_config, server.id, key)
             server.config.clear_override(key)
         else:
-            if not isinstance(value, (str, int, float, bool)):
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' must be a string, number or boolean")
             await context.run(repository.set_server_config, server.id, key, value)
             server.config.set_override(key, value)
         changed[key] = value
     await context.audit(viewer, "server.config", f"server:{server.short_name}", changed, client_ip(request))
     return {"success": True, "changed": changed}
+
+
+def _kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    return "number" if isinstance(value, (int, float)) else "string"
+
+
+def _same_kind(current: Any, value: Any) -> bool:
+    """A boolean stays a boolean ("false" as a string is truthy), a number a number; int and float mix freely."""
+    return _kind(current) == _kind(value)
 
 
 @router.post("/{server_ref}/token")
@@ -218,6 +248,7 @@ async def create_schedule(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     get_entity_type(server, body.entity_type)      # 404 for a type this server does not have
+    await _assert_schedule_name_free(context, repository, server.id, body.name)
     schedule_id = await context.run(repository.create_schedule, server.id, **body.model_dump())
     await context.audit(viewer, "schedule.create", f"server:{server.short_name}/{body.name}",
                         body.model_dump(), client_ip(request))
@@ -239,13 +270,30 @@ async def update_schedule(
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such schedule")
     fields = body.model_dump(exclude_unset=True)
+    nulls = [key for key in SCHEDULE_REQUIRED if key in fields and fields[key] is None]
+    if nulls:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"These fields cannot be null: {', '.join(nulls)}")
     if fields.get("entity_type"):
         get_entity_type(server, fields["entity_type"])
+    if "name" in fields and fields["name"] != row["name"]:
+        await _assert_schedule_name_free(context, repository, server.id, fields["name"])
+    try:
+        check_schedule(fields.get("action", row["action"]), fields.get("older_than_days", row["older_than_days"]))
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     await context.run(repository.update_schedule, schedule_id, **fields)
     await context.audit(viewer, "schedule.update", f"server:{server.short_name}/{row['name']}", fields,
                         client_ip(request))
     updated = await context.run(repository.get_schedule, schedule_id, server.id)
     return schedule_row(updated) if updated else {"id": schedule_id}
+
+
+async def _assert_schedule_name_free(context: WebContext, repository: WebRepository, server_id: int,
+                                     name: str) -> None:
+    """uq_schedule_name: a clear 409 instead of the IntegrityError (500) of the INSERT/UPDATE."""
+    rows = await context.run(repository.list_schedules, server_id)
+    if any(row["name"] == name for row in rows):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A schedule named '{name}' already exists")
 
 
 @router.delete("/{server_ref}/schedules/{schedule_id}")

@@ -143,8 +143,11 @@ async def get_player(
     }
     payload["online"] = server.player_manager.is_online(target_name)
     payload["playtime"] = await context.run(repository.player_playtime_seconds, int(row["id"]))
-    payload["names"] = await context.run(repository.player_changes, int(row["id"]), "name", 25)
-    payload["ips"] = (await context.run(repository.player_changes, int(row["id"]), "ip", 25)) if _sensitive(viewer) else []
+    payload["names"] = [ser.with_iso(change, "first_seen", "last_seen")
+                        for change in await context.run(repository.player_changes, int(row["id"]), "name", 25)]
+    payload["ips"] = ([ser.with_iso(change, "first_seen", "last_seen")
+                       for change in await context.run(repository.player_changes, int(row["id"]), "ip", 25)]
+                      if _sensitive(viewer) else [])
     if sessions:
         payload["sessions"] = [
             {
@@ -168,7 +171,7 @@ async def get_player(
             "display_name": main.display_name,
             "value": value,
             "position": None if hidden_rank else await context.run(repository.stat_rank, main.id,
-                                                                   main.stat_type.column, value),
+                                                                   main.stat_type.column, value, int(row["id"])),
         }
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])

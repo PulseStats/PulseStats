@@ -624,3 +624,163 @@ class WriteRoutesTests(WebBase):
     async def test_audit_needs_the_permission(self):
         client = await self.as_role("Manager", "manager", "manager-password")
         self.assertEqual((await client.get("/api/audit")).status, 403)
+
+
+class ReviewFixesTests(WebBase):
+    """Regressions found in the review of the panel (PR #93)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+
+    async def custom_role(self, name: str, permissions: list[str], username: str) -> WebClient:
+        admin = await self.as_admin()
+        created = await admin.post("/api/roles", {"name": name, "permissions": permissions})
+        self.assertEqual(created.status, 201, created.text)
+        return await self.as_role(name, username, f"{username}-password")
+
+    # ---- daemon state ------------------------------------------------------------------------
+    async def test_creating_a_game_keeps_the_servers_of_the_other_games(self):
+        game = self.server.game
+        admin = await self.as_admin()
+        self.assertEqual((await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2"})).status,
+                         201)
+        # the same Game object, still holding its server: flush_all() walks game.servers
+        self.assertIs(self.handler.game_manager.get_game_by_id(game.id), game)
+        self.assertIs(game.servers.get(self.server.id), self.server)
+
+    async def test_deleting_an_entity_forgets_it_in_the_open_periods(self):
+        from pulsestats.period.PeriodManager import Period
+        from pulsestats.utils.common import utcnow
+
+        admin = await self.as_admin()
+        weapon = (await admin.get("/api/servers/test1/entities/weapon/ak47")).json()
+        weapon_id, other_id = int(weapon["entity_id"]), 999_999
+        period = Period(id=4242, kind="review", started_at=utcnow())
+        period.counters = {(weapon_id, 1): 3.0, (other_id, 1): 1.0}
+        period.dirty = {(weapon_id, 1), (other_id, 1)}
+        period.meta = {weapon_id: ("weapon", "ak47"), other_id: ("weapon", "deagle")}
+        self.server.period_manager.open["review"] = period
+        try:
+            response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+            self.assertEqual(response.status, 200, response.text)
+            self.assertEqual(list(period.counters), [(other_id, 1)])
+            self.assertFalse(any(key[0] == weapon_id for key in period.dirty))
+            self.assertNotIn(weapon_id, period.meta)
+        finally:
+            self.server.period_manager.open.pop("review", None)
+
+    async def test_editing_an_unknown_entity_is_404_and_creates_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entities/weapon/typo-gun", {"stats": {"kills": 1}})
+        self.assertEqual(response.status, 404, response.text)
+        self.assertIsNone(self.web_repo.get_entity_row(
+            self.server.entity_manager.get_entity_type(code="weapon").id, "typo-gun"))
+
+    # ---- schedules and config ------------------------------------------------------------------
+    async def test_schedule_inputs_that_mysql_would_refuse_are_4xx(self):
+        admin = await self.as_admin()
+        everything = await admin.post("/api/servers/test1/schedules", {
+            "name": "wipe", "entity_type": "player", "action": "delete_entities", "older_than_days": 0})
+        self.assertEqual(everything.status, 422, everything.text)
+        created = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly", "entity_type": "player", "action": "reset_stats", "interval_hours": 168})
+        self.assertEqual(created.status, 201, created.text)
+        duplicate = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly", "entity_type": "player", "action": "reset_stats"})
+        self.assertEqual(duplicate.status, 409, duplicate.text)
+        nulled = await admin.patch(f"/api/servers/test1/schedules/{created.json()['id']}", {"name": None})
+        self.assertEqual(nulled.status, 400, nulled.text)
+
+    async def test_a_config_value_of_the_wrong_kind_writes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 3, "IncludeBotsPlayers": "false"}})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
+
+    # ---- exposure ------------------------------------------------------------------------------
+    async def test_visitors_cannot_read_settings_schedules_or_server_config(self):
+        visitor = WebClient(self.app)
+        for path in ("/api/settings", "/api/servers/test1/schedules", "/api/servers/test1/config"):
+            self.assertEqual((await visitor.get(path)).status, 401, path)
+
+    async def test_a_hidden_profile_is_hidden_from_the_entity_routes_too(self):
+        await self.game_client.set_player_privacy(A, False, True)
+        visitor = WebClient(self.app)
+        self.assertEqual((await visitor.get(f"/api/servers/test1/entities/player/{A}")).status, 404)
+        listing = (await visitor.get("/api/servers/test1/entity-types/player/entities")).json()
+        self.assertNotIn(A, [item["target_name"] for item in listing["items"]])
+        leaderboard = (await visitor.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        self.assertNotIn(A, [item["target_name"] for item in leaderboard["items"]])
+
+    async def test_a_hidden_entity_type_is_404_without_hidden_view(self):
+        weapon_type = self.server.entity_manager.get_entity_type(code="weapon")
+        weapon_type.data["hidden"] = True
+        try:
+            visitor = WebClient(self.app)
+            self.assertEqual((await visitor.get("/api/servers/test1/entity-types/weapon/entities")).status, 404)
+            self.assertEqual((await visitor.get("/api/servers/test1/entities/weapon/ak47")).status, 404)
+            admin = await self.as_admin()
+            self.assertEqual((await admin.get("/api/servers/test1/entities/weapon/ak47")).status, 200)
+        finally:
+            weapon_type.data.pop("hidden", None)
+
+    # ---- privilege escalation --------------------------------------------------------------------
+    async def test_users_manage_cannot_make_anyone_administrator(self):
+        client = await self.custom_role("User admins", ["panel.view", "users.view", "users.manage"], "useradmin")
+        me = (await client.get("/api/auth/me")).json()
+        users = {user["username"]: user for user in (await client.get("/api/users")).json()["items"]}
+        promote = await client.patch(f"/api/users/{users['useradmin']['id']}", {"role": perms.ADMINISTRATOR_ROLE})
+        self.assertEqual(promote.status, 403, promote.text)
+        reset_admin = await client.patch(f"/api/users/{users['admin']['id']}", {"password": "taken-over-1"})
+        self.assertEqual(reset_admin.status, 403, reset_admin.text)
+        self.assertEqual(me["role"], "User admins")
+
+    async def test_roles_manage_cannot_grant_what_it_does_not_hold(self):
+        client = await self.custom_role("Role admins", ["panel.view", "roles.view", "roles.manage"], "roleadmin")
+        roles = {role["name"]: role for role in (await client.get("/api/roles")).json()["items"]}
+        widen = await client.patch(f"/api/roles/{roles['Role admins']['id']}", {"permissions": ["*"]})
+        self.assertEqual(widen.status, 403, widen.text)
+        create = await client.post("/api/roles", {"name": "Sneaky", "permissions": ["users.manage"]})
+        self.assertEqual(create.status, 403, create.text)
+
+    async def test_settings_manage_cannot_change_who_gets_in(self):
+        client = await self.custom_role("Settings admins", ["panel.view", "settings.view", "settings.manage"], "settingsadmin")
+        response = await client.put("/api/settings", {"values": {"WebAPI.AnonymousRole": perms.ADMINISTRATOR_ROLE}})
+        self.assertEqual(response.status, 403, response.text)
+        allowed = await client.put("/api/settings", {"values": {"CleanupTimeDays": 30}})
+        self.assertEqual(allowed.status, 200, allowed.text)
+
+    # ---- login and CSRF --------------------------------------------------------------------------
+    async def test_a_cookie_write_without_the_csrf_header_is_refused(self):
+        admin = await self.as_admin()
+        admin.csrf_header = False
+        response = await admin.put("/api/settings", {"values": {"CleanupTimeDays": 30}})
+        self.assertEqual(response.status, 403, response.text)
+
+        token = (await WebClient(self.app).login("admin", ADMIN_PASSWORD)).json()["token"]
+        script = WebClient(self.app, csrf_header=False)       # a script with a bearer token is not a browser
+        response = await script.request("PUT", "/api/settings", json_body={"values": {"CleanupTimeDays": 30}},
+                                        headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status, 200, response.text)
+
+    async def test_x_forwarded_for_does_not_dodge_the_throttle(self):
+        self.context.throttle.max_attempts = 3
+        for attempt in range(3):
+            await self.web.request("POST", "/api/auth/login", json_body={"username": "admin", "password": "wrong"},
+                                   headers={"X-Forwarded-For": f"198.51.100.{attempt}"})
+        response = await self.web.request("POST", "/api/auth/login",
+                                          json_body={"username": "admin", "password": ADMIN_PASSWORD},
+                                          headers={"X-Forwarded-For": "198.51.100.200"})
+        self.assertEqual(response.status, 429, response.text)
+
+    async def test_the_throttle_also_counts_per_username(self):
+        self.context.throttle.max_attempts = 3
+        for attempt in range(3):
+            await WebClient(self.app, client_ip=f"192.0.2.{attempt}").login("admin", "wrong")
+        response = await WebClient(self.app, client_ip="192.0.2.99").login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 429, response.text)

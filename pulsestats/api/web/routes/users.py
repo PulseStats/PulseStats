@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import Paging, client_ip, get_context, get_paging, require, web_repository
 from pulsestats.api.web.repository import WebRepository
@@ -34,8 +35,8 @@ def _user_payload(row: dict[str, Any]) -> dict[str, Any]:
         "is_active": bool(row.get("is_active")),
         "role_id": int(row["role_id"]),
         "role": row.get("role_name"),
-        "last_login_at": row.get("last_login_at"),
-        "created_at": row.get("created_at"),
+        "last_login_at": ser.iso(row.get("last_login_at")),
+        "created_at": ser.iso(row.get("created_at")),
     }
 
 
@@ -49,8 +50,8 @@ def _role_payload(row: dict[str, Any]) -> dict[str, Any]:
         "effective_permissions": perms.expand(granted),
         "is_system": bool(row.get("is_system")),
         "users_count": int(row["users_count"]) if row.get("users_count") is not None else None,
-        "created_at": row.get("created_at"),
-        "updated_at": row.get("updated_at"),
+        "created_at": ser.iso(row.get("created_at")),
+        "updated_at": ser.iso(row.get("updated_at")),
     }
 
 
@@ -64,6 +65,12 @@ async def _resolve_role(context: WebContext, repository: WebRepository, referenc
     if role is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No role '{reference}'")
     return role
+
+
+def _assert_covers(viewer: Viewer, permissions: Any, what: str) -> None:
+    """Refuse handing out (or acting on) more than the viewer holds: see permissions.covers."""
+    if not perms.covers(viewer.granted, list(permissions or [])):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"You cannot {what}: it grants permissions your role does not have")
 
 
 async def _assert_not_last_administrator(context: WebContext, repository: WebRepository, user: dict[str, Any],
@@ -100,8 +107,10 @@ async def create_user(
     if await context.run(repository.get_user_by_username, body.username) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The username '{body.username}' is taken")
     role = await _resolve_role(context, repository, body.role)
+    _assert_covers(viewer, role["permissions"], f"give the role '{role['name']}'")
+    password_hash = await context.run(hash_password, body.password)
     user_id = await context.run(
-        repository.create_user, body.username, hash_password(body.password), int(role["id"]),
+        repository.create_user, body.username, password_hash, int(role["id"]),
         body.display_name or body.username, body.email, body.steam_id, body.is_active,
     )
     await context.audit(viewer, "user.create", f"user:{body.username}", {"role": role["name"]}, client_ip(request))
@@ -131,13 +140,23 @@ async def update_user(
     viewer: Viewer = Depends(require(perms.PERM_USERS_MANAGE)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
+    # one change of users at a time: the last-administrator check and the write must not interleave with another one
+    async with context.users_lock:
+        return await _update_user(user_id, body, request, context, viewer, repository)
+
+
+async def _update_user(user_id: int, body: UserUpdateBody, request: Request, context: WebContext, viewer: Viewer,
+                       repository: WebRepository) -> dict:
     user = await context.run(repository.get_user, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such user")
+    current_role = await context.run(repository.get_role, int(user["role_id"]))
+    _assert_covers(viewer, current_role["permissions"] if current_role else [], f"change '{user['username']}'")
 
     fields = body.model_dump(exclude_none=True)
     if "role" in fields:
         role = await _resolve_role(context, repository, fields.pop("role"))
+        _assert_covers(viewer, role["permissions"], f"give the role '{role['name']}'")
         if int(role["id"]) != int(user["role_id"]):
             await _assert_not_last_administrator(context, repository, user, "change the role of")
         fields["role_id"] = int(role["id"])
@@ -151,7 +170,7 @@ async def update_user(
 
     password = fields.pop("password", None)
     if password:
-        await context.run(repository.set_password, user_id, hash_password(password))
+        await context.run(repository.set_password, user_id, await context.run(hash_password, password))
         # a new password invalidates the sessions opened with the old one
         await context.run(repository.delete_user_sessions, user_id, None)
     if fields:
@@ -178,8 +197,11 @@ async def delete_user(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such user")
     if user_id == viewer.user_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "You cannot delete your own account")
-    await _assert_not_last_administrator(context, repository, user, "delete")
-    await context.run(repository.delete_user, user_id)
+    role = await context.run(repository.get_role, int(user["role_id"]))
+    _assert_covers(viewer, role["permissions"] if role else [], f"delete '{user['username']}'")
+    async with context.users_lock:
+        await _assert_not_last_administrator(context, repository, user, "delete")
+        await context.run(repository.delete_user, user_id)
     await context.audit(viewer, "user.delete", f"user:{user['username']}", ip=client_ip(request))
     return {"success": True}
 
@@ -216,6 +238,7 @@ async def create_role(
     unknown = perms.unknown_permissions(body.permissions)
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown permissions: {', '.join(unknown)}")
+    _assert_covers(viewer, body.permissions, f"create the role '{body.name}'")
     role_id = await context.run(repository.create_role, body.name, body.description,
                                 perms.normalize(body.permissions))
     await context.audit(viewer, "role.create", f"role:{body.name}", {"permissions": body.permissions},
@@ -237,6 +260,7 @@ async def update_role(
     if role is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such role")
     fields = body.model_dump(exclude_none=True)
+    _assert_covers(viewer, role["permissions"], f"edit the role '{role['name']}'")
 
     if "name" in fields and fields["name"] != role["name"]:
         if role["is_system"]:
@@ -248,6 +272,7 @@ async def update_role(
         if unknown:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown permissions: {', '.join(unknown)}")
         fields["permissions"] = perms.normalize(fields["permissions"])
+        _assert_covers(viewer, fields["permissions"], f"edit the role '{role['name']}'")
         if role["name"] == perms.ADMINISTRATOR_ROLE and perms.WILDCARD not in fields["permissions"]:
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 f"The {perms.ADMINISTRATOR_ROLE} role must keep '{perms.WILDCARD}'")
@@ -271,6 +296,7 @@ async def delete_role(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such role")
     if role["is_system"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "A built-in role cannot be deleted (edit it instead)")
+    _assert_covers(viewer, role["permissions"], f"delete the role '{role['name']}'")
     if await context.run(repository.count_users_with_role, role_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Move its users to another role first")
     await context.run(repository.delete_role, role_id)
@@ -292,4 +318,5 @@ async def list_audit(
     paging: Paging = Depends(get_paging),
 ) -> dict:
     rows, total = await context.run(repository.list_audit, paging.limit, paging.offset, action, username)
-    return {"items": rows, "total": total, "limit": paging.limit, "offset": paging.offset}
+    return {"items": [ser.with_iso(row, "created_at") for row in rows], "total": total, "limit": paging.limit,
+            "offset": paging.offset}

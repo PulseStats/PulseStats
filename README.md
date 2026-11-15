@@ -94,8 +94,10 @@ Settings (`pulsestats_settings`):
 | `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
 | `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. Set `SessionCookieSecure` once the panel is on HTTPS. |
 | `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
-| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and logged once). |
-| `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per IP, and the paging limits of the API. |
+| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and printed once on stderr, never in the log). |
+| `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per IP and per username, and the paging limits of the API. |
+| `WebAPI.TrustedProxies` | `["127.0.0.1"]` | Reverse proxies whose `X-Forwarded-For` is believed; from anyone else the header is ignored. Add your proxy's address when it is not on the same host (Docker network). |
+| `WebAPI.DatabasePoolSize` | `4` | MySQL connections of the panel, in a pool of their own: a busy panel never takes the daemon's connections. |
 | `WebAPI.RootPath` | empty | Path prefix the API is served under by a reverse proxy. |
 
 ## Add a game and a server
@@ -519,9 +521,23 @@ profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
 On the very first start, when there is no user yet, an administrator is created: username
 `WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
-written to the log **once**. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
+printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
+Change it after the first sign-in. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
 for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
 game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+
+A few rules keep the permissions honest:
+
+* A role or a user can only be given what the person doing it holds: `users.manage` or `roles.manage` alone cannot
+  create an administrator, and a user can only be edited by someone whose role covers theirs.
+* The `WebAPI.*`, `PulseStats.*` and `Logging.*` settings (who gets in, where the daemon listens and logs, which game
+  servers may connect) can only be written by a role with `*`.
+* A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another
+  site cannot add: that is the CSRF protection on top of the `SameSite=Lax` cookie. A script using
+  `Authorization: Bearer` does not need it.
+* Failed sign-ins are throttled per client IP and per username. The client IP is the TCP peer, or the
+  `X-Forwarded-For` of a proxy listed in `WebAPI.TrustedProxies`; behind nginx use
+  `proxy_set_header X-Forwarded-For $remote_addr;` so the client cannot prepend an address of its choice.
 
 ### What the API serves
 
@@ -535,7 +551,7 @@ game server's token is. Every write is recorded in `pulsestats_web_audit` with w
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
 | `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give |
 | `.../events` | the raw event log, filterable by event name and by participant |
-| `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings |
+| `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |

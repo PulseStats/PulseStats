@@ -34,6 +34,11 @@ def iso(moment: Any) -> str | None:
     return None if moment is None else str(moment)
 
 
+def with_iso(row: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """A copy of a raw SQL row with its datetime columns in iso() form (FastAPI alone would drop the 'Z')."""
+    return {**row, **{key: iso(row.get(key)) for key in keys if key in row}}
+
+
 # ======================================================================================
 # Games and servers
 # ======================================================================================

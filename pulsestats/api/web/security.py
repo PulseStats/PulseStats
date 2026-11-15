@@ -10,8 +10,8 @@ the daemon's requirements stay as they are, nothing has to be installed to run t
 * Sessions: `secrets.token_urlsafe(32)` given to the browser once; only its SHA-256 is stored, exactly like a game
   server's token (`utils.common.hash_token`). An opaque token means a logout or a disabled user takes effect
   immediately, which a self-contained JWT cannot do.
-* LoginThrottle: a few wrong passwords from one IP and it is ignored for a minute (same idea as
-  core/StatsServer.py's auth throttle).
+* LoginThrottle: a few wrong passwords from one IP, or for one username, and it is ignored for a minute (same idea
+  as core/StatsServer.py's auth throttle).
 """
 from __future__ import annotations
 
@@ -69,6 +69,19 @@ def needs_rehash(stored: Any) -> bool:
         return True
 
 
+# Checked when the username does not exist, so an unknown user costs the same PBKDF2 work as a wrong password:
+# the response time does not tell which usernames exist.
+_DUMMY_HASH = f"{ALGORITHM}${ITERATIONS}${'00' * SALT_BYTES}${'00' * 32}"
+
+
+def verify_password_or_dummy(password: Any, stored: Any) -> bool:
+    """verify_password(), doing the same work against a dummy hash when there is no stored one."""
+    if not isinstance(stored, str):
+        verify_password(password, _DUMMY_HASH)
+        return False
+    return verify_password(password, stored)
+
+
 def generate_password(length: int = 18) -> str:
     """For the bootstrap administrator when no password was given."""
     return secrets.token_urlsafe(length)[:length]
@@ -89,21 +102,36 @@ def new_server_token() -> tuple[str, str]:
 
 # ---- login throttle ---------------------------------------------------------------------------------
 class LoginThrottle:
-    """Failed logins per IP in a sliding window of `window_seconds`."""
+    """
+    Failed logins per key in a sliding window of `window_seconds`. The login route counts two keys: the client IP
+    and the username (`"user:<name>"`), so spreading attempts over many addresses does not help against one account.
+    """
+
+    # past this many keys, the ones with no recent failure are dropped (a flood of distinct keys must not grow memory)
+    PRUNE_ABOVE = 10_000
 
     def __init__(self, max_attempts: int = 10, window_seconds: float = 60.0):
         self.max_attempts = max(1, int(max_attempts))
         self.window_seconds = float(window_seconds)
         self._failures: dict[str, list[float]] = {}
 
-    def is_blocked(self, ip: str) -> bool:
-        return len(self._recent(ip)) >= self.max_attempts
+    def is_blocked(self, *keys: str) -> bool:
+        return any(len(self._recent(key)) >= self.max_attempts for key in keys)
 
-    def note_failure(self, ip: str) -> None:
-        self._recent(ip).append(time.monotonic())
+    def note_failure(self, *keys: str) -> None:
+        if len(self._failures) > self.PRUNE_ABOVE:
+            self._prune()
+        for key in keys:
+            self._recent(key).append(time.monotonic())
 
-    def reset(self, ip: str) -> None:
-        self._failures.pop(ip, None)
+    def reset(self, *keys: str) -> None:
+        for key in keys:
+            self._failures.pop(key, None)
+
+    def _prune(self) -> None:
+        now = time.monotonic()
+        self._failures = {key: moments for key, moments in self._failures.items()
+                          if moments and now - moments[-1] < self.window_seconds}
 
     def _recent(self, ip: str) -> list[float]:
         now = time.monotonic()

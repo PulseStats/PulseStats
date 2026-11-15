@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Body(BaseModel):
@@ -131,6 +131,21 @@ class ScheduleCreateBody(Body):
     older_than_days: int = Field(28, ge=0)
     interval_hours: int = Field(24, ge=1)
     is_active: bool = True
+
+    @model_validator(mode="after")
+    def _delete_needs_an_age(self) -> "ScheduleCreateBody":
+        check_schedule(self.action, self.older_than_days)
+        return self
+
+
+def check_schedule(action: str | None, older_than_days: int | None) -> None:
+    """delete_entities with 0 days would delete every entity of the type (and, by cascade, all of its history)."""
+    if action == "delete_entities" and (older_than_days or 0) < 1:
+        raise ValueError("delete_entities needs older_than_days >= 1")
+
+
+# Columns of pulsestats_schedules that are NOT NULL: a PATCH may omit them, not set them to null.
+SCHEDULE_REQUIRED = ("name", "entity_type", "action", "older_than_days", "interval_hours", "is_active")
 
 
 class ScheduleUpdateBody(Body):
