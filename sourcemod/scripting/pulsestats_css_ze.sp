@@ -9,6 +9,7 @@
  *   round_start / round_end    winner: "humans", "zombies" or "none"
  *   map_start / map_end        opens and closes the "map" period
  *   boss_damage / boss_dead / boss_fight_end    BossHP fights (optional: only fires while BossHP is loaded)
+ *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds
  *
  * After player events, affected players see the configured stat changes from the daemon's notifications.
  *
@@ -70,6 +71,7 @@ public void OnPluginStart()
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
 	CreateTimer(1.0, Timer_SendDamage, _, TIMER_REPEAT);
+	PulseStats_HookChat();
 }
 
 public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroadcast)

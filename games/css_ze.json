@@ -6,7 +6,12 @@
         { "code": "map", "display_name": "Maps", "data": { "auto_create": true } },
         { "code": "team", "display_name": "Teams", "data": { "auto_create": true } },
         { "code": "country", "display_name": "Countries", "data": { "auto_create": true } },
-        { "code": "boss", "display_name": "Bosses", "data": { "auto_create": true } }
+        { "code": "boss", "display_name": "Bosses", "data": { "auto_create": true } },
+        {
+            "code": "chat", "display_name": "Chat messages",
+            "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
+            "data": { "auto_create": true, "keep_in_memory": false }
+        }
     ],
 
     "infos": [
@@ -65,10 +70,31 @@
             "entity_type": "country", "info_key": "name", "display_name": "Country Name",
             "description": "The display name of the country",
             "value_type": "string", "default_value": ""
+        },
+        {
+            "entity_type": "chat", "info_key": "text", "display_name": "Message",
+            "description": "What was said",
+            "value_config": {
+                "initial": "", "type": "string",
+                "events": { "chat_message": { "role": "chat", "absolute": "event.text" } }
+            }
+        },
+        {
+            "entity_type": "chat", "info_key": "player", "display_name": "Sent by",
+            "value_config": {
+                "initial": "", "type": "entity_player",
+                "events": { "chat_message": { "role": "chat", "absolute": "player.target_name" } }
+            }
         }
     ],
 
     "events": [
+        {
+            "event_name": "chat_message", "event_displayname": "Chat message", "event_entity_type": "chat",
+            "description": "Buffered by the plugin and pushed every sm_pulsestats_chat_batch_interval seconds (default 5), not per line.",
+            "roles": { "player": "player", "chat": "chat" },
+            "event_data": { "text": { "type": "string", "required": true }, "team_only": { "type": "bool", "default": false } }
+        },
         {
             "event_name": "player_infect", "event_displayname": "Zombie infected a human", "event_entity_type": "player",
             "description": "victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection.",
