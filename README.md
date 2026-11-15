@@ -26,6 +26,7 @@ periods are all **definitions** that a plugin registers or that you load from a 
 - [Rules and expressions](#rules-and-expressions)
 - [Periods and awards](#periods-and-awards)
 - [Player sessions](#player-sessions)
+- [Schedules](#schedules)
 - [Game packs and defaults](#game-packs-and-defaults)
 - [Protocol](#protocol)
 - [SourceMod plugins](#sourcemod-plugins)
@@ -81,6 +82,7 @@ Settings (`pulsestats_settings`):
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
 | `PeriodCleanupTimeDays` | `90` | The stats, infos and players of periods that ended longer ago than this are deleted (0 = keep them). The periods, their summary and their awards stay. |
+| `ScheduleCheckIntervalSeconds` | `300` | How often `pulsestats_schedules` is checked for schedules due to run ([Schedules](#schedules); each schedule's own `interval_hours` decides whether it actually runs). |
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
 | `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). |
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
@@ -422,6 +424,26 @@ A stat that counts the awards a player won and tells the winner:
 `pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
 pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
 `last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
+
+## Schedules
+
+`pulsestats_schedules` is periodic entity maintenance an operator sets up as rows (insert/edit them directly,
+there is no pack or protocol support for them yet, the same way games and servers are managed today).
+`ScheduleManager.run_due()` checks every `ScheduleCheckIntervalSeconds` (default 300) whether a schedule's own
+`interval_hours` has elapsed since its `last_run_at`, and runs it if so:
+
+| `action` | What it does |
+|---|---|
+| `delete_entities` | Deletes entities of `entity_type` not touched (`pulsestats_entities.updated_at`, or `created_at` if it was never touched) for more than `older_than_days` (default 28). A candidate that is currently cached and has unflushed changes is left for a later run. |
+| `reset_stats` | Sets `stat_keys` (every resettable, non-derived stat of the type when `NULL`) of `target_name` (every entity of the type when `NULL`) back to their `value_config.initial`. The database is always reset directly; a cached entity (an online player, a resident weapon) also gets its in-memory value set so the daemon does not keep showing the old one until its next unrelated change. |
+
+```sql
+INSERT INTO pulsestats_schedules (server_id, name, entity_type, action, older_than_days, interval_hours)
+VALUES (1, 'drop stale weapons', 'weapon', 'delete_entities', 28, 24);
+
+INSERT INTO pulsestats_schedules (server_id, name, entity_type, action, stat_keys, interval_hours)
+VALUES (1, 'weekly skill reset', 'player', 'reset_stats', '["skill"]', 168);
+```
 
 ## Game packs and defaults
 

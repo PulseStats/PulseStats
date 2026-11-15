@@ -38,6 +38,9 @@ class MemoryRepository:
         self.event_types: dict[tuple[int, str], dict] = {}
         self.event_roles: dict[int, list[tuple[str, int]]] = {}
         self.entities: dict[tuple[int, str], int] = {}
+        self.entity_created_at: dict[int, Any] = {}
+        self.entity_updated_at: dict[int, Any] = {}
+        self.schedules: dict[int, dict] = {}
         self.stat_values: dict[tuple[int, int], dict] = {}
         self.info_values: dict[tuple[int, int], Any] = {}
         self.players: dict[int, dict] = {}
@@ -171,7 +174,9 @@ class MemoryRepository:
         with self._lock:
             key = (type_id, target_name)
             if key not in self.entities:
-                self.entities[key] = self._id("entities")
+                eid = self._id("entities")
+                self.entities[key] = eid
+                self.entity_created_at[eid] = utcnow()
             return self.entities[key]
 
     def find_entity(self, type_id, target_name):
@@ -250,12 +255,15 @@ class MemoryRepository:
     def write_batch(self, batch: FlushBatch):
         with self._lock:
             self.batches_written += 1
+            touched_now = utcnow()
             for entity_id, stat_id, vtype, value, modified_at in batch.stat_values:
                 row = self.stat_values.setdefault((entity_id, stat_id), {})
                 row[vtype.column] = int(value) if vtype is ValueType.BOOL else value
                 row["updated_at"] = modified_at
+                self.entity_updated_at[entity_id] = touched_now
             for entity_id, info_id, value in batch.info_values:
                 self.info_values[(entity_id, info_id)] = value
+                self.entity_updated_at[entity_id] = touched_now
             for event in batch.events:
                 if event.seq is not None and any(
                     e["server_id"] == event.server_id and e["server_seq"] == event.seq for e in self.events
@@ -293,6 +301,46 @@ class MemoryRepository:
             players = {row for row in self.period_players if row[0] in old}
             self.period_players -= players
             return total + len(players)
+
+    # ---- schedules --------------------------------------------------------------------------------
+    def load_active_schedules(self, server_id):
+        with self._lock:
+            return [dict(r) for r in self.schedules.values() if r["server_id"] == server_id and r["is_active"]]
+
+    def mark_schedule_run(self, schedule_id, when):
+        with self._lock:
+            self.schedules[schedule_id]["last_run_at"] = when
+
+    def find_stale_entity_ids(self, type_id, cutoff, limit=5000):
+        with self._lock:
+            ids = [
+                eid for (tid, _), eid in self.entities.items()
+                if tid == type_id and (self.entity_updated_at.get(eid) or self.entity_created_at[eid]) < cutoff
+            ]
+            return ids[:limit]
+
+    def delete_entities_by_id(self, entity_ids):
+        with self._lock:
+            ids = set(entity_ids)
+            removed = sum(1 for eid in self.entities.values() if eid in ids)
+            self.entities = {key: eid for key, eid in self.entities.items() if eid not in ids}
+            self.stat_values = {key: v for key, v in self.stat_values.items() if key[0] not in ids}
+            self.info_values = {key: v for key, v in self.info_values.items() if key[0] not in ids}
+            self.entity_created_at = {eid: v for eid, v in self.entity_created_at.items() if eid not in ids}
+            self.entity_updated_at = {eid: v for eid, v in self.entity_updated_at.items() if eid not in ids}
+            return removed
+
+    def reset_stat_values(self, stat_ids, entity_type_id, entity_id=None):
+        with self._lock:
+            stat_id_set = set(stat_ids)
+            if entity_id is not None:
+                keys = [k for k in self.stat_values if k[0] == entity_id and k[1] in stat_id_set]
+            else:
+                type_entity_ids = {eid for (tid, _), eid in self.entities.items() if tid == entity_type_id}
+                keys = [k for k in self.stat_values if k[0] in type_entity_ids and k[1] in stat_id_set]
+            for key in keys:
+                del self.stat_values[key]
+            return len(keys)
 
     # ---- settings -------------------------------------------------------------------------------
     def load_settings(self):

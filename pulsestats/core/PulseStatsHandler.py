@@ -57,6 +57,7 @@ class PulseStatsHandler:
         self._flush_interval_seconds = float(self.config.get("PulseStats.FlushIntervalSeconds", 5))
         self._cleanup_time_days = float(self.config.get("CleanupTimeDays", 0) or 0)
         self._period_cleanup_days = float(self.config.get("PeriodCleanupTimeDays", 0) or 0)
+        self._schedule_check_interval_seconds = float(self.config.get("ScheduleCheckIntervalSeconds", 300))
 
         # ---- managers ----------------------------------------------------------------------------
         self.game_manager = GameManager(self)
@@ -93,6 +94,7 @@ class PulseStatsHandler:
         self._tasks = [
             asyncio.create_task(self._flush_loop(), name="flush-loop"),
             asyncio.create_task(self._cleanup_loop(), name="cleanup-loop"),
+            asyncio.create_task(self._schedule_loop(), name="schedule-loop"),
         ]
         await self.server.start()
         self._started = True
@@ -163,3 +165,13 @@ class PulseStatsHandler:
                     self.logger.info("Cleanup: deleted %d %s older than %s days", deleted, label, days)
             except Exception:
                 self.logger.exception("Cleanup of %s failed", label)
+
+    async def _schedule_loop(self) -> None:
+        await asyncio.sleep(60)   # not during startup
+        while True:
+            for server in self.server_manager.servers.values():
+                try:
+                    await server.schedule_manager.run_due()
+                except Exception:
+                    self.logger.exception("[%s] schedule check failed", server.short_name)
+            await asyncio.sleep(self._schedule_check_interval_seconds)
