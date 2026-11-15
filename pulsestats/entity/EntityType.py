@@ -80,6 +80,18 @@ class EntityType:
         """
         return bool(self.data.get("auto_create", False))
 
+    @property
+    def keep_in_memory(self) -> bool:
+        """
+        Whether entities of this type are worth keeping cached. True for everything by default (weapons, maps,
+        players while online...): there are few of them and events read them constantly. Set
+        {"keep_in_memory": false} for a type whose rows are written once and never revisited (chat messages):
+        EntityManager._load_all_entities skips bulk-loading it at startup, and its entities are evicted from the
+        cache right after the flush that writes them (EntityManager.evict_transient_entities) instead of staying
+        resident forever. A later `get entity` still works, it just means a database read instead of a cache hit.
+        """
+        return bool(self.data.get("keep_in_memory", True))
+
     def mark_dirty(self, entity: Entity) -> None:
         if entity.id not in self.entities_by_id and entity.target_name not in self.entities:
             # it was evicted (EntityManager.evict_offline_players) while something still used it: keep it, so the next

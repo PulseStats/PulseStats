@@ -320,7 +320,7 @@ class GamePluginTests(unittest.TestCase):
             for event in plugin.pack["events"]
             if event["event_name"] not in {
                 "player_death", "player_hurt", "round_start", "round_end", "map_start", "map_end", "weapon_fire",
-                "player_team",
+                "player_team", "chat_message",     # its own buffered path (PulseStats_HookChat), not an action
             }
         }
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))

@@ -186,20 +186,20 @@ class MemoryRepository:
         with self._lock:
             return [{"info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid == entity_id]
 
-    def load_entities(self, server_id, except_type_id):
+    def load_entities(self, server_id, except_type_ids):
         with self._lock:
-            types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - {except_type_id}
+            types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - set(except_type_ids)
             return [{"id": eid, "type_id": tid, "target_name": name, "data": {}}
                     for (tid, name), eid in self.entities.items() if tid in types]
 
-    def load_server_stat_values(self, server_id, except_type_id):
+    def load_server_stat_values(self, server_id, except_type_ids):
         with self._lock:
-            ids = {row["id"] for row in self.load_entities(server_id, except_type_id)}
+            ids = {row["id"] for row in self.load_entities(server_id, except_type_ids)}
             return [dict(v, entity_id=eid, stat_id=sid) for (eid, sid), v in self.stat_values.items() if eid in ids]
 
-    def load_server_info_values(self, server_id, except_type_id):
+    def load_server_info_values(self, server_id, except_type_ids):
         with self._lock:
-            ids = {row["id"] for row in self.load_entities(server_id, except_type_id)}
+            ids = {row["id"] for row in self.load_entities(server_id, except_type_ids)}
             return [{"entity_id": eid, "info_id": iid, "info_value": v} for (eid, iid), v in self.info_values.items() if eid in ids]
 
     def load_player_profile(self, entity_id):

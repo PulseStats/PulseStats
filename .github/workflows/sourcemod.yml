@@ -24,6 +24,8 @@ jobs:
       SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
       ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
       MULTICOLORS: "2788ce59971727980285444f952d87a67d3640d3" # https://github.com/srcdslab/sm-plugin-MultiColors
+      BOSSHP: "efaf1a5b665b962d43e9539ae7ac84d772d88cd8"       # https://github.com/srcdslab/sm-plugin-BossHP
+      BASIC: "7f96b9db91c0ebcc990e8c359c8b840ea31ed993"        # https://github.com/srcdslab/sm-plugin-basic
     steps:
       - uses: actions/checkout@v7
 
@@ -47,6 +49,12 @@ jobs:
 
           curl -sSfL "https://github.com/srcdslab/sm-plugin-MultiColors/archive/${MULTICOLORS}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           cp -r "$RUNNER_TEMP/sm-plugin-MultiColors-${MULTICOLORS}/addons/sourcemod/scripting/include/." "$INC/"
+
+          BOSSHP_INC="https://raw.githubusercontent.com/srcdslab/sm-plugin-BossHP/${BOSSHP}/addons/sourcemod/scripting/include"
+          curl -sSfLo "$INC/BossHP.inc" "$BOSSHP_INC/BossHP.inc"
+          curl -sSfLo "$INC/CBoss.inc" "$BOSSHP_INC/CBoss.inc"
+          curl -sSfLo "$INC/CConfig.inc" "$BOSSHP_INC/CConfig.inc"
+          curl -sSfLo "$INC/basic.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-basic/${BASIC}/addons/sourcemod/scripting/include/basic.inc"
 
           SPCOMP="$SP/spcomp64"
           [ -x "$SPCOMP" ] || SPCOMP="$SP/spcomp"

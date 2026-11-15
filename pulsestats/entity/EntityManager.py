@@ -64,21 +64,23 @@ class EntityManager:
 
     def _load_all_entities(self) -> int:
         """
-        Every entity except the players is loaded now, with its stats and infos (weapons, maps, the server...): there
-        are few of them, and events and requests then find them in memory instead of asking the database. Players are
-        loaded when they connect or an event names them, and leave the cache once offline (evict_offline_players).
+        Every entity worth caching is loaded now, with its stats and infos (weapons, maps, the server...): there
+        are few of them, and events and requests then find them in memory instead of asking the database. Players
+        are loaded when they connect or an event names them, and leave the cache once offline
+        (evict_offline_players); a type with keep_in_memory=false (EntityType.keep_in_memory, e.g. chat messages)
+        is skipped here too, for the same reason: it is not worth bulk-loading, nothing revisits it in memory.
         Three queries per server, whatever the number of entities.
         """
-        players = self.player_entity_type.id
+        skip = {self.player_entity_type.id} | {t.id for t in self.entity_types.values() if not t.keep_in_memory}
         stat_rows: dict[int, list[dict]] = {}
-        for row in self.repository.load_server_stat_values(self.server.id, players):
+        for row in self.repository.load_server_stat_values(self.server.id, skip):
             stat_rows.setdefault(row["entity_id"], []).append(row)
         info_rows: dict[int, list[dict]] = {}
-        for row in self.repository.load_server_info_values(self.server.id, players):
+        for row in self.repository.load_server_info_values(self.server.id, skip):
             info_rows.setdefault(row["entity_id"], []).append(row)
 
         loaded = 0
-        for row in self.repository.load_entities(self.server.id, players):
+        for row in self.repository.load_entities(self.server.id, skip):
             entity_type = self.entity_types.get(row["type_id"])
             if entity_type is None:
                 continue
@@ -355,6 +357,24 @@ class EntityManager:
                 continue
             players.remove_entity(player)
             evicted += 1
+        return evicted
+
+    def evict_transient_entities(self) -> int:
+        """
+        Remove from the cache every clean entity of a keep_in_memory=false type (EntityType.keep_in_memory, e.g.
+        chat messages). Unlike evict_offline_players there is no TTL and no "is it in use" check beyond dirty
+        tracking: nothing about this kind of entity is ever revisited once it is written, so it leaves the cache
+        the moment it has nothing left to write. Server.flush() calls it after a successful write.
+        """
+        evicted = 0
+        for entity_type in self.entity_types.values():
+            if entity_type.keep_in_memory:
+                continue
+            for entity in list(entity_type.entities.values()):
+                if entity in self.dirty_entities or entity.dirty_stats or entity.dirty_infos:
+                    continue
+                entity_type.remove_entity(entity)
+                evicted += 1
         return evicted
 
     @property
