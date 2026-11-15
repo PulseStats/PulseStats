@@ -194,7 +194,7 @@ class BuiltinEventTests(IntegrationBase):
 class RuntimeTests(IntegrationBase):
     async def register_entity_info(self, info_key="active_region"):
         em = self.server.entity_manager
-        await em.manage_entity_type_registry({"code": "region", "display_name": "Regions"})
+        await em.manage_entity_type_registry({"code": "region", "display_name": "Regions", "data": {"auto_create": True}})
         await em.info_manager.manage_info_registry({
             "entity_type": "server", "info_key": info_key, "display_name": "Active region",
             "value_type": "entity_region", "default_value": "",

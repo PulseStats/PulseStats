@@ -89,15 +89,21 @@ class EntityManager:
         return loaded
 
     def _ensure_builtin_types(self) -> None:
-        """Every game has player, server, and country types, created automatically (and persisted)."""
+        """
+        Every game has player, server, and country types, created automatically (and persisted). They always
+        auto-create: EntityType.auto_create defaults to False (a pack must opt in), but these three are not pack
+        definitions a plugin could abuse, they are the daemon's own invariants (a connecting player, this server,
+        a player's GeoIP country all need their entity to exist).
+        """
+        builtin_data = {"auto_create": True}
         for code, display_name in (
             (PLAYER_ENTITY_TYPE, "Players"),
             (SERVER_ENTITY_TYPE, "Servers"),
             (COUNTRY_ENTITY_TYPE, "Countries"),
         ):
             if code not in self._types_by_code:
-                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, {})
-                self._apply_entity_type(type_id, code, display_name, {})
+                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, builtin_data)
+                self._apply_entity_type(type_id, code, display_name, builtin_data)
 
     # ----------------------------------------------------------------------------------
     # Entity types

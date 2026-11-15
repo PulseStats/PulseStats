@@ -73,11 +73,12 @@ class EntityType:
     @property
     def auto_create(self) -> bool:
         """
-        Whether unknown target_names seen in events create new entities Set
-        {"auto_create": false} in the type's `data` to stop a rogue plugin from creating
-        unlimited entities.
+        Whether unknown target_names seen in events create new entities. Off by default: a pack (or a plugin's
+        runtime bundle) must opt in with {"auto_create": true} in the type's `data`, so an unreviewed entity_type
+        doesn't let a rogue plugin create unlimited entities. The built-in types (player, server, country) set it
+        themselves (EntityManager._ensure_builtin_types) and are unaffected by this default.
         """
-        return bool(self.data.get("auto_create", True))
+        return bool(self.data.get("auto_create", False))
 
     def mark_dirty(self, entity: Entity) -> None:
         if entity.id not in self.entities_by_id and entity.target_name not in self.entities:
