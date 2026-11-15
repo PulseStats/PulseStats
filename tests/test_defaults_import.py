@@ -21,7 +21,8 @@ spec.loader.exec_module(imp)
 
 # a small self-contained pack: types, infos, events (with roles), stats (one derived), periods, awards, server config
 MINI = {
-    "entity_types": [{"code": "map", "display_name": "Maps"}, {"code": "weapon", "display_name": "Weapons"}],
+    "entity_types": [{"code": "map", "display_name": "Maps", "data": {"auto_create": True}},
+                      {"code": "weapon", "display_name": "Weapons", "data": {"auto_create": True}}],
     "infos": [{"entity_type": "weapon", "info_key": "slot", "display_name": "Slot", "value_type": "string", "default_value": "unknown"},
               {"entity_type": "weapon", "info_key": "image", "display_name": "Image", "value_type": "string", "default_value": "", "web_only": True}],
     "entities": [{"entity_type": "weapon", "target_name": "ak47", "display_name": "AK-47",

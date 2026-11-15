@@ -489,7 +489,10 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
     types_by_code = {t["code"]: t for t in bundle.get("entity_types") or []}
     for code in list(wanted) + [c for c in types_by_code if c not in wanted]:
         t = types_by_code.get(code, {})
-        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), t.get("data") or {})
+        # built-ins always auto-create (EntityManager._ensure_builtin_types does the same for a type that has no
+        # defaults row to clone yet); a pack's own data, when given, still wins.
+        data = t.get("data") or ({"auto_create": True} if code in wanted else {})
+        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), data)
     keep = {"infos": [], "stats": [], "entities": [], "events": []}
 
     for i in bundle.get("infos") or []:
