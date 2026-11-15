@@ -27,6 +27,7 @@ from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
 from pulsestats.period.PeriodManager import PeriodManager
 from pulsestats.player.PlayerManager import PlayerManager
+from pulsestats.schedule.ScheduleManager import ScheduleManager
 from pulsestats.server.Connection import Connection
 from pulsestats.server.ServerConfig import ServerConfig
 
@@ -80,6 +81,7 @@ class Server:
         self.event_manager = EventManager(self, self.repository)
         self.player_manager = PlayerManager(self)
         self.period_manager = PeriodManager(self, self.repository)      # periods + awards
+        self.schedule_manager = ScheduleManager(self, self.repository)  # operator-configured maintenance
 
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()

@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_entities (
     target_name VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     data        JSON NOT NULL,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- last time one of its stat/info values changed (Repository.write_batch); NULL = never, only created_at
+    -- applies. The only "last activity" a delete_entities schedule (pulsestats_schedules) has to go on.
+    updated_at  DATETIME NULL,
 
     UNIQUE KEY uq_entity (type_id, target_name),
     INDEX idx_entities_server (server_id),
@@ -476,6 +479,35 @@ CREATE TABLE IF NOT EXISTS pulsestats_awards (
     INDEX idx_awards_entity (entity_id),
     FOREIGN KEY (period_id) REFERENCES pulsestats_periods(id) ON DELETE CASCADE,
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ============================================================================
+-- Schedules: periodic entity maintenance an operator sets up directly (insert/edit rows, no API yet), run by
+-- ScheduleManager (pulsestats/schedule/ScheduleManager.py). `entity_type` is a loose code, not a foreign key,
+-- the same way pulsestats_period_types.scope_role is: the type can be re-created between restarts.
+--   delete_entities: entities of `entity_type` not touched (pulsestats_entities.updated_at, or created_at if
+--                    never touched) for more than `older_than_days`.
+--   reset_stats:     stat_keys (NULL = every resettable stat of the type) of target_name (NULL = every entity
+--                    of the type) back to their initial value.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pulsestats_schedules (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    server_id       INT NOT NULL,
+    name            VARCHAR(128) NOT NULL,
+    entity_type     VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
+    action          ENUM('delete_entities', 'reset_stats') NOT NULL,
+    target_name     VARCHAR(128) COLLATE utf8mb4_bin NULL,       -- reset_stats only; NULL = every entity of the type
+    stat_keys       JSON NULL,                                   -- reset_stats only; NULL = every resettable stat
+    older_than_days INT NOT NULL DEFAULT 28,                      -- delete_entities only
+    interval_hours  INT NOT NULL DEFAULT 24,                      -- how often this schedule itself runs
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    last_run_at     DATETIME NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uq_schedule_name (server_id, name),
+    INDEX idx_schedules_active (server_id, is_active),
+    FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
