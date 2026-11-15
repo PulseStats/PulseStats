@@ -93,17 +93,23 @@ class EntityManager:
         Every game has player, server, and country types, created automatically (and persisted). They always
         auto-create: EntityType.auto_create defaults to False (a pack must opt in), but these three are not pack
         definitions a plugin could abuse, they are the daemon's own invariants (a connecting player, this server,
-        a player's GeoIP country all need their entity to exist).
+        a player's GeoIP country all need their entity to exist) -- enforced here even over a stored row that
+        says otherwise (e.g. a defaults clone written before auto_create existed, or before a pack's own fix:
+        tools/import_pack_to_defaults.py writes {"auto_create": true} for these two now, but an older clone may
+        still have {}).
         """
-        builtin_data = {"auto_create": True}
         for code, display_name in (
             (PLAYER_ENTITY_TYPE, "Players"),
             (SERVER_ENTITY_TYPE, "Servers"),
             (COUNTRY_ENTITY_TYPE, "Countries"),
         ):
-            if code not in self._types_by_code:
-                type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, builtin_data)
-                self._apply_entity_type(type_id, code, display_name, builtin_data)
+            existing = self._types_by_code.get(code)
+            if existing is not None and existing.auto_create:
+                continue
+            data = dict(existing.data) if existing is not None else {}
+            data["auto_create"] = True
+            type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, data)
+            self._apply_entity_type(type_id, code, display_name, data)
 
     # ----------------------------------------------------------------------------------
     # Entity types

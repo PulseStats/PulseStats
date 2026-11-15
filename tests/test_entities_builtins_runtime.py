@@ -6,7 +6,7 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 
-from pulsestats.Constants import COUNTRY_ENTITY_TYPE
+from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_ENTITY_TYPE
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.player.PlayerManager import normalize_unique_id
 from tests.test_integration import IntegrationBase, FakeGameServer, death, A, B
@@ -21,6 +21,20 @@ class BuiltinEntityTypeTests(IntegrationBase):
         country_type = manager.get_entity_type(code=COUNTRY_ENTITY_TYPE)
         self.assertIsNotNone(country_type)
         self.assertTrue(country_type.auto_create)
+
+    def test_a_stored_builtin_without_auto_create_is_corrected_on_load(self):
+        # a defaults clone written before auto_create existed (or by an older import_pack_to_defaults.py) can
+        # leave a builtin's row with data={}: load() must still enforce auto_create, not just skip it because
+        # the row already exists (regression: this broke the real-MySQL smoke test after the default flipped).
+        repo = MemoryRepository()
+        repo.entity_types[(1, PLAYER_ENTITY_TYPE)] = {"id": 99, "code": PLAYER_ENTITY_TYPE, "display_name": "Players", "data": {}}
+        manager = EntityManager(self.server, repo)
+        manager.load()
+
+        player_type = manager.get_entity_type(code=PLAYER_ENTITY_TYPE)
+        self.assertIsNotNone(player_type)
+        self.assertTrue(player_type.auto_create)
+        self.assertTrue(repo.entity_types[(1, PLAYER_ENTITY_TYPE)]["data"]["auto_create"])
 
 
 class NoJunkEntityTests(IntegrationBase):
