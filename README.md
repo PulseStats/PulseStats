@@ -28,6 +28,7 @@ periods are all **definitions** that a plugin registers or that you load from a 
 - [Player sessions](#player-sessions)
 - [Schedules](#schedules)
 - [Game packs and defaults](#game-packs-and-defaults)
+- [Web API and panel](#web-api-and-panel)
 - [Protocol](#protocol)
 - [SourceMod plugins](#sourcemod-plugins)
 - [Development](#development)
@@ -88,6 +89,14 @@ Settings (`pulsestats_settings`):
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
 | `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
+| `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](#web-api-and-panel)). |
+| `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
+| `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
+| `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. Set `SessionCookieSecure` once the panel is on HTTPS. |
+| `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
+| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and logged once). |
+| `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per IP, and the paging limits of the API. |
+| `WebAPI.RootPath` | empty | Path prefix the API is served under by a reverse proxy. |
 
 ## Add a game and a server
 
@@ -102,6 +111,9 @@ VALUES ((SELECT id FROM pulsestats_games WHERE short_name = 'css'), SHA2('the-se
 
 Then restart the daemon (servers are read at startup), add the game server's IP to `PulseStats.WhitelistedIPs` if it
 is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in the plugin's config.
+
+The panel does the same thing without SQL and without a restart: `POST /api/games` and `POST /api/servers` generate
+the token, show it once and load the new server into the running daemon ([Web API and panel](#web-api-and-panel)).
 
 `pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's players are ranked by when
 nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`. Empty,
@@ -463,6 +475,74 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
 
+## Web API and panel
+
+The daemon serves the website's API itself (`pulsestats/api/web/`, FastAPI), as one more background task in its own
+event loop. That is on purpose: a route can read the **live** managers — `game_manager`, `server_manager`,
+`server.entity_manager`, `server.player_manager`, `server.period_manager` — instead of reading a database that is
+always one flush behind. Only history is queried: players, leaderboards, sessions, closed periods, awards, events.
+
+The panel that consumes it lives in [`web/`](web/README.md) (React + TypeScript + Vite) and has its own README.
+
+```bash
+# the API comes up with the daemon, on WebAPI.host:WebAPI.port
+python -m pulsestats
+# -> Web API listening on http://127.0.0.1:5000 (docs at /docs)
+```
+
+`http://127.0.0.1:5000/docs` documents every route, parameter and response. Turn the API off with
+`WebAPI.Enabled = false`; the `WebAPI.*` settings (host, port, CORS origins, session lifetime, page sizes, the
+anonymous role) are rows in `pulsestats_settings` like everything else.
+
+### Users, roles and permissions
+
+Four tables: `pulsestats_web_roles`, `pulsestats_web_users`, `pulsestats_web_sessions`, `pulsestats_web_audit`.
+
+A role owns a list of permissions; a route asks for exactly one (`servers.manage`, `players.view`...). `"*"` is
+everything and `"servers.*"` is a whole group, so a role can say "everything about servers, including what we add
+later". `GET /api/roles/permissions` returns the catalog with a description per permission, which is what the panel's
+role editor renders.
+
+The built-in roles are created on the first start (editable, not deletable):
+
+| Role | What it is for |
+|---|---|
+| **Administrator** | everything, including panel users and settings (it always keeps `*`) |
+| **Manager** | runs the servers: schema, entities, players, schedules, server configuration, hidden servers |
+| **Moderator** | watches the servers and moderates players (privacy flags), sees player IPs and the event log |
+| **Viewer** | read-only, and the role visitors get when they are not signed in (`WebAPI.AnonymousRole`) |
+
+`WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
+is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
+hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
+profiles of players who set `hide_profile`) need `players.view_sensitive`.
+
+On the very first start, when there is no user yet, an administrator is created: username
+`WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
+written to the log **once**. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
+for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
+game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+
+### What the API serves
+
+| | |
+|---|---|
+| `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
+| `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
+| `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (`main_player_stat`, then `is_main`), the same list as `!top` in game |
+| `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
+| `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give |
+| `.../events` | the raw event log, filterable by event name and by participant |
+| `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings |
+| `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
+| `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) |
+| `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
+
+Writing a setting changes `pulsestats_settings` and says `restart_required`: settings are read at startup. Writing a
+server's configuration applies to the running server at once, because rules read `config.*` on every event.
+
 ## Protocol
 
 TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB). Bytes that are not valid
@@ -573,6 +653,18 @@ ruff check .                                  # lint (settings in pyproject.toml
 python -m coverage run -m unittest discover -s tests -t . && python -m coverage report    # the same tests, with coverage
 python tools/ci_db_smoke.py                   # the whole flow against a real MySQL (PULSESTATS_DB_* variables)
 ```
+
+The panel has its own checks (see [`web/README.md`](web/README.md)):
+
+```bash
+cd web && npm install
+npm run typecheck                             # tsc --noEmit
+npm run build                                 # type-check and bundle into web/dist/
+```
+
+`tests/test_web_api.py` covers the web API end to end without MySQL and without an HTTP server: the ASGI app is
+driven directly (`tests/WebClient.py`) over the in-memory daemon, with `tests/MemoryWebRepository.py` standing in for
+the panel's tables.
 
 `tests/test_plugin_contract.py` reads the SourceMod plugins' source and checks them against the daemon: the protocol
 version and push limits of `pulsestats_core.sp`, and for each game plugin that its `FALLBACK_SCHEMA` is valid and the

@@ -1,0 +1,243 @@
+"""
+api/web/routes/players.py
+
+The players of a server. Unlike every other entity type, players have history the daemon does not keep in memory
+(profile, sessions, names and IPs they used, awards they won), so this is the one area that reads the database as
+its main source — as it should: a player who is offline is not in memory at all.
+
+Who is online right now is the opposite: `server.player_manager.sessions` is the truth, including the state
+(active/afk/spec) and how long they have been there. The open rows of `pulsestats_player_sessions` are only used
+when the daemon is not connected to that server.
+
+Privacy: `hide_profile` hides a player from the listing and their profile, `hide_rank` keeps them out of the
+leaderboards. Both are honoured for everyone without `players.view_sensitive`, which also gates IP addresses.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import (
+    Paging,
+    client_ip,
+    get_context,
+    get_paging,
+    get_server,
+    get_viewer,
+    require,
+    web_repository,
+)
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.schemas import PlayerPrivacyBody
+
+router = APIRouter(prefix="/api/servers", tags=["players"])
+
+
+def _sensitive(viewer: Viewer) -> bool:
+    return viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+
+
+@router.get("/{server_ref}/players")
+async def list_players(
+    search: str | None = Query(None, max_length=128, description="Name or SteamID"),
+    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name)$"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    player_type = server.entity_manager.player_entity_type
+    rows, total = await context.run(repository.list_players, server.id, player_type.id, search, sort,
+                                    order == "desc", paging.limit, paging.offset, _sensitive(viewer))
+    items = [ser.player_row(row, _sensitive(viewer)) for row in rows]
+    for item in items:                            # memory knows better than the "is_online" column
+        item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
+    return ser.page(items, total, paging.limit, paging.offset)
+
+
+@router.get("/{server_ref}/players/online")
+async def online_players(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Who is on the server right now, from the daemon's own player manager (with their state and session seconds).
+    When the server is not connected, the open session rows are returned instead and `source` says so.
+    """
+    if server.is_online:
+        sessions = sorted(server.player_manager.sessions.values(), key=lambda session: session.connected_at)
+        return {
+            "source": "daemon",
+            "server": {"short_name": server.short_name, "is_online": True, "current_map": ser.current_map(server)},
+            "players_online": server.current_players_count,
+            "items": [ser.online_player(session, _sensitive(viewer)) for session in sessions],
+        }
+    rows = await context.run(repository.online_players, server.id)
+    return {
+        "source": "database",
+        "server": {"short_name": server.short_name, "is_online": False, "current_map": ser.current_map(server)},
+        "players_online": 0,
+        "items": [{"target_name": row["target_name"], "name": row.get("current_name") or row["target_name"],
+                   "state": row["state"], "connected_at": ser.iso(row["connected_at"])} for row in rows],
+    }
+
+
+@router.get("/{server_ref}/players/{target_name}")
+async def get_player(
+    target_name: str,
+    sessions: int = Query(10, ge=0, le=100, description="How many recent sessions to include"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    A player's profile: the stats of their player entity (live values when they are online), their playtime, the
+    names and IPs they used, their recent sessions and the awards they won.
+    """
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+
+    entity = player_type.get_entity_by_targetname(target_name)
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    if entity is not None:
+        payload = ser.entity(entity, include_hidden)
+    else:
+        stat_rows = await context.run(repository.stat_values, int(row["id"]))
+        info_rows = await context.run(repository.info_values, int(row["id"]))
+        detached = player_type.entity_class(id=int(row["id"]), type=player_type, target_name=target_name,
+                                            data=row["data"])
+        for definition in player_type.stats.values():
+            stored = stat_rows.get(definition.id)
+            if stored is not None and not definition.is_derived:
+                detached.set_stat_value(definition.stat_key, ser.value_from_row(definition.stat_type, stored),
+                                        mark_dirty=False)
+        if profile is not None and hasattr(detached, "apply_profile"):
+            detached.apply_profile(profile)
+        payload = ser.entity(detached, include_hidden, stat_rows, info_rows)
+        payload["cached"] = False
+
+    payload["profile"] = {
+        "target_name": target_name,
+        "name": (profile or {}).get("current_name") or target_name,
+        "first_joined": ser.iso((profile or {}).get("first_joined")),
+        "last_seen": ser.iso((profile or {}).get("last_seen")),
+        "hide_rank": bool((profile or {}).get("hide_rank")),
+        "hide_profile": bool((profile or {}).get("hide_profile")),
+        "ip": (profile or {}).get("current_ip", "") if _sensitive(viewer) else None,
+        "created_at": ser.iso(row.get("created_at")),
+        "updated_at": ser.iso(row.get("updated_at")),
+    }
+    payload["online"] = server.player_manager.is_online(target_name)
+    payload["playtime"] = await context.run(repository.player_playtime_seconds, int(row["id"]))
+    payload["names"] = await context.run(repository.player_changes, int(row["id"]), "name", 25)
+    payload["ips"] = (await context.run(repository.player_changes, int(row["id"]), "ip", 25)) if _sensitive(viewer) else []
+    if sessions:
+        payload["sessions"] = [
+            {
+                "connected_at": ser.iso(session["connected_at"]),
+                "disconnected_at": ser.iso(session["disconnected_at"]),
+                "state": session["state"],
+                "seconds": session["session_seconds"],
+            }
+            for session in await context.run(repository.player_sessions, int(row["id"]), sessions)
+        ]
+    awards, awards_total = await context.run(repository.list_awards, server.id, int(row["id"]), None, 25, 0)
+    payload["awards"] = [ser.award_row(award) for award in awards]
+    payload["awards_total"] = awards_total
+
+    main = server.main_stat(player_type)
+    if main is not None and not main.is_derived:
+        value = next((stat["value"] for stat in payload["stats"] if stat["stat_key"] == main.stat_key), None)
+        hidden_rank = bool((profile or {}).get("hide_rank")) and not _sensitive(viewer)
+        payload["rank"] = {
+            "stat_key": main.stat_key,
+            "display_name": main.display_name,
+            "value": value,
+            "position": None if hidden_rank else await context.run(repository.stat_rank, main.id,
+                                                                   main.stat_type.column, value),
+        }
+    payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
+    payload["entity_id"] = int(row["id"])
+    return payload
+
+
+@router.get("/{server_ref}/players/{target_name}/events")
+async def player_events(
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_EVENTS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """The raw events this player took part in, in any role (from pulsestats_event_participants)."""
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    rows, total = await context.run(repository.list_events, server.id, None, int(row["id"]),
+                                    paging.limit, paging.offset)
+    return ser.page([ser.event_row(event) for event in rows], total, paging.limit, paging.offset)
+
+
+@router.patch("/{server_ref}/players/{target_name}/privacy")
+async def set_privacy(
+    target_name: str,
+    body: PlayerPrivacyBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Set a player's privacy flags (what the plugin's privacy command does). The cached player object is updated too,
+    so the daemon applies it without waiting for a reconnect.
+    """
+    if body.hide_rank is None and body.hide_profile is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"])) or {}
+
+    hide_rank = bool(profile.get("hide_rank")) if body.hide_rank is None else body.hide_rank
+    hide_profile = bool(profile.get("hide_profile")) if body.hide_profile is None else body.hide_profile
+    await context.run(context.repository.update_player_privacy, int(row["id"]), hide_rank, hide_profile)
+    cached = player_type.get_entity_by_targetname(target_name)
+    if cached is not None:
+        cached.hide_rank, cached.hide_profile = hide_rank, hide_profile
+    await context.audit(viewer, "player.privacy", f"server:{server.short_name}/{target_name}",
+                        {"hide_rank": hide_rank, "hide_profile": hide_profile}, client_ip(request))
+    return {"success": True, "hide_rank": hide_rank, "hide_profile": hide_profile}
+
+
+@router.get("/{server_ref}/activity")
+async def activity(
+    days: int = Query(14, ge=1, le=120),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """Sessions and distinct players per day: the server page's activity chart."""
+    if not viewer.can(perms.PERM_PLAYERS_VIEW) and not viewer.can(perms.PERM_SERVERS_VIEW):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role cannot see this server's activity")
+    rows = await context.run(repository.activity, server.id, days)
+    return {"items": [{"day": str(row["day"]), "sessions": int(row["sessions"]), "players": int(row["players"])}
+                      for row in rows], "days": days}

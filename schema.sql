@@ -519,6 +519,77 @@ CREATE TABLE IF NOT EXISTS pulsestats_schema_migrations (
     applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+
+-- ============================================================================
+-- Website panel: users, roles, sessions and the audit log (pulsestats/api/web/).
+--
+-- A role owns a list of permissions (JSON array of strings, see api/web/permissions.py): "*" is everything,
+-- "servers.*" is every permission of the servers group, "players.view" is one. The built-in roles
+-- (Administrator, Manager, Moderator, Viewer) are seeded on the first start with is_system = 1; they can be
+-- edited but not deleted, and Administrator keeps "*".
+--
+-- Passwords are stored as PBKDF2-SHA256 ("pbkdf2_sha256$<iterations>$<salt hex>$<hash hex>"), never reversible.
+-- A login creates a row in pulsestats_web_sessions and returns the token ONCE (cookie or bearer); only its
+-- SHA-256 is stored, the same way a game server's token is.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pulsestats_web_roles (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    name        VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
+    description VARCHAR(256) NULL,
+    permissions JSON NOT NULL,                              -- ["*"] / ["servers.*", "players.view"]
+    is_system   TINYINT(1) NOT NULL DEFAULT 0,              -- built-in: editable, not deletable
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_web_users (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    username      VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
+    display_name  VARCHAR(128) NOT NULL DEFAULT '',
+    email         VARCHAR(190) NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role_id       INT NOT NULL,
+    steam_id      VARCHAR(32) COLLATE utf8mb4_bin NULL,     -- optional: links a panel user to their player entities
+    is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    last_login_at DATETIME NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    INDEX idx_web_users_role (role_id),
+    FOREIGN KEY (role_id) REFERENCES pulsestats_web_roles(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_web_sessions (
+    id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NOT NULL,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    ip         VARCHAR(45) NOT NULL DEFAULT '',
+    user_agent VARCHAR(255) NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+
+    INDEX idx_web_sessions_user (user_id, expires_at),
+    FOREIGN KEY (user_id) REFERENCES pulsestats_web_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who changed what in the panel. The username is copied in so a deleted user does not erase their history.
+CREATE TABLE IF NOT EXISTS pulsestats_web_audit (
+    id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NULL,
+    username   VARCHAR(64) NOT NULL DEFAULT '',
+    action     VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,    -- 'server.update', 'user.create', 'settings.update'...
+    target     VARCHAR(190) NOT NULL DEFAULT '',            -- what it applied to ('server:css1', 'user:bob')
+    detail     JSON NULL,
+    ip         VARCHAR(45) NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    INDEX idx_web_audit_created (created_at),
+    INDEX idx_web_audit_user (user_id, created_at),
+    FOREIGN KEY (user_id) REFERENCES pulsestats_web_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
 -- ============================================================================
 -- *_defaults tables: the templates a NEW server is cloned from (one set per GAME).
 --

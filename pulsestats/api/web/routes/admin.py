@@ -1,0 +1,303 @@
+"""
+api/web/routes/admin.py
+
+What used to be done with SQL by hand (see the README's "Add a game and a server"): the daemon settings, and
+creating/editing games and servers.
+
+Two things are worth knowing:
+
+* **Settings are read at startup.** Writing one changes `pulsestats_settings`, and the response says
+  `restart_required` so the panel can show it. The in-memory value is updated too where that is safe (it is a
+  single source of truth for a running daemon only for things read on every use).
+* **A new server needs a token.** It is generated here, returned ONCE and stored as its SHA-256, exactly like
+  `POST /api/servers/{ref}/token`. A server that was just created is only served after the daemon reloads its
+  servers, which it does for the new row without a restart (`server_manager.fetch_servers`), but it still needs
+  its schema: clone the game's defaults or let the plugin register its pack.
+"""
+from __future__ import annotations
+
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, require, web_repository
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.schemas import (
+    GameCreateBody,
+    GameUpdateBody,
+    ServerCreateBody,
+    ServerUpdateBody,
+    SettingsUpdateBody,
+)
+from pulsestats.api.web.security import new_server_token
+from pulsestats.core.Config import Config
+
+router = APIRouter(prefix="/api", tags=["admin"])
+
+# Settings that would need the listener to be rebuilt: changing them only takes effect on a restart.
+_RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
+                 "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath")
+
+
+@router.get("/settings")
+async def list_settings(
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Every row of `pulsestats_settings` with its description, its default and the value the daemon is actually
+    using (an environment variable `PULSESTATS__<Section>__<key>` wins over the database, and the panel shows it).
+    """
+    rows = await context.run(repository.list_settings)
+    defaults = Config.flat_defaults()
+    overridden = set(context.config.overrides)
+    items = []
+    for row in rows:
+        key = row["setting_key"]
+        items.append({
+            "key": key,
+            "value": row["setting_value"],
+            "effective_value": context.config.get(key, row["setting_value"]),
+            "default": defaults.get(key),
+            "description": row["description"] or Config.DESCRIPTIONS.get(key),
+            "updated_at": ser.iso(row["updated_at"]),
+            "from_environment": key in overridden,
+            "restart_required": key in _RESTART_KEYS,
+        })
+    return {"items": items}
+
+
+@router.put("/settings")
+async def update_settings(
+    body: SettingsUpdateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Change one or more settings. Only keys that already exist can be written (the daemon seeds every known setting
+    on its first start), so a typo is an error instead of a row nobody reads.
+    """
+    if not body.values:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    known = Config.flat_defaults()
+    unknown = [key for key in body.values if key not in known]
+    if unknown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown settings: {', '.join(unknown)}")
+
+    # validate the whole change on a copy of the config first: one bad value and nothing is written
+    probe = Config(bootstrap=context.config.bootstrap, overrides={**context.config.overrides, **body.values})
+    try:
+        probe.validate()
+    except Exception as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid setting: {error}") from None
+
+    changed, missing = {}, []
+    for key, value in body.values.items():
+        if await context.run(repository.update_setting, key, value):
+            changed[key] = value
+        else:
+            missing.append(key)
+    if missing:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"These settings have no row yet (restart the daemon once): {', '.join(missing)}")
+
+    await context.audit(viewer, "settings.update", "settings", changed, client_ip(request))
+    return {
+        "success": True,
+        "changed": changed,
+        "restart_required": sorted(key for key in changed if key in _RESTART_KEYS),
+        "note": "Settings are read when the daemon starts: restart it to apply them.",
+    }
+
+
+# ======================================================================================
+# Games
+# ======================================================================================
+@router.post("/games", status_code=status.HTTP_201_CREATED)
+async def create_game(
+    body: GameCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_GAMES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    if context.find_game(body.short_name) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The game '{body.short_name}' already exists")
+    game_id = await context.run(repository.create_game, body.name, body.short_name, body.hidden, body.image)
+    await context.run(context.handler.game_manager.fetch_games)     # the daemon picks the new game up at once
+    await context.audit(viewer, "game.create", f"game:{body.short_name}", body.model_dump(), client_ip(request))
+    game = context.handler.game_manager.get_game_by_id(game_id)
+    return ser.game(game, include_hidden=True) if game else {"id": game_id}
+
+
+@router.patch("/games/{game_ref}")
+async def update_game(
+    game_ref: str,
+    body: GameUpdateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_GAMES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    game = context.find_game(game_ref)
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{game_ref}'")
+    fields = body.model_dump(exclude_none=True)
+    if not fields:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    await context.run(repository.update_game, game.id, **fields)
+    for key, value in fields.items():               # the in-memory game, so the next page load shows the change
+        setattr(game, key, value)
+    await context.audit(viewer, "game.update", f"game:{game.short_name}", fields, client_ip(request))
+    return ser.game(game, include_hidden=True)
+
+
+@router.delete("/games/{game_ref}")
+async def delete_game(
+    game_ref: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_GAMES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    game = context.find_game(game_ref)
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{game_ref}'")
+    if game.servers:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"'{game.short_name}' still has {len(game.servers)} server(s): delete them first")
+    await context.run(repository.delete_game, game.id)
+    context.handler.game_manager.games.pop(game.id, None)
+    await context.audit(viewer, "game.delete", f"game:{game.short_name}", ip=client_ip(request))
+    return {"success": True}
+
+
+# ======================================================================================
+# Servers
+# ======================================================================================
+@router.post("/servers", status_code=status.HTTP_201_CREATED)
+async def create_server(
+    body: ServerCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add a game server. The response carries the token ONCE: put it in the plugin's `sm_pulsestats_token`. The new
+    server starts with only the built-in entity types, so give it a schema (the plugin's pack, or clone the game's
+    defaults) before expecting stats.
+    """
+    game = context.find_game(str(body.game))
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{body.game}'")
+    if context.find_server(body.short_name) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The server '{body.short_name}' already exists")
+    if any(server.ip == body.ip and server.port == body.port
+           for server in context.handler.server_manager.servers.values()):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{body.ip}:{body.port} is already registered")
+
+    token, token_hash = new_server_token()
+    server_id = await context.run(repository.create_server, game.id, token_hash, body.name, body.short_name,
+                                  body.ip, body.port, body.hidden, body.disabled, body.main_player_stat)
+    await _reload_servers(context)
+    await context.audit(viewer, "server.create", f"server:{body.short_name}",
+                        {**body.model_dump(), "game": game.short_name}, client_ip(request))
+    server = context.handler.server_manager.servers.get(server_id)
+    payload = ser.server_summary(server) if server is not None else {"id": server_id}
+    payload["token"] = token
+    payload["note"] = ("Shown once: set it as sm_pulsestats_token on the game server. Whitelist the server's IP in "
+                       "PulseStats.WhitelistedIPs when it is not on this machine.")
+    return payload
+
+
+@router.patch("/servers/{server_ref}/settings")
+async def update_server(
+    server_ref: str,
+    body: ServerUpdateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Edit the server row (name, address, hidden/disabled, main_player_stat). The in-memory Server is updated too,
+    so `main_player_stat` and `disabled` apply without a restart; a changed ip/port only matters for the next
+    connection anyway.
+    """
+    server = context.find_server(server_ref)
+    if server is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
+    fields = body.model_dump(exclude_none=True)
+    if not fields:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    if "main_player_stat" in fields and fields["main_player_stat"]:
+        player_type = server.entity_manager.player_entity_type
+        definition = player_type.stats.get(fields["main_player_stat"]) if player_type else None
+        if definition is None or not definition.is_leaderboard or definition.is_derived:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{fields['main_player_stat']}' is not a leaderboard stat of this server's players")
+    await context.run(repository.update_server, server.id, **fields)
+    for key, value in fields.items():
+        setattr(server, key, value)
+    server._main_stat_warned = False
+    await context.audit(viewer, "server.update", f"server:{server.short_name}", fields, client_ip(request))
+    return ser.server_summary(server)
+
+
+@router.delete("/servers/{server_ref}")
+async def delete_server(
+    server_ref: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Remove a server. The database refuses it (ON DELETE RESTRICT) while the server still owns entities, stats or
+    events — that is the point: deleting a server must not silently wipe its history. Disable it instead
+    (`disabled: true`) when you only want it to stop counting.
+    """
+    server = context.find_server(server_ref)
+    if server is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
+    if server.is_online:
+        raise HTTPException(status.HTTP_409_CONFLICT, "That server is connected right now")
+    try:
+        await context.run(repository.delete_server, server.id)
+    except Exception as error:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"'{server.short_name}' still owns data, so the database refuses to delete it "
+                            f"({type(error).__name__}). Disable it instead.") from None
+    context.handler.server_manager.servers.pop(server.id, None)
+    server.game.remove_server(server)
+    await context.audit(viewer, "server.delete", f"server:{server.short_name}", ip=client_ip(request))
+    return {"success": True}
+
+
+async def _reload_servers(context: WebContext) -> None:
+    """Read the servers table again and prepare whatever is new (schema, server entity, periods)."""
+    manager = context.handler.server_manager
+    await context.run(manager.fetch_servers)
+    await manager.prepare_servers()
+
+
+@router.get("/health")
+async def health(context: WebContext = Depends(get_context), viewer: Viewer = Depends(get_viewer)) -> dict:
+    """
+    Liveness for a reverse proxy or a monitor: no permission needed, and nothing that identifies the deployment
+    beyond what is already public (how many servers are connected).
+    """
+    servers = list(context.handler.server_manager.servers.values())
+    return {
+        "status": "ok",
+        "servers": len(servers),
+        "servers_online": sum(1 for server in servers if server.is_online),
+        "players_online": sum(server.current_players_count for server in servers if server.is_online),
+        "authenticated": viewer.is_authenticated,
+    }

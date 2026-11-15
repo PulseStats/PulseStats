@@ -75,6 +75,22 @@ class Config:
             "IncludeBotsInvoled": False,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
+        # The website's API (pulsestats/api/web/), started by PulseStatsHandler as a background task.
+        "WebAPI": {
+            "Enabled": True,
+            "host": "127.0.0.1",
+            "port": 5000,
+            "RootPath": "",                      # when the API is served under a path prefix by a reverse proxy
+            "CORSOrigins": ["http://localhost:5173"],   # the panel's dev server; add your website's origin
+            "SessionTTLHours": 72,               # how long a panel login stays valid
+            "SessionCookieName": "pulsestats_session",
+            "SessionCookieSecure": False,        # True once the panel is served over HTTPS
+            "AnonymousRole": "Viewer",           # role used for requests without a login ("" = login required)
+            "BootstrapAdminUsername": "admin",   # created on the first start when there is no user yet
+            "MaxLoginAttemptsPerMinute": 10,     # per IP
+            "DefaultPageSize": 50,
+            "MaxPageSize": 500,
+        },
     }
 
     DESCRIPTIONS: dict[str, str] = {
@@ -98,6 +114,21 @@ class Config:
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
+        "WebAPI.Enabled": "Run the website API (pulsestats/api/web) with the daemon.",
+        "WebAPI.host": "Address the web API listens on (0.0.0.0 for all interfaces, behind a reverse proxy).",
+        "WebAPI.port": "TCP port of the web API.",
+        "WebAPI.RootPath": "Path prefix the API is served under by a reverse proxy (e.g. '/api'); empty for none.",
+        "WebAPI.CORSOrigins": "Origins the panel may call the API from ('*' allows everyone, but then cookies are refused).",
+        "WebAPI.SessionTTLHours": "How many hours a panel login stays valid.",
+        "WebAPI.SessionCookieName": "Name of the session cookie the panel receives.",
+        "WebAPI.SessionCookieSecure": "Mark the session cookie Secure (set it to true once the panel uses HTTPS).",
+        "WebAPI.AnonymousRole": "Role granted to requests without a login, for the public stats pages "
+                                "(empty = everything requires a login).",
+        "WebAPI.BootstrapAdminUsername": "Username created with the Administrator role when the panel has no user yet "
+                                         "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated and logged once).",
+        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per IP per minute before it is throttled.",
+        "WebAPI.DefaultPageSize": "Rows a paged endpoint returns when the caller asks for no size.",
+        "WebAPI.MaxPageSize": "Largest page size a caller may ask for.",
     }
 
     def __init__(self, bootstrap: Mapping[str, Any] | None = None, overrides: Mapping[str, Any] | None = None):
@@ -227,6 +258,17 @@ class Config:
             value = ps.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
                 raise ConfigError(f"PulseStats.{key} must be a number > 0")
+
+        web = self.config.get("WebAPI", {})
+        port = web.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or not (0 <= port <= 65535):
+            raise ConfigError("WebAPI.port must be an integer between 0 and 65535")
+        if not isinstance(web.get("CORSOrigins"), list) or not all(isinstance(x, str) for x in web["CORSOrigins"]):
+            raise ConfigError("WebAPI.CORSOrigins must be a list of strings")
+        for key in ("SessionTTLHours", "MaxLoginAttemptsPerMinute", "DefaultPageSize", "MaxPageSize"):
+            value = web.get(key)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"WebAPI.{key} must be a number > 0")
 
     # ----------------------------------------------------------------------------------------------
     # Reading

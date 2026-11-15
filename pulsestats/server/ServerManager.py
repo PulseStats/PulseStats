@@ -47,8 +47,16 @@ class ServerManager:
     # Loading
     # ----------------------------------------------------------------------------------
     def fetch_servers(self) -> None:
-        """Synchronous startup load: each server loads ITS OWN schema from the database."""
+        """
+        Synchronous load: each server loads ITS OWN schema from the database.
+
+        A server that is already loaded is skipped, so this can be called again on a running daemon (the web API
+        does it after adding a server) without throwing away the in-memory state of the servers that are connected.
+        """
+        known = len(self.servers)
         for row in self.pulsestats_handler.repository.load_servers():
+            if row["id"] in self.servers:
+                continue
             game = self.pulsestats_handler.game_manager.get_game_by_id(row["game_id"])
             if game is None:
                 self.logger.warning("Server '%s' belongs to unknown game id %s", row["short_name"], row["game_id"])
@@ -61,12 +69,24 @@ class ServerManager:
             )
             self.add_server(server)
             server.load()   # after construction: building a Server has no side effect
-        self.logger.info("%d server(s) loaded", len(self.servers))
+        if known:
+            self.logger.info("%d new server(s) loaded (%d total)", len(self.servers) - known, len(self.servers))
+        else:
+            self.logger.info("%d server(s) loaded", len(self.servers))
 
     def add_server(self, server: Server) -> None:
         self.servers[server.id] = server
         self._by_token_hash[server.token_hash] = server
         server.game.add_server(server)
+
+    def set_token_hash(self, server: Server, token_hash: str) -> None:
+        """
+        A new token was generated for `server` (the panel rotates it). The lookup table authenticate() uses is
+        keyed by the hash, so it has to be re-keyed here; the old token stops working immediately.
+        """
+        self._by_token_hash.pop(server.token_hash, None)
+        server.token_hash = token_hash
+        self._by_token_hash[token_hash] = server
 
     async def prepare_servers(self) -> None:
         """

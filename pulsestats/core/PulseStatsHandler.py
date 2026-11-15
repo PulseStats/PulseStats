@@ -15,7 +15,8 @@ The composition root: it creates the managers and runs the background tasks.
 - Background tasks:
 * periodic flush (memory -> DB, FlushIntervalSeconds)
 * old-event cleanup (CleanupTimeDays setting) and old period details (PeriodCleanupTimeDays)
-* web API
+* periodic entity maintenance (pulsestats_schedules, ScheduleCheckIntervalSeconds)
+* the website's API (api/web/API.py, WebAPI settings): started with the other tasks, cancelled on shutdown
 """
 from __future__ import annotations
 
@@ -96,8 +97,34 @@ class PulseStatsHandler:
             asyncio.create_task(self._cleanup_loop(), name="cleanup-loop"),
             asyncio.create_task(self._schedule_loop(), name="schedule-loop"),
         ]
+        self.start_web_api()
         await self.server.start()
         self._started = True
+
+    def start_web_api(self) -> None:
+        """
+        The website's API (api/web/API.py) runs in this same event loop, as one more background task: that is what
+        lets it read the live managers instead of the database. WebAPI.Enabled = false, or fastapi/uvicorn not being
+        installed, leaves the daemon running without it.
+
+        A handler built with an injected repository (the tests) has no DatabaseHandler, so the panel has no tables
+        to read its users from: the API is not started there. tests/test_web_api.py builds the app itself instead.
+        """
+        if self.database_handler is None:
+            self.logger.debug("Web API not started: this daemon runs without a database handler")
+            return
+        try:
+            from pulsestats.api.web.API import start_api
+        except ImportError as e:
+            self.logger.warning("Web API not started (%s). Install requirements.txt to enable it.", e)
+            return
+        try:
+            task = start_api(self)
+        except Exception:
+            self.logger.exception("Web API could not be started; the daemon keeps running without it")
+            return
+        if task is not None:
+            self._tasks.append(task)
 
     async def serve_forever(self) -> None:
         await self.server.serve_forever()

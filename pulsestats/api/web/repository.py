@@ -1,0 +1,770 @@
+"""
+api/web/repository.py
+
+ALL SQL of the website lives in this one class, the same way `core/Repository.py` holds all SQL of the daemon.
+The split is on purpose: the daemon's repository is the hot path (one flush transaction, in-memory objects), the
+panel's queries are paged listings, filters and the panel's own tables (users, roles, sessions, audit). They share
+the DatabaseHandler and nothing else.
+
+Every method here is SYNCHRONOUS and blocking, like the daemon's: the routes call them through
+`await run_db(...)` (api/web/dependencies.py), which is `asyncio.to_thread` under the hood.
+
+Anything the daemon already holds in memory is NOT read here: games, servers, entity types, stat/info definitions,
+who is online and the open periods come from the manager objects (see api/web/serializers.py). This class reads
+what memory does not have: history, paged listings and the panel's own tables.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime
+from typing import Any, Collection, Iterable, Mapping, Sequence
+
+from pulsestats.core.DatabaseHandler import DatabaseHandler
+from pulsestats.utils.common import json_loads_maybe, utcnow
+
+# Columns of a stat value, by ValueType.column; a caller may only ask to sort by one of these.
+_VALUE_COLUMNS = ("value_int", "value_real", "value_text")
+
+# Columns of pulsestats_web_users a route may write (the password has its own method).
+_USER_COLUMNS = {"username", "display_name", "email", "role_id", "steam_id", "is_active"}
+# Columns of pulsestats_games / pulsestats_servers a route may write.
+_GAME_COLUMNS = {"name", "short_name", "hidden", "image"}
+_SERVER_COLUMNS = {"game_id", "name", "short_name", "ip", "port", "hidden", "disabled", "main_player_stat"}
+_SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys", "older_than_days",
+                     "interval_hours", "is_active"}
+
+
+def _bools_to_int(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """MySQL stores the TINYINT(1) flags as 0/1; JSON gives us True/False."""
+    return {key: int(value) if isinstance(value, bool) else value for key, value in fields.items()}
+
+
+def _placeholders(values: Collection[Any]) -> str:
+    return ", ".join(["%s"] * len(values))
+
+
+class WebRepository:
+    def __init__(self, db: DatabaseHandler):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.db = db
+
+    # ==================================================================================
+    # Roles
+    # ==================================================================================
+    def seed_roles(self, roles: Iterable[tuple[str, str, Sequence[str]]]) -> int:
+        """Insert the built-in roles that do not exist yet (first start, and after a new one is added)."""
+        created = 0
+        for name, description, permissions in roles:
+            created += self.db.execute(
+                "INSERT INTO pulsestats_web_roles (name, description, permissions, is_system) "
+                "VALUES (%s, %s, %s, 1) ON DUPLICATE KEY UPDATE id = id",
+                (name, description, json.dumps(list(permissions))),
+            ) > 0
+        return created
+
+    def list_roles(self) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT r.id, r.name, r.description, r.permissions, r.is_system, r.created_at, r.updated_at, "
+            "(SELECT COUNT(*) FROM pulsestats_web_users u WHERE u.role_id = r.id) AS users_count "
+            "FROM pulsestats_web_roles r ORDER BY r.is_system DESC, r.name"
+        )
+        for row in rows:
+            row["permissions"] = json_loads_maybe(row["permissions"], [])
+        return rows
+
+    def get_role(self, role_id: int) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT id, name, description, permissions, is_system FROM pulsestats_web_roles WHERE id = %s", (role_id,)
+        )
+        if row:
+            row["permissions"] = json_loads_maybe(row["permissions"], [])
+        return row
+
+    def get_role_by_name(self, name: str) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT id, name, description, permissions, is_system FROM pulsestats_web_roles WHERE name = %s", (name,)
+        )
+        if row:
+            row["permissions"] = json_loads_maybe(row["permissions"], [])
+        return row
+
+    def create_role(self, name: str, description: str | None, permissions: Sequence[str]) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_web_roles (name, description, permissions, is_system) VALUES (%s, %s, %s, 0)",
+                (name, description, json.dumps(list(permissions))),
+            )
+            return int(cur.lastrowid)
+
+    def update_role(self, role_id: int, **fields: Any) -> None:
+        data: dict[str, Any] = {}
+        for key in ("name", "description"):
+            if key in fields:
+                data[key] = fields[key]
+        if "permissions" in fields:
+            data["permissions"] = json.dumps(list(fields["permissions"]))
+        if data:
+            self.db.update_table("pulsestats_web_roles", data, "id = %s", (role_id,))
+
+    def delete_role(self, role_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_web_roles WHERE id = %s AND is_system = 0", (role_id,))
+
+    # ==================================================================================
+    # Users
+    # ==================================================================================
+    def count_users(self) -> int:
+        row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_web_users")
+        return int(row["total"]) if row else 0
+
+    def list_users(self) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT u.id, u.username, u.display_name, u.email, u.steam_id, u.is_active, u.last_login_at, "
+            "u.created_at, u.role_id, r.name AS role_name "
+            "FROM pulsestats_web_users u JOIN pulsestats_web_roles r ON r.id = u.role_id ORDER BY u.username"
+        )
+
+    def get_user(self, user_id: int) -> dict[str, Any] | None:
+        return self._user_where("u.id = %s", (user_id,))
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        return self._user_where("u.username = %s", (username,))
+
+    def _user_where(self, condition: str, params: Sequence[Any]) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT u.id, u.username, u.display_name, u.email, u.steam_id, u.is_active, u.last_login_at, "
+            "u.created_at, u.password_hash, u.role_id, r.name AS role_name, r.permissions AS role_permissions "
+            "FROM pulsestats_web_users u JOIN pulsestats_web_roles r ON r.id = u.role_id "
+            f"WHERE {condition}",
+            params,
+        )
+        if row:
+            row["role_permissions"] = json_loads_maybe(row["role_permissions"], [])
+        return row
+
+    def create_user(self, username: str, password_hash: str, role_id: int, display_name: str = "",
+                    email: str | None = None, steam_id: str | None = None, is_active: bool = True) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_web_users (username, display_name, email, password_hash, role_id, steam_id, "
+                "is_active) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (username, display_name or username, email, password_hash, role_id, steam_id, int(is_active)),
+            )
+            return int(cur.lastrowid)
+
+    def update_user(self, user_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _USER_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_web_users", data, "id = %s", (user_id,))
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        self.db.update_table("pulsestats_web_users", {"password_hash": password_hash}, "id = %s", (user_id,))
+
+    def delete_user(self, user_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_web_users WHERE id = %s", (user_id,))
+
+    def count_users_with_role(self, role_id: int, only_active: bool = False) -> int:
+        condition = "role_id = %s" + (" AND is_active = 1" if only_active else "")
+        row = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_web_users WHERE {condition}", (role_id,))
+        return int(row["total"]) if row else 0
+
+    def touch_login(self, user_id: int, when: datetime | None = None) -> None:
+        self.db.update_table("pulsestats_web_users", {"last_login_at": when or utcnow()}, "id = %s", (user_id,))
+
+    # ==================================================================================
+    # Sessions
+    # ==================================================================================
+    def create_session(self, user_id: int, token_hash: str, expires_at: datetime, ip: str = "",
+                       user_agent: str = "") -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_web_sessions (user_id, token_hash, ip, user_agent, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (user_id, token_hash, ip[:45], user_agent[:255], expires_at),
+            )
+            return int(cur.lastrowid)
+
+    def get_session_user(self, token_hash: str) -> dict[str, Any] | None:
+        """The session's user and role in one query; expired sessions are not returned."""
+        row = self.db.fetch_one(
+            "SELECT s.id AS session_id, s.expires_at, s.created_at AS session_created_at, "
+            "u.id, u.username, u.display_name, u.email, u.steam_id, u.is_active, u.role_id, "
+            "r.name AS role_name, r.permissions AS role_permissions "
+            "FROM pulsestats_web_sessions s "
+            "JOIN pulsestats_web_users u ON u.id = s.user_id "
+            "JOIN pulsestats_web_roles r ON r.id = u.role_id "
+            "WHERE s.token_hash = %s AND s.expires_at > %s",
+            (token_hash, utcnow()),
+        )
+        if row:
+            row["role_permissions"] = json_loads_maybe(row["role_permissions"], [])
+        return row
+
+    def touch_session(self, session_id: int, when: datetime | None = None) -> None:
+        self.db.update_table("pulsestats_web_sessions", {"last_seen": when or utcnow()}, "id = %s", (session_id,))
+
+    def list_sessions(self, user_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT id, ip, user_agent, created_at, last_seen, expires_at FROM pulsestats_web_sessions "
+            "WHERE user_id = %s AND expires_at > %s ORDER BY last_seen DESC",
+            (user_id, utcnow()),
+        )
+
+    def delete_session(self, token_hash: str) -> int:
+        return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE token_hash = %s", (token_hash,))
+
+    def delete_session_by_id(self, session_id: int, user_id: int | None = None) -> int:
+        if user_id is None:
+            return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE id = %s", (session_id,))
+        return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE id = %s AND user_id = %s",
+                               (session_id, user_id))
+
+    def delete_user_sessions(self, user_id: int, except_session_id: int | None = None) -> int:
+        if except_session_id is None:
+            return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE user_id = %s", (user_id,))
+        return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE user_id = %s AND id <> %s",
+                               (user_id, except_session_id))
+
+    def delete_expired_sessions(self) -> int:
+        return self.db.execute("DELETE FROM pulsestats_web_sessions WHERE expires_at <= %s", (utcnow(),))
+
+    # ==================================================================================
+    # Audit log
+    # ==================================================================================
+    def add_audit(self, user_id: int | None, username: str, action: str, target: str = "",
+                  detail: Any = None, ip: str = "") -> None:
+        self.db.execute(
+            "INSERT INTO pulsestats_web_audit (user_id, username, action, target, detail, ip) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (user_id, username[:64], action[:64], str(target)[:190],
+             None if detail is None else json.dumps(detail, default=str), ip[:45]),
+        )
+
+    def list_audit(self, limit: int = 50, offset: int = 0, action: str | None = None,
+                   username: str | None = None) -> tuple[list[dict[str, Any]], int]:
+        conditions, params = ["1 = 1"], []
+        if action:
+            conditions.append("action LIKE %s")
+            params.append(f"{action}%")
+        if username:
+            conditions.append("username = %s")
+            params.append(username)
+        where = " AND ".join(conditions)
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_web_audit WHERE {where}", params)
+        rows = self.db.fetch_all(
+            f"SELECT id, user_id, username, action, target, detail, ip, created_at FROM pulsestats_web_audit "
+            f"WHERE {where} ORDER BY id DESC LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["detail"] = json_loads_maybe(row["detail"])
+        return rows, int(total["total"]) if total else 0
+
+    # ==================================================================================
+    # Entities (browsing a type: weapons, maps, teams, countries, players...)
+    # ==================================================================================
+    def count_entities_by_type(self, type_ids: Collection[int]) -> dict[int, int]:
+        """type_id -> number of rows, for the entity-types listing. One query for every type of the server."""
+        if not type_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT type_id, COUNT(*) AS total FROM pulsestats_entities "
+            f"WHERE type_id IN ({_placeholders(type_ids)}) GROUP BY type_id",
+            tuple(type_ids),
+        )
+        return {int(row["type_id"]): int(row["total"]) for row in rows}
+
+    def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
+                      sort_column: str | None = None, descending: bool = True, limit: int = 50,
+                      offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
+        given (a LEFT JOIN so entities without a row for that stat still appear, after the ones that have it).
+        `search` matches the target_name and, for players, the current name.
+        """
+        conditions: list[str] = ["e.type_id = %s"]
+        where_params: list[Any] = [type_id]
+        if search:
+            conditions.append("(e.target_name LIKE %s OR p.current_name LIKE %s)")
+            where_params += [f"%{search}%", f"%{search}%"]
+        where = " AND ".join(conditions)
+
+        # the sort join's placeholder comes before the WHERE ones in the statement, so it comes first in the params
+        join, join_params, order = "", [], "e.id DESC"
+        if sort_stat_id is not None and sort_column in _VALUE_COLUMNS:
+            join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
+            join_params = [sort_stat_id]
+            order = f"sv.{sort_column} IS NULL, sv.{sort_column} {'DESC' if descending else 'ASC'}, e.id"
+
+        total = self.db.fetch_one(
+            "SELECT COUNT(*) AS total FROM pulsestats_entities e "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE {where}",
+            where_params,
+        )
+        rows = self.db.fetch_all(
+            "SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.last_seen "
+            "FROM pulsestats_entities e "
+            f"{join}"
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
+            (*join_params, *where_params, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows, int(total["total"]) if total else 0
+
+    def get_entity_row(self, type_id: int, target_name: str) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT e.id, e.server_id, e.type_id, e.target_name, e.data, e.created_at, e.updated_at "
+            "FROM pulsestats_entities e WHERE e.type_id = %s AND e.target_name = %s",
+            (type_id, target_name),
+        )
+        if row:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return row
+
+    def stat_values(self, entity_id: int) -> dict[int, dict[str, Any]]:
+        """stat_id -> the row, so the serializer can take the stored value and its timestamp."""
+        rows = self.db.fetch_all(
+            "SELECT stat_id, value_int, value_real, value_text, updated_at FROM pulsestats_stat_values "
+            "WHERE entity_id = %s",
+            (entity_id,),
+        )
+        return {int(row["stat_id"]): row for row in rows}
+
+    def info_values(self, entity_id: int) -> dict[int, Any]:
+        rows = self.db.fetch_all(
+            "SELECT info_id, info_value FROM pulsestats_info_values WHERE entity_id = %s", (entity_id,)
+        )
+        return {int(row["info_id"]): json_loads_maybe(row["info_value"]) for row in rows}
+
+    def stat_rank(self, stat_id: int, column: str, value: Any) -> int | None:
+        """1-based position of `value` in the leaderboard of that stat (how many entities are strictly above it)."""
+        if column not in _VALUE_COLUMNS or value is None:
+            return None
+        row = self.db.fetch_one(
+            f"SELECT COUNT(*) AS above FROM pulsestats_stat_values WHERE stat_id = %s AND {column} > %s",
+            (stat_id, value),
+        )
+        return int(row["above"]) + 1 if row else None
+
+    def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
+                    exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
+        if column not in _VALUE_COLUMNS:
+            raise ValueError(f"Cannot rank by {column!r}")
+        visibility = "AND (p.entity_id IS NULL OR p.hide_rank = 0) " if exclude_hidden_players else ""
+        total = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}",
+            (stat_id,),
+        )
+        rows = self.db.fetch_all(
+            f"SELECT e.id, e.target_name, e.data, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
+            f"FROM pulsestats_stat_values v "
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
+            f"ORDER BY v.{column} DESC, e.id LIMIT %s OFFSET %s",
+            (stat_id, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows, int(total["total"]) if total else 0
+
+    def delete_entity(self, entity_id: int) -> int:
+        """Values, sessions, participants and period rows go with it (ON DELETE CASCADE)."""
+        return self.db.execute("DELETE FROM pulsestats_entities WHERE id = %s", (entity_id,))
+
+    # ==================================================================================
+    # Players
+    # ==================================================================================
+    def list_players(self, server_id: int, player_type_id: int, search: str | None = None,
+                     sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
+                     include_hidden: bool = False) -> tuple[list[dict[str, Any]], int]:
+        conditions = ["e.server_id = %s", "e.type_id = %s"]
+        params: list[Any] = [server_id, player_type_id]
+        if search:
+            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
+            params += [f"%{search}%", f"%{search}%"]
+        if not include_hidden:
+            conditions.append("p.hide_profile = 0")
+        where = " AND ".join(conditions)
+        column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name"}.get(
+            sort, "p.last_seen")
+        direction = "DESC" if descending else "ASC"
+
+        total = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
+            f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
+        rows = self.db.fetch_all(
+            f"SELECT e.id, e.target_name, e.created_at, e.updated_at, p.current_name, p.first_joined, p.last_seen, "
+            f"p.hide_rank, p.hide_profile, p.current_ip, "
+            f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
+            f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
+            f"       AND s2.disconnected_at IS NULL) AS is_online "
+            f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE {where} ORDER BY {column} {direction}, e.id LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
+        )
+        return rows, int(total["total"]) if total else 0
+
+    def get_player(self, entity_id: int) -> dict[str, Any] | None:
+        return self.db.fetch_one(
+            "SELECT e.id, e.target_name, e.server_id, e.created_at, e.updated_at, p.current_name, p.current_ip, "
+            "p.first_joined, p.last_seen, p.hide_rank, p.hide_profile "
+            "FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.id = %s",
+            (entity_id,),
+        )
+
+    def player_sessions(self, player_id: int, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds "
+            "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s",
+            (player_id, int(limit)),
+        )
+        for row in rows:
+            row["session_seconds"] = json_loads_maybe(row["session_seconds"], {})
+        return rows
+
+    def player_changes(self, player_id: int, key: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        condition = "player_id = %s"
+        params: list[Any] = [player_id]
+        if key in ("ip", "name"):
+            condition += " AND changed_key = %s"
+            params.append(key)
+        return self.db.fetch_all(
+            f"SELECT changed_key, changed_value, first_seen, last_seen, times_used FROM pulsestats_player_changes "
+            f"WHERE {condition} ORDER BY last_seen DESC LIMIT %s",
+            (*params, int(limit)),
+        )
+
+    def player_playtime_seconds(self, player_id: int) -> dict[str, int]:
+        """Sum of the session_seconds JSON of every closed session ({"total": .., "active": .., ...})."""
+        rows = self.db.fetch_all(
+            "SELECT session_seconds FROM pulsestats_player_sessions "
+            "WHERE player_id = %s AND session_seconds IS NOT NULL",
+            (player_id,),
+        )
+        totals: dict[str, int] = {}
+        for row in rows:
+            for key, value in (json_loads_maybe(row["session_seconds"], {}) or {}).items():
+                if isinstance(value, (int, float)):
+                    totals[key] = totals.get(key, 0) + int(value)
+        return totals
+
+    def online_players(self, server_id: int) -> list[dict[str, Any]]:
+        """The open sessions of a server: the fallback for a daemon that is not connected to the server."""
+        return self.db.fetch_all(
+            "SELECT e.target_name, p.current_name, s.connected_at, s.state, s.last_seen "
+            "FROM pulsestats_player_sessions s "
+            "JOIN pulsestats_entities e ON e.id = s.player_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "WHERE s.server_id = %s AND s.disconnected_at IS NULL ORDER BY s.connected_at",
+            (server_id,),
+        )
+
+    def activity(self, server_id: int, days: int = 14) -> list[dict[str, Any]]:
+        """Sessions and distinct players per day, for the dashboard chart."""
+        return self.db.fetch_all(
+            "SELECT DATE(connected_at) AS day, COUNT(*) AS sessions, COUNT(DISTINCT player_id) AS players "
+            "FROM pulsestats_player_sessions "
+            "WHERE server_id = %s AND connected_at >= (UTC_DATE() - INTERVAL %s DAY) "
+            "GROUP BY DATE(connected_at) ORDER BY day",
+            (server_id, int(days)),
+        )
+
+    # ==================================================================================
+    # Periods and awards
+    # ==================================================================================
+    def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False,
+                     limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        conditions, params = ["p.server_id = %s"], [server_id]
+        if kind:
+            conditions.append("p.kind = %s")
+            params.append(kind)
+        if only_closed:
+            conditions.append("p.ended_at IS NOT NULL")
+        where = " AND ".join(conditions)
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_periods p WHERE {where}", params)
+        rows = self.db.fetch_all(
+            f"SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, p.ended_at, p.data, "
+            f"e.target_name AS scope_target_name, "
+            f"(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id) AS players_count, "
+            f"(SELECT COUNT(*) FROM pulsestats_awards a WHERE a.period_id = p.id) AS awards_count "
+            f"FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            f"WHERE {where} ORDER BY p.started_at DESC, p.id DESC LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows, int(total["total"]) if total else 0
+
+    def get_period(self, period_id: int) -> dict[str, Any] | None:
+        row = self.db.fetch_one(
+            "SELECT p.id, p.server_id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, p.ended_at, p.data, "
+            "e.target_name AS scope_target_name "
+            "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id WHERE p.id = %s",
+            (period_id,),
+        )
+        if row:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return row
+
+    def period_stats(self, period_id: int, stat_id: int | None = None, limit: int = 200) -> list[dict[str, Any]]:
+        conditions, params = ["ps.period_id = %s"], [period_id]
+        if stat_id is not None:
+            conditions.append("ps.stat_id = %s")
+            params.append(stat_id)
+        where = " AND ".join(conditions)
+        rows = self.db.fetch_all(
+            f"SELECT ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
+            f"e.type_id, p.current_name "
+            f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE {where} ORDER BY ps.value DESC LIMIT %s",
+            (*params, int(limit)),
+        )
+        for row in rows:
+            row["start_value"] = json_loads_maybe(row["start_value"])
+            row["end_value"] = json_loads_maybe(row["end_value"])
+        return rows
+
+    def period_awards(self, period_id: int) -> list[dict[str, Any]]:
+        return self.db.fetch_all(
+            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, p.current_name "
+            "FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "WHERE a.period_id = %s ORDER BY a.award_key, a.rank_position",
+            (period_id,),
+        )
+
+    def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
+                    limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        conditions, params = ["pe.server_id = %s"], [server_id]
+        if entity_id is not None:
+            conditions.append("a.entity_id = %s")
+            params.append(entity_id)
+        if award_key:
+            conditions.append("a.award_key = %s")
+            params.append(award_key)
+        where = " AND ".join(conditions)
+        total = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_awards a "
+            f"JOIN pulsestats_periods pe ON pe.id = a.period_id WHERE {where}", params)
+        rows = self.db.fetch_all(
+            f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, pe.started_at, "
+            f"pe.ended_at, e.target_name, p.current_name, scope.target_name AS scope_target_name "
+            f"FROM pulsestats_awards a "
+            f"JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            f"JOIN pulsestats_entities e ON e.id = a.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            f"WHERE {where} ORDER BY pe.ended_at DESC, a.award_key, a.rank_position LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
+        )
+        return rows, int(total["total"]) if total else 0
+
+    # ==================================================================================
+    # Raw events
+    # ==================================================================================
+    def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
+                    limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        conditions: list[str] = ["ev.server_id = %s"]
+        where_params: list[Any] = [server_id]
+        if event_type_id is not None:
+            conditions.append("ev.event_type_id = %s")
+            where_params.append(event_type_id)
+        # "every event this entity took part in": the participants join comes first, so does its placeholder
+        join, join_params = "", []
+        if entity_id is not None:
+            join = "JOIN pulsestats_event_participants ep ON ep.event_id = ev.id AND ep.entity_id = %s "
+            join_params = [entity_id]
+        where = " AND ".join(conditions)
+
+        total = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_events ev {join}WHERE {where}",
+            (*join_params, *where_params),
+        )
+        rows = self.db.fetch_all(
+            f"SELECT ev.id, ev.event_type_id, ev.server_seq, ev.event_data, ev.occurred_at, ev.received_at, "
+            f"et.event_name, et.event_displayname "
+            f"FROM pulsestats_events ev {join}"
+            f"JOIN pulsestats_event_types et ON et.id = ev.event_type_id "
+            f"WHERE {where} ORDER BY ev.id DESC LIMIT %s OFFSET %s",
+            (*join_params, *where_params, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["event_data"] = json_loads_maybe(row["event_data"], {})
+        if rows:
+            participants = self.event_participants([int(row["id"]) for row in rows])
+            for row in rows:
+                row["participants"] = participants.get(int(row["id"]), {})
+        return rows, int(total["total"]) if total else 0
+
+    def event_participants(self, event_ids: Collection[int]) -> dict[int, dict[str, Any]]:
+        if not event_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT ep.event_id, ep.role_key, ep.entity_id, e.target_name, e.type_id, p.current_name "
+            f"FROM pulsestats_event_participants ep "
+            f"JOIN pulsestats_entities e ON e.id = ep.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE ep.event_id IN ({_placeholders(event_ids)})",
+            tuple(event_ids),
+        )
+        by_event: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            by_event.setdefault(int(row["event_id"]), {})[row["role_key"]] = {
+                "entity_id": int(row["entity_id"]),
+                "target_name": row["target_name"],
+                "name": row["current_name"] or row["target_name"],
+            }
+        return by_event
+
+    # ==================================================================================
+    # Settings, server config, schedules
+    # ==================================================================================
+    def list_settings(self) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT setting_key, setting_value, description, updated_at FROM pulsestats_settings ORDER BY setting_key"
+        )
+        for row in rows:
+            row["setting_value"] = json_loads_maybe(row["setting_value"])
+        return rows
+
+    def update_setting(self, key: str, value: Any) -> int:
+        """Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one."""
+        return self.db.execute(
+            "UPDATE pulsestats_settings SET setting_value = %s WHERE setting_key = %s", (json.dumps(value), key)
+        )
+
+    def server_config_rows(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = %s ORDER BY config_key",
+            (server_id,),
+        )
+        for row in rows:
+            row["config_value"] = json_loads_maybe(row["config_value"])
+        return rows
+
+    def set_server_config(self, server_id: int, key: str, value: Any) -> None:
+        self.db.execute(
+            "INSERT INTO pulsestats_servers_config (server_id, config_key, config_value) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)",
+            (server_id, key, json.dumps(value)),
+        )
+
+    def delete_server_config(self, server_id: int, key: str) -> int:
+        return self.db.execute(
+            "DELETE FROM pulsestats_servers_config WHERE server_id = %s AND config_key = %s", (server_id, key)
+        )
+
+    def list_schedules(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT id, name, entity_type, action, target_name, stat_keys, older_than_days, interval_hours, "
+            "is_active, last_run_at, created_at FROM pulsestats_schedules WHERE server_id = %s ORDER BY name",
+            (server_id,),
+        )
+        for row in rows:
+            row["stat_keys"] = json_loads_maybe(row["stat_keys"])
+        return rows
+
+    def get_schedule(self, schedule_id: int, server_id: int | None = None) -> dict[str, Any] | None:
+        condition = "id = %s" + (" AND server_id = %s" if server_id is not None else "")
+        params = (schedule_id,) if server_id is None else (schedule_id, server_id)
+        row = self.db.fetch_one(
+            f"SELECT id, server_id, name, entity_type, action, target_name, stat_keys, older_than_days, "
+            f"interval_hours, is_active, last_run_at, created_at FROM pulsestats_schedules WHERE {condition}", params)
+        if row:
+            row["stat_keys"] = json_loads_maybe(row["stat_keys"])
+        return row
+
+    def create_schedule(self, server_id: int, **fields: Any) -> int:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _SCHEDULE_COLUMNS})
+        data["server_id"] = server_id
+        if "stat_keys" in data:
+            data["stat_keys"] = None if data["stat_keys"] is None else json.dumps(list(data["stat_keys"]))
+        columns = ", ".join(data)
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_schedules ({columns}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_schedule(self, schedule_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _SCHEDULE_COLUMNS})
+        if "stat_keys" in data:
+            data["stat_keys"] = None if data["stat_keys"] is None else json.dumps(list(data["stat_keys"]))
+        if data:
+            self.db.update_table("pulsestats_schedules", data, "id = %s", (schedule_id,))
+
+    def delete_schedule(self, schedule_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_schedules WHERE id = %s", (schedule_id,))
+
+    # ==================================================================================
+    # Games and servers (the panel replaces the INSERT statements of the README)
+    # ==================================================================================
+    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None) -> int:
+        with self.db.transaction() as cur:
+            cur.execute("INSERT INTO pulsestats_games (name, short_name, hidden, image) VALUES (%s, %s, %s, %s)",
+                        (name, short_name, int(hidden), image))
+            return int(cur.lastrowid)
+
+    def update_game(self, game_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _GAME_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_games", data, "id = %s", (game_id,))
+
+    def delete_game(self, game_id: int) -> int:
+        """Fails (RESTRICT) while the game still has servers: the panel checks and says so first."""
+        return self.db.execute("DELETE FROM pulsestats_games WHERE id = %s", (game_id,))
+
+    def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
+                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None) -> int:
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port, hidden, disabled, "
+                "main_player_stat) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (game_id, token_hash, name, short_name, ip, int(port), int(hidden), int(disabled), main_player_stat),
+            )
+            return int(cur.lastrowid)
+
+    def update_server(self, server_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _SERVER_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_servers", data, "id = %s", (server_id,))
+
+    def set_server_token(self, server_id: int, token_hash: str) -> None:
+        self.db.update_table("pulsestats_servers", {"token_hash": token_hash}, "id = %s", (server_id,))
+
+    def delete_server(self, server_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_servers WHERE id = %s", (server_id,))
+
+    def server_row(self, server_id: int) -> dict[str, Any] | None:
+        return self.db.fetch_one(
+            "SELECT id, game_id, name, short_name, ip, port, hidden, disabled, is_online, current_players_count, "
+            "max_players_count, main_player_stat, last_connected, last_event_seq FROM pulsestats_servers WHERE id = %s",
+            (server_id,),
+        )
+
+    # ==================================================================================
+    # Dashboard
+    # ==================================================================================
+    def server_totals(self, server_id: int, player_type_id: int | None = None) -> dict[str, int]:
+        """A few counts for the server overview, in one round trip each (they are COUNT(*) on indexed columns)."""
+        totals: dict[str, int] = {}
+        queries = {
+            "entities": ("SELECT COUNT(*) AS total FROM pulsestats_entities WHERE server_id = %s", (server_id,)),
+            "events": ("SELECT COUNT(*) AS total FROM pulsestats_events WHERE server_id = %s", (server_id,)),
+            "periods": ("SELECT COUNT(*) AS total FROM pulsestats_periods WHERE server_id = %s", (server_id,)),
+            "sessions": ("SELECT COUNT(*) AS total FROM pulsestats_player_sessions WHERE server_id = %s", (server_id,)),
+        }
+        if player_type_id is not None:
+            queries["players"] = ("SELECT COUNT(*) AS total FROM pulsestats_entities WHERE type_id = %s",
+                                  (player_type_id,))
+        for key, (query, params) in queries.items():
+            row = self.db.fetch_one(query, params)
+            totals[key] = int(row["total"]) if row else 0
+        return totals

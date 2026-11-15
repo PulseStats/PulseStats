@@ -1,0 +1,626 @@
+"""
+The web API (pulsestats/api/web): the auth flow, the permission checks, the users/roles guards and the read
+routes, against the same in-memory daemon the other tests use (tests/MemoryRepository.py) plus
+tests/MemoryWebRepository.py for the panel's own tables. No MySQL, no HTTP server: the ASGI app is driven
+directly (tests/WebClient.py).
+"""
+from __future__ import annotations
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web.API import create_app
+from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
+from pulsestats.core.Config import Config
+from tests.MemoryWebRepository import MemoryWebRepository
+from tests.WebClient import WebClient
+from tests.test_integration import A, B, IntegrationBase, death
+from tests.test_periods_awards import PERIOD_EVENTS, period_type
+
+ADMIN_PASSWORD = "admin-password-1"
+
+
+class WebBase(IntegrationBase):
+    """A running daemon (one server, the css pack) plus the web API app in front of it."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        # a real daemon seeds pulsestats_settings on its first start; Config.from_dict (the tests) does not
+        self.repo.settings.update(Config.flat_defaults())
+        self.web_repo = MemoryWebRepository(self.repo)
+        self.app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        # the real create_app builds its WebRepository from a DatabaseHandler; the tests inject the memory one
+        self.app.state.context = WebContext(self.handler, self.web_repo)
+        self.web = WebClient(self.app)          # the panel's HTTP client (self.client() is the fake game server)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+
+    @property
+    def context(self) -> WebContext:
+        return self.app.state.context
+
+    async def as_admin(self) -> WebClient:
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        return self.web
+
+    async def as_role(self, role_name: str, username: str = "tester", password: str = "tester-password") -> WebClient:
+        """A fresh client signed in as a user of `role_name`."""
+        role = self.web_repo.get_role_by_name(role_name)
+        self.assertIsNotNone(role, f"no role {role_name}")
+        self.web_repo.create_user(username, hash_password(password), int(role["id"]), username)
+        client = WebClient(self.app)
+        response = await client.login(username, password)
+        self.assertEqual(response.status, 200, response.text)
+        return client
+
+
+class SecurityTests(IntegrationBase):
+    async def test_password_hashing_roundtrip(self):
+        stored = hash_password("a-good-password")
+        self.assertTrue(verify_password("a-good-password", stored))
+        self.assertFalse(verify_password("a-good-passwore", stored))
+        self.assertFalse(needs_rehash(stored))
+        self.assertNotIn("a-good-password", stored)          # the password itself is never stored
+
+    async def test_short_passwords_are_refused(self):
+        with self.assertRaises(ValueError):
+            hash_password("short")
+
+    async def test_old_hashes_are_marked_for_rehash(self):
+        stored = hash_password("a-good-password", iterations=1000)
+        self.assertTrue(verify_password("a-good-password", stored))
+        self.assertTrue(needs_rehash(stored))
+
+    async def test_permission_wildcards(self):
+        self.assertTrue(perms.has_permission(["*"], perms.PERM_USERS_MANAGE))
+        self.assertTrue(perms.has_permission(["servers.*"], perms.PERM_SERVERS_MANAGE))
+        self.assertFalse(perms.has_permission(["servers.*"], perms.PERM_USERS_MANAGE))
+        self.assertFalse(perms.has_permission([], perms.PERM_GAMES_VIEW))
+        self.assertEqual(perms.unknown_permissions(["servers.view", "nonsense.view"]), ["nonsense.view"])
+        self.assertIn(perms.PERM_SERVERS_MANAGE, perms.expand(["*"]))
+
+    async def test_every_builtin_role_is_valid(self):
+        for name, _description, granted in perms.DEFAULT_ROLES:
+            self.assertEqual(perms.unknown_permissions(granted), [], name)
+        viewer = dict((name, granted) for name, _d, granted in perms.DEFAULT_ROLES)[perms.VIEWER_ROLE]
+        self.assertTrue(perms.has_permission(viewer, perms.PERM_PLAYERS_VIEW))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_PLAYERS_MANAGE))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_HIDDEN_VIEW))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_USERS_VIEW))
+
+
+class BootstrapTests(WebBase):
+    async def test_roles_and_administrator_are_created(self):
+        self.assertEqual({role["name"] for role in self.web_repo.list_roles()},
+                         {name for name, _d, _p in perms.DEFAULT_ROLES})
+        self.assertEqual(self.web_repo.count_users(), 1)
+        admin = self.web_repo.get_user_by_username("admin")
+        self.assertEqual(admin["role_name"], perms.ADMINISTRATOR_ROLE)
+        self.assertTrue(verify_password(ADMIN_PASSWORD, admin["password_hash"]))
+
+    async def test_bootstrap_does_not_create_a_second_administrator(self):
+        await self.context.bootstrap(ADMIN_PASSWORD)
+        self.assertEqual(self.web_repo.count_users(), 1)
+
+
+class AuthTests(WebBase):
+    async def test_anonymous_viewer_gets_the_configured_role(self):
+        response = await self.web.get("/api/auth/me")
+        self.assertEqual(response.status, 200)
+        me = response.json()
+        self.assertFalse(me["authenticated"])
+        self.assertEqual(me["role"], perms.VIEWER_ROLE)
+        self.assertIn(perms.PERM_PLAYERS_VIEW, me["permissions"])
+        self.assertNotIn(perms.PERM_SETTINGS_MANAGE, me["permissions"])
+
+    async def test_login_and_logout(self):
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        self.assertTrue(response.json()["token"])
+        self.assertEqual(response.json()["user"]["role"], perms.ADMINISTRATOR_ROLE)
+
+        me = (await self.web.get("/api/auth/me")).json()
+        self.assertTrue(me["authenticated"])
+        self.assertEqual(me["username"], "admin")
+
+        self.assertEqual((await self.web.post("/api/auth/logout")).status, 200)
+        self.assertFalse((await self.web.get("/api/auth/me")).json()["authenticated"])
+
+    async def test_wrong_password_is_401_and_says_nothing_about_the_user(self):
+        wrong = await self.web.login("admin", "not-the-password")
+        unknown = await self.web.login("nobody", "not-the-password")
+        self.assertEqual((wrong.status, unknown.status), (401, 401))
+        self.assertEqual(wrong.json()["detail"], unknown.json()["detail"])
+
+    async def test_bearer_token_works_without_the_cookie(self):
+        token = (await self.web.login("admin", ADMIN_PASSWORD)).json()["token"]
+        other = WebClient(self.app)
+        response = await other.request("GET", "/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        self.assertTrue(response.json()["authenticated"])
+
+    async def test_login_is_throttled_per_ip(self):
+        self.context.throttle.max_attempts = 3
+        for _ in range(3):
+            await self.web.login("admin", "wrong")
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 429, response.text)
+
+    async def test_disabled_user_cannot_sign_in(self):
+        admin = self.web_repo.get_user_by_username("admin")
+        self.web_repo.update_user(admin["id"], is_active=False)
+        self.assertEqual((await self.web.login("admin", ADMIN_PASSWORD)).status, 403)
+
+    async def test_change_password_signs_other_sessions_out(self):
+        client = await self.as_role(perms.ADMINISTRATOR_ROLE, "second", "second-password")
+        other = WebClient(self.app)
+        await other.login("second", "second-password")
+
+        response = await client.post("/api/auth/password",
+                                     {"current_password": "second-password", "new_password": "a-new-password"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertFalse((await other.get("/api/auth/me")).json()["authenticated"])   # the other session is gone
+        self.assertTrue((await client.get("/api/auth/me")).json()["authenticated"])   # this one still works
+
+    async def test_change_password_needs_the_current_one(self):
+        client = await self.as_admin()
+        response = await client.post("/api/auth/password",
+                                     {"current_password": "wrong", "new_password": "a-new-password"})
+        self.assertEqual(response.status, 403)
+
+    async def test_sessions_can_be_listed_and_revoked(self):
+        client = await self.as_admin()
+        sessions = (await client.get("/api/auth/sessions")).json()["items"]
+        self.assertEqual(len(sessions), 1)
+        self.assertTrue(sessions[0]["current"])
+        self.assertEqual((await client.delete(f"/api/auth/sessions/{sessions[0]['id']}")).status, 200)
+        self.assertFalse((await client.get("/api/auth/me")).json()["authenticated"])
+
+
+class PermissionTests(WebBase):
+    async def test_anonymous_cannot_reach_a_manage_route(self):
+        response = await self.web.put("/api/settings", {"values": {"CleanupTimeDays": 7}})
+        self.assertEqual(response.status, 401)
+
+    async def test_a_role_without_the_permission_gets_403_that_names_it(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        response = await client.put("/api/settings", {"values": {"CleanupTimeDays": 7}})
+        self.assertEqual(response.status, 403)
+        self.assertIn(perms.PERM_SETTINGS_MANAGE, response.json()["detail"])
+
+    async def test_manager_may_configure_a_server_but_not_touch_users(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        config = await client.put("/api/servers/test1/config", {"values": {"MinPlayers": 2}})
+        self.assertEqual(config.status, 200, config.text)
+        self.assertEqual((await client.get("/api/users")).status, 403)
+
+    async def test_moderator_may_moderate_players_only(self):
+        client = await self.as_role("Moderator", "mod", "moderator-password")
+        game_client = await self.client_with_player()
+        privacy = await client.patch(f"/api/servers/test1/players/{A}/privacy", {"hide_rank": True})
+        self.assertEqual(privacy.status, 200, privacy.text)
+        self.assertEqual((await client.put("/api/settings", {"values": {"CleanupTimeDays": 7}})).status, 403)
+        await game_client.close()
+
+    async def test_hidden_servers_are_invisible_without_hidden_view(self):
+        self.server.hidden = True
+        self.assertEqual((await self.web.get("/api/servers/test1")).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
+
+    async def client_with_player(self):
+        """A fake game server with one connected player, so the player routes have something to show."""
+        client = await self.client()
+        await client.connect_player(A, "Alice", 1)
+        await client.push_events(death(1, A, B))
+        await self.server.flush()
+        return client
+
+
+class UsersTests(WebBase):
+    async def test_create_update_and_delete_a_user(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1", "role": "Moderator"})
+        self.assertEqual(created.status, 201, created.text)
+        user_id = created.json()["id"]
+        self.assertEqual(created.json()["role"], "Moderator")
+
+        updated = await admin.patch(f"/api/users/{user_id}", {"role": perms.VIEWER_ROLE, "display_name": "Bob"})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertEqual(updated.json()["role"], perms.VIEWER_ROLE)
+        self.assertEqual(updated.json()["display_name"], "Bob")
+
+        self.assertEqual((await admin.delete(f"/api/users/{user_id}")).status, 200)
+        self.assertIsNone(self.web_repo.get_user_by_username("bob"))
+
+    async def test_duplicate_username_is_refused(self):
+        admin = await self.as_admin()
+        body = {"username": "bob", "password": "bob-password-1", "role": perms.VIEWER_ROLE}
+        self.assertEqual((await admin.post("/api/users", body)).status, 201)
+        self.assertEqual((await admin.post("/api/users", body)).status, 409)
+
+    async def test_unknown_role_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1", "role": "Nope"})
+        self.assertEqual(response.status, 400)
+
+    async def test_the_last_administrator_cannot_be_removed_or_demoted(self):
+        admin = await self.as_admin()
+        me = (await admin.get("/api/auth/me")).json()
+        self.assertEqual((await admin.delete(f"/api/users/{me['id']}")).status, 409)       # also: it is themselves
+
+        other = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1",
+                                                "role": perms.ADMINISTRATOR_ROLE})
+        self.assertEqual(other.status, 201)
+        # now there are two: demoting one is allowed, demoting the second is not
+        self.assertEqual((await admin.patch(f"/api/users/{other.json()['id']}",
+                                            {"role": perms.VIEWER_ROLE})).status, 200)
+        self.assertEqual((await admin.patch(f"/api/users/{me['id']}", {"role": perms.VIEWER_ROLE})).status, 409)
+
+    async def test_disabling_a_user_kills_their_sessions(self):
+        admin = await self.as_admin()
+        victim = await self.as_role("Moderator", "mod", "moderator-password")
+        user_id = self.web_repo.get_user_by_username("mod")["id"]
+        self.assertEqual((await admin.patch(f"/api/users/{user_id}", {"is_active": False})).status, 200)
+        self.assertFalse((await victim.get("/api/auth/me")).json()["authenticated"])
+
+
+class RolesTests(WebBase):
+    async def test_create_a_role_and_use_it(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/roles", {
+            "name": "Mapper", "description": "Only maps",
+            "permissions": [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW, "entities.*"],
+        })
+        self.assertEqual(created.status, 201, created.text)
+        self.assertIn(perms.PERM_ENTITIES_MANAGE, created.json()["effective_permissions"])
+
+        client = await self.as_role("Mapper", "mapper", "mapper-password")
+        self.assertEqual((await client.get("/api/servers/test1/entity-types")).status, 403)   # no definitions.view
+        self.assertEqual((await client.get("/api/servers/test1")).status, 200)
+
+    async def test_unknown_permission_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/roles", {"name": "Broken", "permissions": ["servers.destroy"]})
+        self.assertEqual(response.status, 400)
+        self.assertIn("servers.destroy", response.json()["detail"])
+
+    async def test_builtin_roles_are_protected(self):
+        admin = await self.as_admin()
+        administrator = self.web_repo.get_role_by_name(perms.ADMINISTRATOR_ROLE)
+        viewer = self.web_repo.get_role_by_name(perms.VIEWER_ROLE)
+        self.assertEqual((await admin.delete(f"/api/roles/{viewer['id']}")).status, 409)
+        self.assertEqual((await admin.patch(f"/api/roles/{administrator['id']}",
+                                            {"permissions": [perms.PERM_PANEL_VIEW]})).status, 409)
+        self.assertEqual((await admin.patch(f"/api/roles/{viewer['id']}", {"name": "Guests"})).status, 409)
+
+    async def test_editing_the_anonymous_role_changes_what_visitors_may_do(self):
+        admin = await self.as_admin()
+        viewer = self.web_repo.get_role_by_name(perms.VIEWER_ROLE)
+        response = await admin.patch(f"/api/roles/{viewer['id']}", {"permissions": [perms.PERM_PANEL_VIEW]})
+        self.assertEqual(response.status, 200, response.text)
+        anonymous = WebClient(self.app)
+        # a visitor without games.view is asked to sign in (401), not told they lack a permission (403)
+        self.assertEqual((await anonymous.get("/api/games")).status, 401)
+
+    async def test_a_role_with_users_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        await admin.post("/api/roles", {"name": "Temp", "permissions": [perms.PERM_PANEL_VIEW]})
+        await self.as_role("Temp", "temp", "temp-password")
+        role = self.web_repo.get_role_by_name("Temp")
+        self.assertEqual((await admin.delete(f"/api/roles/{role['id']}")).status, 409)
+
+
+class ReadRoutesTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+    async def test_games_show_the_single_server_directly(self):
+        response = await self.web.get("/api/games")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["single_game"], "css")
+        game = payload["items"][0]
+        self.assertEqual(game["single_server"], "test1")        # one server: the UI goes straight to it
+        self.assertEqual(game["servers_count"], 1)
+        self.assertEqual(game["servers_online"], 1)
+        self.assertEqual(game["players_online"], 2)
+        self.assertEqual(game["servers"][0]["short_name"], "test1")
+
+    async def test_server_detail_comes_from_the_daemon(self):
+        payload = (await self.web.get("/api/servers/test1")).json()
+        self.assertTrue(payload["is_online"])
+        self.assertEqual(payload["players_online"], 2)
+        codes = {entity_type["code"] for entity_type in payload["entity_types"]}
+        self.assertIn("player", codes)
+        self.assertIn("server", codes)
+        self.assertIn("weapon", codes)                           # from games/css.json
+        self.assertEqual(payload["short_name"], "test1")
+        # the same server by id
+        self.assertEqual((await self.web.get(f"/api/servers/{self.server.id}")).json()["short_name"], "test1")
+
+    async def test_entity_types_carry_their_definitions(self):
+        listing = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
+        player = next(item for item in listing if item["code"] == "player")
+        self.assertTrue(player["is_player"])
+        self.assertGreater(player["stats_count"], 0)
+        self.assertEqual(player["entities_count"], 2)
+
+        detail = (await self.web.get("/api/servers/test1/entity-types/player")).json()
+        stat_keys = {stat["stat_key"] for stat in detail["stats"]}
+        self.assertIn("kills", stat_keys)
+        self.assertTrue(detail["default_leaderboard_stat"])
+
+    async def test_hidden_stats_are_only_served_with_hidden_view(self):
+        definition = self.server.entity_manager.player_entity_type.stats["kills"]
+        definition.is_hidden = True
+        try:
+            public = (await self.web.get("/api/servers/test1/entity-types/player")).json()
+            self.assertNotIn("kills", {stat["stat_key"] for stat in public["stats"]})
+            admin = await self.as_admin()
+            private = (await admin.get("/api/servers/test1/entity-types/player")).json()
+            self.assertIn("kills", {stat["stat_key"] for stat in private["stats"]})
+        finally:
+            definition.is_hidden = False
+
+    async def test_entities_listing_and_sorting_by_a_stat(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="kills")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(payload["items"][0]["target_name"], A)          # Alice has the kills
+        self.assertEqual(payload["items"][0]["value"], 2)
+
+    async def test_entities_listing_refuses_an_unknown_stat(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="nonsense")
+        self.assertEqual(response.status, 400)
+
+    async def test_leaderboard_uses_the_main_stat_by_default(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/leaderboard")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertTrue(payload["stat"]["stat_key"])
+        self.assertEqual(payload["items"][0]["rank"], 1)
+        self.assertTrue(payload["items"][0]["online"])
+
+    async def test_leaderboard_by_an_explicit_stat(self):
+        payload = (await self.web.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        self.assertEqual(payload["stat"]["stat_key"], "kills")
+        self.assertEqual([item["target_name"] for item in payload["items"]], [A])
+        self.assertEqual(payload["items"][0]["value"], 2)
+
+    async def test_entity_detail_of_a_cached_player(self):
+        payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()
+        self.assertTrue(payload["cached"])
+        self.assertTrue(payload["online"])
+        kills = next(stat for stat in payload["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["value"], 2)
+        self.assertEqual(payload["rank"]["position"], 1)
+
+    async def test_entity_detail_of_an_entity_that_is_not_a_player(self):
+        payload = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
+        self.assertEqual(payload["target_name"], "ak47")
+        self.assertIn("stats", payload)
+
+    async def test_unknown_entity_and_unknown_type_are_404(self):
+        self.assertEqual((await self.web.get("/api/servers/test1/entities/player/404")).status, 404)
+        self.assertEqual((await self.web.get("/api/servers/test1/entity-types/nope")).status, 404)
+        self.assertEqual((await self.web.get("/api/servers/nope")).status, 404)
+
+    async def test_players_listing_and_profile(self):
+        listing = (await self.web.get("/api/servers/test1/players")).json()
+        self.assertEqual(listing["total"], 2)
+        self.assertTrue(all(player["is_online"] for player in listing["items"]))
+        self.assertNotIn("ip", listing["items"][0])                      # not without players.view_sensitive
+
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["profile"]["name"], "Alice")
+        self.assertTrue(profile["online"])
+        self.assertIn("names", profile)
+        self.assertIsNone(profile["profile"]["ip"])
+
+    async def test_sensitive_player_data_needs_the_permission(self):
+        admin = await self.as_admin()
+        listing = (await admin.get("/api/servers/test1/players")).json()
+        self.assertIn("ip", listing["items"][0])
+        profile = (await admin.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["profile"]["ip"], "1.2.3.4")
+
+    async def test_a_hidden_profile_is_404_for_the_public(self):
+        await self.game_client.set_player_privacy(A, False, True)
+        self.assertEqual((await self.web.get(f"/api/servers/test1/players/{A}")).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get(f"/api/servers/test1/players/{A}")).status, 200)
+
+    async def test_online_players_come_from_the_player_manager(self):
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["source"], "daemon")
+        self.assertEqual(payload["players_online"], 2)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
+        self.assertIn("seconds", payload["items"][0])
+
+    async def test_periods_list_includes_the_open_ones(self):
+        # period types are rows, not part of a pack bundle: install one and the events that open/close it
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.repo.period_types.append(period_type("map", "map_start", "map_end", "map"))
+        self.server.period_manager.load()
+        await self.game_client.push_events({"name": "map_start", "seq": 50, "data": {"map": "ze_test"}})
+
+        payload = (await self.web.get("/api/servers/test1/periods")).json()
+        self.assertTrue(any(period["kind"] == "map" for period in payload["open"]), payload)
+        self.assertEqual(payload["open"][0]["scope_target_name"], "ze_test")
+        self.assertIn("map", [kind["kind"] for kind in payload["kinds"]])
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{payload['open'][0]['id']}")).json()
+        self.assertTrue(detail["is_open"])
+        self.assertIn("counters", detail)
+
+    async def test_events_can_be_filtered_by_name(self):
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/events", event="player_death")).json()
+        self.assertEqual(payload["total"], 2)
+        self.assertIn("player_death", payload["event_names"])
+        self.assertEqual((await admin.get("/api/servers/test1/events", event="nope")).status, 404)
+
+    async def test_events_need_the_permission(self):
+        # the raw event log is not public: a visitor is asked to sign in, a signed-in Viewer is refused
+        self.assertEqual((await self.web.get("/api/servers/test1/events")).status, 401)
+        viewer = await self.as_role(perms.VIEWER_ROLE)
+        self.assertEqual((await viewer.get("/api/servers/test1/events")).status, 403)
+
+    async def test_health_is_public(self):
+        payload = (await self.web.get("/api/health")).json()
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["servers_online"], 1)
+        self.assertEqual(payload["players_online"], 2)
+
+
+class WriteRoutesTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+
+    async def test_editing_a_stat_goes_through_the_daemon(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}",
+                                     {"stats": {"kills": 40}, "reason": "corrected after a reset"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.stat("player", A, "kills"), 40)            # the value the game server now sees
+        self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
+
+    async def test_editing_an_unknown_stat_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"stats": {"nonsense": 1}})
+        self.assertEqual(response.status, 400)
+
+    async def test_an_online_player_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete(f"/api/servers/test1/entities/player/{A}")
+        self.assertEqual(response.status, 409)
+
+    async def test_an_offline_entity_can_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(len(self.web_repo.deleted_entities), 1)
+
+    async def test_the_server_entity_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entities/server/test1")
+        self.assertEqual(response.status, 409)
+
+    async def test_settings_are_validated_before_being_written(self):
+        admin = await self.as_admin()
+        bad = await admin.put("/api/settings", {"values": {"PulseStats.port": 99999}})
+        self.assertEqual(bad.status, 400, bad.text)
+        unknown = await admin.put("/api/settings", {"values": {"Nope": 1}})
+        self.assertEqual(unknown.status, 400)
+
+        good = await admin.put("/api/settings", {"values": {"CleanupTimeDays": 14}})
+        self.assertEqual(good.status, 200, good.text)
+        self.assertEqual(self.repo.settings["CleanupTimeDays"], 14)
+
+    async def test_server_config_override_applies_immediately(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 5}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 5)
+
+        removed = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": None}})
+        self.assertEqual(removed.status, 200, removed.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 0)        # back to ServerConfig_Default
+
+    async def test_invalid_config_key_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"not a key": 1}})
+        self.assertEqual(response.status, 400)
+
+    async def test_rotating_the_token_invalidates_the_old_one(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/token")
+        self.assertEqual(response.status, 200, response.text)
+        token = response.json()["token"]
+        self.assertIsNone(self.handler.server_manager.authenticate("secret-token"))
+        self.assertIs(self.handler.server_manager.authenticate(token), self.server)
+
+    async def test_schedules_crud(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly reset", "entity_type": "player", "action": "reset_stats",
+            "stat_keys": ["kills"], "interval_hours": 168,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        schedule_id = created.json()["id"]
+
+        listing = (await admin.get("/api/servers/test1/schedules")).json()
+        self.assertEqual(len(listing["items"]), 1)
+
+        updated = await admin.patch(f"/api/servers/test1/schedules/{schedule_id}", {"is_active": False})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertFalse(updated.json()["is_active"])
+
+        self.assertEqual((await admin.delete(f"/api/servers/test1/schedules/{schedule_id}")).status, 200)
+        self.assertEqual((await admin.get("/api/servers/test1/schedules")).json()["items"], [])
+
+    async def test_schedule_for_an_unknown_entity_type_is_404(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/schedules", {
+            "name": "nope", "entity_type": "dragon", "action": "delete_entities"})
+        self.assertEqual(response.status, 404)
+
+    async def test_player_privacy_is_applied_in_memory_too(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/players/{A}/privacy",
+                                     {"hide_rank": True, "hide_profile": False})
+        self.assertEqual(response.status, 200, response.text)
+        player = self.server.player_manager.get_player(A)
+        self.assertTrue(player.hide_rank)
+        visitor = WebClient(self.app)          # self.web is signed in as the administrator, who sees hidden ranks
+        leaderboard = (await visitor.get("/api/servers/test1/entity-types/player/leaderboard",
+                                         stat="kills")).json()
+        self.assertNotIn(A, [item["target_name"] for item in leaderboard["items"]])
+
+    async def test_creating_a_game_and_a_server_returns_the_token_once(self):
+        admin = await self.as_admin()
+        game = await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2"})
+        self.assertEqual(game.status, 201, game.text)
+
+        server = await admin.post("/api/servers", {"game": "tf2", "name": "TF2 #1", "short_name": "tf1",
+                                                   "ip": "203.0.113.10", "port": 27015})
+        self.assertEqual(server.status, 201, server.text)
+        self.assertTrue(server.json()["token"])
+        created = self.handler.server_manager.servers[server.json()["id"]]
+        self.assertEqual(created.short_name, "tf1")
+        self.assertIs(self.handler.server_manager.authenticate(server.json()["token"]), created)
+        # the existing server was not rebuilt by the reload
+        self.assertIs(self.handler.server_manager.servers[1], self.server)
+
+    async def test_duplicate_server_address_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers", {"game": "css", "name": "dup", "short_name": "dup",
+                                                     "ip": self.server.ip, "port": self.server.port})
+        self.assertEqual(response.status, 409)
+
+    async def test_a_game_with_servers_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.delete("/api/games/css")).status, 409)
+
+    async def test_audit_log_records_who_did_what(self):
+        admin = await self.as_admin()
+        await admin.put("/api/settings", {"values": {"CleanupTimeDays": 21}})
+        payload = (await admin.get("/api/audit")).json()
+        actions = [entry["action"] for entry in payload["items"]]
+        self.assertIn("settings.update", actions)
+        self.assertIn("auth.login", actions)
+        self.assertEqual(payload["items"][0]["username"], "admin")
+
+    async def test_audit_needs_the_permission(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await client.get("/api/audit")).status, 403)

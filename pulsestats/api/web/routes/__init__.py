@@ -1,0 +1,33 @@
+"""
+api/web/routes/
+
+One module per area of the panel; `ROUTERS` is the list `api/web/API.py` includes, in the order they appear in the
+generated OpenAPI docs (/docs).
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from pulsestats.api.web.routes import (
+    admin,
+    auth,
+    entities,
+    events,
+    games,
+    periods,
+    players,
+    servers,
+    users,
+)
+
+ROUTERS: tuple[APIRouter, ...] = (
+    auth.router,
+    games.router,
+    servers.router,
+    entities.router,
+    players.router,
+    periods.router,
+    events.router,
+    admin.router,
+    users.router,
+)

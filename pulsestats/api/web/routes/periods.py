@@ -1,0 +1,221 @@
+"""
+api/web/routes/periods.py
+
+Periods (a map, an event, a day, a week) and the awards they gave.
+
+The periods that are RUNNING come from `server.period_manager.open` — with their live counters, which are not in
+the database yet. Closed periods, their counters and their awards come from the database. A period detail merges
+both, so the page looks the same whether the map is still being played or ended last week.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import (
+    Paging,
+    client_ip,
+    get_context,
+    get_paging,
+    get_server,
+    require,
+    web_repository,
+)
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.utils.common import utcnow
+
+router = APIRouter(prefix="/api/servers", tags=["periods"])
+
+
+@router.get("/{server_ref}/periods")
+async def list_periods(
+    kind: str | None = Query(None, description="Only this period kind (map, day, week, event...)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    manager = server.period_manager
+    rows, total = await context.run(repository.list_periods, server.id, kind, False, paging.limit, paging.offset)
+    items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
+    return {
+        **ser.page(items, total, paging.limit, paging.offset),
+        "open": [ser.open_period(server, period) for period in manager.open.values()
+                 if kind is None or period.kind == kind],
+        "kinds": [{"kind": period_type.kind, "display_name": period_type.display_name,
+                   "is_active": period_type.is_active, "level": period_type.level}
+                  for period_type in manager.types.values()],
+    }
+
+
+@router.get("/{server_ref}/periods/{period_id}")
+async def get_period(
+    period_id: int,
+    stat: str | None = Query(None, description="Only this stat's counters"),
+    entity_type: str | None = Query(None, description="Only the counters of entities of this type"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    One period with its counters (what each entity gained while it was open) and its awards. A still-open period's
+    counters are read from memory, so the page follows the map that is being played.
+    """
+    row = await context.run(repository.get_period, period_id)
+    if row is None or int(row["server_id"]) != server.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such period on this server")
+    manager = server.period_manager
+    period_type = manager.types.get(row["kind"])
+    payload = ser.period_row(row, getattr(period_type, "display_name", None))
+
+    open_period = next((period for period in manager.open.values() if period.id == period_id), None)
+    stat_filter = None
+    if stat:
+        for type_object in server.entity_manager.entity_types.values():
+            definition = type_object.stats.get(stat)
+            if definition is not None and (entity_type is None or type_object.code == entity_type):
+                stat_filter = definition.id
+                break
+        if stat_filter is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
+
+    if open_period is not None:
+        payload["counters"] = _live_counters(server, open_period, stat, entity_type)
+        payload["is_open"] = True
+        payload["players_count"] = len(open_period.players)
+        payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
+        payload["awards"] = []
+        # what the awards would be if the period closed right now (compute_awards gives key, entity, rank, value)
+        payload["pending_awards"] = [
+            {"award_key": award_key, "entity_id": entity_id, "rank": rank, "value": value,
+             "target_name": open_period.meta.get(entity_id, (None, None))[1]}
+            for award_key, entity_id, rank, value in manager.compute_awards(open_period)
+        ]
+    else:
+        counters = await context.run(repository.period_stats, period_id, stat_filter, 500)
+        payload["counters"] = [_counter_row(server, counter) for counter in counters
+                               if entity_type is None or _type_code(server, counter.get("type_id")) == entity_type]
+        awards = await context.run(repository.period_awards, period_id)
+        definitions = {award.award_key: award for award in manager.applicable_awards(_period_stub(row))} \
+            if period_type is not None else {}
+        payload["awards"] = [ser.award_row({**award, "period_id": period_id}, definitions) for award in awards]
+    return payload
+
+
+def _type_code(server: Any, type_id: Any) -> str | None:
+    entity_type = server.entity_manager.entity_types.get(int(type_id)) if type_id is not None else None
+    return entity_type.code if entity_type is not None else None
+
+
+def _stat_key(server: Any, stat_id: Any) -> str | None:
+    for entity_type in server.entity_manager.entity_types.values():
+        definition = entity_type.get_stat_by_id(int(stat_id))
+        if definition is not None:
+            return definition.stat_key
+    return None
+
+
+def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "entity_id": int(row["entity_id"]),
+        "entity_type": _type_code(server, row.get("type_id")),
+        "target_name": row.get("target_name"),
+        "name": row.get("current_name") or row.get("target_name"),
+        "stat_key": _stat_key(server, row["stat_id"]),
+        "value": row["value"],
+        "start_value": row.get("start_value"),
+        "end_value": row.get("end_value"),
+    }
+
+
+def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str | None) -> list[dict[str, Any]]:
+    """The counters of an open period, straight from the Period object in memory."""
+    items = []
+    for (entity_id, stat_id), value in period.counters.items():
+        type_code, target_name = period.meta.get(entity_id, (None, None))
+        if entity_type is not None and type_code != entity_type:
+            continue
+        stat_key = _stat_key(server, stat_id)
+        if stat is not None and stat_key != stat:
+            continue
+        before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
+        items.append({
+            "entity_id": entity_id,
+            "entity_type": type_code,
+            "target_name": target_name,
+            "name": target_name,
+            "stat_key": stat_key,
+            "value": value,
+            "start_value": before,
+            "end_value": after,
+        })
+    items.sort(key=lambda item: item["value"], reverse=True)
+    return items[:500]
+
+
+def _period_stub(row: dict[str, Any]) -> Any:
+    """`applicable_awards` only reads .kind and .scope_target of a period."""
+    class _Stub:
+        kind = row["kind"]
+        scope_target = row.get("scope_target_name")
+
+    return _Stub()
+
+
+@router.get("/{server_ref}/awards")
+async def list_awards(
+    award_key: str | None = Query(None),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """Every award given on this server, newest first (the "hall of fame" of the website)."""
+    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit, paging.offset)
+    definitions = {definition.award_key: definition
+                   for definitions_of_kind in server.period_manager.awards.values()
+                   for definition in definitions_of_kind}
+    payload = ser.page([ser.award_row(row, definitions) for row in rows], total, paging.limit, paging.offset)
+    payload["definitions"] = [
+        {
+            "award_key": definition.award_key,
+            "display_name": definition.display_name,
+            "period_kind": definition.period_kind,
+            "entity_type": definition.entity_type_code,
+            "top_n": definition.top_n,
+            "scope_target": definition.scope_target,
+        }
+        for definitions_of_kind in server.period_manager.awards.values() for definition in definitions_of_kind
+    ]
+    return payload
+
+
+@router.post("/{server_ref}/periods/{kind}/close")
+async def close_period(
+    kind: str,
+    request: Request,
+    replaced: bool = Query(False, description="Record it as replaced rather than ended normally (data.replaced)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_MANAGE)),
+) -> dict:
+    """
+    Close the open period of that kind now: exactly what its close event would do, awards included. Use it when a
+    map ended without the plugin saying so (a crash), so the period does not stay open until the next restart.
+    `replaced=true` only marks it in the period's `data`; the awards are still computed.
+    """
+    manager = server.period_manager
+    period = manager.open.get(kind)
+    if period is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No open '{kind}' period on {server.short_name}")
+    closed = await manager.close_period(kind, utcnow(), replaced=replaced)
+    await context.audit(viewer, "period.close", f"server:{server.short_name}/{kind}",
+                        {"period_id": period.id, "replaced": replaced}, client_ip(request))
+    return {"success": closed is not None, "period_id": period.id, "kind": kind, "replaced": replaced}

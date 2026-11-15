@@ -1,0 +1,45 @@
+I am gonna start making the ZE plugin today
+
+Players infos:
+- `is_mz` => The stat that tells whether this player is a motherzombie in the current round or not
+
+Players stats:
+- `skill` => The points stat
+**Any map that is not nemesis:**
+- `infections` => The player is a zombie and infected someone (+2 points by default, can be changed anything with rules from server manager).
+- `infections_super` => Super infections, X infected Y, Y infected Z, this is gonna be relatively to X (+2 points) (within a time limit of 30s by default (can be changed))
+- `damage_counter` => Daemon only, this is to keep track of the damage the humans do to zombies so it is every `config.damage_required` the player gets X points for defending (This will not include AFK zombies)
+- `damage_total` => Total damage applied from this human to zombies (Doesn't include nemesis nor AFK zombies)
+- `damage_weapon_*` => For every weapon (except knife), the damage will be counted for all players, to determine the player's best/favorite defending weapon
+- `zombie_kills` => Humans killing a zombie (+5 points by default, can be changed)
+- `bosses_fights_count` => How many bosses fights the player played.
+
+**I am gonna add much more stats, but I am out of ideas right now, so I would need some of you to think with me.**
+
+**Server Stats**
+- `damage_total` => Every damage from players' damage_total is counted here.
+- `sessions_played` => How many times maps were played.
+**I want to hear more from you about what you'd need in server stats**
+
+**Weapon Stats**
+- Kills / Damage etc...
+
+** Boss Stats**
+Idk yet, will need some people to think of it.
+
+**Note:**
+It is very easy to determine the stats of every player on specific maps, because maps are gonna be periods and they can have their own stats and ranking, same goes for events, an event is gonna be displayed and is gonna have its own stats/tracking system
+
+// For boss fights
+You can take the forwards from https://github.com/srcdslab/sm-plugin-BossHP/blob/master/addons/sourcemod/scripting/include/BossHP.inc
+
+Do your best claude, I depend on you, add your own ideas if u want too to make everyone excited about it
+Make or edit the pulsestats_css.ze and make a new game pack for ZE (css_ze.json)
+And if needed, if u want to add ur own customization, u can edit the daemon to make everything work
+Maybe at the same time, make it so entity types can determine whether the daemon should track the entity (make it FALSE by default)
+I just wnat to make a chat support, and i dont want the daemon to load all chats u know what i mean, this is for later...
+Maybe also make schedules table to make the daemon do schedules for entity-stats reset
+
+For example a schedule can determine whether to delete or change stat or anything related to a specific entity type
+a schedule can support intervals for deleting specific entities that are longer than 28 days (by default, schedule can determine the interval)
+I think you know what i mean, just do ur best please.
