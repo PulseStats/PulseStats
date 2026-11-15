@@ -33,10 +33,15 @@ def _json_or_null(value: Any) -> str | None:
     return None if value is None else json.dumps(value)
 
 
+def _placeholders(values: Collection[Any]) -> str:
+    """"%s, %s, ..." for a dynamic IN (...) clause, one per value. `values` is never empty where this is used."""
+    return ", ".join(["%s"] * len(values))
+
+
 def _not_in(column: str, type_ids: Collection[int]) -> tuple[str, tuple[int, ...]]:
     """"<column> NOT IN (%s, ...)" + its params. type_ids is never empty: the player type is always in it."""
     ids = tuple(type_ids)
-    return f"{column} NOT IN ({', '.join(['%s'] * len(ids))})", ids
+    return f"{column} NOT IN ({_placeholders(ids)})", ids
 
 
 _PERIOD_STATS_UPSERT = (
@@ -386,6 +391,15 @@ class Repository:
                     [(entity_id, info_id, json.dumps(value)) for entity_id, info_id, value in batch.info_values],
                 )
 
+            # ---- last activity, for a delete_entities schedule (pulsestats_schedules) ----------
+            touched = {entity_id for entity_id, *_ in batch.stat_values} | {entity_id for entity_id, *_ in batch.info_values}
+            if touched:
+                ids = tuple(touched)
+                cur.execute(
+                    f"UPDATE pulsestats_entities SET updated_at = %s WHERE id IN ({_placeholders(ids)})",
+                    (utcnow(), *ids),
+                )
+
             # ---- raw events + participants ------------------------------------------------------
             for event in batch.events:
                 # INSERT IGNORE: a replayed (server_id, server_seq) is skipped instead of failing
@@ -567,3 +581,55 @@ class Repository:
             total += deleted
             if deleted < batch_size:
                 return total
+
+    # ======================================================================================
+    # Schedules (pulsestats_schedules; ScheduleManager runs them)
+    # ======================================================================================
+    def load_active_schedules(self, server_id: int) -> list[dict[str, Any]]:
+        rows = self.db.fetch_all(
+            "SELECT id, name, entity_type, action, target_name, stat_keys, older_than_days, interval_hours, "
+            "last_run_at FROM pulsestats_schedules WHERE server_id = %s AND is_active = 1",
+            (server_id,),
+        )
+        for row in rows:
+            row["stat_keys"] = json_loads_maybe(row["stat_keys"])
+        return rows
+
+    def mark_schedule_run(self, schedule_id: int, when: Any) -> None:
+        self.db.execute("UPDATE pulsestats_schedules SET last_run_at = %s WHERE id = %s", (when, schedule_id))
+
+    def find_stale_entity_ids(self, type_id: int, cutoff: Any, limit: int = 5000) -> list[int]:
+        """Candidate ids for delete_entities: not touched since `cutoff`. The caller still has to check each one
+        isn't dirty in memory before actually deleting it (ScheduleManager, not here: this module never touches
+        in-memory objects)."""
+        rows = self.db.fetch_all(
+            "SELECT id FROM pulsestats_entities WHERE type_id = %s AND COALESCE(updated_at, created_at) < %s LIMIT %s",
+            (type_id, cutoff, int(limit)),
+        )
+        return [row["id"] for row in rows]
+
+    def delete_entities_by_id(self, entity_ids: Collection[int]) -> int:
+        """Cascades to stat_values/info_values/event_participants/sessions/etc. (ON DELETE CASCADE)."""
+        if not entity_ids:
+            return 0
+        ids = tuple(entity_ids)
+        return self.db.execute(f"DELETE FROM pulsestats_entities WHERE id IN ({_placeholders(ids)})", ids)
+
+    def reset_stat_values(self, stat_ids: Collection[int], entity_type_id: int, entity_id: int | None = None) -> int:
+        """
+        Delete stat_values rows so the next read is value_config.initial again (stat.py's current_value
+        fallback for a stat with no row). `entity_id` = one entity; None = every entity of `entity_type_id`.
+        """
+        if not stat_ids:
+            return 0
+        ids = tuple(stat_ids)
+        if entity_id is not None:
+            return self.db.execute(
+                f"DELETE FROM pulsestats_stat_values WHERE entity_id = %s AND stat_id IN ({_placeholders(ids)})",
+                (entity_id, *ids),
+            )
+        return self.db.execute(
+            f"DELETE FROM pulsestats_stat_values WHERE stat_id IN ({_placeholders(ids)}) "
+            "AND entity_id IN (SELECT id FROM pulsestats_entities WHERE type_id = %s)",
+            (*ids, entity_type_id),
+        )
