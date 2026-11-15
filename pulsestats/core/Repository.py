@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta
-from typing import Any
+from typing import Any, Collection
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
@@ -31,6 +31,12 @@ def _db_value(value_type: ValueType, value: Any) -> Any:
 def _json_or_null(value: Any) -> str | None:
     """A nullable JSON column: None stays SQL NULL (not the JSON literal null)."""
     return None if value is None else json.dumps(value)
+
+
+def _not_in(column: str, type_ids: Collection[int]) -> tuple[str, tuple[int, ...]]:
+    """"<column> NOT IN (%s, ...)" + its params. type_ids is never empty: the player type is always in it."""
+    ids = tuple(type_ids)
+    return f"{column} NOT IN ({', '.join(['%s'] * len(ids))})", ids
 
 
 _PERIOD_STATS_UPSERT = (
@@ -246,29 +252,33 @@ class Repository:
         )
         return int(row["id"]) if row else None
 
-    # ---- every entity of a server at once (startup), except one type: the players ----------------
-    def load_entities(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+    # ---- every entity of a server at once (startup), except the types not worth bulk-loading: the players and
+    # any type with keep_in_memory=false (EntityType.keep_in_memory) ----------------------------------------
+    def load_entities(self, server_id: int, except_type_ids: Collection[int]) -> list[dict[str, Any]]:
+        clause, ids = _not_in("type_id", except_type_ids)
         rows = self.db.fetch_all(
-            "SELECT id, type_id, target_name, data FROM pulsestats_entities WHERE server_id = %s AND type_id <> %s",
-            (server_id, except_type_id),
+            f"SELECT id, type_id, target_name, data FROM pulsestats_entities WHERE server_id = %s AND {clause}",
+            (server_id, *ids),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows
 
-    def load_server_stat_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+    def load_server_stat_values(self, server_id: int, except_type_ids: Collection[int]) -> list[dict[str, Any]]:
+        clause, ids = _not_in("e.type_id", except_type_ids)
         return self.db.fetch_all(
             "SELECT v.entity_id, v.stat_id, v.value_int, v.value_real, v.value_text, v.updated_at "
             "FROM pulsestats_stat_values v "
-            "JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND e.type_id <> %s",
-            (server_id, except_type_id),
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND {clause}",
+            (server_id, *ids),
         )
 
-    def load_server_info_values(self, server_id: int, except_type_id: int) -> list[dict[str, Any]]:
+    def load_server_info_values(self, server_id: int, except_type_ids: Collection[int]) -> list[dict[str, Any]]:
+        clause, ids = _not_in("e.type_id", except_type_ids)
         rows = self.db.fetch_all(
             "SELECT v.entity_id, v.info_id, v.info_value FROM pulsestats_info_values v "
-            "JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND e.type_id <> %s",
-            (server_id, except_type_id),
+            f"JOIN pulsestats_entities e ON e.id = v.entity_id WHERE e.server_id = %s AND {clause}",
+            (server_id, *ids),
         )
         for row in rows:
             row["info_value"] = json_loads_maybe(row["info_value"])
