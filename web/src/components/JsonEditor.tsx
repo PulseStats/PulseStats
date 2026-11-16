@@ -21,6 +21,16 @@ export interface JsonEditorProps {
   /** Extra buttons next to Format/Copy: the rule editor puts its "Check" there. */
   actions?: React.ReactNode;
   readOnly?: boolean;
+  /**
+   * Refuses a value that parses but cannot be edited (`{}` or `null` for an event definition): the reason shows
+   * as the error and nothing is handed up, so the form never renders a shape it would crash on.
+   */
+  validate?: (value: unknown) => string | null;
+}
+
+/** A JSON object, not an array or null: what every editor here expects at the top. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function format(value: unknown): string {
@@ -35,6 +45,7 @@ export default function JsonEditor({
   label = "JSON",
   actions,
   readOnly = false,
+  validate,
 }: JsonEditorProps) {
   const [text, setText] = useState(() => format(value));
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +66,11 @@ export default function JsonEditor({
     if (readOnly) return;
     try {
       const parsed: unknown = JSON.parse(next);
+      const problem = validate?.(parsed) ?? null;
+      if (problem) {
+        setError(problem);
+        return;
+      }
       setError(null);
       mirror.current = format(parsed);
       onChange(parsed);

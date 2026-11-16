@@ -30,13 +30,14 @@ import {
   IconTypes,
   IconUsers,
 } from "./icons";
-import { Badge, Banner, OnlineDot, Spinner, Thumb } from "./ui";
+import { Badge, Banner, OnlineDot, PageErrorBoundary, Spinner, Thumb } from "./ui";
 
 interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
-  permission?: string;
+  /** One permission, or a list of which any one is enough. */
+  permission?: string | string[];
   /** `end` on a route that is also the prefix of its children (a server's overview). */
   end?: boolean;
 }
@@ -106,7 +107,9 @@ export default function Layout() {
         { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view" },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
-        { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />, permission: "definitions.view" },
+        { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
+          // the page also serves a log-only role (events.view without definitions.view)
+          permission: ["definitions.view", "events.view"] },
         { to: `/servers/${current}/schedules`, label: "Schedules", icon: <IconSchedules />, permission: "schedules.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
@@ -120,7 +123,10 @@ export default function Layout() {
     { to: "/audit", label: "Audit log", icon: <IconAudit />, permission: "audit.view" },
   ];
 
-  const allowed = (navItems: NavItem[]) => navItems.filter((item) => !item.permission || can(item.permission));
+  const allowed = (navItems: NavItem[]) =>
+    navItems.filter(
+      (item) => !item.permission || [item.permission].flat().some((permission) => can(permission)),
+    );
   const themeKey = theme ?? "system";
 
   // the first /me decides what the whole panel shows: wait for it instead of flashing the visitor's view
@@ -303,7 +309,9 @@ export default function Layout() {
             </button>
           </div>
         )}
-        <Outlet />
+        <PageErrorBoundary key={location.pathname}>
+          <Outlet />
+        </PageErrorBoundary>
       </main>
     </div>
   );

@@ -20,14 +20,14 @@
  * fields, the entity types with their stats, the config keys, the functions, the colour tags), so the suggestions
  * under an expression are the ones that actually resolve on this server.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { api, serverPath } from "../api/client";
 import type { ConditionRow, EventRule, RuleCheck, RuleReference, ValueConfig } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import JsonEditor from "./JsonEditor";
+import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
-import { Badge, Chip, Field, SwitchRow, Tabs, errorText } from "./ui";
+import { Badge, Chip, Field, KeyInput, SwitchRow, Tabs, errorText, freeKey } from "./ui";
 
 export type RuleKind = "stat" | "info";
 
@@ -285,7 +285,9 @@ function OperationEditor({
                   onChange={(event) => {
                     const nextKey = event.target.value as "if" | "elif" | "else";
                     const branch = isElse ? row.else : row.then;
-                    setRow(index, nextKey === "else" ? { else: branch } : { [nextKey]: row[key] ?? "true", then: branch });
+                    // an else has no condition: turning it into if/elif starts from "true", not from its value
+                    const condition = isElse ? "true" : (row[key] ?? "true");
+                    setRow(index, nextKey === "else" ? { else: branch } : { [nextKey]: condition, then: branch });
                   }}
                 >
                   <option value="if" disabled={index > 0}>
@@ -406,11 +408,14 @@ function NotificationEditor({
                   onChange(withKey(next, event.target.value, config));
                 }}
               >
-                {[...new Set([recipient, ...recipients])].map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
+                {/* a recipient that already has a message is not offered: picking it replaced that message */}
+                {[...new Set([recipient, ...recipients])]
+                  .filter((option) => option === recipient || !(option in notification))
+                  .map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
               </select>
               <button
                 type="button"
@@ -537,8 +542,11 @@ function EventRuleCard({
   onChange,
   onRemove,
   onEditAsJson,
+  taken,
 }: {
   eventName: string;
+  /** The events the other cards already react to: picking one of them merged the two rules into one. */
+  taken: string[];
   spec: unknown;
   reference: RuleReference | null;
   entityTypeCode: string;
@@ -606,12 +614,14 @@ function EventRuleCard({
             {!reference?.events.some((candidate) => candidate.event_name === eventName) && (
               <option value={eventName}>{eventName} (not on this server)</option>
             )}
-            {(reference?.events ?? []).map((candidate) => (
-              <option key={candidate.event_name} value={candidate.event_name}>
-                {candidate.event_name}
-                {candidate.is_active ? "" : " (inactive)"}
-              </option>
-            ))}
+            {(reference?.events ?? [])
+              .filter((candidate) => candidate.event_name === eventName || !taken.includes(candidate.event_name))
+              .map((candidate) => (
+                <option key={candidate.event_name} value={candidate.event_name}>
+                  {candidate.event_name}
+                  {candidate.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
           </select>
           {event && Object.keys(event.roles).length > 0 && (
             <span className="row">
@@ -701,14 +711,12 @@ function EventRuleCard({
       <div className="stack tight">
         {Object.entries(variables).map(([name, expression]) => (
           <div key={name} className="row nowrap" style={{ alignItems: "flex-start" }}>
-            <input
-              className="input mono"
-              style={{ maxWidth: "10rem" }}
-              aria-label={`Name of the value ${name}`}
+            <KeyInput
+              maxWidth="10rem"
+              label={`Name of the value ${name}`}
               value={name}
-              onChange={(changed) =>
-                onChange(withKey(block, "variables", renameKey(variables, name, changed.target.value)))
-              }
+              taken={Object.keys(variables)}
+              onRename={(next) => onChange(withKey(block, "variables", renameKey(variables, name, next)))}
             />
             <div style={{ flex: "1 1 12rem", minWidth: 0 }}>
               <ExpressionField
@@ -736,7 +744,7 @@ function EventRuleCard({
             type="button"
             className="button ghost small"
             onClick={() =>
-              onChange(withKey(block, "variables", { ...variables, [`value${Object.keys(variables).length + 1}`]: "1" }))
+              onChange(withKey(block, "variables", { ...variables, [freeKey("value", Object.keys(variables))]: "1" }))
             }
           >
             <IconPlus /> Add a value
@@ -788,6 +796,7 @@ export default function ValueConfigEditor({
   const [checking, setChecking] = useState(false);
 
   const events = (value.events ?? {}) as Record<string, unknown>;
+  const removedEvents = useRef<ValueConfig["events"]>(undefined);
   const types = kind === "info" ? (reference?.info_types ?? []) : (reference?.stat_types ?? []);
   const derived = typeof value.formula === "string";
 
@@ -852,7 +861,8 @@ export default function ValueConfigEditor({
           label="value_config as JSON"
           value={value}
           actions={checkButton}
-          onChange={(next) => onChange((next ?? {}) as ValueConfig)}
+          validate={(next) => (isPlainObject(next) ? null : "value_config must be a JSON object")}
+          onChange={(next) => onChange(next as ValueConfig)}
         />
       ) : (
         <>
@@ -874,7 +884,7 @@ export default function ValueConfigEditor({
             <Field label="Starting value" hint="What an entity has before anything changes it.">
               <ExpressionField
                 label="Starting value"
-                numeric
+                numeric={value.type === "int" || value.type === "float"}
                 placeholder="0"
                 value={value.initial ?? (value.type === "string" ? "" : 0)}
                 suggestions={[]}
@@ -914,9 +924,13 @@ export default function ValueConfigEditor({
               checked={derived}
               onChange={(on) => {
                 if (!on) {
-                  onChange(withKey(value, "formula", undefined));
+                  // back to stored: the event rules the switch removed come back instead of being lost
+                  const restored = removedEvents.current;
+                  removedEvents.current = undefined;
+                  onChange(withKey(withKey(value, "formula", undefined), "events", restored));
                   return;
                 }
+                removedEvents.current = value.events;
                 // a formula this type can actually evaluate, rather than a key from another game's pack
                 const own = reference?.entity_types.find((candidate) => candidate.code === entityTypeCode);
                 const first = own?.stats.find((candidate) => !candidate.is_derived && candidate.type !== "string");
@@ -983,6 +997,7 @@ export default function ValueConfigEditor({
                   <EventRuleCard
                     key={eventName}
                     eventName={eventName}
+                    taken={Object.keys(events).filter((other) => other !== eventName)}
                     spec={spec}
                     reference={reference}
                     entityTypeCode={entityTypeCode}

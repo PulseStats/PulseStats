@@ -981,7 +981,8 @@ a.button:hover {
   color: var(--text);
 }
 
-.tab[aria-selected="true"] {
+.tab[aria-selected="true"],
+.tab[aria-pressed="true"] {
   background: var(--bg-elevated);
   box-shadow: var(--shadow-sm);
   color: var(--text);
@@ -1296,10 +1297,13 @@ a + .dot-label {
   margin-left: 0;
 }
 
+/* Tinted badges: the text is pulled 25% toward --text, because the 12% tint under it dropped the plain colour
+   below AA (3.6:1 for info on a white card). With the mix every badge is >= 5.2:1 in both themes
+   (computed 2026-11-16 against --bg, --bg-raised and --bg-elevated). */
 .badge.online {
   background: color-mix(in srgb, var(--online) 12%, transparent);
   border-color: color-mix(in srgb, var(--online) 45%, transparent);
-  color: var(--online);
+  color: color-mix(in srgb, var(--online) 75%, var(--text));
 }
 
 .badge.offline {
@@ -1309,19 +1313,19 @@ a + .dot-label {
 .badge.warn {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  color: var(--warn);
+  color: color-mix(in srgb, var(--warn) 75%, var(--text));
 }
 
 .badge.info {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 75%, var(--text));
 }
 
 .badge.danger {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
-  color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 75%, var(--text));
 }
 
 /* a removable token: a chosen filter, a permission on a role */

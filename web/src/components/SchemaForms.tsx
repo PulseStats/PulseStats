@@ -27,9 +27,9 @@ import type {
   ValueConfig,
 } from "../api/types";
 import ValueConfigEditor from "./RuleBuilder";
-import JsonEditor from "./JsonEditor";
+import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
-import { Field, Modal, SwitchRow, Tabs, errorText, useToast } from "./ui";
+import { Field, KeyInput, Modal, SwitchRow, Tabs, errorText, freeKey, useToast } from "./ui";
 
 /** Saving state and the error the API gave, shared by every dialog here. */
 function useSave(onDone: () => void, what: string) {
@@ -683,7 +683,18 @@ export function EventTypeDialog({
             title="The whole definition, exactly as it is sent and stored"
             tall
             value={definition}
-            onChange={(next) => setDefinition(next as EventDefinition)}
+            validate={(next) =>
+              !isPlainObject(next)
+                ? "The definition must be a JSON object"
+                : (next.roles != null && !isPlainObject(next.roles)) ||
+                    (next.event_data != null && !isPlainObject(next.event_data))
+                  ? "roles and event_data must be JSON objects"
+                  : null
+            }
+            onChange={(next) => {
+              const parsed = next as EventDefinition;
+              setDefinition({ ...parsed, roles: parsed.roles ?? {}, event_data: parsed.event_data ?? {} });
+            }}
           />
         ) : (
           <>
@@ -738,15 +749,14 @@ export function EventTypeDialog({
             <div className="stack tight">
               {Object.entries(definition.roles).map(([role, typeCode]) => (
                 <div key={role} className="row nowrap">
-                  <input
-                    className="input mono"
-                    style={{ maxWidth: "12rem" }}
-                    aria-label={`Name of the role ${role}`}
+                  <KeyInput
+                    label={`Name of the role ${role}`}
                     value={role}
-                    onChange={(event) => {
+                    taken={Object.keys(definition.roles)}
+                    onRename={(next) => {
                       const roles: Record<string, string> = {};
                       for (const [key, value] of Object.entries(definition.roles)) {
-                        roles[key === role ? event.target.value : key] = value;
+                        roles[key === role ? next : key] = value;
                       }
                       set("roles", roles);
                     }}
@@ -783,7 +793,7 @@ export function EventTypeDialog({
                   onClick={() =>
                     set("roles", {
                       ...definition.roles,
-                      [`role${Object.keys(definition.roles).length + 1}`]: entityTypes[0]?.code ?? "player",
+                      [freeKey("role", Object.keys(definition.roles))]: entityTypes[0]?.code ?? "player",
                     })
                   }
                 >
@@ -800,15 +810,14 @@ export function EventTypeDialog({
             <div className="stack tight">
               {fields.map(([name, spec]) => (
                 <div key={name} className="row nowrap">
-                  <input
-                    className="input mono"
-                    style={{ maxWidth: "12rem" }}
-                    aria-label={`Name of the field ${name}`}
+                  <KeyInput
+                    label={`Name of the field ${name}`}
                     value={name}
-                    onChange={(event) => {
+                    taken={Object.keys(definition.event_data)}
+                    onRename={(renamed) => {
                       const next: Record<string, unknown> = {};
                       for (const [key, value] of Object.entries(definition.event_data)) {
-                        next[key === name ? event.target.value : key] = value;
+                        next[key === name ? renamed : key] = value;
                       }
                       set("event_data", next);
                     }}
@@ -865,7 +874,7 @@ export function EventTypeDialog({
                   onClick={() =>
                     set("event_data", {
                       ...definition.event_data,
-                      [`field${fields.length + 1}`]: { type: "int" },
+                      [freeKey("field", Object.keys(definition.event_data))]: { type: "int" },
                     })
                   }
                 >

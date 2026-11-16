@@ -6,6 +6,7 @@
  * a button is only about not offering what would be refused.
  */
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -76,6 +77,92 @@ export function ErrorBox({ error, onRetry }: { error: ApiError | Error | string;
       )}
     </div>
   );
+}
+
+/**
+ * The editable name of an entry in an object (a role, a payload field, a rule variable). The name is also the
+ * entry's React key, so renaming on every keystroke remounted the row and dropped the focus after one letter:
+ * the draft is local and the rename happens on blur or Enter. An empty name or one already in `taken` is
+ * refused (renaming onto an existing key silently merged the two entries) and the field goes back to `value`.
+ */
+export function KeyInput({
+  value,
+  taken,
+  onRename,
+  label,
+  maxWidth = "12rem",
+}: {
+  value: string;
+  taken: string[];
+  onRename: (next: string) => void;
+  label: string;
+  maxWidth?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const trimmed = draft.trim();
+  const clash = trimmed !== value && taken.includes(trimmed);
+
+  function commit() {
+    if (!trimmed || trimmed === value || taken.includes(trimmed)) {
+      setDraft(value);
+      return;
+    }
+    onRename(trimmed);
+  }
+
+  return (
+    <input
+      className="input mono"
+      style={{ maxWidth }}
+      aria-label={label}
+      aria-invalid={clash || undefined}
+      title={clash ? `"${trimmed}" is already used` : undefined}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();          // not a form submit: Enter only confirms the name
+          commit();
+        }
+      }}
+    />
+  );
+}
+
+/** `role1`, `role2`...: the first name with this prefix that is free (a count reused a name after a delete). */
+export function freeKey(prefix: string, taken: string[]): string {
+  let index = 1;
+  while (taken.includes(`${prefix}${index}`)) index += 1;
+  return `${prefix}${index}`;
+}
+
+/**
+ * A render error in one page shows a message instead of unmounting the whole panel (and every unsaved edit with
+ * it). Layout keys it by the path, so moving to another page starts clean.
+ */
+export class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="state error" role="alert">
+          <strong>This page hit an error</strong>
+          <span>{this.state.error.message}</span>
+          <button type="button" className="button small" onClick={() => this.setState({ error: null })}>
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export function Empty({ children = "Nothing here yet." }: { children?: ReactNode }) {
