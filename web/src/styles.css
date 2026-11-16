@@ -782,6 +782,10 @@ tbody tr:hover > td {
 td.wrap,
 th.wrap {
   white-space: normal;
+  /* long stat labels ("Damage with Kalashnikov AK-47 (damage_weapon_ak47)") pushed the value column out of a
+     half-width card: let the label wrap, even inside a key without spaces */
+  overflow-wrap: anywhere;
+  min-width: 8rem;
 }
 
 td.shrink {

@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -50,6 +51,20 @@ export function Spinner({ label = "Loading…" }: { label?: string }) {
 export function ErrorBox({ error, onRetry }: { error: ApiError | Error | string; onRetry?: () => void }) {
   const message = typeof error === "string" ? error : error.message;
   const status = error instanceof ApiError ? error.status : undefined;
+  const location = useLocation();
+  if (status === 401) {
+    // "Try again" cannot help an anonymous visitor: offer the sign-in that comes back here instead
+    const next = `${location.pathname}${location.search}`;
+    return (
+      <div className="state" role="alert">
+        <strong>Sign in required</strong>
+        <span>{message}</span>
+        <Link className="button small" to={`/login?next=${encodeURIComponent(next)}`}>
+          Sign in
+        </Link>
+      </div>
+    );
+  }
   return (
     <div className="state error" role="alert">
       <strong>{status === 403 ? "Not allowed" : status === 404 ? "Not found" : "Something went wrong"}</strong>

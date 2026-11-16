@@ -63,11 +63,17 @@ export default function PeriodPage() {
           <Table align={[undefined, "right", undefined, "right"]} head={["Award", "Rank", "Who", "Value"]} empty={(data.pending_awards ?? []).length === 0}>
             {(data.pending_awards ?? []).map((award, index) => (
               <tr key={index}>
-                <td>
-                  <code>{award.award_key}</code>
-                </td>
+                <td>{award.display_name ?? award.award_key}</td>
                 <td className="numeric">#{award.rank}</td>
-                <td>{award.target_name ?? "—"}</td>
+                <td>
+                  {award.target_name && award.entity_type ? (
+                    <Link to={`/servers/${serverRef}/types/${award.entity_type}/${encodeURIComponent(award.target_name)}`}>
+                      {award.name ?? award.target_name}
+                    </Link>
+                  ) : (
+                    (award.name ?? award.target_name ?? "—")
+                  )}
+                </td>
                 <td className="numeric">{formatValue(award.value)}</td>
               </tr>
             ))}

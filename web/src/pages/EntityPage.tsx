@@ -185,7 +185,7 @@ export default function EntityPage() {
             const errorId = `stat-error-${stat.stat_key}`;
             return (
               <tr key={stat.stat_key}>
-                <td>
+                <td className="wrap">
                   {stat.display_name} <span className="muted">({stat.stat_key})</span>
                   {stat.is_derived && <Badge tone="warn">derived</Badge>}
                   {stat.is_main && <Badge tone="info">main</Badge>}
@@ -238,7 +238,7 @@ export default function EntityPage() {
         <Table head={["Info", "Type", "Value"]} empty={data.infos.length === 0}>
           {data.infos.map((info) => (
             <tr key={info.info_key}>
-              <td>
+              <td className="wrap">
                 {info.display_name} <span className="muted">({info.info_key})</span>
               </td>
               <td className="muted">{info.type}</td>

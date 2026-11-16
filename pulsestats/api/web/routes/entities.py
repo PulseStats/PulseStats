@@ -266,6 +266,8 @@ async def get_entity(
         # exactly as it does for a cached entity (derived stats included)
         detached = entity_type.entity_class(id=int(row["id"]), type=entity_type, target_name=row["target_name"],
                                             data=row["data"])
+        if profile and hasattr(detached, "apply_profile"):
+            detached.apply_profile(profile)         # an offline player is named by its nickname, not its SteamID
         stat_rows = await context.run(repository.stat_values, int(row["id"]))
         info_rows = await context.run(repository.info_values, int(row["id"]))
         for definition in entity_type.stats.values():

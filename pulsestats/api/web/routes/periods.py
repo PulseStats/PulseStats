@@ -109,11 +109,14 @@ async def get_period(
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
         payload["awards"] = []
         # what the awards would be if the period closed right now (compute_awards gives key, entity, rank, value)
-        payload["pending_awards"] = [
-            {"award_key": award_key, "entity_id": entity_id, "rank": rank, "value": value,
-             "target_name": open_period.meta.get(entity_id, (None, None))[1]}
-            for award_key, entity_id, rank, value in manager.compute_awards(open_period)
-        ]
+        titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
+        pending = []
+        for award_key, entity_id, rank, value in manager.compute_awards(open_period):
+            type_code, target_name = open_period.meta.get(entity_id, (None, None))
+            pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
+                            "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
+                            "target_name": target_name, "name": _live_name(server, type_code, entity_id, target_name)})
+        payload["pending_awards"] = pending
     else:
         counters = await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter)
         payload["counters"] = [_counter_row(server, counter) for counter in counters]
@@ -165,7 +168,7 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
             "entity_id": entity_id,
             "entity_type": type_code,
             "target_name": target_name,
-            "name": target_name,
+            "name": _live_name(server, type_code, entity_id, target_name),
             "stat_key": stat_key,
             "value": value,
             "start_value": before,
@@ -173,6 +176,13 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
         })
     items.sort(key=lambda item: item["value"], reverse=True)
     return items[:500]
+
+
+def _live_name(server: Any, type_code: str | None, entity_id: int, target_name: str | None) -> str | None:
+    """The display name of a cached entity (a player's nickname, not their SteamID), else its target_name."""
+    entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
+    entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None
+    return (getattr(entity, "display_name", None) if entity is not None else None) or target_name
 
 
 def _period_stub(row: dict[str, Any]) -> Any:

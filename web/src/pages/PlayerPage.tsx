@@ -119,7 +119,7 @@ export default function PlayerPage() {
           <Table align={[undefined, "right"]} head={["Stat", "Value", "Changed"]} empty={data.stats.length === 0}>
             {[...leaderboardStats, ...otherStats].map((stat) => (
               <tr key={stat.stat_key}>
-                <td>
+                <td className="wrap">
                   {stat.display_name} <span className="muted">({stat.stat_key})</span>
                   {stat.is_derived && <Badge tone="warn">derived</Badge>}
                 </td>

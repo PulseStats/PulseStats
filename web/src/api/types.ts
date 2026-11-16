@@ -268,7 +268,15 @@ export interface PeriodDetail extends Period {
     value: number;
   }[];
   awards: Award[];
-  pending_awards?: { award_key: string; rank: number; value: number; target_name: string | null }[];
+  pending_awards?: {
+    award_key: string;
+    display_name?: string;
+    entity_type?: string | null;
+    rank: number;
+    value: number;
+    target_name: string | null;
+    name?: string | null;
+  }[];
 }
 
 export interface Award {
