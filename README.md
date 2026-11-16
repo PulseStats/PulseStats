@@ -554,8 +554,12 @@ A few rules keep the permissions honest:
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
 | `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (`main_player_stat`, then `is_main`), the same list as `!top` in game |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
-| `.../players`, `.../players/online`, `.../players/{id}` | players from the database; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
-| `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats on every row; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
+| `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |
+| `.../charts/entities/{code}/{name}`, `/api/overview/charts` | one entity's main stats over the last periods (`gained` during each one, `total` at its end), and both server series for every server in one request, which is what the dashboard draws |
+| `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give. `?roots=true` lists the periods that are inside no other and `?parent_id=` the ones inside one, which is how the panel walks the nesting (`level`) a level at a time |
+| `.../awards/showcase` | who holds each award right now: one entry per award with the podium of the last period that gave it, including the awards nobody has won yet |
+| `GET/PUT /api/website` | what the public site looks like — its name, theme, accent colour and dashboard notice. The one family of settings read on every request instead of at startup, so a change is live; reading is public, writing needs `settings.manage` |
 | `.../events` | the raw event log, filterable by event name and by participant |
 | `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
@@ -567,7 +571,21 @@ A few rules keep the permissions honest:
 | `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |
 | `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
+| `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
+
+**Stats on a listing row.** `.../players`, `.../entities` and `.../leaderboard` each carry `stats`: the columns
+the page fills (the stat the daemon ranks by first, then the type's other main stats) and, per row, each stat's
+value and its `trend` — how much it moved over the last `trend_days` (7 by default). The trend is summed from
+`pulsestats_period_stats`, which the daemon already writes per period, so there is no history table and no
+counter anywhere. `trend: null` means no period recorded a change, which is deliberately not the same as a trend
+of zero: the panel draws no arrow for it rather than claiming the player stood still.
+
+**Charts.** The `charts/*` routes are derived from the same rows: `pulsestats_period_players` is the attendance
+of a period, `pulsestats_players.first_joined` is exactly "new players in the last 24 hours", and
+`pulsestats_period_stats` keeps what a stat gained and what it stood at when each period closed. The period
+kinds a chart can be drawn over come from the server's own period types, so a pack that defines `map`, `day`,
+`week` and `month` offers all four and one that defines only maps offers maps.
 
 Every listing takes the filters its page needs, and they are SQL, not a filter applied to a page after it was
 read — so `total` and the pager follow them. Entities take a value range on the stat being sorted by
@@ -580,6 +598,12 @@ because the daemon and the database are naive UTC throughout.
 there is no upload and no file of its own. `pulsestats_games` and `pulsestats_servers` have `image` (the wide
 artwork or banner) and `thumbnail` (the small square); an entity's is `data.image`, with its entity type's
 `data.image` as the fallback for all of them. Point them at whatever serves your media.
+
+**`Website.*` is the exception to "settings are read at startup".** Those ten rows — the site's name, its
+tagline, its logo, its browser-tab icon, its default theme, its accent colour, the dashboard notice and what the
+dashboard shows — are read by
+`GET /api/website` on every request, so saving one takes effect immediately. Everything else in
+`pulsestats_settings` decides how the daemon *runs* and is read once, on purpose.
 
 Writing a setting changes `pulsestats_settings` and says `restart_required`: settings are read at startup. Writing a
 server's configuration applies to the running server at once, because rules read `config.*` on every event — and a

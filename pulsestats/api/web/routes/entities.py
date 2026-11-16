@@ -28,7 +28,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
-from pulsestats.api.web import serializers as ser
+from pulsestats.api.web import listings, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
@@ -77,6 +77,7 @@ async def list_entities(
                              Query(description="Only entities created at or after this moment")] = None,
     created_before: Annotated[datetime | None, NAIVE_UTC,
                               Query(description="Only entities created at or before this moment")] = None,
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days each stat's trend is measured"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -87,6 +88,10 @@ async def list_entities(
     One page of the entities of a type. Everything but `limit`/`offset` is the panel's search: `search` over the
     name, a stat to sort by, a range on that stat (the weapons with more than 100 kills) and a range on when the
     entity first appeared. A value range needs `?stat=`: it is that stat's value being compared.
+
+    Every row carries the type's main stats (`stats`, with the trend each one has over the last `trend_days`),
+    so a listing of weapons says how much each one is used without opening it - the same columns a listing of
+    players shows for their skill.
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
@@ -115,9 +120,14 @@ async def list_entities(
             item["value"] = (cached.get_stat_value(stat) if cached is not None
                              else ser.value_from_row(entity_type.stats[stat].stat_type, row))
         items.append(item)
+
+    definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
+    await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items, trend_days)
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["entity_type"] = ser.entity_type_summary(entity_type, total)
+    payload["stats"] = listings.stat_columns(definitions)
     payload["sorted_by"] = stat
+    payload["trend_days"] = trend_days
     return payload
 
 
@@ -187,6 +197,7 @@ async def create_entity(
 async def leaderboard(
     code: str,
     stat: str | None = Query(None, description="Defaults to the type's main stat (the server's main_player_stat)"),
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days each stat's trend is measured"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -224,13 +235,26 @@ async def leaderboard(
             "rank": paging.offset + index + 1,
             "target_name": row["target_name"],
             "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
+            "image": ser.entity_image(row.get("data"), entity_type),
             "value": value,
             "last_seen": ser.iso(row.get("last_seen")),
             "online": entity_type.is_player and server.player_manager.is_online(str(row["target_name"])),
         })
+
+    # the ranked stat leads every row (it is what the ranking is), the rest of the main stats follow it
+    others = [other for other in ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
+              if other.stat_key != definition.stat_key]
+    await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows, items,
+                                trend_days)
+    for item in items:
+        ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
+        item["trend"] = ranked_stat["trend"] if ranked_stat else None
+        item["stats"] = [value for value in item["stats"] if value["stat_key"] != definition.stat_key]
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stat"] = ser.stat_definition(definition)
+    payload["stats"] = listings.stat_columns(others)
     payload["entity_type"] = ser.entity_type_summary(entity_type, total)
+    payload["trend_days"] = trend_days
     return payload
 
 

@@ -9,11 +9,12 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { EntityTypeDetail, OnlinePlayer, ServerDetail } from "../api/types";
+import type { EntityTypeDetail, NewPlayersChart, OnlinePlayer, PlayersChart, ServerDetail } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
+import { Chart, type ChartPoint } from "../components/Chart";
 import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
 import {
   Badge,
@@ -24,8 +25,10 @@ import {
   Spinner,
   Stat,
   Table,
+  Tabs,
   Thumb,
   Tile,
+  formatDate,
   formatDuration,
   useConfirm,
   useToast,
@@ -46,6 +49,17 @@ export default function ServerPage() {
   const canSeePlayers = can("players.view");
   const online = useApi<OnlinePayload>(canSeePlayers ? serverPath(serverRef, "/players/online") : null, undefined, {
     refreshMs: 10000,
+  });
+
+  // the two graphs: attendance per period (map by default) and who is new. Both are public-ish reads, so they
+  // follow the same permission the online list does rather than asking for anything more.
+  const [kind, setKind] = useState<string>("");
+  const attendance = useApi<PlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/players") : null, {
+    kind: kind || undefined,
+    limit: 30,
+  });
+  const joins = useApi<NewPlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/new-players") : null, {
+    hours: 24,
   });
 
   const [editing, setEditing] = useState(false);
@@ -122,6 +136,76 @@ export default function ServerPage() {
       </div>
 
       {canSeePlayers && (
+        <div className="chart-grid-layout" style={{ marginBottom: "1rem" }}>
+          <Card
+            title="Players per session"
+            action={
+              (attendance.data?.kinds ?? []).length > 1 ? (
+                <Tabs
+                  value={kind || attendance.data?.kind || ""}
+                  onChange={setKind}
+                  options={(attendance.data?.kinds ?? []).map((entry) => ({
+                    value: entry.kind,
+                    label: entry.display_name,
+                  }))}
+                  label="Chart these periods"
+                  asSwitch
+                />
+              ) : null
+            }
+          >
+            {attendance.error ? (
+              <ErrorBox error={attendance.error} onRetry={attendance.reload} />
+            ) : attendance.loading && !attendance.data ? (
+              <Spinner />
+            ) : (
+              <Chart
+                points={(attendance.data?.points ?? []).map(
+                  (point): ChartPoint => ({
+                    key: point.period_id,
+                    label: point.label,
+                    value: point.players,
+                    hint: point.started_at ? formatDate(point.started_at) : undefined,
+                  }),
+                )}
+                valueLabel="Players"
+                axisLabel={attendance.data?.kind ?? "Session"}
+                caption={`Players per ${attendance.data?.kind ?? "session"} on ${detail.name}`}
+                empty="No period of this kind has closed yet."
+              />
+            )}
+          </Card>
+
+          <Card
+            title="New players, last 24 hours"
+            action={<span className="muted">{(joins.data?.total ?? 0).toLocaleString()} in total</span>}
+          >
+            {joins.error ? (
+              <ErrorBox error={joins.error} onRetry={joins.reload} />
+            ) : joins.loading && !joins.data ? (
+              <Spinner />
+            ) : (
+              <Chart
+                kind="bar"
+                points={(joins.data?.points ?? []).map(
+                  (point): ChartPoint => ({
+                    key: point.hour,
+                    label: new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    value: point.players,
+                    hint: formatDate(point.hour),
+                  }),
+                )}
+                valueLabel="New players"
+                axisLabel="Hour"
+                caption={`Players who joined ${detail.name} for the first time, per hour`}
+                empty="Nobody has joined for the first time in the last day."
+              />
+            )}
+          </Card>
+        </div>
+      )}
+
+      {canSeePlayers && (
         <Card
           title="Online now"
           action={
@@ -175,7 +259,7 @@ export default function ServerPage() {
           </Link>
         </div>
         <div className="grid narrow">
-          {detail.entity_types.map((type) => (
+          {detail.entity_types.filter((type) => can("definitions.manage") || !type.is_player).map((type) => (
             <Tile key={type.id}>
               <div className="tile-head">
                 <Thumb src={type.image} name={type.display_name} size="sm" />
@@ -223,14 +307,6 @@ export default function ServerPage() {
                 </tr>
               ))}
             </Table>
-          )}
-          {detail.period_types.length > 0 && (
-            <p className="muted flush-bottom" style={{ marginTop: "0.75rem" }}>
-              Configured kinds:{" "}
-              {detail.period_types
-                .map((type) => `${type.display_name}${type.is_active ? "" : " (inactive)"}`)
-                .join(", ")}
-            </p>
           )}
         </Card>
 

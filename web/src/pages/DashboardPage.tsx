@@ -1,14 +1,22 @@
 /**
- * The landing page: what the daemon is doing right now, in one request (`GET /api/overview`).
+ * The landing page: what the daemon is doing right now, and how each server has been doing.
  *
- * It refreshes every ten seconds because that is the point of this page — the numbers come from the daemon's
- * memory, so they are the live state of every server, not the last flush.
+ * `GET /api/overview` is the live state — it comes from the daemon's memory, not from the last flush, which is
+ * why this page polls every ten seconds. The graphs are a second request (`/api/overview/charts`), one for all
+ * the servers rather than two per server, and they poll far more slowly: a map session is not a thing that
+ * changes every ten seconds, and the history behind it certainly is not.
+ *
+ * Each server gets its own pair of charts rather than every server being a series on one axis. Small multiples
+ * are the honest form here: servers have wildly different player counts, and one chart with eight lines on it
+ * would only say which server is biggest — which the table above it already says.
  */
 import { Link } from "react-router-dom";
 
-import type { Overview } from "../api/types";
+import type { Overview, OverviewCharts } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { useSite } from "../site/SiteContext";
+import { Chart, type ChartPoint } from "../components/Chart";
 import { IconRefresh } from "../components/icons";
 import {
   Badge,
@@ -21,35 +29,58 @@ import {
   Table,
   Thumb,
   Tile,
+  formatDate,
 } from "../components/ui";
 
 export default function DashboardPage() {
-  const { me, signedIn } = useAuth();
+  const { me, signedIn, can } = useAuth();
+  const { site } = useSite();
   const { data, error, loading, reload } = useApi<Overview>("/api/overview", undefined, { refreshMs: 10000 });
+  const charts = useApi<OverviewCharts>(
+    site.show_charts && (can("servers.view") || can("players.view")) ? "/api/overview/charts" : null,
+    { limit: 20, hours: 24 },
+    { refreshMs: 120000 },
+  );
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Empty />;
 
   const totals = data.totals ?? {};
+  const newToday = (charts.data?.servers ?? []).reduce((sum, server) => sum + (server.new_players?.total ?? 0), 0);
+
   return (
     <>
       <header className="page-head">
         <div>
-          <h1>Dashboard</h1>
+          <h1>{site.title}</h1>
           <p>
-            {signedIn ? `Signed in as ${me?.display_name} (${me?.role})` : `Browsing as ${me?.role || "a visitor"}`}
+            {site.tagline ||
+              (signedIn ? `Signed in as ${me?.display_name} (${me?.role})` : `Browsing as ${me?.role || "a visitor"}`)}
           </p>
         </div>
-        <button type="button" className="button ghost small" onClick={reload}>
+        <button
+          type="button"
+          className="button ghost small"
+          onClick={() => {
+            reload();
+            charts.reload();
+          }}
+        >
           <IconRefresh /> Refresh
         </button>
       </header>
 
+      {site.message.trim() && (
+        <div className={`notice ${site.message_tone === "info" ? "" : site.message_tone}`} role="status">
+          {site.message}
+        </div>
+      )}
+
       <div className="stats-row">
         <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
         <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
-        <Stat label="Games" value={totals.games ?? 0} />
+        <Stat label="New players today" value={newToday.toLocaleString()} hint="first seen in the last 24 hours" />
         <Stat
           label="Entities cached"
           value={(totals.entities_cached ?? 0).toLocaleString()}
@@ -67,7 +98,7 @@ export default function DashboardPage() {
             <tr key={server.id}>
               <td>
                 <span className="cell-main">
-                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
+                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
                   <Link to={`/servers/${server.short_name}`} className="truncate">
                     {server.name}
                   </Link>
@@ -91,9 +122,66 @@ export default function DashboardPage() {
         </Table>
       </Card>
 
-      {data.games.length > 1 && (
+      {site.show_charts && (charts.error ? (
+        <ErrorBox error={charts.error} onRetry={charts.reload} />
+      ) : (
+        (charts.data?.servers ?? []).map((server) => (
+          <section key={server.short_name} style={{ marginTop: "1.25rem" }}>
+            <div className="row between" style={{ marginBottom: "0.6rem" }}>
+              <h3 className="flush">
+                <span className="cell-main">
+                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
+                  <Link to={`/servers/${server.short_name}`}>{server.name}</Link>
+                  <OnlineDot online={server.is_online} label="" />
+                </span>
+              </h3>
+              <span className="muted">
+                {server.is_online ? `${server.players_online} online` : "offline"} ·{" "}
+                {server.new_players.total.toLocaleString()} new in 24h
+              </span>
+            </div>
+            <div className="chart-grid-layout">
+              <Card title={`Players per ${server.kind ?? "session"}`}>
+                <Chart
+                  points={server.points.map(
+                    (point): ChartPoint => ({
+                      key: point.period_id,
+                      label: point.label,
+                      value: point.players,
+                      hint: point.started_at ? formatDate(point.started_at) : undefined,
+                    }),
+                  )}
+                  valueLabel="Players"
+                  axisLabel={server.kind ?? "Session"}
+                  caption={`Players per ${server.kind ?? "session"} on ${server.name}`}
+                  empty="This server has no closed period to chart yet."
+                />
+              </Card>
+              <Card title="New players, last 24 hours">
+                <Chart
+                  kind="bar"
+                  points={server.new_players.points.map(
+                    (point): ChartPoint => ({
+                      key: point.hour,
+                      label: new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                      value: point.players,
+                      hint: formatDate(point.hour),
+                    }),
+                  )}
+                  valueLabel="New players"
+                  axisLabel="Hour"
+                  caption={`Players who joined ${server.name} for the first time, per hour`}
+                  empty="Nobody has joined for the first time in the last day."
+                />
+              </Card>
+            </div>
+          </section>
+        ))
+      ))}
+
+      {site.show_games && data.games.length > 1 && (
         <>
-          <h3>Games</h3>
+          <h3 style={{ marginTop: "1.5rem" }}>Games</h3>
           <div className="grid">
             {data.games.map((game) => (
               <Tile key={game.id}>

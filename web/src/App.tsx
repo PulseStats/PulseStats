@@ -2,10 +2,17 @@
  * The routes. Every page is reachable by URL (people bookmark a player's profile and a leaderboard), and the
  * server-scoped ones carry the server in the path (`/servers/css1/players`) rather than in a hidden state, so a
  * link always says which server it is about.
+ *
+ * Each one also carries the permission it needs. The sidebar already leaves out what a role may not use, but a
+ * link is not a lock: without the guard, typing `/servers/css1/config` mounted the configuration editor and
+ * only replaced it once the API answered 403. `RequirePermission` is what makes "you cannot see this" true of
+ * the page and not only of the menu — the API checks every request regardless.
  */
 import { Navigate, Route, Routes } from "react-router-dom";
+import type { ReactElement } from "react";
 
 import Layout from "./components/Layout";
+import RequirePermission from "./components/RequirePermission";
 import AuditPage from "./pages/AuditPage";
 import AwardsPage from "./pages/AwardsPage";
 import ConfigPage from "./pages/ConfigPage";
@@ -25,6 +32,12 @@ import SchedulesPage from "./pages/SchedulesPage";
 import ServerPage from "./pages/ServerPage";
 import SettingsPage from "./pages/SettingsPage";
 import UsersPage from "./pages/UsersPage";
+import WebsitePage from "./pages/WebsitePage";
+
+/** `guarded(["servers.manage"], <ConfigPage />)` — the permission belongs next to the route, not inside the page. */
+function guarded(anyOf: string[], element: ReactElement): ReactElement {
+  return <RequirePermission anyOf={anyOf}>{element}</RequirePermission>;
+}
 
 export default function App() {
   return (
@@ -32,26 +45,32 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
         <Route index element={<DashboardPage />} />
-        <Route path="games" element={<GamesPage />} />
-        <Route path="games/:gameRef" element={<GamesPage />} />
+        <Route path="games" element={guarded(["games.view"], <GamesPage />)} />
+        <Route path="games/:gameRef" element={guarded(["games.view"], <GamesPage />)} />
 
-        <Route path="servers/:serverRef" element={<ServerPage />} />
-        <Route path="servers/:serverRef/players" element={<PlayersPage />} />
-        <Route path="servers/:serverRef/players/:targetName" element={<PlayerPage />} />
-        <Route path="servers/:serverRef/types" element={<EntityTypesPage />} />
-        <Route path="servers/:serverRef/types/:code" element={<EntityTypePage />} />
-        <Route path="servers/:serverRef/types/:code/:targetName" element={<EntityPage />} />
-        <Route path="servers/:serverRef/periods" element={<PeriodsPage />} />
-        <Route path="servers/:serverRef/periods/:periodId" element={<PeriodPage />} />
-        <Route path="servers/:serverRef/awards" element={<AwardsPage />} />
-        <Route path="servers/:serverRef/events" element={<EventsPage />} />
-        <Route path="servers/:serverRef/schedules" element={<SchedulesPage />} />
-        <Route path="servers/:serverRef/config" element={<ConfigPage />} />
+        <Route path="servers/:serverRef" element={guarded(["servers.view"], <ServerPage />)} />
+        <Route path="servers/:serverRef/players" element={guarded(["players.view"], <PlayersPage />)} />
+        <Route path="servers/:serverRef/players/:targetName" element={guarded(["players.view"], <PlayerPage />)} />
+        <Route path="servers/:serverRef/types" element={guarded(["definitions.view"], <EntityTypesPage />)} />
+        <Route path="servers/:serverRef/types/:code" element={guarded(["definitions.view"], <EntityTypePage />)} />
+        <Route
+          path="servers/:serverRef/types/:code/:targetName"
+          element={guarded(["entities.view", "players.view"], <EntityPage />)}
+        />
+        <Route path="servers/:serverRef/periods" element={guarded(["periods.view"], <PeriodsPage />)} />
+        <Route path="servers/:serverRef/periods/:periodId" element={guarded(["periods.view"], <PeriodPage />)} />
+        <Route path="servers/:serverRef/awards" element={guarded(["periods.view"], <AwardsPage />)} />
+        {/* the page serves a log-only role too: events.view without definitions.view */}
+        <Route path="servers/:serverRef/events" element={guarded(["definitions.view", "events.view"], <EventsPage />)} />
+        <Route path="servers/:serverRef/schedules" element={guarded(["schedules.view"], <SchedulesPage />)} />
+        {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
+        <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
 
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="users" element={<UsersPage />} />
-        <Route path="roles" element={<RolesPage />} />
-        <Route path="audit" element={<AuditPage />} />
+        <Route path="website" element={guarded(["settings.view"], <WebsitePage />)} />
+        <Route path="settings" element={guarded(["settings.view"], <SettingsPage />)} />
+        <Route path="users" element={guarded(["users.view"], <UsersPage />)} />
+        <Route path="roles" element={guarded(["roles.view"], <RolesPage />)} />
+        <Route path="audit" element={guarded(["audit.view"], <AuditPage />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

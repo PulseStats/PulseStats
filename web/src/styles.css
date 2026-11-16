@@ -302,6 +302,17 @@ textarea:focus-visible,
   width: 26px;
 }
 
+/* a logo in the brand's place: the same 26px box, contained so a wide one is not cropped to its middle */
+.mark-image {
+  block-size: 26px;
+  border-radius: 7px;
+  flex: none;
+  inline-size: 26px;
+  max-inline-size: 26px;
+  min-inline-size: 26px;
+  object-fit: contain;
+}
+
 .sidebar nav {
   display: flex;
   flex-direction: column;
@@ -609,22 +620,37 @@ a.tile:hover,
 }
 
 /* ---- images (a game's artwork, a server's banner, an entity's icon) ----------------- */
+/*
+ * A picture of a fixed size, whatever the file behind it is. Every dimension is pinned (width AND min/max-width,
+ * the same for the height): a flex or a grid child with only `width` set can still be stretched by its
+ * container, and a 4000px-wide logo in a table row used to take the row with it.
+ */
 .thumb {
   align-items: center;
+  aspect-ratio: 1;
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   display: inline-flex;
-  flex: none;
+  flex: 0 0 auto;
   justify-content: center;
   overflow: hidden;
+  position: relative;
 }
 
 .thumb img {
   display: block;
   height: 100%;
-  object-fit: cover;
   width: 100%;
+}
+
+/* a logo is letterboxed, never cropped: a wide one has to stay recognisable at 22px */
+.thumb.fit-contain img {
+  object-fit: contain;
+}
+
+.thumb.fit-cover img {
+  object-fit: cover;
 }
 
 /* no image: the initials, on a tint derived from the name (set by the component) */
@@ -637,26 +663,34 @@ a.tile:hover,
 }
 
 .thumb.xs {
-  height: 22px;
-  width: 22px;
+  block-size: 22px;
+  inline-size: 22px;
+  max-inline-size: 22px;
+  min-inline-size: 22px;
 }
 
 .thumb.sm {
-  height: 30px;
-  width: 30px;
+  block-size: 30px;
+  inline-size: 30px;
+  max-inline-size: 30px;
+  min-inline-size: 30px;
 }
 
 .thumb.md {
+  block-size: 46px;
   border-radius: var(--radius-sm);
-  height: 46px;
-  width: 46px;
+  inline-size: 46px;
+  max-inline-size: 46px;
+  min-inline-size: 46px;
 }
 
 .thumb.lg {
+  block-size: 76px;
   border-radius: var(--radius-sm);
   font-size: 1.4rem;
-  height: 76px;
-  width: 76px;
+  inline-size: 76px;
+  max-inline-size: 76px;
+  min-inline-size: 76px;
 }
 
 /* a wide image across the top of a page (a server's or a game's banner) */
@@ -666,18 +700,22 @@ a.tile:hover,
   border: 1px solid var(--border);
   border-radius: var(--radius);
   display: flex;
+  /* the header is as tall as its own content, between these two: the artwork never decides it */
+  max-height: 240px;
   margin-bottom: var(--space-4);
   min-height: 132px;
   overflow: hidden;
   position: relative;
 }
 
+/* out of flow on purpose: however big the file is, it is a background and nothing it does changes the layout */
 .banner img {
-  height: 100%;
+  block-size: 100%;
+  inline-size: 100%;
   inset: 0;
   object-fit: cover;
+  object-position: center;
   position: absolute;
-  width: 100%;
 }
 
 .banner-shade {
@@ -1753,4 +1791,531 @@ a + .dot-label {
   td {
     padding: 0.5rem 0.6rem;
   }
+}
+
+/* ---- values that move ---------------------------------------------------------------
+ * The up/down arrow beside a stat. The two status colours are reserved for direction and
+ * are never a series colour; the arrow glyph and the number beside it carry the same
+ * meaning, so nothing here depends on telling green from red.
+ */
+.trend {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  gap: 0.15rem;
+  margin-left: 0.4rem;
+  white-space: nowrap;
+}
+
+.trend.up {
+  color: var(--online);
+}
+
+.trend.down {
+  color: var(--danger);
+}
+
+.stat-cell {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 0.1rem;
+  justify-content: flex-end;
+}
+
+.stat-cell-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- charts --------------------------------------------------------------------------
+ * One series, one hue. The line is the accent, the wash under it is the same hue at 10%,
+ * and the grid is one step off the surface so it never competes with the data.
+ */
+.chart {
+  --chart-ink: var(--accent);
+  min-width: 0;
+  width: 100%;
+}
+
+.chart-plot {
+  position: relative;
+}
+
+.chart svg {
+  display: block;
+  max-width: 100%;
+  touch-action: pan-y;
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--chart-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.chart-area {
+  fill: var(--chart-ink);
+  opacity: 0.1;
+  stroke: none;
+}
+
+/* the 2px ring in the surface colour is what keeps a marker legible where it crosses the line */
+.chart-end {
+  fill: var(--chart-ink);
+  stroke: var(--bg-elevated);
+  stroke-width: 2;
+}
+
+.chart-bar {
+  fill: var(--chart-ink);
+}
+
+.chart-bar.hovered {
+  fill: var(--accent-strong);
+}
+
+.chart-crosshair {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--text-muted);
+  font-family: var(--font);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-xs);
+  gap: 0.1rem;
+  max-width: 15rem;
+  padding: 0.35rem 0.5rem;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.chart-tooltip-label {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-empty {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--fs-sm);
+  justify-content: center;
+  min-height: 120px;
+  text-align: center;
+}
+
+.chart-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chart-table {
+  margin-top: var(--space-2);
+  max-height: 260px;
+  overflow: auto;
+}
+
+.chart-table caption {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  padding-bottom: 0.3rem;
+  text-align: left;
+}
+
+.sparkline {
+  display: block;
+  margin-top: 0.3rem;
+  opacity: 0.85;
+}
+
+/* a row of charts, one per server: small multiples rather than many series on one axis */
+.chart-grid-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+}
+
+.chart-grid-layout > * {
+  min-width: 0;
+}
+
+/* ---- a profile's own navigation -------------------------------------------------------- */
+.profile-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.profile-identity {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+}
+
+.profile-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.profile-fact-label {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.profile-fact-value {
+  overflow-wrap: anywhere;
+}
+
+/* ---- settings and configuration tables -------------------------------------------------
+ * `th, td` are `white-space: nowrap` everywhere, which is right for a table of names and
+ * numbers and wrong for one whose cells hold a dotted key, a JSON value and a description.
+ * These two opt out and take a width of their own, so the table fits the page instead of
+ * scrolling sideways past three columns that usually say the same thing.
+ */
+.cell-wide {
+  max-width: 26rem;
+  min-width: 12rem;
+  white-space: normal;
+}
+
+.cell-value {
+  max-width: 22rem;
+  min-width: 9rem;
+  white-space: normal;
+}
+
+.cell-value code,
+.cell-wide code {
+  overflow-wrap: anywhere;
+}
+
+.cell-value > .muted,
+.cell-wide > .muted {
+  font-size: var(--fs-xs);
+  margin-top: 0.15rem;
+}
+
+/* ---- the trophy wall -------------------------------------------------------------------
+ * One card per award. The medal colours are the only place in the panel where colour means
+ * a rank, and they never carry it alone: each medal has its own glyph and a visually hidden
+ * "1st" / "2nd" / "3rd" beside it.
+ */
+.award-wall {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+.award-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.award-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.award-card.vacant {
+  opacity: 0.72;
+}
+
+.award-card-head {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.award-card-head h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+/* the podium: the holder sits on their own surface, with the ranked number at the end of the row */
+.award-winner {
+  align-items: center;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  /* the one place a rank is carried by an edge as well as a medal */
+  border-left: 3px solid #eda100;
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.award-winner-name {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.award-winner-label {
+  font-size: var(--fs-xs);
+}
+
+.award-winner-value {
+  flex: none;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.award-runner-value {
+  color: var(--text-muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.award-runners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.award-runners li {
+  align-items: center;
+  display: flex;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.award-vacant {
+  margin: 0;
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.award-card-foot {
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/*
+ * A medallion: the shape says "a rank", the glyph inside says WHICH rank (a crown for the winner, the digit for
+ * the runners-up), and the metal colour is the third channel on top of those two — never the only one. Past
+ * third there is no medal at all, only a muted number: a fourth colour nobody can name is not a medal.
+ */
+.medal {
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  height: 1.5rem;
+  justify-content: center;
+  line-height: 1;
+  width: 1.5rem;
+}
+
+.medal.gold {
+  background: color-mix(in srgb, #eda100 16%, var(--bg-elevated));
+  color: #eda100;
+  font-size: 0.95rem;
+}
+
+.medal.silver {
+  background: color-mix(in srgb, #9aa4b2 16%, var(--bg-elevated));
+  color: #9aa4b2;
+}
+
+.medal.bronze {
+  background: color-mix(in srgb, #c2702f 16%, var(--bg-elevated));
+  color: #c2702f;
+}
+
+.rank-plain {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- nested rows (the period tree) ------------------------------------------------------ */
+.tree-cell {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.nested-row > td {
+  background: var(--bg-raised);
+}
+
+.twisty,
+.twisty-spacer {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.twisty {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease;
+}
+
+.twisty:hover {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.twisty svg {
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+.twisty.open svg {
+  transform: rotate(0deg);
+}
+
+/* ---- the website form ------------------------------------------------------------------- */
+.input.input-colour {
+  block-size: 2.25rem;
+  cursor: pointer;
+  inline-size: 3rem;
+  padding: 0.15rem;
+}
+
+.swatch {
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  height: 22px;
+  padding: 0;
+  width: 22px;
+}
+
+.swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--text-muted);
+}
+
+/* ---- scrollbars -------------------------------------------------------------------------
+ * The default scrollbar is a light-grey slab that reads as a seam across a dark card. These
+ * are the same tokens everything else uses, so a scrollbar belongs to the surface it sits on
+ * in both themes, and the thumb only takes its full weight when the pointer is over it.
+ *
+ * `scrollbar-width`/`scrollbar-color` cover Firefox; the ::-webkit rules cover the rest.
+ * Both are set, never one of them.
+ */
+* {
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* a scrollable area says so when it is scrolled to neither end */
+.table-wrap,
+.chart-table,
+.modal-body {
+  overscroll-behavior: contain;
+}
+
+/* one point is a figure, not a chart (see components/Chart.tsx) */
+.chart-single {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  justify-content: center;
+  min-height: 140px;
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.chart-single-value {
+  font-size: 2.4rem;
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.chart-single-label {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.chart-single-hint {
+  font-size: var(--fs-xs);
+}
+
+.chart-single-note {
+  font-size: var(--fs-xs);
+  margin: var(--space-3) 0 0;
 }

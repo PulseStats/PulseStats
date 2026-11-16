@@ -384,7 +384,8 @@ class MemoryWebRepository:
     def list_players(self, server_id: int, player_type_id: int, search: str | None = None, sort: str = "last_seen",
                      descending: bool = True, limit: int = 50, offset: int = 0,
                      include_hidden: bool = False, seen_since: Any = None, seen_before: Any = None,
-                     online: bool | None = None, min_sessions: int | None = None) -> tuple[list[dict], int]:
+                     online: bool | None = None, min_sessions: int | None = None,
+                     sort_stat_id: int | None = None, sort_column: str | None = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id):
@@ -413,9 +414,18 @@ class MemoryWebRepository:
                     or (min_sessions is not None and last["sessions_count"] < int(min_sessions)))
             if drop:
                 rows.pop()
-        column = {"last_seen": "last_seen", "first_joined": "first_joined", "name": "current_name"}.get(sort, "last_seen")
         rows.sort(key=lambda r: r["id"])
-        rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
+        if sort_stat_id is not None and sort_column:
+            def ranked(row: dict) -> tuple:
+                value = (self.repository.stat_values.get((row["id"], int(sort_stat_id))) or {}).get(sort_column)
+                return (value is None, value if value is not None else 0)
+            rows.sort(key=ranked, reverse=descending)
+            rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
+                sort_column) is None)
+        else:
+            column = {"last_seen": "last_seen", "first_joined": "first_joined",
+                      "name": "current_name"}.get(sort, "last_seen")
+            rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows)
 
     def get_player(self, entity_id: int) -> dict | None:
@@ -461,13 +471,88 @@ class MemoryWebRepository:
     def activity(self, server_id: int, days: int = 14) -> list[dict]:
         return []
 
+    # ---- listing values, trends and charts ---------------------------------------------------
+    def stat_values_for(self, entity_ids: Collection[int], stat_ids: Collection[int]) -> dict[int, dict[int, dict]]:
+        wanted_entities = {int(entity_id) for entity_id in entity_ids}
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        values: dict[int, dict[int, dict]] = {}
+        for (entity_id, stat_id), row in self.repository.stat_values.items():
+            if entity_id in wanted_entities and stat_id in wanted_stats:
+                values.setdefault(entity_id, {})[stat_id] = dict(row, updated_at=None)
+        return values
+
+    def stat_trends(self, server_id: int, entity_ids: Collection[int], stat_ids: Collection[int],
+                    since: Any) -> dict[int, dict[int, float]]:
+        wanted_entities = {int(entity_id) for entity_id in entity_ids}
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        trends: dict[int, dict[int, float]] = {}
+        for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+            period = self.repository.periods.get(period_id) or {}
+            started = period.get("started_at")
+            if period.get("server_id") != int(server_id) or (since is not None and started is not None
+                                                             and started < since):
+                continue
+            if entity_id in wanted_entities and stat_id in wanted_stats:
+                bucket = trends.setdefault(entity_id, {})
+                bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
+        return trends
+
+    def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict]:
+        rows = []
+        for period in self.repository.periods.values():
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            rows.append({**period, "scope_target_name": None, "data": period.get("data") or {},
+                         "players": sum(1 for (pid, _) in self.repository.period_players if pid == period["id"])})
+        rows.sort(key=lambda row: row["id"])
+        return rows[-int(limit):]
+
+    def new_players_per_hour(self, server_id: int, hours: int = 24) -> list[dict]:
+        counts: dict[str, int] = {}
+        for profile in self.repository.players.values():
+            joined = profile.get("first_joined")
+            if joined is None:
+                continue
+            key = joined.strftime("%Y-%m-%dT%H:00:00")
+            counts[key] = counts.get(key, 0) + 1
+        return [{"hour": hour, "players": players} for hour, players in sorted(counts.items())]
+
+    def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
+        wanted = {int(stat_id) for stat_id in stat_ids}
+        counts: dict[str, int] = {}
+        for (period_id, row_entity, stat_id), _value in self.repository.period_stats.items():
+            if row_entity != int(entity_id) or stat_id not in wanted:
+                continue
+            kind = (self.repository.periods.get(period_id) or {}).get("kind")
+            if kind:
+                counts[kind] = counts.get(kind, 0) + 1
+        return counts
+
+    def entity_stat_history(self, entity_id: int, stat_ids: Collection[int], kind: str,
+                            limit: int = 30) -> list[dict]:
+        wanted = {int(stat_id) for stat_id in stat_ids}
+        rows = []
+        for (period_id, row_entity, stat_id), value in self.repository.period_stats.items():
+            period = self.repository.periods.get(period_id) or {}
+            if row_entity != int(entity_id) or stat_id not in wanted or period.get("kind") != kind:
+                continue
+            rows.append({"stat_id": stat_id, "value": value, "start_value": None, "end_value": None,
+                         "period_id": period_id, "started_at": period.get("started_at"),
+                         "ended_at": period.get("ended_at"), "scope_target_name": None})
+        rows.sort(key=lambda row: row["period_id"])
+        return rows[-int(limit) * max(1, len(wanted)):]
+
     # ---- periods, awards, events ------------------------------------------------------------
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False, limit: int = 50,
-                     offset: int = 0, only_open: bool = False, since: Any = None,
-                     until: Any = None) -> tuple[list[dict], int]:
+                     offset: int = 0, only_open: bool = False, since: Any = None, until: Any = None,
+                     parent_id: int | None = None, roots_only: bool = False) -> tuple[list[dict], int]:
         rows = []
         for period in self.repository.periods.values():
             if period.get("server_id") != int(server_id) or (kind and period["kind"] != kind):
+                continue
+            if parent_id is not None and period.get("parent_id") != int(parent_id):
+                continue
+            if parent_id is None and roots_only and period.get("parent_id") is not None:
                 continue
             if only_closed and period.get("ended_at") is None:
                 continue
@@ -479,6 +564,8 @@ class MemoryWebRepository:
             if until is not None and started is not None and started > until:
                 continue
             rows.append({**period, "scope_target_name": None, "players_count": 0, "awards_count": 0,
+                         "children_count": sum(1 for other in self.repository.periods.values()
+                                               if other.get("parent_id") == period["id"]),
                          "data": period.get("data") or {}})
         rows.sort(key=lambda row: row["id"], reverse=True)
         return rows[offset:offset + limit], len(rows)
@@ -506,6 +593,38 @@ class MemoryWebRepository:
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
+
+    def latest_award_podiums(self, server_id: int) -> list[dict]:
+        names = self._entity_ids()
+        latest: dict[str, int] = {}
+        for period_id, key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") != int(server_id):
+                continue
+            if key not in latest or period_id > latest[key]:
+                latest[key] = period_id
+        rows = []
+        for period_id, key, entity_id, rank, value in self.repository.awards:
+            if latest.get(key) != period_id:
+                continue
+            period = self.repository.periods.get(period_id) or {}
+            type_id, target_name = names.get(entity_id, (None, None))
+            rows.append({"award_key": key, "rank_position": rank, "value": value, "entity_id": entity_id,
+                         "target_name": target_name, "type_id": type_id, "data": {},
+                         "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
+                         "period_id": period_id, "kind": period.get("kind"),
+                         "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
+                         "scope_target_name": None})
+        rows.sort(key=lambda row: (row["award_key"], row["rank_position"]))
+        return rows
+
+    def award_counts(self, server_id: int) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for period_id, key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") == int(server_id):
+                counts[key] = counts.get(key, 0) + 1
+        return counts
 
     def period_awards(self, period_id: int) -> list[dict]:
         names = self._entity_ids()
@@ -575,6 +694,12 @@ class MemoryWebRepository:
     def list_settings(self) -> list[dict]:
         return [{"setting_key": key, "setting_value": value, "description": None, "updated_at": utcnow()}
                 for key, value in sorted(self.repository.settings.items())]
+
+    def create_setting(self, key: str, value: Any, description: str | None = None) -> int:
+        if key in self.repository.settings:
+            return 0
+        self.repository.settings[key] = value
+        return 1
 
     def update_setting(self, key: str, value: Any) -> int:
         if key not in self.repository.settings:

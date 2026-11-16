@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from pulsestats.Constants import ValueType
 from pulsestats.entity.Entity import Entity
@@ -25,6 +25,7 @@ from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
 from pulsestats.server.Server import Server
+from pulsestats.utils.common import json_loads_maybe
 
 
 def iso(moment: Any) -> str | None:
@@ -329,6 +330,12 @@ def value_from_row(value_type: ValueType, row: Any) -> Any:
     return raw
 
 
+def json_data(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A row's `data` column as a dict, whether the driver handed it back parsed or as text."""
+    data = json_loads_maybe(row.get("data"), {})
+    return dict(data) if isinstance(data, Mapping) else {}
+
+
 def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any]:
     """A database row of an entity that is not in memory (the listings use it)."""
     return {
@@ -343,6 +350,93 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
         "last_seen": iso(row.get("last_seen")),
         "cached": entity_type.get_entity_by_targetname(str(row["target_name"])) is not None,
     }
+
+
+# ======================================================================================
+# The stats a listing shows
+# ======================================================================================
+def main_stat_definitions(entity_type: EntityType, server: Server | None = None,
+                          include_hidden: bool = False, limit: int = 4) -> list[EntityStatDefinition]:
+    """
+    The stats a listing of this type shows as its own columns.
+
+    The ranked stat comes first - the one the daemon itself ranks by (`Server.main_stat`: a player's skill), so a
+    listing of players leads with their skill - then the type's other `is_main` stats, then its remaining
+    leaderboard stats, until `limit`. Derived stats are included: a listing computes them like any other read.
+    A listing with no main stat at all falls back to nothing, and the page shows only its columns.
+    """
+    visible = [definition for definition in entity_type.stats.values()
+               if include_hidden or not definition.is_hidden]
+    ranked = server.main_stat(entity_type) if server is not None else None
+    ordered: list[EntityStatDefinition] = [ranked] if ranked is not None and ranked in visible else []
+    for group in (lambda d: d.is_main, lambda d: d.is_leaderboard):
+        for definition in visible:
+            if definition not in ordered and group(definition):
+                ordered.append(definition)
+    return ordered[:limit]
+
+
+def listed_stats(definitions: Sequence[EntityStatDefinition], entity_id: int,
+                 stat_rows: Mapping[int, Mapping[int, Any]],
+                 trends: Mapping[int, Mapping[int, float]] | None = None,
+                 entity: Entity | None = None) -> list[dict[str, Any]]:
+    """
+    One listing row's values for `definitions`: the value, and which way it has been going.
+
+    The value comes from `entity` when there is one - the cached object the game server is working with right
+    now, which can be a flush newer than the database, or a detached one filled with the stored values - and
+    from the page's single stat-values query otherwise. Derived stats are computed the same way a profile
+    computes them, so a listing and a profile never disagree.
+
+    `trend` is the stat's movement over the window the route asked `stat_trends` for: positive is up, negative
+    is down, and `None` means no period recorded a change, which the panel shows as no arrow rather than as a
+    zero. A derived stat has no trend of its own: nothing increments it.
+    """
+    context = entity.to_context() if entity is not None else None
+    values = []
+    for definition in definitions:
+        trend = None
+        if definition.is_derived:
+            try:
+                value = definition.compute_formula(context) if context is not None else None
+            except Exception:
+                value = None                      # a formula that cannot be computed must not break the listing
+        elif entity is not None:
+            value = entity.get_stat_value(definition.stat_key)
+            trend = (trends or {}).get(entity_id, {}).get(definition.id)
+        else:
+            row = (stat_rows.get(entity_id) or {}).get(definition.id)
+            value = value_from_row(definition.stat_type, row) if row is not None else definition.initial_value
+            trend = (trends or {}).get(entity_id, {}).get(definition.id)
+        values.append({
+            "stat_key": definition.stat_key,
+            "display_name": definition.display_name,
+            "type": definition.stat_type.value,
+            "value": value,
+            "is_main": definition.is_main,
+            "is_leaderboard": definition.is_leaderboard,
+            "is_derived": definition.is_derived,
+            "trend": trend,
+        })
+    return values
+
+
+def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, data: Any,
+                    stat_rows: Mapping[int, Any]) -> Entity:
+    """
+    A throw-away entity of a type, filled with the stored values of one row: the shape a listing needs when the
+    daemon has nothing cached for it, and the only way a derived stat can be computed for an offline player.
+    """
+    detached = entity_type.entity_class(id=int(entity_id), type=entity_type, target_name=str(target_name),
+                                        data=data or {})
+    for definition in entity_type.stats.values():
+        if definition.is_derived:
+            continue
+        stored = stat_rows.get(definition.id)
+        if stored is not None:
+            detached.set_stat_value(definition.stat_key, value_from_row(definition.stat_type, stored),
+                                    mark_dirty=False)
+    return detached
 
 
 # ======================================================================================
@@ -421,6 +515,9 @@ def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[
         "duration_seconds": data.get("duration_seconds"),
         "players_count": int(row.get("players_count") or data.get("players") or 0),
         "awards_count": int(row.get("awards_count") or 0),
+        # how many sub-periods it has (the maps of a day, the days of a week): the panel only fetches them when
+        # one is expanded, so this is what tells it there is anything to expand
+        "children_count": int(row.get("children_count") or 0),
         "aborted": bool(data.get("aborted")),
         "data": data,
     }

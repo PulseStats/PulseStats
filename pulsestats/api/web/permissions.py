@@ -40,7 +40,7 @@ CATALOG: dict[str, dict[str, Any]] = {
     "servers": {
         "label": "Servers",
         "permissions": {
-            "servers.view": "See servers, their status and their configuration.",
+            "servers.view": "See servers and their status (not their configuration: that is servers.manage).",
             "servers.manage": "Create and edit servers, rotate their token, change their configuration.",
         },
     },

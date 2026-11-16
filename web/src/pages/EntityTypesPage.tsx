@@ -4,12 +4,18 @@
  *
  * With `definitions.manage` it is also where a type is added, renamed or removed. A type with entities cannot be
  * deleted and the API says so; the dialog does not pretend otherwise.
+ *
+ * The player type is left out for everyone who cannot edit the schema. Players have a page of their own, with
+ * their ranking, their trends and their profiles; a second door to the same people — labelled "Players" and
+ * leading to a bare entity listing — only makes the menu ambiguous. Somebody editing the schema still needs it,
+ * since that is where a player's stats and rules are defined, so for them it stays.
  */
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { EntityTypeSummary } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { EntityTypeDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
@@ -28,9 +34,11 @@ import {
 
 export default function EntityTypesPage() {
   const { serverRef = "" } = useParams();
+  const { can } = useAuth();
   const { data, error, loading, reload } = useApi<{ items: EntityTypeSummary[] }>(
     serverPath(serverRef, "/entity-types"),
   );
+  const schemaEditor = can("definitions.manage");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<EntityTypeSummary | null>(null);
   const [creating, setCreating] = useState(false);
@@ -40,12 +48,13 @@ export default function EntityTypesPage() {
   // the list is one request and never long: filtering it here is instant and costs no round trip
   const types = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    const items = data?.items ?? [];
+    const items = (data?.items ?? []).filter((type) => schemaEditor || !type.is_player);
     if (!needle) return items;
     return items.filter(
       (type) => type.code.toLowerCase().includes(needle) || type.display_name.toLowerCase().includes(needle),
     );
-  }, [data, search]);
+  }, [data, search, schemaEditor]);
+  const visible = (data?.items ?? []).filter((type) => schemaEditor || !type.is_player).length;
 
   async function remove(type: EntityTypeSummary) {
     const confirmed = await confirm({
@@ -98,11 +107,11 @@ export default function EntityTypesPage() {
         <SearchInput value={search} onChange={setSearch} placeholder="Search a type by name or code" />
         <span className="spacer" />
         <span className="muted">
-          {types.length} of {data?.items.length ?? 0}
+          {types.length} of {visible}
         </span>
       </div>
 
-      {(data?.items.length ?? 0) === 0 ? (
+      {visible === 0 ? (
         <Empty>
           This server has no entity type yet. The plugin registers them when it connects, or add one here.
         </Empty>

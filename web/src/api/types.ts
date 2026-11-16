@@ -199,6 +199,33 @@ export interface PlayerProfile {
   ip: string | null;
 }
 
+/**
+ * One stat of a listing row: its value, and which way it has been going.
+ *
+ * `trend` is how much the stat moved over the window the listing asked for (`trend_days`), summed from the
+ * period counters. `null` is "no period recorded a change", which the panel shows as no arrow at all - very
+ * different from a zero, which is "they played and gained nothing".
+ */
+export interface ListedStat {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  value: unknown;
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+  trend: number | null;
+}
+
+/** The columns a listing's `stats` fill, in order: the ranked stat first. */
+export interface StatColumn {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  is_main: boolean;
+  is_derived: boolean;
+}
+
 export interface PlayerRow {
   id: number;
   target_name: string;
@@ -210,6 +237,7 @@ export interface PlayerRow {
   sessions_count: number;
   is_online: boolean;
   ip?: string;
+  stats?: ListedStat[];
 }
 
 export interface OnlinePlayer {
@@ -226,9 +254,13 @@ export interface LeaderboardRow {
   rank: number;
   target_name: string;
   name: string;
+  image: string | null;
   value: unknown;
   last_seen: string | null;
   online: boolean;
+  /** The ranked stat's own movement over `trend_days`. */
+  trend: number | null;
+  stats?: ListedStat[];
 }
 
 export interface EntityRow {
@@ -242,12 +274,101 @@ export interface EntityRow {
   last_seen: string | null;
   cached: boolean;
   value?: unknown;
+  stats?: ListedStat[];
+}
+
+/* ======================================================================================
+ * Charts (pulsestats/api/web/routes/charts.py)
+ * ==================================================================================== */
+
+/** A period kind a chart can be drawn over, finest first: a map, then a day, then a week. */
+export interface PeriodKind {
+  kind: string;
+  display_name: string;
+  level: number | null;
+  is_active: boolean;
+}
+
+/** One period of a server: how many players were in it. */
+export interface PeriodPoint {
+  period_id: number;
+  label: string;
+  started_at: string | null;
+  ended_at: string | null;
+  is_open: boolean;
+  players: number;
+  duration_seconds?: number | null;
+}
+
+export interface PlayersChart {
+  server: { short_name: string; name: string };
+  kind: string;
+  kinds: PeriodKind[];
+  points: PeriodPoint[];
+}
+
+/** One hour of the new-players series. Every hour of the window is present, including the empty ones. */
+export interface HourPoint {
+  hour: string;
+  players: number;
+}
+
+export interface NewPlayersChart {
+  server?: { short_name: string; name: string };
+  hours: number;
+  total: number;
+  points: HourPoint[];
+}
+
+/** One period of an entity's history: what the stat gained, and what it stood at when the period closed. */
+export interface HistoryPoint {
+  period_id: number;
+  label: string;
+  started_at: string | null;
+  ended_at: string | null;
+  gained: number;
+  total: number | null;
+}
+
+export interface EntityHistory {
+  entity: { type: string; target_name: string };
+  kind: string;
+  /** Every kind the server defines, each with how many rows THIS entity has under it. */
+  kinds: (PeriodKind & { rows?: number })[];
+  /** The kinds that would actually draw something for this entity, finest first. */
+  available_kinds?: string[];
+  series: {
+    stat_key: string;
+    display_name: string;
+    type: string;
+    is_main: boolean;
+    points: HistoryPoint[];
+  }[];
+}
+
+/** The dashboard's graphs: every server's attendance and its new players, in one request. */
+export interface OverviewCharts {
+  kind: string | null;
+  hours: number;
+  servers: {
+    short_name: string;
+    name: string;
+    is_online: boolean;
+    players_online: number;
+    thumbnail: string | null;
+    image: string | null;
+    kind: string | null;
+    kinds: PeriodKind[];
+    points: PeriodPoint[];
+    new_players: NewPlayersChart;
+  }[];
 }
 
 export interface Period {
   id: number;
   kind: string;
   display_name: string;
+  parent_id?: number | null;
   scope_target_name: string | null;
   started_at: string;
   ended_at: string | null;
@@ -256,6 +377,32 @@ export interface Period {
   players_count: number;
   awards_count: number;
   aborted: boolean;
+  /** How many sub-periods it has: what tells the page there is something to expand. */
+  children_count?: number;
+}
+
+/** One award's current holders: the podium of the last period that gave it (`/awards/showcase`). */
+export interface AwardShowcase {
+  award_key: string;
+  display_name: string;
+  description: string | null;
+  period_kind: string | null;
+  entity_type: string | null;
+  top_n: number;
+  scope_target: string | null;
+  is_active: boolean;
+  /** False when the definition is gone but its winners are still history. */
+  defined: boolean;
+  times_awarded: number;
+  period: { id: number | null; kind: string | null; scope_target_name: string | null; ended_at: string | null } | null;
+  winners: {
+    rank: number;
+    target_name: string | null;
+    name: string | null;
+    image: string | null;
+    value: number;
+    entity_type: string | null;
+  }[];
 }
 
 export interface PeriodDetail extends Period {
@@ -324,6 +471,23 @@ export interface Setting {
   updated_at: string | null;
   from_environment: boolean;
   restart_required: boolean;
+}
+
+/** `GET /api/website`: what the site calls itself and how it looks. Public, so a visitor gets it too. */
+export interface WebsiteSettings {
+  title: string;
+  tagline: string;
+  /** The logo beside the name; empty falls back to the first letter of the title. */
+  logo: string;
+  /** The browser tab's icon; empty keeps the built-in one. */
+  icon: string;
+  theme: "system" | "light" | "dark";
+  /** A hex colour that replaces the built-in accent; empty keeps it. */
+  accent: string;
+  message: string;
+  message_tone: "info" | "warn" | "danger";
+  show_games: boolean;
+  show_charts: boolean;
 }
 
 export interface ConfigRow {

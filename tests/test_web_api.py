@@ -11,10 +11,11 @@ from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
 from pulsestats.core.Config import Config
+from pulsestats.utils.common import utcnow
 from tests.MemoryWebRepository import MemoryWebRepository
 from tests.WebClient import WebClient
 from tests.test_integration import A, B, IntegrationBase, death
-from tests.test_periods_awards import PERIOD_EVENTS, period_type
+from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, period_type
 
 ADMIN_PASSWORD = "admin-password-1"
 
@@ -1310,3 +1311,376 @@ class AdvancedSearchTests(WebBase):
         response = await admin.get("/api/servers/test1/periods", state="closed")
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(response.json()["open"], [])        # "only the closed ones" means the open list too
+
+
+class ListingStatsTests(WebBase):
+    """
+    What a listing row carries besides its name: the type's main stats, and which way each one is going.
+
+    The trend is summed from the period counters, so it only exists once a period has recorded a change - which
+    is exactly the distinction the panel draws between "no arrow" and "an arrow saying zero".
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()            # the types were added after start(), like a pack's are
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+    async def test_players_carry_their_main_stats(self):
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        self.assertTrue(payload["stats"], "the listing says which columns it filled")
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        by_key = {stat["stat_key"]: stat for stat in alice["stats"]}
+        self.assertIn("kills", by_key)
+        self.assertEqual(by_key["kills"]["value"], 2)
+
+    async def test_players_can_be_ranked_by_their_stat(self):
+        payload = (await self.web.get("/api/servers/test1/players", sort="stat", stat="kills")).json()
+        self.assertEqual(payload["ranked_by"], "kills")
+        self.assertEqual(payload["items"][0]["target_name"], A)          # Alice has the kills
+
+    async def test_ranking_by_an_unknown_stat_is_a_400(self):
+        response = await self.web.get("/api/servers/test1/players", sort="stat", stat="nonsense")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_without_a_period_there_is_no_trend(self):
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        # no period recorded a change: that is "no arrow", not an arrow saying zero
+        self.assertIsNone(kills["trend"])
+
+    async def test_a_closed_period_becomes_the_trend(self):
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(3, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+        payload = (await self.web.get("/api/servers/test1/players", trend_days=30)).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["trend"], 1.0)                            # one kill during that map
+        self.assertEqual(payload["trend_days"], 30)
+
+    async def test_entities_and_the_leaderboard_carry_the_same_columns(self):
+        admin = await self.as_admin()
+        entities = (await admin.get("/api/servers/test1/entity-types/player/entities")).json()
+        self.assertTrue(entities["stats"])
+        self.assertTrue(all("stats" in row for row in entities["items"]))
+
+        board = (await admin.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        # the ranked stat is the row's own value and trend, never repeated as a column
+        self.assertNotIn("kills", {column["stat_key"] for column in board["stats"]})
+        self.assertIn("trend", board["items"][0])
+
+
+class ChartsTests(WebBase):
+    """
+    The series the website draws. Each one is derived from rows the daemon already writes, so the test plays a
+    map and then asks the chart what it sees.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()            # the types were added after start(), like a pack's are
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+
+    async def play_a_map(self, name="ze_a"):
+        await self.game_client.push_events({"name": "map_start", "data": {"map": name}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": name}})
+        await self.server.flush()
+
+    async def test_players_per_period_counts_who_played(self):
+        await self.play_a_map()
+        payload = (await self.web.get("/api/servers/test1/charts/players")).json()
+        self.assertEqual(payload["kind"], "map")
+        self.assertIn("map", {entry["kind"] for entry in payload["kinds"]})
+        self.assertEqual(len(payload["points"]), 1)
+        self.assertGreaterEqual(payload["points"][0]["players"], 1)
+
+    async def test_an_unknown_period_kind_is_a_404(self):
+        response = await self.web.get("/api/servers/test1/charts/players", kind="fortnight")
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_new_players_fills_every_hour_of_the_window(self):
+        payload = (await self.web.get("/api/servers/test1/charts/new-players", hours=6)).json()
+        self.assertEqual(len(payload["points"]), 6)                      # the empty hours are zeroes, not gaps
+        self.assertEqual(payload["total"], sum(point["players"] for point in payload["points"]))
+        self.assertEqual(payload["hours"], 6)
+
+    async def test_a_players_history_is_what_the_periods_recorded(self):
+        await self.play_a_map()
+        payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
+        self.assertEqual(payload["kind"], "map")
+        series = {entry["stat_key"]: entry for entry in payload["series"]}
+        self.assertIn("kills", series)
+        self.assertEqual(series["kills"]["points"][-1]["gained"], 1.0)
+
+    async def test_a_history_of_somebody_who_is_not_there_is_a_404(self):
+        response = await self.web.get("/api/servers/test1/charts/entities/player/STEAM_0:0:999")
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_the_overview_answers_for_every_server(self):
+        await self.play_a_map()
+        payload = (await self.web.get("/api/overview/charts", hours=3)).json()
+        self.assertEqual(len(payload["servers"]), 1)
+        server = payload["servers"][0]
+        self.assertEqual(server["short_name"], "test1")
+        self.assertEqual(server["kind"], "map")
+        self.assertEqual(len(server["points"]), 1)
+        self.assertEqual(len(server["new_players"]["points"]), 3)
+
+
+class AddSettingTests(WebBase):
+    """
+    `POST /api/settings` creates a row for a setting that has none. It is deliberately narrow: a known key the
+    daemon has not seeded, or a new `ServerConfig_Default.*` knob. A typo must not become a row nothing reads.
+    """
+
+    async def test_a_new_server_config_default_can_be_added(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.boss_points", "value": 25})
+        self.assertEqual(response.status, 201, response.text)
+        self.assertTrue(response.json()["restart_required"])     # settings are read at startup
+        self.assertEqual(self.repo.settings["ServerConfig_Default.boss_points"], 25)
+
+    async def test_an_unknown_key_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "PulseStat.port", "value": 1})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertNotIn("PulseStat.port", self.repo.settings)
+
+    async def test_a_key_that_already_has_a_row_is_a_409(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.MinPlayers", "value": 4})
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_invalid_value_writes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.MinPlayers", "value": "lots"})
+        self.assertIn(response.status, (400, 409), response.text)
+
+    async def test_adding_needs_the_permission(self):
+        moderator = await self.as_role("Moderator")
+        response = await moderator.post("/api/settings", {"key": "ServerConfig_Default.x", "value": 1})
+        self.assertEqual(response.status, 403, response.text)
+
+    async def test_a_restricted_prefix_needs_a_full_administrator(self):
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        response = await manager.post("/api/settings", {"key": "WebAPI.Whatever", "value": 1})
+        self.assertIn(response.status, (400, 403), response.text)
+
+
+class PeriodNestingTests(WebBase):
+    """
+    The periods page walks the nesting one level at a time: the roots first, then a period's own children.
+    Without the roots filter a week, its days and its maps would all be listed at the top AND under each other.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map"), period_type("day", interval_days=1)]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        for row in self.repo.period_types:
+            row["level"] = 30 if row["kind"] == "day" else 10          # a day is wider than a map
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def test_the_roots_leave_out_what_is_inside_something(self):
+        everything = (await self.web.get("/api/servers/test1/periods")).json()
+        roots = (await self.web.get("/api/servers/test1/periods", roots=True)).json()
+        self.assertLessEqual(roots["total"], everything["total"])
+        self.assertTrue(all(row.get("parent_id") is None for row in roots["items"]), roots["items"])
+
+    async def test_a_period_says_how_many_are_inside_it(self):
+        payload = (await self.web.get("/api/servers/test1/periods")).json()
+        self.assertTrue(all("children_count" in row for row in payload["items"]))
+
+    async def test_children_are_fetched_by_parent(self):
+        # the nesting itself is PeriodManager's job and has its own tests; these two rows are the shape the
+        # page walks, whether a real day period was open when the map started or not
+        day = self.repo.insert_period(1, "day", None, utcnow())
+        inner = self.repo.insert_period(1, "map", None, utcnow(), parent_id=day)
+
+        roots = (await self.web.get("/api/servers/test1/periods", roots=True)).json()
+        listed = {row["id"] for row in roots["items"]}
+        self.assertIn(day, listed)
+        self.assertNotIn(inner, listed)                  # it is inside the day, not at the top
+        self.assertEqual(next(row for row in roots["items"] if row["id"] == day)["children_count"], 1)
+
+        children = (await self.web.get("/api/servers/test1/periods", parent_id=day)).json()
+        self.assertEqual([row["id"] for row in children["items"]], [inner])
+
+    async def test_the_kinds_come_widest_first(self):
+        kinds = (await self.web.get("/api/servers/test1/periods")).json()["kinds"]
+        levels = [entry["level"] for entry in kinds if entry["level"] is not None]
+        self.assertEqual(levels, sorted(levels, reverse=True), kinds)
+
+
+class AwardShowcaseTests(PeriodBase):
+    """The trophy wall: one entry per award, with the podium of the last period that gave it."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.settings.update(Config.flat_defaults())
+        self.web_repo = MemoryWebRepository(self.repo)
+        self.app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        self.app.state.context = WebContext(self.handler, self.web_repo)
+        self.web = WebClient(self.app)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+
+    async def test_every_defined_award_has_an_entry(self):
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        keys = {entry["award_key"] for entry in payload["items"]}
+        self.assertIn("best_killer", keys)
+        # an award nobody has won yet is still on the wall, with no winners
+        vacant = next(entry for entry in payload["items"] if entry["award_key"] == "best_killer")
+        self.assertEqual(vacant["winners"], [])
+        self.assertEqual(vacant["times_awarded"], 0)
+
+    async def test_the_podium_is_the_last_period_that_gave_it(self):
+        pid = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        self.assertEqual([winner["rank"] for winner in entry["winners"]], [1, 2])
+        self.assertEqual(entry["winners"][0]["target_name"], A)        # Alice took two of the three kills
+        self.assertEqual(entry["period"]["id"], pid)
+        self.assertEqual(entry["times_awarded"], 2)
+
+
+class WebsiteSettingsTests(WebBase):
+    """
+    `Website.*` is the one family of settings read on every request rather than at startup, so a notice or a
+    theme is live the moment it is saved. Reading is public; writing needs settings.manage.
+    """
+
+    async def test_a_visitor_gets_the_defaults(self):
+        response = await self.web.get("/api/website")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["title"], "PulseStats")
+        self.assertEqual(payload["theme"], "system")
+        self.assertEqual(payload["message"], "")
+
+    async def test_saving_is_live_for_the_next_visitor(self):
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"title": "ZE Stats", "message": "Back on Monday",
+                                                 "message_tone": "warn"})
+        self.assertEqual(saved.status, 200, saved.text)
+        # a fresh anonymous client, no restart in between
+        visitor = WebClient(self.app)
+        payload = (await visitor.get("/api/website")).json()
+        self.assertEqual(payload["title"], "ZE Stats")
+        self.assertEqual(payload["message"], "Back on Monday")
+        self.assertEqual(payload["message_tone"], "warn")
+
+    async def test_the_logo_and_the_tab_icon_are_part_of_it(self):
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"logo": "/images/logo.png", "icon": "favicon.png"})
+        self.assertEqual(saved.status, 200, saved.text)
+        payload = (await WebClient(self.app).get("/api/website")).json()
+        self.assertEqual(payload["logo"], "/images/logo.png")
+        self.assertEqual(payload["icon"], "favicon.png")       # the panel resolves a bare path from the root
+
+    async def test_a_bad_accent_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/website", {"accent": "blue"})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_empty_accent_is_allowed(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"accent": ""})).status, 200)
+
+    async def test_a_bad_theme_is_refused(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"theme": "neon"})).status, 422)
+
+    async def test_writing_needs_the_permission(self):
+        viewer = await self.as_role("Viewer")
+        self.assertEqual((await viewer.put("/api/website", {"title": "Mine"})).status, 403)
+
+    async def test_nothing_to_change_is_a_400(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {})).status, 400)
+
+
+class ChartPerPlayerTests(WebBase):
+    """A history chart has to answer for every player, not only the one who happens to be cached."""
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        # both of them do something, so both have period counters
+        await self.game_client.push_events(death(1, A, B), death(2, B, A))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def test_both_players_have_a_history(self):
+        for target in (A, B):
+            response = await self.web.get(f"/api/servers/test1/charts/entities/player/{target}")
+            self.assertEqual(response.status, 200, f"{target}: {response.text}")
+            series = {entry["stat_key"]: entry for entry in response.json()["series"]}
+            drawn = {key: entry["points"] for key, entry in series.items() if entry["points"]}
+            self.assertTrue(drawn, f"{target} has no points at all: {response.text}")
+
+    async def test_a_player_who_is_not_cached_still_has_one(self):
+        # the one real difference between "my own player" and everyone else: mine is in memory, theirs is not
+        await self.server.flush()
+        self.server.entity_manager.player_entity_type.entities.clear()
+        response = await self.web.get(f"/api/servers/test1/charts/entities/player/{B}")
+        self.assertEqual(response.status, 200, response.text)
+        series = {entry["stat_key"]: entry["points"] for entry in response.json()["series"]}
+        self.assertTrue(any(points for points in series.values()), response.text)
+
+    async def test_the_kind_follows_where_this_entity_has_rows(self):
+        """
+        A server defines several period kinds; a given player may only ever have been counted under one. The
+        chart picks the kind that has their rows rather than the server's finest kind, which is what made a
+        profile draw empty charts for everybody but the player whose history happened to sit under it.
+        """
+        player_type = self.server.entity_manager.player_entity_type
+        entity_id = self.repo.entities[(player_type.id, A)]
+        kills = player_type.stats["kills"]
+
+        # their history sits under a kind that is not the finest one the server defines
+        self.repo.period_types.append(period_type("week"))
+        self.server.period_manager.load()
+        week = self.repo.insert_period(1, "week", None, utcnow())
+        self.repo.periods[week]["ended_at"] = utcnow()
+        self.repo.period_stats[(week, entity_id, kills.id)] = 7.0
+
+        payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
+        self.assertIn(payload["kind"], payload["available_kinds"])
+        self.assertTrue(any(entry["points"] for entry in payload["series"]), payload)

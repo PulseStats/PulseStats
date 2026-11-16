@@ -30,6 +30,7 @@ from pulsestats.api.web.schemas import (
     GameUpdateBody,
     ServerCreateBody,
     ServerUpdateBody,
+    SettingCreateBody,
     SettingsUpdateBody,
 )
 from pulsestats.api.web.security import new_server_token
@@ -61,6 +62,13 @@ _ADMIN_ONLY_PREFIXES = ("WebAPI.", "Database.", "PulseStats.", "Logging.")
 
 _RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
                  "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath")
+
+# The one open-ended family of settings. Everything else is a fixed key the daemon knows (Config.DEFAULTS), but
+# `ServerConfig_Default.*` is the fallback every server's configuration reads, and a rule may invent a knob of
+# its own (`config.css_zescape.boss_points`) long before any plugin registers a default for it. So a key under
+# this prefix may be created; anything else must already be a setting the daemon has, or it is a typo that would
+# sit in the table forever being read by nothing.
+_OPEN_PREFIX = "ServerConfig_Default."
 
 
 @router.get("/settings")
@@ -140,6 +148,62 @@ async def update_settings(
         # an environment variable PULSESTATS__<Section>__<key> wins over the database: these writes have no effect
         "overridden_by_environment": sorted(key for key in changed if key in context.config.overrides),
         "note": "Settings are read when the daemon starts: restart it to apply them.",
+    }
+
+
+@router.post("/settings", status_code=status.HTTP_201_CREATED)
+async def create_setting(
+    body: SettingCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add a row for a setting that has none.
+
+    Two kinds of key get one. A **known** setting the daemon has not seeded yet — one added in a newer version,
+    where the table was written by an older start — which is otherwise a dead end: `PUT /settings` answers 409
+    for it and there is no other way to create the row. And a new **`ServerConfig_Default.*`** knob, the one
+    open-ended family: it is the default every server's configuration falls back to, and a rule can read
+    `config.<name>` before any plugin registers a default for it.
+
+    Anything else is refused with the reason. A typo like `PulseStat.port` would otherwise become a row that
+    nothing ever reads, which is exactly what `PUT /settings` refuses to create for the same reason.
+    """
+    key = body.key.strip()
+    known = Config.flat_defaults()
+    if not key or key.endswith(".") or " " in key:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A setting key is dotted and has no spaces")
+    if key not in known and not key.startswith(_OPEN_PREFIX):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"'{key}' is not a setting this daemon knows. Only a known key that has no row yet, or a new "
+            f"'{_OPEN_PREFIX}*' key (the per-server defaults a rule reads as config.*), can be added.",
+        )
+    if key.startswith(_ADMIN_ONLY_PREFIXES) and not perms.has_permission(viewer.granted, perms.WILDCARD):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"Only an administrator ('{perms.WILDCARD}') can add '{key}'")
+
+    # the same probe a write goes through: one bad value and no row is created
+    probe = Config(bootstrap=context.config.bootstrap, overrides={**context.config.overrides, key: body.value})
+    try:
+        probe.validate()
+    except Exception as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid setting: {error}") from None
+
+    description = body.description or Config.DESCRIPTIONS.get(key)
+    if not await context.run(repository.create_setting, key, body.value, description):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"'{key}' already has a row: edit it instead")
+
+    await context.audit(viewer, "settings.create", f"setting:{key}", {"value": body.value}, client_ip(request))
+    return {
+        "success": True,
+        "key": key,
+        "value": body.value,
+        # a row that did not exist when the daemon started is a row the daemon has not read
+        "restart_required": True,
+        "note": "Settings are read when the daemon starts: restart it to apply this one.",
     }
 
 

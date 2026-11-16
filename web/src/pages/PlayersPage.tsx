@@ -1,15 +1,20 @@
 /**
- * The players of a server, from the database (an offline player is not in the daemon's memory at all) with the
- * "online" flag corrected from memory for the ones who are playing right now.
+ * The players of a server, ranked by what they are actually ranked by.
  *
- * Every filter here is a query the API narrows, never a filter applied to the page after it arrived: otherwise
- * the pager would still offer pages the filter removed, and anything past the first page would be invisible to it.
+ * This page used to be a directory — who connected most recently, and how many times. That is not what anybody
+ * opens a stats site for: they open it to see who is good. So the default order is the server's own ranking
+ * stat (`Server.main_stat`, the same one `!top` uses in game), every row carries the type's main stats, and each
+ * one shows which way it has been moving over the last week — green up, red down, nothing at all for a player
+ * no period recorded a change for. "Recently seen" is still one option in the sort, not the premise of the page.
+ *
+ * Every filter is a query the API narrows, never a filter applied to the page after it arrived: otherwise the
+ * pager would still offer pages the filter removed, and anything past the first page would be invisible to it.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { Page, PlayerRow } from "../api/types";
+import type { ListedStat, Page, PlayerRow, StatColumn } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import {
@@ -22,10 +27,10 @@ import {
   Pager,
   SearchInput,
   Spinner,
+  StatCell,
   Table,
   Thumb,
   formatAgo,
-  formatDate,
 } from "../components/ui";
 
 interface Filters {
@@ -38,22 +43,36 @@ interface Filters {
 
 const NO_FILTERS: Filters = { online: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
 
+/** The page's `stats` columns, and over how long each trend was measured. */
+interface PlayersPayload extends Page<PlayerRow> {
+  stats?: StatColumn[];
+  ranked_by?: string | null;
+  trend_days?: number;
+}
+
+type Sort = "stat" | "last_seen" | "first_joined" | "name";
+
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+function statOf(player: PlayerRow, key: string): ListedStat | undefined {
+  return (player.stats ?? []).find((stat) => stat.stat_key === key);
+}
+
 export default function PlayersPage() {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"last_seen" | "first_joined" | "name">("last_seen");
+  // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
+  const [sort, setSort] = useState<Sort>("stat");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [offset, setOffset] = useState(0);
   const debounced = useDebounced(search);
 
-  const { data, error, loading, reload } = useApi<Page<PlayerRow>>(serverPath(serverRef, "/players"), {
+  const { data, error, loading, reload } = useApi<PlayersPayload>(serverPath(serverRef, "/players"), {
     search: debounced || undefined,
     sort,
     order: filters.order,
@@ -77,7 +96,16 @@ export default function PlayersPage() {
     setOffset(0);
   }
 
+  // a server whose players have no rankable stat cannot be ranked: the API says so, and the page falls back to
+  // the listing it used to be instead of showing the visitor an error about a sort they never chose
+  useEffect(() => {
+    if (sort === "stat" && error?.status === 400) setSort("last_seen");
+  }, [sort, error]);
+
   const sensitive = can("players.view_sensitive");
+  const columns = data?.stats ?? [];
+  const trendDays = data?.trend_days;
+  const ranked = data?.ranked_by ?? null;
 
   return (
     <>
@@ -87,6 +115,12 @@ export default function PlayersPage() {
           <p>
             {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
             {serverRef}
+            {sort === "stat" && ranked && columns.length > 0 && (
+              <>
+                {" · ranked by "}
+                <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
+              </>
+            )}
           </p>
         </div>
       </header>
@@ -105,10 +139,11 @@ export default function PlayersPage() {
           aria-label="Sort by"
           value={sort}
           onChange={(event) => {
-            setSort(event.target.value as typeof sort);
+            setSort(event.target.value as Sort);
             setOffset(0);
           }}
         >
+          <option value="stat">Ranking</option>
           <option value="last_seen">Last seen</option>
           <option value="first_joined">First joined</option>
           <option value="name">Name</option>
@@ -154,8 +189,8 @@ export default function PlayersPage() {
           </Field>
           <Field label="Order">
             <select className="input" value={filters.order} onChange={(event) => change("order", event.target.value as Filters["order"])}>
-              <option value="desc">Newest first</option>
-              <option value="asc">Oldest first</option>
+              <option value="desc">Highest / newest first</option>
+              <option value="asc">Lowest / oldest first</option>
             </select>
           </Field>
         </AdvancedSearch>
@@ -174,24 +209,32 @@ export default function PlayersPage() {
           <>
             <Table
               head={[
+                ...(sort === "stat" ? ["#"] : []),
                 "Player",
-                "SteamID",
+                ...columns.map((column) => column.display_name),
                 "Last seen",
-                "First joined",
                 "Sessions",
                 ...(sensitive ? ["IP"] : []),
               ]}
-              align={[undefined, undefined, undefined, undefined, "right"]}
+              align={[
+                ...(sort === "stat" ? (["right"] as const) : []),
+                undefined,
+                ...columns.map(() => "right" as const),
+                undefined,
+                "right",
+              ]}
               empty={(data?.items ?? []).length === 0}
             >
-              {(data?.items ?? []).map((player) => (
+              {(data?.items ?? []).map((player, index) => (
                 <tr key={player.id}>
+                  {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
                   <td>
                     <span className="cell-main">
                       <Thumb src={null} name={player.name} size="xs" rounded />
                       <Link
                         to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                         className="truncate"
+                        title={player.target_name}
                       >
                         {player.name}
                       </Link>
@@ -200,9 +243,15 @@ export default function PlayersPage() {
                       {player.hide_rank && <Badge>unranked</Badge>}
                     </span>
                   </td>
-                  <td className="muted mono">{player.target_name}</td>
+                  {columns.map((column) => {
+                    const stat = statOf(player, column.stat_key);
+                    return (
+                      <td key={column.stat_key} className="numeric">
+                        {stat ? <StatCell stat={stat} days={trendDays} /> : "—"}
+                      </td>
+                    );
+                  })}
                   <td className="muted">{formatAgo(player.last_seen)}</td>
-                  <td className="muted">{formatDate(player.first_joined, false)}</td>
                   <td className="numeric">{player.sessions_count}</td>
                   {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
                 </tr>

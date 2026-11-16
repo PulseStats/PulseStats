@@ -237,7 +237,7 @@ function GameCard({
             <tr key={server.id}>
               <td>
                 <span className="cell-main">
-                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
+                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="sm" />
                   <Link to={`/servers/${server.short_name}`} className="truncate">
                     {server.name}
                   </Link>

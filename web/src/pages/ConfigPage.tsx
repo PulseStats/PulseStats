@@ -12,7 +12,12 @@
  * override row, back to the default".
  *
  * A key that no plugin registered can be added too: that is how a rule gets a knob of its own
- * (`config.css_zescape.boss_points`) before any plugin knows about it.
+ * (`config.css_zescape.boss_points`) before any plugin knows about it. Its default for *every* server is a
+ * `ServerConfig_Default.*` setting, which the settings page can now add.
+ *
+ * The table is four columns: the effective value and the default are two readings of one thing and sat in two
+ * `white-space: nowrap` columns next to a text field and a button, which pushed the table far wider than the
+ * page. The default now sits under the value, and only when it differs from it.
  */
 import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -198,8 +203,7 @@ export default function ConfigPage() {
           <Spinner />
         ) : (
           <Table
-            head={["Key", "Effective value", "Source", "Default", "Override with"]}
-            align={[undefined, "right", undefined, "right"]}
+            head={["Key", "Value", "Source", "Override with"]}
             empty={rows.length === 0}
           >
             {rows.map((row) => {
@@ -209,14 +213,20 @@ export default function ConfigPage() {
               const removing = removals.includes(row.key);
               return (
                 <tr key={row.key}>
-                  <td>
-                    <code>{row.key}</code>
+                  <td className="cell-wide">
+                    <code className="wrap">{row.key}</code>
                   </td>
-                  <td className="numeric">{formatValue(row.value)}</td>
+                  <td className="cell-value">
+                    <code className="wrap">{formatValue(row.value)}</code>
+                    {formatValue(row.default) !== formatValue(row.value) && (
+                      <div className="muted wrap">
+                        default: <code>{formatValue(row.default)}</code>
+                      </div>
+                    )}
+                  </td>
                   <td>
                     <Badge tone={row.source === "override" ? "info" : "neutral"}>{row.source}</Badge>
                   </td>
-                  <td className="muted numeric">{formatValue(row.default)}</td>
                   <td>
                     <Can permission="servers.manage" fallback={<span className="muted">—</span>}>
                       <div className="row nowrap">

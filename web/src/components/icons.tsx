@@ -287,3 +287,12 @@ export function IconSignOut(props: IconProps) {
     </Icon>
   );
 }
+
+export function IconWebsite(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.2 2.4 3.3 5.3 3.3 8.5S14.2 18.1 12 20.5c-2.2-2.4-3.3-5.3-3.3-8.5S9.8 5.9 12 3.5Z" />
+    </Icon>
+  );
+}

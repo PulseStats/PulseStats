@@ -17,7 +17,9 @@ import type {
   EntityTypeDetail,
   InfoDefinition,
   LeaderboardRow,
+  ListedStat,
   Page,
+  StatColumn,
   StatDefinition,
 } from "../api/types";
 import { useApi, useDebounced } from "../hooks/useApi";
@@ -37,14 +39,21 @@ import {
   Pager,
   SearchInput,
   Spinner,
+  StatCell,
   Table,
   Tabs,
   Thumb,
+  Trend,
   formatAgo,
   formatValue,
   useConfirm,
   useToast,
 } from "../components/ui";
+
+/** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
+function statOf(row: { stats?: ListedStat[] }, key: string): ListedStat | undefined {
+  return (row.stats ?? []).find((stat) => stat.stat_key === key);
+}
 
 type Tab = "ranking" | "entities" | "definitions" | "json";
 
@@ -88,11 +97,11 @@ export default function EntityTypePage() {
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
 
-  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition }>(
+  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend_days?: number }>(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, limit: 50, offset },
   );
-  const entities = useApi<Page<EntityRow>>(
+  const entities = useApi<Page<EntityRow> & { stats?: StatColumn[]; trend_days?: number }>(
     tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
       search: debounced || undefined,
@@ -350,8 +359,19 @@ export default function EntityTypePage() {
             ) : (
               <>
                 <Table
-                  align={["right", undefined, "right"]}
-                  head={["#", detail.display_name, "Value", "Last seen"]}
+                  align={[
+                    "right",
+                    undefined,
+                    "right",
+                    ...(ranking.data?.stats ?? []).map(() => "right" as const),
+                  ]}
+                  head={[
+                    "#",
+                    detail.display_name,
+                    ranking.data?.stat.display_name ?? "Value",
+                    ...(ranking.data?.stats ?? []).map((column) => column.display_name),
+                    "Last seen",
+                  ]}
                   empty={(ranking.data?.items ?? []).length === 0}
                 >
                   {(ranking.data?.items ?? []).map((row) => (
@@ -359,14 +379,32 @@ export default function EntityTypePage() {
                       <td className="numeric muted">{row.rank}</td>
                       <td>
                         <span className="cell-main">
-                          <Thumb src={detail.image} name={row.name} size="xs" rounded={detail.is_player} />
+                          <Thumb
+                            src={row.image ?? detail.image}
+                            name={row.name}
+                            size="xs"
+                            rounded={detail.is_player}
+                          />
                           <Link to={entityHref(row.target_name)} className="truncate">
                             {row.name}
                           </Link>
                           {detail.is_player && row.online && <OnlineDot online label="" />}
                         </span>
                       </td>
-                      <td className="numeric">{formatValue(row.value)}</td>
+                      <td className="numeric">
+                        <span className="stat-cell">
+                          <span className="stat-cell-value">{formatValue(row.value)}</span>
+                          <Trend value={row.trend} days={ranking.data?.trend_days} />
+                        </span>
+                      </td>
+                      {(ranking.data?.stats ?? []).map((column) => {
+                        const value = statOf(row, column.stat_key);
+                        return (
+                          <td key={column.stat_key} className="numeric">
+                            {value ? <StatCell stat={value} days={ranking.data?.trend_days} /> : "—"}
+                          </td>
+                        );
+                      })}
                       <td className="muted">{row.last_seen ? formatAgo(row.last_seen) : "—"}</td>
                     </tr>
                   ))}
@@ -391,8 +429,20 @@ export default function EntityTypePage() {
             ) : (
               <>
                 <Table
-                  head={["Name", "Target name", stat || "First seen", "Last change", ""]}
-                  align={[undefined, undefined, "right"]}
+                  head={[
+                    "Name",
+                    "Target name",
+                    ...(entities.data?.stats ?? []).map((column) => column.display_name),
+                    stat || "First seen",
+                    "Last change",
+                    "",
+                  ]}
+                  align={[
+                    undefined,
+                    undefined,
+                    ...(entities.data?.stats ?? []).map(() => "right" as const),
+                    "right",
+                  ]}
                   empty={(entities.data?.items ?? []).length === 0}
                 >
                   {(entities.data?.items ?? []).map((row) => (
@@ -406,6 +456,14 @@ export default function EntityTypePage() {
                         </span>
                       </td>
                       <td className="muted mono">{row.target_name}</td>
+                      {(entities.data?.stats ?? []).map((column) => {
+                        const value = statOf(row, column.stat_key);
+                        return (
+                          <td key={column.stat_key} className="numeric">
+                            {value ? <StatCell stat={value} days={entities.data?.trend_days} /> : "—"}
+                          </td>
+                        );
+                      })}
                       <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
                       <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                       <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>

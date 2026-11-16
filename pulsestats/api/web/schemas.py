@@ -111,6 +111,30 @@ class SettingsUpdateBody(Body):
     values: dict[str, Any] = Field(description="Dotted setting key -> new value, e.g. {\"PulseStats.port\": 27132}")
 
 
+class SettingCreateBody(Body):
+    """
+    A row for a setting that has none yet: a known key the daemon has not seeded (it was added in a newer
+    version), or a new `ServerConfig_Default.*` knob a rule reads as `config.<name>`.
+    """
+    key: str = Field(min_length=1, max_length=128, description="Dotted key, e.g. ServerConfig_Default.boss_points")
+    value: Any = Field(description="Its value, with the type it is to keep (a number, a boolean, a list…)")
+    description: str | None = Field(None, max_length=255, description="What it is for, shown in the panel")
+
+
+class WebsiteSettingsBody(Body):
+    """What `PUT /api/website` takes. Every field is optional: one sent is one changed."""
+    title: str | None = Field(None, max_length=64)
+    tagline: str | None = Field(None, max_length=160)
+    logo: str | None = Field(None, max_length=256, description="A path or a URL; empty uses the title's letter")
+    icon: str | None = Field(None, max_length=256, description="The browser tab icon; empty uses the built-in one")
+    theme: str | None = Field(None, pattern="^(system|light|dark)$")
+    accent: str | None = Field(None, max_length=32, description="A hex colour (#4c8dff); empty keeps the built-in one")
+    message: str | None = Field(None, max_length=1000, description="A notice on the dashboard; empty for none")
+    message_tone: str | None = Field(None, pattern="^(info|warn|danger)$")
+    show_games: bool | None = None
+    show_charts: bool | None = None
+
+
 class ServerConfigUpdateBody(Body):
     values: dict[str, Any] = Field(default_factory=dict,
                                    description="Config key -> value; a null value removes the override")

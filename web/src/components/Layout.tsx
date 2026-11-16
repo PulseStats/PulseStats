@@ -10,7 +10,8 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
-import type { ServerSummary } from "../api/types";
+import { useSite } from "../site/SiteContext";
+import type { ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
   IconAwards,
@@ -29,8 +30,9 @@ import {
   IconTheme,
   IconTypes,
   IconUsers,
+  IconWebsite,
 } from "./icons";
-import { Badge, Banner, OnlineDot, PageErrorBoundary, Spinner, Thumb } from "./ui";
+import { Badge, Banner, OnlineDot, PageErrorBoundary, Spinner, Thumb, imageSource } from "./ui";
 
 interface NavItem {
   to: string;
@@ -43,7 +45,7 @@ interface NavItem {
 }
 
 type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
-const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
+const THEME_LABEL = { system: "Default", light: "Light", dark: "Dark" } as const;
 const NEXT_THEME: Record<string, Theme> = { system: "light", light: "dark", dark: null };
 
 /** `/login?next=<here>`, so signing in comes back to the page that needed it. */
@@ -55,6 +57,7 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
+  const { site } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
@@ -66,11 +69,17 @@ export default function Layout() {
     refreshMs: 30000,
   });
 
-  // the theme lives on <html> (index.html sets it before the first paint; this keeps it in sync afterwards)
+  // The theme lives on <html> (index.html sets it before the first paint; this keeps it in sync afterwards).
+  // Two layers: the operator's default for anyone who has never chosen, and this visitor's own stored choice,
+  // which always wins. Clearing the choice ("System") hands them back to whatever the operator set.
+  const effectiveTheme = theme ?? (site.theme === "system" ? null : site.theme);
   useEffect(() => {
-    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-    else delete document.documentElement.dataset.theme;
-  }, [theme]);
+    if (effectiveTheme === "light" || effectiveTheme === "dark") {
+      document.documentElement.dataset.theme = effectiveTheme;
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+  }, [effectiveTheme]);
 
   // the drawer closes when a link is followed and on Escape
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -117,6 +126,7 @@ export default function Layout() {
     : [];
 
   const adminItems: NavItem[] = [
+    { to: "/website", label: "Website", icon: <IconWebsite />, permission: "settings.view" },
     { to: "/settings", label: "Settings", icon: <IconSettings />, permission: "settings.view" },
     { to: "/users", label: "Panel users", icon: <IconUsers />, permission: "users.view" },
     { to: "/roles", label: "Roles", icon: <IconRoles />, permission: "roles.view" },
@@ -133,7 +143,7 @@ export default function Layout() {
   if (auth.loading && !me) {
     return (
       <div className="splash">
-        <Spinner label="Loading PulseStats…" />
+        <Spinner label={`Loading ${site.title}…`} />
       </div>
     );
   }
@@ -152,10 +162,8 @@ export default function Layout() {
           {menuOpen ? <IconClose /> : <IconMenu />}
         </button>
         <Link to="/" className="topbar-brand">
-          <span className="mark" aria-hidden="true">
-            P
-          </span>
-          PulseStats
+          <SiteMark site={site} />
+          <span className="truncate">{site.title}</span>
         </Link>
         {currentServer && (
           <span className="muted truncate" style={{ marginLeft: "auto" }}>
@@ -169,10 +177,8 @@ export default function Layout() {
       <aside id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`}>
         <div className="brand">
           <NavLink to="/">
-            <span className="mark" aria-hidden="true">
-              P
-            </span>
-            PulseStats
+            <SiteMark site={site} />
+            <span className="truncate">{site.title}</span>
           </NavLink>
         </div>
 
@@ -314,6 +320,25 @@ export default function Layout() {
         </PageErrorBoundary>
       </main>
     </div>
+  );
+}
+
+/**
+ * The site's logo, or the first letter of its name when nobody set one.
+ *
+ * The letter is not a placeholder to be ashamed of — most installations will never set a logo, so "no logo" has
+ * to look deliberate, exactly like `<Thumb>`'s initials. A logo that fails to load falls back to it too.
+ */
+function SiteMark({ site }: { site: WebsiteSettings }) {
+  const [broken, setBroken] = useState(false);
+  const href = imageSource(site.logo);
+  if (href && !broken) {
+    return <img className="mark-image" src={href} alt="" onError={() => setBroken(true)} />;
+  }
+  return (
+    <span className="mark" aria-hidden="true">
+      {site.title.trim().charAt(0).toUpperCase() || "P"}
+    </span>
   );
 }
 

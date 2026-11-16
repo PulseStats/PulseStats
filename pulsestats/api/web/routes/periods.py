@@ -41,6 +41,8 @@ async def list_periods(
                      Query(description="Only periods that started at or after this moment")] = None,
     until: Annotated[datetime | None, NAIVE_UTC,
                      Query(description="Only periods that started at or before this moment")] = None,
+    parent_id: int | None = Query(None, description="Only the sub-periods of this period (the maps of a day)"),
+    roots: bool = Query(False, description="Only periods that are inside no other: where the nesting starts"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
@@ -53,15 +55,19 @@ async def list_periods(
     """
     manager = server.period_manager
     rows, total = await context.run(repository.list_periods, server.id, kind, state == "closed", paging.limit,
-                                    paging.offset, state == "open", since, until)
+                                    paging.offset, state == "open", since, until, parent_id, roots)
     items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
+    # widest first (a week before a day before a map), which is the order the panel nests them in
+    kinds = sorted(manager.types.values(),
+                   key=lambda period_type: (period_type.level is None, -(period_type.level or 0), period_type.kind))
     return {
         **ser.page(items, total, paging.limit, paging.offset),
         "open": [] if state == "closed" else [ser.open_period(server, period) for period in manager.open.values()
                                               if kind is None or period.kind == kind],
         "kinds": [{"kind": period_type.kind, "display_name": period_type.display_name,
-                   "is_active": period_type.is_active, "level": period_type.level}
-                  for period_type in manager.types.values()],
+                   "is_active": period_type.is_active, "level": period_type.level,
+                   "is_open": period_type.kind in manager.open} for period_type in kinds],
+        "parent_id": parent_id,
     }
 
 
@@ -221,6 +227,82 @@ async def list_awards(
         for definitions_of_kind in server.period_manager.awards.values() for definition in definitions_of_kind
     ]
     return payload
+
+
+@router.get("/{server_ref}/awards/showcase")
+async def award_showcase(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Who holds each award right now: one entry per award the server defines, with the podium of the last period
+    that gave it.
+
+    This is a different question from `/awards`, which is the log of every award ever given, newest first - a
+    page of which one busy award can fill on its own. Here every award gets its own place whether it was given
+    an hour ago or never, so the page reads as a trophy wall rather than as a feed.
+    """
+    podiums = await context.run(repository.latest_award_podiums, server.id)
+    counts = await context.run(repository.award_counts, server.id)
+
+    by_key: dict[str, list[dict[str, Any]]] = {}
+    for row in podiums:
+        by_key.setdefault(str(row["award_key"]), []).append(row)
+
+    items = []
+    seen: set[str] = set()
+    for definitions_of_kind in server.period_manager.awards.values():
+        for definition in definitions_of_kind:
+            if definition.award_key in seen:
+                continue
+            seen.add(definition.award_key)
+            items.append(_showcase_entry(server, definition, by_key.get(definition.award_key, []),
+                                         counts.get(definition.award_key, 0)))
+    # an award whose definition was removed still has winners: they are history, and dropping them would make
+    # the wall quietly disagree with the awards page
+    for key, rows in by_key.items():
+        if key not in seen:
+            items.append(_showcase_entry(server, None, rows, counts.get(key, 0), key))
+    items.sort(key=lambda entry: (entry["winners"] == [], entry["display_name"].lower()))
+    return {"items": items}
+
+
+def _showcase_entry(server: Any, definition: Any, rows: list[dict[str, Any]], total: int,
+                    key: str | None = None) -> dict[str, Any]:
+    entity_type = server.entity_manager.get_entity_type(code=getattr(definition, "entity_type_code", None))         if definition is not None else None
+    winners = [
+        {
+            "rank": int(row["rank_position"]),
+            "target_name": row.get("target_name"),
+            "name": row.get("current_name") or (ser.json_data(row).get("display_name")) or row.get("target_name"),
+            "image": ser.entity_image(ser.json_data(row), entity_type) if entity_type is not None else None,
+            "value": row["value"],
+            "entity_type": _type_code(server, row.get("type_id")),
+        }
+        for row in sorted(rows, key=lambda entry: int(entry["rank_position"]))
+    ]
+    last = rows[0] if rows else {}
+    return {
+        "award_key": getattr(definition, "award_key", key),
+        "display_name": getattr(definition, "display_name", None) or key,
+        "description": getattr(definition, "description", None),
+        "period_kind": getattr(definition, "period_kind", None) or last.get("kind"),
+        "entity_type": getattr(definition, "entity_type_code", None),
+        "top_n": getattr(definition, "top_n", None) or len(winners),
+        "scope_target": getattr(definition, "scope_target", "") or None,
+        "is_active": bool(getattr(definition, "is_active", True)),
+        "defined": definition is not None,
+        "times_awarded": total,
+        "period": {
+            "id": int(last["period_id"]) if last.get("period_id") is not None else None,
+            "kind": last.get("kind"),
+            "scope_target_name": last.get("scope_target_name"),
+            "ended_at": ser.iso(last.get("ended_at")),
+        } if last else None,
+        "winners": winners,
+    }
 
 
 @router.post("/{server_ref}/periods/{kind}/close")

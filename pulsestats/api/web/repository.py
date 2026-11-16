@@ -441,11 +441,15 @@ class WebRepository:
                      sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
                      include_hidden: bool = False, seen_since: datetime | None = None,
                      seen_before: datetime | None = None, online: bool | None = None,
-                     min_sessions: int | None = None) -> tuple[list[dict[str, Any]], int]:
+                     min_sessions: int | None = None, sort_stat_id: int | None = None,
+                     sort_column: str | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
         covers) and a minimum number of sessions - "who actually plays here" rather than "who connected once".
+
+        With `sort_stat_id` the page is ranked by that stat instead - the skill column of the players page - as a
+        LEFT JOIN, so a player who has no row for it yet still appears, after the ones who do.
         """
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [server_id, player_type_id]
@@ -468,9 +472,18 @@ class WebRepository:
             conditions.append("(SELECT COUNT(*) FROM pulsestats_player_sessions s4 WHERE s4.player_id = e.id) >= %s")
             params.append(int(min_sessions))
         where = " AND ".join(conditions)
-        column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name"}.get(
-            sort, "p.last_seen")
         direction = "DESC" if descending else "ASC"
+
+        # the join's placeholder comes before the WHERE ones in the statement, so it comes first in the params
+        join, join_params = "", []
+        if sort_stat_id is not None and sort_column in _VALUE_COLUMNS:
+            join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
+            join_params = [int(sort_stat_id)]
+            order = f"sv.{sort_column} IS NULL, sv.{sort_column} {direction}"
+        else:
+            column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name"}.get(
+                sort, "p.last_seen")
+            order = f"{column} {direction}"
 
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
@@ -482,8 +495,9 @@ class WebRepository:
             f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
             f"       AND s2.disconnected_at IS NULL) AS is_online "
             f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE {where} ORDER BY {column} {direction}, e.id LIMIT %s OFFSET %s",
-            (*params, int(limit), int(offset)),
+            f"{join}"
+            f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
+            (*join_params, *params, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0
 
@@ -557,11 +571,26 @@ class WebRepository:
     # ==================================================================================
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False,
                      limit: int = 50, offset: int = 0, only_open: bool = False,
-                     since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+                     since: datetime | None = None, until: datetime | None = None,
+                     parent_id: int | None = None, roots_only: bool = False) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of a server's periods, newest first.
+
+        `parent_id` narrows it to the sub-periods of one period - the maps played during a day, the days of a
+        week - which is how the panel walks the nesting one level at a time instead of fetching a whole tree
+        nobody has expanded. `roots_only` is the other end of the same walk: the periods that are inside nothing
+        else, which is where the tree starts (without it a week, its days and its maps would all be listed at
+        the top level, and then again under each other).
+        """
         conditions, params = ["p.server_id = %s"], [server_id]
         if kind:
             conditions.append("p.kind = %s")
             params.append(kind)
+        if parent_id is not None:
+            conditions.append("p.parent_id = %s")
+            params.append(int(parent_id))
+        elif roots_only:
+            conditions.append("p.parent_id IS NULL")
         if only_closed:
             conditions.append("p.ended_at IS NOT NULL")
         if only_open:
@@ -578,7 +607,8 @@ class WebRepository:
             f"SELECT p.id, p.kind, p.parent_id, p.scope_entity_id, p.started_at, p.ended_at, p.data, "
             f"e.target_name AS scope_target_name, "
             f"(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id) AS players_count, "
-            f"(SELECT COUNT(*) FROM pulsestats_awards a WHERE a.period_id = p.id) AS awards_count "
+            f"(SELECT COUNT(*) FROM pulsestats_awards a WHERE a.period_id = p.id) AS awards_count, "
+            f"(SELECT COUNT(*) FROM pulsestats_periods c WHERE c.parent_id = p.id) AS children_count "
             f"FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             f"WHERE {where} ORDER BY p.started_at DESC, p.id DESC LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
@@ -633,6 +663,42 @@ class WebRepository:
             "WHERE a.period_id = %s ORDER BY a.award_key, a.rank_position",
             (period_id,),
         )
+
+    def latest_award_podiums(self, server_id: int) -> list[dict[str, Any]]:
+        """
+        Every award's most recent podium: the rows of the last period that gave it, ranks in order.
+
+        The correlated subquery picks that period per award_key, so one query answers "who holds each award right
+        now" for the whole server - which is what a wall of award cards is, rather than a page of the newest
+        rows in which one popular award can push every other one off the first page.
+        """
+        return self.db.fetch_all(
+            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
+            "p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
+            "se.target_name AS scope_target_name "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "JOIN pulsestats_entities e ON e.id = a.entity_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
+            "WHERE pe.server_id = %s AND a.period_id = ("
+            "    SELECT a2.period_id FROM pulsestats_awards a2 "
+            "    JOIN pulsestats_periods pe2 ON pe2.id = a2.period_id "
+            "    WHERE a2.award_key = a.award_key AND pe2.server_id = %s "
+            "    ORDER BY pe2.ended_at IS NULL, pe2.ended_at DESC, a2.period_id DESC LIMIT 1) "
+            "ORDER BY a.award_key, a.rank_position",
+            (server_id, server_id),
+        )
+
+    def award_counts(self, server_id: int) -> dict[str, int]:
+        """award_key -> how many times it has ever been given, for the subtitle of its card."""
+        rows = self.db.fetch_all(
+            "SELECT a.award_key, COUNT(*) AS total FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "WHERE pe.server_id = %s GROUP BY a.award_key",
+            (server_id,),
+        )
+        return {str(row["award_key"]): int(row["total"]) for row in rows}
 
     def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
                     limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
@@ -737,6 +803,17 @@ class WebRepository:
         for row in rows:
             row["setting_value"] = json_loads_maybe(row["setting_value"])
         return rows
+
+    def create_setting(self, key: str, value: Any, description: str | None = None) -> int:
+        """
+        Insert a setting that has no row yet, and never touch one that has: 0 means "it already exists", which
+        the route answers as a 409 rather than silently overwriting a value somebody set.
+        """
+        return self.db.execute(
+            "INSERT INTO pulsestats_settings (setting_key, setting_value, description) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE setting_key = setting_key",
+            (key, json.dumps(value), description),
+        )
 
     def update_setting(self, key: str, value: Any) -> int:
         """Only an EXISTING key (the daemon seeds every known setting on start), so a typo cannot create one."""
@@ -921,6 +998,138 @@ class WebRepository:
             "max_players_count, main_player_stat, last_connected, last_event_seq FROM pulsestats_servers WHERE id = %s",
             (server_id,),
         )
+
+    # ==================================================================================
+    # Stat values of a listing, and which way they are going
+    # ==================================================================================
+    def stat_values_for(self, entity_ids: Collection[int],
+                        stat_ids: Collection[int]) -> dict[int, dict[int, dict[str, Any]]]:
+        """
+        entity_id -> stat_id -> the stored row, for a whole page of a listing at once.
+
+        A listing that shows the main stats of fifty players must not be fifty queries: this is the one that
+        turns "the rows of this page" into their values. An entity with no row for a stat is simply absent, and
+        the caller falls back to the definition's initial value.
+        """
+        if not entity_ids or not stat_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT entity_id, stat_id, value_int, value_real, value_text, updated_at "
+            f"FROM pulsestats_stat_values "
+            f"WHERE entity_id IN ({_placeholders(entity_ids)}) AND stat_id IN ({_placeholders(stat_ids)})",
+            (*(int(entity_id) for entity_id in entity_ids), *(int(stat_id) for stat_id in stat_ids)),
+        )
+        values: dict[int, dict[int, dict[str, Any]]] = {}
+        for row in rows:
+            values.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = row
+        return values
+
+    def stat_trends(self, server_id: int, entity_ids: Collection[int], stat_ids: Collection[int],
+                    since: datetime) -> dict[int, dict[int, float]]:
+        """
+        entity_id -> stat_id -> how much that stat moved since `since`.
+
+        `pulsestats_period_stats.value` is the sum of the changes an entity made to a stat during one period, so
+        summing it over the periods that started since a moment is exactly "what this player gained this week" -
+        without a history table, and without recomputing anything. Admin edits do not count towards it, which is
+        what makes it an honest trend.
+        """
+        if not entity_ids or not stat_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
+            f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
+            f"WHERE p.server_id = %s AND p.started_at >= %s "
+            f"  AND ps.entity_id IN ({_placeholders(entity_ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+            f"GROUP BY ps.entity_id, ps.stat_id",
+            (server_id, since, *(int(entity_id) for entity_id in entity_ids),
+             *(int(stat_id) for stat_id in stat_ids)),
+        )
+        trends: dict[int, dict[int, float]] = {}
+        for row in rows:
+            trends.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["delta"] or 0.0)
+        return trends
+
+    # ==================================================================================
+    # Charts
+    # ==================================================================================
+    def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict[str, Any]]:
+        """
+        How many players played in each of the last `limit` periods of a kind, oldest first.
+
+        This is the server's activity graph: one point per map (or per day, week, month - whatever kinds the
+        server's period types define), with the scope entity's name as the label, which for a map period is the
+        map that was played.
+        """
+        rows = self.db.fetch_all(
+            "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name, "
+            "(SELECT COUNT(*) FROM pulsestats_period_players pp WHERE pp.period_id = p.id) AS players "
+            "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE p.server_id = %s AND p.kind = %s "
+            "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
+            (server_id, kind, int(limit)),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return list(reversed(rows))
+
+    def new_players_per_hour(self, server_id: int, hours: int = 24) -> list[dict[str, Any]]:
+        """
+        How many players joined this server for the first time, per hour, over the last `hours` hours.
+
+        Empty hours are not rows here - the caller fills the gaps, because a chart with holes in it lies about
+        when nobody joined.
+        """
+        return self.db.fetch_all(
+            "SELECT DATE_FORMAT(p.first_joined, '%%Y-%%m-%%dT%%H:00:00') AS hour, COUNT(*) AS players "
+            "FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
+            "WHERE e.server_id = %s AND p.first_joined >= (UTC_TIMESTAMP() - INTERVAL %s HOUR) "
+            "GROUP BY hour ORDER BY hour",
+            (server_id, int(hours)),
+        )
+
+    def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
+        """
+        period kind -> how many rows this entity has under it.
+
+        Which kind to chart cannot be decided from the server's period types alone: a server defines maps, days
+        and weeks, but a given player may only have ever been counted in one of them. Asking first is what keeps
+        a profile from drawing three empty charts and calling it "no history".
+        """
+        if not stat_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT p.kind, COUNT(*) AS total "
+            f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
+            f"WHERE ps.entity_id = %s AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+            f"GROUP BY p.kind",
+            (entity_id, *(int(stat_id) for stat_id in stat_ids)),
+        )
+        return {str(row["kind"]): int(row["total"]) for row in rows}
+
+    def entity_stat_history(self, entity_id: int, stat_ids: Collection[int], kind: str,
+                            limit: int = 30) -> list[dict[str, Any]]:
+        """
+        One entity's stats over the last `limit` periods of a kind, oldest first.
+
+        `end_value` is what the stat stood at when the period closed and `value` is what it gained during it, so
+        the same rows draw either "how far they have come" or "what they did that map".
+        """
+        if not stat_ids:
+            return []
+        rows = self.db.fetch_all(
+            f"SELECT ps.stat_id, ps.value, ps.start_value, ps.end_value, p.id AS period_id, p.started_at, "
+            f"p.ended_at, e.target_name AS scope_target_name "
+            f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
+            f"LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            f"WHERE ps.entity_id = %s AND ps.stat_id IN ({_placeholders(stat_ids)}) AND p.kind = %s "
+            f"ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
+            (entity_id, *(int(stat_id) for stat_id in stat_ids), kind, int(limit) * max(1, len(stat_ids))),
+        )
+        for row in rows:
+            row["start_value"] = json_loads_maybe(row["start_value"])
+            row["end_value"] = json_loads_maybe(row["end_value"])
+        return list(reversed(rows))
 
     # ==================================================================================
     # Dashboard

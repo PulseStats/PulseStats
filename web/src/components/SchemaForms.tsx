@@ -29,7 +29,7 @@ import type {
 import ValueConfigEditor from "./RuleBuilder";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
-import { Field, KeyInput, Modal, SwitchRow, Tabs, errorText, freeKey, useToast } from "./ui";
+import { Field, KeyInput, Modal, SwitchRow, Tabs, Thumb, errorText, freeKey, useToast } from "./ui";
 
 /** Saving state and the error the API gave, shared by every dialog here. */
 function useSave(onDone: () => void, what: string) {
@@ -946,6 +946,7 @@ export function EntityMediaDialog({
   name,
   currentName,
   currentImage,
+  imageOnly = false,
   onClose,
   onSaved,
 }: {
@@ -954,6 +955,12 @@ export function EntityMediaDialog({
   name: string;
   currentName: string;
   currentImage: string;
+  /**
+   * For a player: only the picture. A player's name is their in-game nickname, which the daemon updates from
+   * every connect — a panel field that sets `data.display_name` beside it would be overwritten the next time
+   * they play, so it is not offered.
+   */
+  imageOnly?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -969,14 +976,15 @@ export function EntityMediaDialog({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    void save(() => api.patch(path, { display_name: displayName, image }), `${name} saved`);
+    const body = imageOnly ? { image } : { display_name: displayName, image };
+    void save(() => api.patch(path, body), `${name} saved`);
   }
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Name and image of ${name}`}
+      title={imageOnly ? `Picture of ${name}` : `Name and image of ${name}`}
       footer={<Footer busy={busy} onCancel={onClose} label="Save" />}
     >
       <form id="schema-form" onSubmit={submit}>
@@ -985,28 +993,33 @@ export function EntityMediaDialog({
             {error}
           </div>
         )}
-        <Field label="Name" htmlFor="media-name" hint="Empty falls back to the target name.">
-          <input
-            id="media-name"
-            className="input"
-            maxLength={128}
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-          />
-        </Field>
+        {!imageOnly && (
+          <Field label="Name" htmlFor="media-name" hint="Empty falls back to the target name.">
+            <input
+              id="media-name"
+              className="input"
+              maxLength={128}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </Field>
+        )}
         <Field
           label="Image"
           htmlFor="media-image"
-          hint="A path or a URL. Empty falls back to the type's default image."
+          hint="A path or a URL. A path is read from the site's root, so /images/… and images/… are the same thing. Empty falls back to the type's default."
         >
-          <input
-            id="media-image"
-            className="input"
-            maxLength={256}
-            placeholder="/images/weapons/ak47.png"
-            value={image}
-            onChange={(event) => setImage(event.target.value)}
-          />
+          <div className="row">
+            <Thumb src={image} name={name} size="lg" rounded={imageOnly} />
+            <input
+              id="media-image"
+              className="input"
+              maxLength={256}
+              placeholder={imageOnly ? "/images/players/avatar.png" : "/images/weapons/ak47.png"}
+              value={image}
+              onChange={(event) => setImage(event.target.value)}
+            />
+          </div>
         </Field>
       </form>
     </Modal>

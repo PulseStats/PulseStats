@@ -130,6 +130,10 @@ class WebContext:
         self._cache[key] = (now, value)
         return value
 
+    def invalidate(self, key: Any) -> None:
+        """Drop a cached() entry because the thing behind it was just written (the website's own settings)."""
+        self._cache.pop(key, None)
+
     def close(self) -> None:
         """The app is shutting down: let the panel's threads finish on their own."""
         self._executor.shutdown(wait=False, cancel_futures=True)

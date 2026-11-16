@@ -75,6 +75,21 @@ class Config:
             "IncludeBotsInvoled": False,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
+        # What the public website looks like. Unlike everything else here these are read by the web API on every
+        # request, straight from pulsestats_settings, so changing one takes effect without a restart: a notice
+        # that needs the daemon bounced before anybody sees it is not a notice.
+        "Website": {
+            "Title": "PulseStats",
+            "Tagline": "",                       # a line under the title on the dashboard
+            "Logo": "",                          # the picture beside the title; "" = the first letter of it
+            "Icon": "",                          # the browser tab's icon; "" = the panel's own
+            "Theme": "system",                   # system | light | dark: what a visitor gets before they choose
+            "Accent": "",                        # a hex colour (#4c8dff) that replaces the panel's own, "" = keep it
+            "Message": "",                       # a notice shown on the dashboard ("" = none)
+            "MessageTone": "info",               # info | warn | danger
+            "ShowGames": True,                   # the games section of the dashboard
+            "ShowCharts": True,                  # the per-server graphs of the dashboard
+        },
         # The website's API (pulsestats/api/web/), started by PulseStatsHandler as a background task.
         "WebAPI": {
             "Enabled": True,
@@ -116,6 +131,16 @@ class Config:
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
+        "Website.Title": "The site's name, in the sidebar and the browser tab.",
+        "Website.Tagline": "A line under the title on the dashboard (empty for none).",
+        "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the first letter.",
+        "Website.Icon": "The browser tab's icon (a path or a URL to a .png/.ico/.svg); empty uses the built-in one.",
+        "Website.Theme": "The theme a visitor gets before they pick one: system, light or dark.",
+        "Website.Accent": "A hex colour (#4c8dff) used for links, buttons and charts; empty keeps the built-in one.",
+        "Website.Message": "A notice shown on the dashboard — an announcement, a maintenance window (empty for none).",
+        "Website.MessageTone": "How the dashboard message reads: info, warn or danger.",
+        "Website.ShowGames": "Show the games section on the dashboard.",
+        "Website.ShowCharts": "Show the per-server graphs on the dashboard.",
         "WebAPI.Enabled": "Run the website API (pulsestats/api/web) with the daemon.",
         "WebAPI.host": "Address the web API listens on (0.0.0.0 for all interfaces, behind a reverse proxy).",
         "WebAPI.port": "TCP port of the web API.",

@@ -21,6 +21,7 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 
 import { ApiError } from "../api/client";
+import type { ListedStat } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { IconCheck, IconChevronDown, IconClose, IconCopy, IconFilter, IconSearch } from "./icons";
 
@@ -204,11 +205,34 @@ export function Tile({ children, className = "" }: { children: ReactNode; classN
   return <div className={`tile ${className}`}>{children}</div>;
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+/**
+ * One headline number. `trend` puts the direction it has been moving next to the label, and `spark` the shape
+ * of it under the value — a tile is the right form for a single current value, and the sparkline is the only
+ * chart that belongs inside one.
+ */
+export function Stat({
+  label,
+  value,
+  hint,
+  trend,
+  trendDays,
+  spark,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  trend?: number | null;
+  trendDays?: number;
+  spark?: ReactNode;
+}) {
   return (
     <div className="stat">
-      <span className="stat-label">{label}</span>
+      <span className="stat-label">
+        {label}
+        <Trend value={trend} days={trendDays} />
+      </span>
       <span className="stat-value">{value}</span>
+      {spark}
       {hint && <span className="stat-hint">{hint}</span>}
     </div>
   );
@@ -762,6 +786,23 @@ export function Tabs<T extends string>({
  * Images
  * ==================================================================================== */
 
+/**
+ * The URL to actually load for a stored picture.
+ *
+ * The daemon stores "a path or a URL" and nothing else, and people write the path the way they would in a file
+ * manager: `images/servers/css1.png`. A browser resolves that against the *page*, so the very same value loaded
+ * on `/` and on `/games` and 404'd on `/servers/css1` — where it became `/servers/images/servers/css1.png` — and
+ * the thumbnail silently fell back to the initials on exactly one page. A stored path is relative to the site
+ * root, so that is what it is made into here; an absolute URL, a protocol-relative one and a `data:` URI are
+ * left exactly as they are.
+ */
+export function imageSource(source?: string | null): string | undefined {
+  const value = (source ?? "").trim();
+  if (!value) return undefined;
+  if (value.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  return `/${value}`;
+}
+
 /** The tint behind the initials of a thing with no image: stable per name, so one weapon is always one colour. */
 function tintOf(name: string): string {
   let hash = 0;
@@ -785,24 +826,32 @@ export function Thumb({
   name,
   size = "sm",
   rounded = false,
+  fit = "contain",
 }: {
   src?: string | null;
   name: string;
   size?: "xs" | "sm" | "md" | "lg";
   /** A circle instead of a rounded square: for a person rather than a thing. */
   rounded?: boolean;
+  /**
+   * How the picture sits in the box. `contain` (the default) letterboxes it, so a logo that is far wider than
+   * it is tall stays a recognisable logo instead of being cropped to its middle; `cover` fills the box and
+   * crops, which is only right for a photo-like image with no edges worth keeping.
+   */
+  fit?: "contain" | "cover";
 }) {
   const [broken, setBroken] = useState(false);
   const initials = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 2) || "?";
-  const showing = Boolean(src) && !broken;
+  const href = imageSource(src);
+  const showing = Boolean(href) && !broken;
   return (
     <span
-      className={`thumb ${size}`}
+      className={`thumb ${size} fit-${fit}`}
       style={{ borderRadius: rounded ? "50%" : undefined, background: showing ? undefined : tintOf(name) }}
       title={name}
     >
       {showing ? (
-        <img src={src ?? undefined} alt="" loading="lazy" onError={() => setBroken(true)} />
+        <img src={href} alt="" loading="lazy" onError={() => setBroken(true)} />
       ) : (
         <span className="thumb-fallback" aria-hidden="true">
           {initials}
@@ -815,16 +864,68 @@ export function Thumb({
 /**
  * The wide image at the top of a server's or a game's page. Without one it is a plain bordered header, so the
  * page keeps its shape whether or not anybody set an image.
+ *
+ * The image is a background behind the header and nothing else: it is absolutely positioned, so however wide or
+ * tall the file is, it never decides how tall the header is or pushes the name and the buttons sideways. A very
+ * wide picture is centred and cropped to the band rather than stretched, and the shade on top is what keeps the
+ * text readable over whatever it turns out to be.
  */
 export function Banner({ src, children }: { src?: string | null; children: ReactNode }) {
   const [broken, setBroken] = useState(false);
-  const showing = Boolean(src) && !broken;
+  const href = imageSource(src);
+  const showing = Boolean(href) && !broken;
   return (
     <div className={`banner${showing ? " has-image" : ""}`}>
-      {showing && <img src={src ?? undefined} alt="" onError={() => setBroken(true)} />}
+      {showing && <img src={href} alt="" onError={() => setBroken(true)} />}
       {showing && <div className="banner-shade" />}
       <div className="banner-body">{children}</div>
     </div>
+  );
+}
+
+/* ======================================================================================
+ * Values that move
+ * ==================================================================================== */
+
+/**
+ * Which way a stat has been going: an arrow up in green, down in red, and nothing at all when no period
+ * recorded a change.
+ *
+ * "Nothing at all" is the case that matters. A player who has not played this week has no trend, which is not
+ * the same as a trend of zero (they played and gained nothing), and a flat zero for both would say something
+ * untrue about everyone who is away.
+ *
+ * Colour is never the only channel: the arrow carries its amount as text beside it and a title that says over
+ * how long, so the column reads the same without it.
+ */
+export function Trend({
+  value,
+  days,
+  format = (amount: number) => Math.abs(amount).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+}: {
+  value: number | null | undefined;
+  days?: number;
+  format?: (value: number) => string;
+}) {
+  if (value === null || value === undefined || value === 0 || !Number.isFinite(value)) return null;
+  const up = value > 0;
+  const window = days ? ` over the last ${days} day${days === 1 ? "" : "s"}` : "";
+  return (
+    <span className={`trend ${up ? "up" : "down"}`} title={`${up ? "Up" : "Down"} ${format(value)}${window}`}>
+      <span aria-hidden="true">{up ? "▲" : "▼"}</span>
+      <span className="visually-hidden">{up ? "up " : "down "}</span>
+      {format(value)}
+    </span>
+  );
+}
+
+/** A listing cell: the value, with the direction it has been moving beside it. */
+export function StatCell({ stat, days }: { stat: ListedStat; days?: number }) {
+  return (
+    <span className="stat-cell">
+      <span className="stat-cell-value">{formatValue(stat.value)}</span>
+      <Trend value={stat.trend} days={days} />
+    </span>
   );
 }
 
