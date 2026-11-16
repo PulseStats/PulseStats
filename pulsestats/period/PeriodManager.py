@@ -598,7 +598,9 @@ class PeriodManager:
         }
         if ended_at is not None:
             fields["period_ended_at"] = unix(ended_at)
-            fields["period_duration"] = max(0, int((ended_at - period.started_at).total_seconds()))
+            # From the two rounded timestamps, so ended_at - started_at == duration: truncating the timedelta
+            # instead was one second short whenever the period spanned a second boundary (flaky test, CI 3.13).
+            fields["period_duration"] = max(0, fields["period_ended_at"] - fields["period_started_at"])
         return fields
 
     async def _announce_close(self, period: Period, ended_at: datetime, data: dict[str, Any],
