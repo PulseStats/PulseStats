@@ -154,6 +154,12 @@ from the database when they come back or an event names them.
 
 ## Rules and expressions
 
+> Everything in this chapter can also be done in the panel: `/servers/<ref>/types/<code>` → Definitions edits a
+> stat's rule as a form (which event, which participant, the operation or an if/elif/else chain, the values it
+> works out first, the messages it sends) with a JSON tab showing the same `value_config` and a **Check** button
+> that compiles it. The form refuses to rewrite what it cannot express — several blocks for one event, a condition
+> nested inside a value — and shows those as JSON instead. Read on for what the JSON means.
+
 A stat says what each event does to it:
 
 ```json
@@ -553,11 +559,38 @@ A few rules keep the permissions honest:
 | `.../events` | the raw event log, filterable by event name and by participant |
 | `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
-| `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) |
+| `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
+| `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
+| `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |
+| `POST .../entity-types/{code}/entities` | add one entity by hand — a weapon a pack forgot, a map, a team — with its starting values. Players are refused: their target name is a SteamID the daemon learns when they connect |
+| `POST/PUT/DELETE .../event-types[/{name}]` | event types: the roles (what rules read as `attacker.stats.kills`) and the payload fields. Built-ins are read-only, and an event with anything in the log cannot be deleted (`is_active: false` stops it from firing without touching its history) |
+| `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |
+| `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
+| `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
 
+Every listing takes the filters its page needs, and they are SQL, not a filter applied to a page after it was
+read — so `total` and the pager follow them. Entities take a value range on the stat being sorted by
+(`?stat=kills&min_value=100`) and a creation-date range; players a `last_seen` range, `online` and
+`min_sessions`; events and periods a date range (periods also `state=open|closed`); the audit log a `target`
+substring and a date range. Every `?since=`/`?until=` is an instant: an offset is converted to UTC and dropped,
+because the daemon and the database are naive UTC throughout.
+
+**Images.** A game, a server and an entity can each carry a picture, and the daemon only ever stores the text:
+there is no upload and no file of its own. `pulsestats_games` and `pulsestats_servers` have `image` (the wide
+artwork or banner) and `thumbnail` (the small square); an entity's is `data.image`, with its entity type's
+`data.image` as the fallback for all of them. Point them at whatever serves your media.
+
 Writing a setting changes `pulsestats_settings` and says `restart_required`: settings are read at startup. Writing a
-server's configuration applies to the running server at once, because rules read `config.*` on every event.
+server's configuration applies to the running server at once, because rules read `config.*` on every event — and a
+key no plugin registered can be added there, which is how a rule gets a knob of its own
+(`config.css_zescape.boss_points`) before any plugin knows about it.
+
+Everything that changes a schema goes through the daemon's own registries — `register_entity_type`,
+`manage_stat_registry`, `manage_info_registry`, `manage_event_registry`, the same path a plugin's `register`
+request takes. So a stat added from the panel is compiled by `ValueResolver`, written, and fires on the very next
+event without a restart; a route that wrote SQL itself would leave the running server with a schema the database
+no longer has.
 
 ## Protocol
 

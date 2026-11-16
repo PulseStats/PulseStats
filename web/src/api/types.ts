@@ -33,6 +33,9 @@ export interface ServerSummary {
   max_players: number;
   main_player_stat: string | null;
   current_map: string | null;
+  /** A path or a URL the panel renders: `image` is the banner, `thumbnail` the small icon. */
+  image: string | null;
+  thumbnail: string | null;
 }
 
 export interface Game {
@@ -41,6 +44,7 @@ export interface Game {
   short_name: string;
   hidden: boolean;
   image: string | null;
+  thumbnail: string | null;
   servers_count: number;
   servers_online: number;
   players_online: number;
@@ -61,6 +65,8 @@ export interface StatDefinition {
   is_hidden: boolean;
   is_derived: boolean;
   formula: string | null;
+  /** The whole rule. What the editor edits and a PUT sends back. */
+  value_config: ValueConfig;
 }
 
 export interface InfoDefinition {
@@ -72,14 +78,20 @@ export interface InfoDefinition {
   entity_type_code: string | null;
   default: unknown;
   is_hidden: boolean;
+  value_config: ValueConfig;
 }
 
 export interface EntityTypeSummary {
   id: number;
   code: string;
   display_name: string;
+  /** The raw `data` object. The flags below are the named view of it; an editor sends both. */
+  data: Record<string, unknown>;
   auto_create: boolean;
   keep_in_memory: boolean;
+  hidden: boolean;
+  /** The default image of this type's entities (an entity's own `image` wins). */
+  image: string | null;
   is_player: boolean;
   stats_count: number;
   infos_count: number;
@@ -103,8 +115,20 @@ export interface EventType {
   builtin: boolean;
   override_name: string | null;
   overridden: boolean;
+  scope_entity_type?: string | null;
   roles: Record<string, string>;
   fields: Record<string, unknown>;
+  /** Exactly what `PUT /event-types/{name}` takes: the panel's JSON view shows it and edits round-trip it. */
+  definition: {
+    event_name: string;
+    event_displayname: string;
+    event_entity_type: string | null;
+    event_data: Record<string, unknown>;
+    event_override_name: string | null;
+    description: string | null;
+    is_active: boolean;
+    roles: Record<string, string>;
+  };
 }
 
 export interface OpenPeriod {
@@ -147,6 +171,9 @@ export interface EntityDetail {
   type_display_name: string;
   target_name: string;
   name: string;
+  /** Its own `data.image`, or the one its type sets for all of them. */
+  image: string | null;
+  data: Record<string, unknown>;
   cached: boolean;
   online: boolean;
   stats: StatValue[];
@@ -208,6 +235,8 @@ export interface EntityRow {
   id: number;
   target_name: string;
   name: string;
+  image: string | null;
+  data: Record<string, unknown>;
   created_at: string | null;
   updated_at: string | null;
   last_seen: string | null;
@@ -349,4 +378,103 @@ export interface Overview {
   servers: ServerSummary[];
   totals: Record<string, number>;
   daemon: Record<string, unknown>;
+}
+
+/* ======================================================================================
+ * The schema editor
+ * ==================================================================================== */
+
+/**
+ * A stat's or an info's `value_config`: the whole rule, exactly as the daemon stores and validates it.
+ *
+ * It is typed loosely on purpose. `ValueResolver` is the only definition of what a rule may say, and a stricter
+ * type here would be a second one that lags behind it — the editor would start refusing shapes the daemon
+ * accepts. `events` is what the form edits; anything else in the object is carried through untouched.
+ */
+export interface ValueConfig {
+  type: string;
+  initial: unknown;
+  /** Clamps, for an int/float stat. A number or an expression (`config.css_zescape.points_max`). */
+  min?: unknown;
+  max?: unknown;
+  /** A derived stat: computed from the others on every read, and then it may not have `events`. */
+  formula?: string;
+  /** event name -> one rule block, or a list of them. */
+  events?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** One `if` / `elif` / `else` branch of an operation. Exactly one of the three keys is set. */
+export interface ConditionRow {
+  if?: string | boolean;
+  elif?: string | boolean;
+  elseif?: string | boolean;
+  else?: unknown;
+  then?: unknown;
+}
+
+/** One rule block: what a stat does for one event. */
+export interface EventRule {
+  role?: string;
+  variables?: Record<string, unknown>;
+  notification?: Record<string, unknown>;
+  increment?: unknown;
+  decrement?: unknown;
+  absolute?: unknown;
+  [key: string]: unknown;
+}
+
+/** `GET /api/servers/{ref}/rule-reference`: everything a rule on this server may name. */
+export interface RuleReference {
+  operations: string[];
+  stat_types: string[];
+  info_types: string[];
+  functions: string[];
+  color_tags: string[];
+  trusted_prefixes: string[];
+  reserved_names: string[];
+  context: { name: string; description: string }[];
+  change_variables: { name: string; description: string }[];
+  events: {
+    event_name: string;
+    display_name: string;
+    builtin: boolean;
+    is_active: boolean;
+    overridden: boolean;
+    roles: Record<string, string>;
+    player_roles: string[];
+    fields: Record<string, { type?: string; required?: boolean; default?: unknown }>;
+  }[];
+  entity_types: {
+    code: string;
+    display_name: string;
+    is_player: boolean;
+    stats: { stat_key: string; display_name: string; type: string; is_derived: boolean }[];
+    infos: { info_key: string; display_name: string; type: string }[];
+  }[];
+  config_keys: string[];
+  notification_recipients: Record<string, string>;
+}
+
+/** `POST /api/servers/{ref}/rule-check`: the real validator's answer, without saving anything. */
+export interface RuleCheck {
+  valid: boolean;
+  error?: string;
+  events?: string[];
+  /** Events the rule names that this server does not have — a warning, not an error. */
+  unknown_events?: string[];
+  is_derived?: boolean;
+}
+
+/** `GET /api/servers/{ref}/schema`: the whole schema, in the shape of a game pack file. */
+export interface SchemaExport {
+  server: { short_name: string; name: string; game: string };
+  entity_types: {
+    code: string;
+    display_name: string;
+    data: Record<string, unknown>;
+    stats: Record<string, unknown>[];
+    infos: Record<string, unknown>[];
+  }[];
+  event_types: Record<string, unknown>[];
 }

@@ -15,7 +15,19 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { Setting } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Spinner, Table, errorText, formatAgo, jsonKind, parseTyped } from "../components/ui";
+import {
+  Badge,
+  Can,
+  Card,
+  ErrorBox,
+  SearchInput,
+  Spinner,
+  Table,
+  errorText,
+  formatAgo,
+  jsonKind,
+  parseTyped,
+} from "../components/ui";
 
 function expectedKind(row: Setting) {
   const kind = jsonKind(row.default);
@@ -71,20 +83,12 @@ export default function SettingsPage() {
       <header className="page-head">
         <div>
           <h1>Settings</h1>
-          <p className="muted">
+          <p>
             Stored in the database and read at startup. An environment variable{" "}
             <code>PULSESTATS__Section__key</code> wins over a row here.
           </p>
         </div>
         <div className="row">
-          <input
-            className="input"
-            type="search"
-            aria-label="Filter settings by key"
-            placeholder="Filter keys"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
           <Can permission="settings.manage">
             {count > 0 && (
               <button type="button" className="button ghost" onClick={() => setEdits({})}>
@@ -92,11 +96,19 @@ export default function SettingsPage() {
               </button>
             )}
             <button type="button" className="button" onClick={save} disabled={count === 0 || invalid}>
-              Save {count || ""} change(s)
+              Save{count ? ` ${count} change(s)` : ""}
             </button>
           </Can>
         </div>
       </header>
+
+      <div className="toolbar">
+        <SearchInput value={filter} onChange={setFilter} placeholder="Search a setting" />
+        <span className="spacer" />
+        <span className="muted">
+          {rows.length} of {data?.items.length ?? 0}
+        </span>
+      </div>
 
       {message && (
         <div className="notice" role="status">
@@ -105,7 +117,7 @@ export default function SettingsPage() {
       )}
       {invalid && <div className="notice warn">Fix the values marked invalid before saving.</div>}
 
-      <Card>
+      <Card bodyClassName="flush">
         {error ? (
           <ErrorBox error={error} onRetry={reload} />
         ) : loading && !data ? (

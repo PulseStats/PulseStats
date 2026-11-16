@@ -4,25 +4,47 @@
  *
  * Each row says where its value comes from — an override, the `ServerConfig_Default.*` settings, or a default a
  * plugin registered — because "why is this 2?" is the whole point of the page. Saving applies to the running
- * server immediately.
+ * server immediately, since rules read `config.*` on every event.
  *
- * A value keeps the type it has (a number stays a number, `true` a boolean; text for a string key needs no quotes)
- * and what does not parse is flagged here instead of being sent as a string. Clearing a field is "no change";
- * "Remove override" is the explicit action that sends `null`, which the API reads as "delete the override row,
- * back to the default".
+ * A value keeps the type it has (a number stays a number, `true` a boolean; text for a string key needs no
+ * quotes) and what does not parse is flagged here instead of being sent as a string. Clearing a field is "no
+ * change"; "Remove override" is the explicit action that sends `null`, which the API reads as "delete the
+ * override row, back to the default".
+ *
+ * A key that no plugin registered can be added too: that is how a rule gets a knob of its own
+ * (`config.css_zescape.boss_points`) before any plugin knows about it.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { ConfigRow, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, ErrorBox, Spinner, Table, errorText, formatValue, jsonKind, parseTyped, useConfirm } from "../components/ui";
+import { IconPlus } from "../components/icons";
+import {
+  AdvancedSearch,
+  Badge,
+  Can,
+  Card,
+  ErrorBox,
+  Field,
+  Modal,
+  SearchInput,
+  Spinner,
+  Table,
+  formatValue,
+  jsonKind,
+  parseTyped,
+  useConfirm,
+  useToast,
+} from "../components/ui";
 
 function expectedKind(row: ConfigRow) {
   const kind = jsonKind(row.value);
   return kind === "unknown" ? jsonKind(row.default) : kind;
 }
+
+type Source = "" | "override" | "default" | "plugin";
 
 export default function ConfigPage() {
   const { serverRef = "" } = useParams();
@@ -30,10 +52,12 @@ export default function ConfigPage() {
   const server = useApi<ServerSummary>(serverPath(serverRef));
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [removals, setRemovals] = useState<string[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [source, setSource] = useState<Source>("");
+  const [adding, setAdding] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
+  const toast = useToast();
 
   const byKey = new Map((config.data?.items ?? []).map((row) => [row.key, row]));
   const parsed = Object.fromEntries(
@@ -57,7 +81,6 @@ export default function ConfigPage() {
 
   async function save() {
     if (invalid || count === 0) return;
-    setMessage(null);
     const values: Record<string, unknown> = {};
     for (const [key, result] of Object.entries(parsed)) {
       if ("value" in result) values[key] = result.value;
@@ -67,10 +90,10 @@ export default function ConfigPage() {
       await api.put(serverPath(serverRef, "/config"), { values });
       setEdits({});
       setRemovals([]);
-      setMessage("Saved and applied to the running server.");
+      toast.success("Saved", "Applied to the running server: rules read it from the next event on.");
       config.reload();
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure("Could not save the configuration", caught);
     }
   }
 
@@ -86,32 +109,32 @@ export default function ConfigPage() {
       const response = await api.post<{ token: string }>(serverPath(serverRef, "/token"));
       setToken(response.token);
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure("Could not rotate the token", caught);
     }
   }
 
-  const rows = (config.data?.items ?? []).filter((row) => row.key.toLowerCase().includes(filter.toLowerCase()));
+  const rows = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return (config.data?.items ?? []).filter(
+      (row) => (!needle || row.key.toLowerCase().includes(needle)) && (!source || row.source === source),
+    );
+  }, [config.data, filter, source]);
 
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Configuration</h1>
-          <p className="muted">
+          <p>
             {server.data?.name ?? serverRef} · values rules read as <code>config.*</code>, plus the daemon's own
             per-server switches
           </p>
         </div>
         <div className="row">
-          <input
-            className="input"
-            type="search"
-            aria-label="Filter configuration keys"
-            placeholder="Filter keys"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
           <Can permission="servers.manage">
+            <button type="button" className="button ghost" onClick={() => setAdding(true)}>
+              <IconPlus /> Add a key
+            </button>
             {count > 0 && (
               <button
                 type="button"
@@ -125,20 +148,38 @@ export default function ConfigPage() {
               </button>
             )}
             <button type="button" className="button" onClick={save} disabled={count === 0 || invalid}>
-              Save {count || ""} change(s)
-            </button>
-            <button type="button" className="button ghost small" onClick={rotateToken}>
-              New token
+              Save{count ? ` ${count} change(s)` : ""}
             </button>
           </Can>
         </div>
       </header>
 
-      {message && (
-        <div className="notice" role="status">
-          {message}
-        </div>
-      )}
+      <div className="toolbar">
+        <SearchInput value={filter} onChange={setFilter} placeholder="Search a configuration key" />
+        <AdvancedSearch activeCount={source ? 1 : 0} onClear={() => setSource("")}>
+          <Field
+            label="Where the value comes from"
+            hint="An override is a row of this server's own; a default comes from the settings or from a plugin."
+          >
+            <select className="input" value={source} onChange={(event) => setSource(event.target.value as Source)}>
+              <option value="">Anywhere</option>
+              <option value="override">This server's override</option>
+              <option value="default">The ServerConfig_Default settings</option>
+              <option value="plugin">A default a plugin registered</option>
+            </select>
+          </Field>
+        </AdvancedSearch>
+        <span className="spacer" />
+        <span className="muted">
+          {rows.length} of {config.data?.items.length ?? 0}
+        </span>
+        <Can permission="servers.manage">
+          <button type="button" className="button ghost small" onClick={rotateToken}>
+            New token
+          </button>
+        </Can>
+      </div>
+
       {invalid && <div className="notice warn">Fix the values marked invalid before saving.</div>}
       {confirmDialog}
       {token && (
@@ -150,7 +191,7 @@ export default function ConfigPage() {
         </div>
       )}
 
-      <Card>
+      <Card bodyClassName="flush">
         {config.error ? (
           <ErrorBox error={config.error} onRetry={config.reload} />
         ) : config.loading && !config.data ? (
@@ -213,6 +254,150 @@ export default function ConfigPage() {
           </Table>
         )}
       </Card>
+
+      {adding && (
+        <AddConfigKeyDialog
+          serverRef={serverRef}
+          existingKeys={new Set((config.data?.items ?? []).map((row) => row.key))}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            config.reload();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * Add a configuration key this server did not have.
+ *
+ * The daemon accepts any dotted key of identifiers: a rule reads `config.<section>.<key>`, and the section is
+ * free (`css_zescape.boss_points`). It becomes an override row, so it applies to the running server at once and
+ * only to this server.
+ */
+function AddConfigKeyDialog({
+  serverRef,
+  existingKeys,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  existingKeys: Set<string>;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [key, setKey] = useState("");
+  const [raw, setRaw] = useState("");
+  const [kind, setKind] = useState<"number" | "string" | "boolean">("number");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const keyError =
+    key && !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/.test(key)
+      ? "Dotted identifiers only: letters, digits and underscores, separated by dots."
+      : existingKeys.has(key)
+        ? "This server already has that key — edit it in the table instead."
+        : null;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const parsed = parseTyped(raw, kind, { scalarOnly: true });
+    if ("error" in parsed) {
+      setError(parsed.error);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put(serverPath(serverRef, "/config"), { values: { [key]: parsed.value } });
+      toast.success(`${key} added`, "It is an override of this server, applied immediately.");
+      onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+      toast.failure("Could not add the key", caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Add a configuration key"
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="config-form" className="button" disabled={busy || Boolean(keyError) || !key}>
+            {busy ? "Saving…" : "Add the key"}
+          </button>
+        </>
+      }
+    >
+      <form id="config-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <p className="field-hint">
+          It becomes an override of this server, so it applies at once and only here. A rule then reads it as{" "}
+          <code>config.{key || "section.key"}</code>.
+        </p>
+        <Field
+          label="Key"
+          htmlFor="config-key"
+          error={keyError}
+          hint="Dotted: a section and a name, like css_zescape.boss_points."
+        >
+          <input
+            id="config-key"
+            className="input mono"
+            required
+            maxLength={128}
+            placeholder="css_zescape.boss_points"
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+          />
+        </Field>
+        <div className="field-row">
+          <Field label="Type" htmlFor="config-kind" hint="A value keeps its type: 0 and &quot;0&quot; are different things.">
+            <select
+              id="config-kind"
+              className="input"
+              value={kind}
+              onChange={(event) => setKind(event.target.value as typeof kind)}
+            >
+              <option value="number">Number</option>
+              <option value="string">Text</option>
+              <option value="boolean">true / false</option>
+            </select>
+          </Field>
+          <Field label="Value" htmlFor="config-value">
+            {kind === "boolean" ? (
+              <select id="config-value" className="input" value={raw} onChange={(event) => setRaw(event.target.value)}>
+                <option value="">—</option>
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </select>
+            ) : (
+              <input
+                id="config-value"
+                className="input"
+                required
+                inputMode={kind === "number" ? "decimal" : "text"}
+                value={raw}
+                onChange={(event) => setRaw(event.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+      </form>
+    </Modal>
   );
 }

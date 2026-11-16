@@ -11,12 +11,34 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import type { ServerSummary } from "../api/types";
-import { OnlineDot, Spinner } from "./ui";
+import {
+  IconAudit,
+  IconAwards,
+  IconClose,
+  IconConfig,
+  IconDashboard,
+  IconEvents,
+  IconGames,
+  IconMenu,
+  IconPeriods,
+  IconPlayers,
+  IconRoles,
+  IconSchedules,
+  IconServer,
+  IconSettings,
+  IconTheme,
+  IconTypes,
+  IconUsers,
+} from "./icons";
+import { Badge, Banner, OnlineDot, Spinner, Thumb } from "./ui";
 
 interface NavItem {
   to: string;
   label: string;
+  icon: ReactNode;
   permission?: string;
+  /** `end` on a route that is also the prefix of its children (a server's overview). */
+  end?: boolean;
 }
 
 type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
@@ -60,7 +82,9 @@ export default function Layout() {
 
   const items = servers.data?.items ?? [];
   const find = (reference: string | null) =>
-    reference === null ? undefined : items.find((server) => server.short_name === reference || String(server.id) === reference);
+    reference === null
+      ? undefined
+      : items.find((server) => server.short_name === reference || String(server.id) === reference);
   const routeRef = serverMatch?.params.serverRef ?? null;
   const routeServer = find(routeRef);
 
@@ -72,27 +96,28 @@ export default function Layout() {
   // ...and is only trusted when it still exists and is visible: otherwise the first visible server
   const fallback = items.find((server) => !server.hidden) ?? items[0];
   const current = routeRef ?? (servers.data ? (find(lastServer)?.short_name ?? fallback?.short_name ?? null) : null);
-  const pickerValue = (routeServer ?? find(current))?.short_name ?? "";
+  const currentServer = routeServer ?? find(current);
+  const pickerValue = currentServer?.short_name ?? "";
 
   const serverItems: NavItem[] = current
     ? [
-        { to: `/servers/${current}`, label: "Overview", permission: "servers.view" },
-        { to: `/servers/${current}/players`, label: "Players", permission: "players.view" },
-        { to: `/servers/${current}/types`, label: "Entity types", permission: "definitions.view" },
-        { to: `/servers/${current}/periods`, label: "Periods", permission: "periods.view" },
-        { to: `/servers/${current}/awards`, label: "Awards", permission: "periods.view" },
-        { to: `/servers/${current}/events`, label: "Events", permission: "events.view" },
-        { to: `/servers/${current}/schedules`, label: "Schedules", permission: "schedules.view" },
+        { to: `/servers/${current}`, label: "Overview", icon: <IconServer />, permission: "servers.view", end: true },
+        { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view" },
+        { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view" },
+        { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
+        { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
+        { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />, permission: "definitions.view" },
+        { to: `/servers/${current}/schedules`, label: "Schedules", icon: <IconSchedules />, permission: "schedules.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
-        { to: `/servers/${current}/config`, label: "Configuration", permission: "servers.manage" },
+        { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
       ]
     : [];
 
   const adminItems: NavItem[] = [
-    { to: "/settings", label: "Settings", permission: "settings.view" },
-    { to: "/users", label: "Panel users", permission: "users.view" },
-    { to: "/roles", label: "Roles", permission: "roles.view" },
-    { to: "/audit", label: "Audit log", permission: "audit.view" },
+    { to: "/settings", label: "Settings", icon: <IconSettings />, permission: "settings.view" },
+    { to: "/users", label: "Panel users", icon: <IconUsers />, permission: "users.view" },
+    { to: "/roles", label: "Roles", icon: <IconRoles />, permission: "roles.view" },
+    { to: "/audit", label: "Audit log", icon: <IconAudit />, permission: "audit.view" },
   ];
 
   const allowed = (navItems: NavItem[]) => navItems.filter((item) => !item.permission || can(item.permission));
@@ -112,16 +137,25 @@ export default function Layout() {
       <header className="topbar">
         <button
           type="button"
-          className="button ghost small"
+          className="icon-button"
           aria-expanded={menuOpen}
           aria-controls="sidebar"
+          aria-label={menuOpen ? "Close the menu" : "Open the menu"}
           onClick={() => setMenuOpen(!menuOpen)}
         >
-          {menuOpen ? "Close menu" : "Menu"}
+          {menuOpen ? <IconClose /> : <IconMenu />}
         </button>
         <Link to="/" className="topbar-brand">
+          <span className="mark" aria-hidden="true">
+            P
+          </span>
           PulseStats
         </Link>
+        {currentServer && (
+          <span className="muted truncate" style={{ marginLeft: "auto" }}>
+            <OnlineDot online={currentServer.is_online} label="" /> {currentServer.name}
+          </span>
+        )}
       </header>
 
       {menuOpen && <div className="sidebar-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
@@ -129,66 +163,87 @@ export default function Layout() {
       <aside id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`}>
         <div className="brand">
           <NavLink to="/">
-            <strong>PulseStats</strong>
+            <span className="mark" aria-hidden="true">
+              P
+            </span>
+            PulseStats
           </NavLink>
         </div>
 
         <nav aria-label="Main">
           <NavLink to="/" end className="nav-item">
+            <IconDashboard />
             Dashboard
           </NavLink>
           <NavLink to="/games" className="nav-item">
+            <IconGames />
             Games
           </NavLink>
         </nav>
 
         {can("servers.view") && (
-          <>
+          <div className="sidebar-section">
             <label className="side-label" htmlFor="server-picker">
               Server
             </label>
             {servers.loading && !servers.data ? (
               <Spinner label="Loading servers…" />
             ) : (
-              <select
-                id="server-picker"
-                className="input"
-                value={pickerValue}
-                onChange={(event) => {
-                  setLastServer(event.target.value);
-                  navigate(`/servers/${event.target.value}`);
-                }}
-              >
-                {pickerValue === "" && <option value="">Pick a server…</option>}
-                {items.map((server) => (
-                  <option key={server.id} value={server.short_name}>
-                    {server.name}
-                    {server.is_online ? "" : " (offline)"}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  id="server-picker"
+                  className="input"
+                  value={pickerValue}
+                  onChange={(event) => {
+                    setLastServer(event.target.value);
+                    navigate(`/servers/${event.target.value}`);
+                  }}
+                >
+                  {pickerValue === "" && <option value="">Pick a server…</option>}
+                  {items.map((server) => (
+                    <option key={server.id} value={server.short_name}>
+                      {server.name}
+                      {server.is_online ? "" : " (offline)"}
+                    </option>
+                  ))}
+                </select>
+                {currentServer && (
+                  <Link to={`/servers/${currentServer.short_name}`} className="who">
+                    <Thumb src={currentServer.thumbnail ?? currentServer.image} name={currentServer.name} size="sm" />
+                    <span className="who-name">
+                      <strong className="truncate">{currentServer.name}</strong>
+                      <span className="muted">
+                        <OnlineDot online={currentServer.is_online} label="" />{" "}
+                        {currentServer.is_online ? `${currentServer.players_online} online` : "offline"}
+                      </span>
+                    </span>
+                  </Link>
+                )}
+              </>
             )}
             <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.label === "Overview"} className="nav-item">
+                <NavLink key={item.to} to={item.to} end={item.end} className="nav-item">
+                  {item.icon}
                   {item.label}
                 </NavLink>
               ))}
             </nav>
-          </>
+          </div>
         )}
 
         {allowed(adminItems).length > 0 && (
-          <>
+          <div className="sidebar-section">
             <span className="side-label">Administration</span>
             <nav aria-label="Administration">
               {allowed(adminItems).map((item) => (
                 <NavLink key={item.to} to={item.to} className="nav-item">
+                  {item.icon}
                   {item.label}
                 </NavLink>
               ))}
             </nav>
-          </>
+          </div>
         )}
 
         <div className="sidebar-foot">
@@ -198,18 +253,20 @@ export default function Layout() {
             aria-label={`Theme: ${THEME_LABEL[themeKey]}. Switch to ${THEME_LABEL[NEXT_THEME[themeKey] ?? "system"]}`}
             onClick={() => setTheme(NEXT_THEME[themeKey])}
           >
-            Theme: {THEME_LABEL[themeKey]}
+            <IconTheme />
+            {THEME_LABEL[themeKey]}
           </button>
           {signedIn ? (
             <div className="who">
-              <span>
-                <strong>{me?.display_name}</strong>
-                <br />
+              <Thumb src={null} name={me?.display_name || me?.username || "?"} size="sm" rounded />
+              <span className="who-name">
+                <strong className="truncate">{me?.display_name}</strong>
                 <span className="muted">{me?.role}</span>
               </span>
               <button
                 type="button"
-                className="button small"
+                className="button quiet small"
+                aria-label="Sign out"
                 onClick={async () => {
                   await logout();
                   navigate("/");
@@ -252,21 +309,28 @@ export default function Layout() {
   );
 }
 
-/** The server a server-scoped page works on, with the live summary the header shows. */
+/**
+ * The header of a server-scoped page: its banner (when somebody set an image), the live summary, and whatever
+ * actions the page puts next to it.
+ */
 export function ServerHeader({ server, children }: { server: ServerSummary; children?: ReactNode }) {
   return (
-    <header className="page-head">
-      <div>
-        <h1>{server.name}</h1>
+    <Banner src={server.image}>
+      <Thumb src={server.thumbnail ?? server.image} name={server.name} size="lg" />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h1 className="truncate">{server.name}</h1>
         <p className="muted">
-          {server.address} · {server.game_short_name} · <OnlineDot online={server.is_online} />
+          <span className="mono">{server.address}</span> · {server.game_short_name} ·{" "}
+          <OnlineDot online={server.is_online} />
           {server.is_online && ` · ${server.players_online} player(s)`}
           {server.current_map && ` · ${server.current_map}`}
-          {server.disabled && " · disabled"}
-          {server.hidden && " · hidden"}
         </p>
+        <div className="row" style={{ marginTop: "0.45rem" }}>
+          {server.disabled && <Badge tone="warn">disabled</Badge>}
+          {server.hidden && <Badge>hidden</Badge>}
+          {children}
+        </div>
       </div>
-      <div className="row">{children}</div>
-    </header>
+    </Banner>
   );
 }

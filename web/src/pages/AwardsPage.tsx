@@ -30,8 +30,13 @@ export default function AwardsPage() {
       <header className="page-head">
         <div>
           <h1>Awards</h1>
-          <p className="muted">{(data?.total ?? 0).toLocaleString()} award(s) given on {serverRef}</p>
+          <p>
+            {(data?.total ?? 0).toLocaleString()} award(s) given on {serverRef}
+          </p>
         </div>
+      </header>
+
+      <div className="toolbar">
         <select
           className="input input-filter"
           aria-label="Award"
@@ -48,9 +53,13 @@ export default function AwardsPage() {
             </option>
           ))}
         </select>
-      </header>
+        <span className="spacer" />
+        <button type="button" className="button ghost small" onClick={reload}>
+          Refresh
+        </button>
+      </div>
 
-      <Card>
+      <Card bodyClassName="flush">
         {error ? (
           <ErrorBox error={error} onRetry={reload} />
         ) : loading && !data ? (

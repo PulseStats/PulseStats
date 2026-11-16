@@ -1,9 +1,13 @@
 /**
- * One entity of any type: every stat and info it has, its rank, and — with `entities.manage` — an editor.
+ * One entity of any type: every stat and info it has, its picture, its rank, and — with `entities.manage` — an
+ * editor.
  *
  * Editing sends the new values to `PATCH /api/servers/{ref}/entities/{type}/{name}`, which goes through the
  * daemon's own `edit_values`: limits are applied, the game server sees the new value immediately, and the write
  * lands with the next flush. A direct database edit would be overwritten by that same flush.
+ *
+ * Its name and image are the exception: they live in the entity's `data` column, which no flush ever writes, so
+ * they are saved straight away.
  */
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -12,6 +16,8 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { EntityMediaDialog } from "../components/SchemaForms";
+import { IconEdit, IconImage, IconTrash } from "../components/icons";
 import {
   Badge,
   Can,
@@ -21,15 +27,17 @@ import {
   OnlineDot,
   Spinner,
   Table,
-  errorText,
+  Thumb,
   formatDate,
   formatValue,
   useConfirm,
+  useToast,
 } from "../components/ui";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
-  if (type === "bool") return raw === "true" || raw === "false" ? { value: raw === "true" } : { error: "Pick yes or no." };
+  if (type === "bool")
+    return raw === "true" || raw === "false" ? { value: raw === "true" } : { error: "Pick yes or no." };
   if (type !== "int" && type !== "float") return { value: raw };
   const text = raw.trim();
   if (text === "") return { error: "A number is required." };
@@ -47,8 +55,9 @@ export default function EntityPage() {
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [editingMedia, setEditingMedia] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
+  const toast = useToast();
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -70,7 +79,6 @@ export default function EntityPage() {
   async function save() {
     if (invalid) return;
     setBusy(true);
-    setMessage(null);
     const stats: Record<string, unknown> = {};
     for (const [key, result] of Object.entries(parsed)) {
       if ("value" in result) stats[key] = result.value;
@@ -78,10 +86,10 @@ export default function EntityPage() {
     try {
       await api.patch(path, { stats, infos: {} });
       setEdits({});
-      setMessage("Saved. The daemon writes it to the database with its next flush.");
+      toast.success("Saved", "The game server sees it now; the database gets it with the next flush.");
       reload();
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure("Could not save the values", caught);
     } finally {
       setBusy(false);
     }
@@ -97,29 +105,35 @@ export default function EntityPage() {
     if (!confirmed) return;
     try {
       await api.delete(path);
+      toast.success(`${data!.name} deleted`);
       navigate(`/servers/${serverRef}/types/${code}`);
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure("Could not delete it", caught);
     }
   }
 
   const editable = can("entities.manage");
+  const pending = Object.keys(edits).length;
+
   return (
     <>
       <header className="page-head">
-        <div>
-          <h1>{data.name}</h1>
-          <p className="muted">
-            <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
-            <code>{data.target_name}</code>
-            {data.cached ? " · in memory (live values)" : " · read from the database"}
-            {data.type === "player" && (
-              <>
-                {" · "}
-                <OnlineDot online={data.online} />
-              </>
-            )}
-          </p>
+        <div className="row">
+          <Thumb src={data.image} name={data.name} size="lg" rounded={data.type === "player"} />
+          <div style={{ minWidth: 0 }}>
+            <h1 className="truncate">{data.name}</h1>
+            <p>
+              <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
+              <code>{data.target_name}</code>
+              {data.cached ? " · in memory (live values)" : " · read from the database"}
+              {data.type === "player" && (
+                <>
+                  {" · "}
+                  <OnlineDot online={data.online} />
+                </>
+              )}
+            </p>
+          </div>
         </div>
         <div className="row">
           {data.rank?.position && (
@@ -128,29 +142,37 @@ export default function EntityPage() {
             </Badge>
           )}
           <Can permission="entities.manage">
-            <button type="button" className="button danger small" onClick={remove}>
-              Delete
+            <button type="button" className="button ghost small" onClick={() => setEditingMedia(true)}>
+              <IconImage /> Name and image
+            </button>
+            <button type="button" className="button danger ghost small" onClick={remove}>
+              <IconTrash /> Delete
             </button>
           </Can>
         </div>
       </header>
 
-      {message && (
-        <div className="notice" role="status">
-          {message}
-        </div>
-      )}
       {confirmDialog}
 
       <Card
         title="Stats"
         action={
-          editable && Object.keys(edits).length > 0 ? (
-            <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
-              {busy ? "Saving…" : `Save ${Object.keys(edits).length} change(s)`}
-            </button>
+          editable && pending > 0 ? (
+            <div className="row">
+              <button type="button" className="button ghost small" onClick={() => setEdits({})} disabled={busy}>
+                Discard
+              </button>
+              <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
+                {busy ? "Saving…" : `Save ${pending} change(s)`}
+              </button>
+            </div>
+          ) : editable ? (
+            <span className="muted">
+              <IconEdit /> Type a new value to correct one
+            </span>
           ) : null
         }
+        bodyClassName="flush"
       >
         <Table
           head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
@@ -159,7 +181,7 @@ export default function EntityPage() {
         >
           {data.stats.map((stat) => {
             const result = parsed[stat.stat_key];
-            const error = result && "error" in result ? result.error : null;
+            const fieldError = result && "error" in result ? result.error : null;
             const errorId = `stat-error-${stat.stat_key}`;
             return (
               <tr key={stat.stat_key}>
@@ -190,16 +212,16 @@ export default function EntityPage() {
                         <input
                           className="input input-narrow"
                           aria-label={`New value for ${stat.display_name} (${stat.type})`}
-                          aria-invalid={Boolean(error)}
-                          aria-describedby={error ? errorId : undefined}
+                          aria-invalid={Boolean(fieldError)}
+                          aria-describedby={fieldError ? errorId : undefined}
                           inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
                           placeholder="—"
                           value={edits[stat.stat_key] ?? ""}
                           onChange={(event) => edit(stat.stat_key, event.target.value)}
                         />
-                        {error && (
+                        {fieldError && (
                           <span id={errorId} className="field-error">
-                            {error}
+                            {fieldError}
                           </span>
                         )}
                       </>
@@ -212,7 +234,7 @@ export default function EntityPage() {
         </Table>
       </Card>
 
-      <Card title="Infos">
+      <Card title="Infos" bodyClassName="flush">
         <Table head={["Info", "Type", "Value"]} empty={data.infos.length === 0}>
           {data.infos.map((info) => (
             <tr key={info.info_key}>
@@ -225,6 +247,20 @@ export default function EntityPage() {
           ))}
         </Table>
       </Card>
+
+      {editingMedia && (
+        <EntityMediaDialog
+          path={path}
+          name={data.name}
+          currentName={String(data.data?.display_name ?? "")}
+          currentImage={String(data.data?.image ?? "")}
+          onClose={() => setEditingMedia(false)}
+          onSaved={() => {
+            setEditingMedia(false);
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

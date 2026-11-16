@@ -1,0 +1,1005 @@
+/**
+ * The dialogs that write a server's schema: an entity type, a stat, an info, an entity, an event type.
+ *
+ * They all follow the same two rules:
+ *
+ * * **Create posts, edit replaces.** `POST` for a new one, `PUT` for an existing one carrying the whole
+ *   definition — which is why these forms always load the current definition into state first. A definition is
+ *   replaced as a whole so that removing something (one event from a rule, one role from an event) really removes
+ *   it; a merge patch could only ever add.
+ * * **A key is not editable.** A stat's values, an info's values and an event's logged events are stored against
+ *   its id and found by its key, so renaming one would orphan them. The API refuses it, and the field is
+ *   read-only here rather than offering something that will fail.
+ *
+ * Every form has a JSON view of exactly what it will send: the panel is also how somebody learns the shape of a
+ * game pack, and a shape the form cannot express is still editable there.
+ */
+import { useEffect, useState } from "react";
+
+import { api, serverPath } from "../api/client";
+import type {
+  EntityTypeDetail,
+  EntityTypeSummary,
+  EventType,
+  InfoDefinition,
+  RuleReference,
+  StatDefinition,
+  ValueConfig,
+} from "../api/types";
+import ValueConfigEditor from "./RuleBuilder";
+import JsonEditor from "./JsonEditor";
+import { IconPlus, IconTrash } from "./icons";
+import { Field, Modal, SwitchRow, Tabs, errorText, useToast } from "./ui";
+
+/** Saving state and the error the API gave, shared by every dialog here. */
+function useSave(onDone: () => void, what: string) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(run: () => Promise<unknown>, message: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await run();
+      toast.success(message);
+      onDone();
+    } catch (caught) {
+      // the API's own message says what is wrong with the definition: show it in the dialog, not only as a toast
+      setError(errorText(caught));
+      toast.failure(`Could not save the ${what}`, caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { busy, error, save };
+}
+
+function Footer({
+  busy,
+  onCancel,
+  label,
+}: {
+  busy: boolean;
+  onCancel: () => void;
+  label: string;
+}) {
+  return (
+    <>
+      <button type="button" className="button ghost" onClick={onCancel} disabled={busy}>
+        Cancel
+      </button>
+      <button type="submit" form="schema-form" className="button" disabled={busy}>
+        {busy ? "Saving…" : label}
+      </button>
+    </>
+  );
+}
+
+/* ======================================================================================
+ * Entity types
+ * ==================================================================================== */
+
+export function EntityTypeDialog({
+  serverRef,
+  existing,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  /** Null for a new type. */
+  existing: EntityTypeSummary | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [code, setCode] = useState(existing?.code ?? "");
+  const [displayName, setDisplayName] = useState(existing?.display_name ?? "");
+  const [autoCreate, setAutoCreate] = useState(existing?.auto_create ?? false);
+  const [keepInMemory, setKeepInMemory] = useState(existing?.keep_in_memory ?? true);
+  const [hidden, setHidden] = useState(existing?.hidden ?? false);
+  const [image, setImage] = useState(existing?.image ?? "");
+  const [view, setView] = useState<"form" | "json">("form");
+  const { busy, error, save } = useSave(onSaved, "entity type");
+
+  const body = {
+    code,
+    display_name: displayName,
+    auto_create: autoCreate,
+    keep_in_memory: keepInMemory,
+    hidden,
+    image: image || null,
+  };
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const { code: _code, ...fields } = body;
+    void save(
+      () =>
+        existing
+          ? api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`), fields)
+          : api.post(serverPath(serverRef, "/entity-types"), body),
+      existing ? `${displayName} saved` : `${displayName} added`,
+    );
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={existing ? `Edit ${existing.display_name}` : "New entity type"}
+      footer={<Footer busy={busy} onCancel={onClose} label={existing ? "Save" : "Add the type"} />}
+    >
+      <form id="schema-form" onSubmit={submit}>
+        <Tabs
+          label="How to edit the type"
+          asSwitch
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "form", label: "Form" },
+            { value: "json", label: "JSON" },
+          ]}
+        />
+        {error && (
+          <div className="notice danger" role="alert" style={{ marginTop: "1rem" }}>
+            {error}
+          </div>
+        )}
+
+        {view === "json" ? (
+          <div style={{ marginTop: "1rem" }}>
+            <JsonEditor title="What this dialog will send" value={body} readOnly onChange={() => undefined} />
+          </div>
+        ) : (
+          <div style={{ marginTop: "1rem" }}>
+            <div className="field-row">
+              <Field
+                label="Code"
+                htmlFor="type-code"
+                hint={
+                  existing
+                    ? "A type's code cannot change: its entities and definitions are stored against it."
+                    : "How rules and the plugin name it: letters, digits and underscores (weapon, map, boss)."
+                }
+              >
+                <input
+                  id="type-code"
+                  className="input mono"
+                  required
+                  readOnly={Boolean(existing)}
+                  pattern="[A-Za-z0-9_]+"
+                  maxLength={64}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </Field>
+              <Field label="Name" htmlFor="type-name" hint="What the panel shows: Weapons, Maps, Bosses.">
+                <input
+                  id="type-name"
+                  className="input"
+                  required
+                  maxLength={128}
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field
+              label="Default image"
+              htmlFor="type-image"
+              hint="A path or a URL shown for every entity of this type that has none of its own. The daemon only stores the text."
+            >
+              <input
+                id="type-image"
+                className="input"
+                maxLength={256}
+                placeholder="/images/weapons/default.png"
+                value={image}
+                onChange={(event) => setImage(event.target.value)}
+              />
+            </Field>
+
+            <div className="stack tight">
+              <SwitchRow
+                label="Create entities on sight"
+                hint="A target name an event mentions for the first time becomes an entity. Off means only what you (or a pack) added exists — which is what keeps a plugin from filling the table."
+                checked={autoCreate}
+                onChange={setAutoCreate}
+              />
+              <SwitchRow
+                label="Keep its entities in memory"
+                hint="On for anything events read often (weapons, maps). Turn it off for write-once types such as chat messages: they are not cached, and a later read costs one query instead of memory that never gets used again."
+                checked={keepInMemory}
+                onChange={setKeepInMemory}
+              />
+              <SwitchRow
+                label="Hidden"
+                hint="Only visible to someone whose role grants hidden.view. The public pages never see it."
+                checked={hidden}
+                onChange={setHidden}
+              />
+            </div>
+          </div>
+        )}
+      </form>
+    </Modal>
+  );
+}
+
+/* ======================================================================================
+ * Stats and infos
+ * ==================================================================================== */
+
+export function StatDialog({
+  serverRef,
+  entityType,
+  existing,
+  reference,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  entityType: EntityTypeDetail;
+  existing: StatDefinition | null;
+  reference: RuleReference | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [statKey, setStatKey] = useState(existing?.stat_key ?? "");
+  const [displayName, setDisplayName] = useState(existing?.display_name ?? "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [isMain, setIsMain] = useState(existing?.is_main ?? false);
+  const [isLeaderboard, setIsLeaderboard] = useState(existing?.is_leaderboard ?? false);
+  const [isHidden, setIsHidden] = useState(existing?.is_hidden ?? false);
+  const [valueConfig, setValueConfig] = useState<ValueConfig>(
+    existing?.value_config ?? { type: "int", initial: 0 },
+  );
+  const { busy, error, save } = useSave(onSaved, "stat");
+
+  const body = {
+    stat_key: statKey,
+    display_name: displayName,
+    description: description || null,
+    value_config: valueConfig,
+    is_main: isMain,
+    is_leaderboard: isLeaderboard,
+    is_hidden: isHidden,
+  };
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const base = serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/stats`);
+    void save(
+      () =>
+        existing
+          ? api.put(`${base}/${encodeURIComponent(existing.stat_key)}`, body)
+          : api.post(base, body),
+      existing ? `${displayName} saved` : `${displayName} added`,
+    );
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={existing ? `Edit ${existing.display_name}` : `New stat of ${entityType.display_name}`}
+      footer={<Footer busy={busy} onCancel={onClose} label={existing ? "Save the stat" : "Add the stat"} />}
+    >
+      <form id="schema-form" onSubmit={submit} className="stack">
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="field-row">
+          <Field
+            label="Key"
+            htmlFor="stat-key"
+            hint={
+              existing
+                ? "A stat's key cannot change: every stored value is found by it."
+                : "How rules name it: stats.kills, attacker.stats.kills."
+            }
+          >
+            <input
+              id="stat-key"
+              className="input mono"
+              required
+              readOnly={Boolean(existing)}
+              pattern="[A-Za-z0-9_]+"
+              maxLength={64}
+              value={statKey}
+              onChange={(event) => setStatKey(event.target.value)}
+            />
+          </Field>
+          <Field label="Name" htmlFor="stat-name" hint="What the panel and the game show.">
+            <input
+              id="stat-name"
+              className="input"
+              required
+              maxLength={128}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </Field>
+        </div>
+
+        <Field label="Description" htmlFor="stat-description" hint="Optional. Shown next to the stat in the panel.">
+          <input
+            id="stat-description"
+            className="input"
+            maxLength={256}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+
+        <div className="stack tight">
+          <SwitchRow
+            label="Can be ranked"
+            hint="It gets a leaderboard, and the server can be set to rank its players by it."
+            checked={isLeaderboard}
+            onChange={setIsLeaderboard}
+          />
+          <SwitchRow
+            label="The main one"
+            hint="The stat this type is ranked by when nothing else says otherwise. Needs 'can be ranked' too."
+            checked={isMain}
+            onChange={setIsMain}
+          />
+          <SwitchRow
+            label="Hidden"
+            hint="Only serialized for a role with hidden.view: it exists and it counts, the public pages just never show it."
+            checked={isHidden}
+            onChange={setIsHidden}
+          />
+        </div>
+
+        <h4 className="flush">The rule</h4>
+        <ValueConfigEditor
+          serverRef={serverRef}
+          entityTypeCode={entityType.code}
+          isPlayerType={entityType.is_player}
+          kind="stat"
+          value={valueConfig}
+          onChange={setValueConfig}
+          reference={reference}
+        />
+      </form>
+    </Modal>
+  );
+}
+
+export function InfoDialog({
+  serverRef,
+  entityType,
+  existing,
+  reference,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  entityType: EntityTypeDetail;
+  existing: InfoDefinition | null;
+  reference: RuleReference | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [infoKey, setInfoKey] = useState(existing?.info_key ?? "");
+  const [displayName, setDisplayName] = useState(existing?.display_name ?? "");
+  const [description, setDescription] = useState(existing?.description ?? "");
+  const [isHidden, setIsHidden] = useState(existing?.is_hidden ?? false);
+  const [valueConfig, setValueConfig] = useState<ValueConfig>(
+    existing?.value_config ?? { type: "string", initial: "" },
+  );
+  const { busy, error, save } = useSave(onSaved, "info");
+
+  const body = {
+    info_key: infoKey,
+    display_name: displayName,
+    description: description || null,
+    value_config: valueConfig,
+    is_hidden: isHidden,
+  };
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const base = serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/infos`);
+    void save(
+      () =>
+        existing ? api.put(`${base}/${encodeURIComponent(existing.info_key)}`, body) : api.post(base, body),
+      existing ? `${displayName} saved` : `${displayName} added`,
+    );
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={existing ? `Edit ${existing.display_name}` : `New info of ${entityType.display_name}`}
+      footer={<Footer busy={busy} onCancel={onClose} label={existing ? "Save the info" : "Add the info"} />}
+    >
+      <form id="schema-form" onSubmit={submit} className="stack">
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <p className="field-hint flush">
+          An info describes an entity rather than counting something: a weapon's slot, the server's current map.
+          Its type may also be <code>entity_&lt;code&gt;</code>, which stores the target name of another entity.
+        </p>
+
+        <div className="field-row">
+          <Field
+            label="Key"
+            htmlFor="info-key"
+            hint={existing ? "An info's key cannot change: its stored values are found by it." : "How rules name it: infos.slot."}
+          >
+            <input
+              id="info-key"
+              className="input mono"
+              required
+              readOnly={Boolean(existing)}
+              pattern="[A-Za-z0-9_]+"
+              maxLength={64}
+              value={infoKey}
+              onChange={(event) => setInfoKey(event.target.value)}
+            />
+          </Field>
+          <Field label="Name" htmlFor="info-name">
+            <input
+              id="info-name"
+              className="input"
+              required
+              maxLength={128}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </Field>
+        </div>
+
+        <Field label="Description" htmlFor="info-description" hint="Optional.">
+          <input
+            id="info-description"
+            className="input"
+            maxLength={256}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+
+        <SwitchRow
+          label="Hidden"
+          hint="Only serialized for a role with hidden.view."
+          checked={isHidden}
+          onChange={setIsHidden}
+        />
+
+        <h4 className="flush">The rule</h4>
+        <ValueConfigEditor
+          serverRef={serverRef}
+          entityTypeCode={entityType.code}
+          isPlayerType={entityType.is_player}
+          kind="info"
+          value={valueConfig}
+          onChange={setValueConfig}
+          reference={reference}
+        />
+      </form>
+    </Modal>
+  );
+}
+
+/* ======================================================================================
+ * One entity, by hand
+ * ==================================================================================== */
+
+export function EntityDialog({
+  serverRef,
+  entityType,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  entityType: EntityTypeDetail;
+  onClose: () => void;
+  onSaved: (targetName: string) => void;
+}) {
+  const [targetName, setTargetName] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [image, setImage] = useState("");
+  const { busy, error, save } = useSave(() => onSaved(targetName), "entity");
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void save(
+      () =>
+        api.post(serverPath(serverRef, `/entity-types/${encodeURIComponent(entityType.code)}/entities`), {
+          target_name: targetName,
+          display_name: displayName || null,
+          image: image || null,
+        }),
+      `${displayName || targetName} added`,
+    );
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`New ${entityType.display_name.replace(/s$/, "").toLowerCase()}`}
+      footer={<Footer busy={busy} onCancel={onClose} label="Add it" />}
+    >
+      <form id="schema-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <p className="field-hint">
+          It starts with every stat at its initial value; set them on its own page afterwards. A type that creates
+          entities on sight gets them from the events instead — this is for the ones that do not.
+        </p>
+        <Field
+          label="Target name"
+          htmlFor="entity-target"
+          hint="The identifier events use for it: ak47, de_dust2, zombie. It cannot change afterwards."
+        >
+          <input
+            id="entity-target"
+            className="input mono"
+            required
+            maxLength={128}
+            value={targetName}
+            onChange={(event) => setTargetName(event.target.value)}
+          />
+        </Field>
+        <Field label="Name" htmlFor="entity-name" hint="Optional. What the panel shows instead of the target name.">
+          <input
+            id="entity-name"
+            className="input"
+            maxLength={128}
+            placeholder="AK-47"
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+          />
+        </Field>
+        <Field
+          label="Image"
+          htmlFor="entity-image"
+          hint="A path or a URL. Empty falls back to the type's default image."
+        >
+          <input
+            id="entity-image"
+            className="input"
+            maxLength={256}
+            placeholder="/images/weapons/ak47.png"
+            value={image}
+            onChange={(event) => setImage(event.target.value)}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+/* ======================================================================================
+ * Event types
+ * ==================================================================================== */
+
+interface EventDefinition {
+  event_name: string;
+  event_displayname: string;
+  description: string | null;
+  event_entity_type: string | null;
+  roles: Record<string, string>;
+  event_data: Record<string, unknown>;
+  event_override_name: string | null;
+  is_active: boolean;
+}
+
+const FIELD_TYPES = ["int", "float", "string", "bool"];
+
+export function EventTypeDialog({
+  serverRef,
+  existing,
+  entityTypes,
+  events,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  existing: EventType | null;
+  entityTypes: { code: string; display_name: string }[];
+  /** Every event of the server: the override picker lists them. */
+  events: { event_name: string }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [definition, setDefinition] = useState<EventDefinition>(() => ({
+    event_name: existing?.definition.event_name ?? existing?.event_name ?? "",
+    event_displayname: existing?.definition.event_displayname ?? "",
+    description: existing?.definition.description ?? null,
+    event_entity_type: existing?.definition.event_entity_type ?? null,
+    roles: existing?.definition.roles ?? {},
+    event_data: existing?.definition.event_data ?? {},
+    event_override_name: existing?.definition.event_override_name ?? null,
+    is_active: existing?.definition.is_active ?? true,
+  }));
+  const [view, setView] = useState<"form" | "json">("form");
+  const { busy, error, save } = useSave(onSaved, "event type");
+
+  function set<K extends keyof EventDefinition>(key: K, value: EventDefinition[K]) {
+    setDefinition((current) => ({ ...current, [key]: value }));
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void save(
+      () =>
+        existing
+          ? api.put(serverPath(serverRef, `/event-types/${encodeURIComponent(existing.event_name)}`), definition)
+          : api.post(serverPath(serverRef, "/event-types"), definition),
+      existing ? `${definition.event_name} saved` : `${definition.event_name} added`,
+    );
+  }
+
+  const fields = Object.entries(definition.event_data) as [string, Record<string, unknown>][];
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={existing ? `Edit ${existing.event_name}` : "New event type"}
+      footer={<Footer busy={busy} onCancel={onClose} label={existing ? "Save the event" : "Add the event"} />}
+    >
+      <form id="schema-form" onSubmit={submit} className="stack">
+        <Tabs
+          label="How to edit the event"
+          asSwitch
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "form", label: "Form" },
+            { value: "json", label: "JSON" },
+          ]}
+        />
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        {view === "json" ? (
+          <JsonEditor
+            title="The whole definition, exactly as it is sent and stored"
+            tall
+            value={definition}
+            onChange={(next) => setDefinition(next as EventDefinition)}
+          />
+        ) : (
+          <>
+            <div className="field-row">
+              <Field
+                label="Name"
+                htmlFor="event-name"
+                hint={
+                  existing
+                    ? "An event's name cannot change: its logged events reference it."
+                    : "What the plugin pushes: player_death, bomb_planted."
+                }
+              >
+                <input
+                  id="event-name"
+                  className="input mono"
+                  required
+                  readOnly={Boolean(existing)}
+                  pattern="[A-Za-z0-9_]+"
+                  maxLength={64}
+                  value={definition.event_name}
+                  onChange={(event) => set("event_name", event.target.value)}
+                />
+              </Field>
+              <Field label="Title" htmlFor="event-title" hint="What the panel shows: Bomb planted.">
+                <input
+                  id="event-title"
+                  className="input"
+                  required
+                  maxLength={256}
+                  value={definition.event_displayname}
+                  onChange={(event) => set("event_displayname", event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field label="Description" htmlFor="event-description" hint="Optional.">
+              <input
+                id="event-description"
+                className="input"
+                maxLength={255}
+                value={definition.description ?? ""}
+                onChange={(event) => set("description", event.target.value || null)}
+              />
+            </Field>
+
+            <h4 className="flush">Who takes part</h4>
+            <p className="field-hint flush">
+              A role is a name the payload carries and rules read: <code>attacker.stats.kills</code>. The stats of
+              that entity type are the ones a rule on this event can change.
+            </p>
+            <div className="stack tight">
+              {Object.entries(definition.roles).map(([role, typeCode]) => (
+                <div key={role} className="row nowrap">
+                  <input
+                    className="input mono"
+                    style={{ maxWidth: "12rem" }}
+                    aria-label={`Name of the role ${role}`}
+                    value={role}
+                    onChange={(event) => {
+                      const roles: Record<string, string> = {};
+                      for (const [key, value] of Object.entries(definition.roles)) {
+                        roles[key === role ? event.target.value : key] = value;
+                      }
+                      set("roles", roles);
+                    }}
+                  />
+                  <select
+                    className="input"
+                    aria-label={`Entity type of the role ${role}`}
+                    value={typeCode}
+                    onChange={(event) => set("roles", { ...definition.roles, [role]: event.target.value })}
+                  >
+                    {entityTypes.map((type) => (
+                      <option key={type.code} value={type.code}>
+                        {type.display_name} ({type.code})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="button quiet small"
+                    aria-label={`Remove the role ${role}`}
+                    onClick={() => {
+                      const { [role]: _removed, ...rest } = definition.roles;
+                      set("roles", rest);
+                    }}
+                  >
+                    <IconTrash />
+                  </button>
+                </div>
+              ))}
+              <div className="row">
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() =>
+                    set("roles", {
+                      ...definition.roles,
+                      [`role${Object.keys(definition.roles).length + 1}`]: entityTypes[0]?.code ?? "player",
+                    })
+                  }
+                >
+                  <IconPlus /> Add a role
+                </button>
+              </div>
+            </div>
+
+            <h4 className="flush">What the payload carries</h4>
+            <p className="field-hint flush">
+              Declared fields are type-checked and readable as <code>event.&lt;name&gt;</code>. Declare none and
+              any scalar field is accepted, which is handy while a plugin is still being written.
+            </p>
+            <div className="stack tight">
+              {fields.map(([name, spec]) => (
+                <div key={name} className="row nowrap">
+                  <input
+                    className="input mono"
+                    style={{ maxWidth: "12rem" }}
+                    aria-label={`Name of the field ${name}`}
+                    value={name}
+                    onChange={(event) => {
+                      const next: Record<string, unknown> = {};
+                      for (const [key, value] of Object.entries(definition.event_data)) {
+                        next[key === name ? event.target.value : key] = value;
+                      }
+                      set("event_data", next);
+                    }}
+                  />
+                  <select
+                    className="input input-narrow"
+                    aria-label={`Type of the field ${name}`}
+                    value={String(spec?.type ?? "int")}
+                    onChange={(event) =>
+                      set("event_data", {
+                        ...definition.event_data,
+                        [name]: { ...spec, type: event.target.value },
+                      })
+                    }
+                  >
+                    {FIELD_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="checkbox inline">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(spec?.required)}
+                      onChange={(event) =>
+                        set("event_data", {
+                          ...definition.event_data,
+                          [name]: event.target.checked
+                            ? { ...spec, required: true }
+                            : Object.fromEntries(Object.entries(spec).filter(([key]) => key !== "required")),
+                        })
+                      }
+                    />
+                    required
+                  </label>
+                  <button
+                    type="button"
+                    className="button quiet small"
+                    aria-label={`Remove the field ${name}`}
+                    onClick={() => {
+                      const { [name]: _removed, ...rest } = definition.event_data;
+                      set("event_data", rest);
+                    }}
+                  >
+                    <IconTrash />
+                  </button>
+                </div>
+              ))}
+              <div className="row">
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() =>
+                    set("event_data", {
+                      ...definition.event_data,
+                      [`field${fields.length + 1}`]: { type: "int" },
+                    })
+                  }
+                >
+                  <IconPlus /> Add a field
+                </button>
+              </div>
+            </div>
+
+            <div className="field-row">
+              <Field
+                label="Mainly about"
+                hint="Informational: which entity type this event is about. Optional."
+              >
+                <select
+                  className="input"
+                  aria-label="The entity type this event is about"
+                  value={definition.event_entity_type ?? ""}
+                  onChange={(event) => set("event_entity_type", event.target.value || null)}
+                >
+                  <option value="">—</option>
+                  {entityTypes.map((type) => (
+                    <option key={type.code} value={type.code}>
+                      {type.display_name} ({type.code})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Replaces"
+                hint="While this event is active, the one it replaces does not fire at all — how a mod takes over a game's event."
+              >
+                <select
+                  className="input"
+                  aria-label="The event this one replaces"
+                  value={definition.event_override_name ?? ""}
+                  onChange={(event) => set("event_override_name", event.target.value || null)}
+                >
+                  <option value="">nothing</option>
+                  {events
+                    .filter((candidate) => candidate.event_name !== definition.event_name)
+                    .map((candidate) => (
+                      <option key={candidate.event_name} value={candidate.event_name}>
+                        {candidate.event_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            </div>
+
+            <SwitchRow
+              label="Active"
+              hint="Turn it off to stop the event from firing — no rules, no log entry — without touching what it already logged."
+              checked={definition.is_active}
+              onChange={(value) => set("is_active", value)}
+            />
+          </>
+        )}
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * `PATCH` one entity's name and image. Separate from the value editor on the entity page: a picture is not a
+ * stat, and the API takes them in the same request only because they are both "this entity".
+ */
+export function EntityMediaDialog({
+  path,
+  name,
+  currentName,
+  currentImage,
+  onClose,
+  onSaved,
+}: {
+  /** The entity's own API path (`/api/servers/{ref}/entities/{code}/{target}`). */
+  path: string;
+  name: string;
+  currentName: string;
+  currentImage: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [displayName, setDisplayName] = useState(currentName);
+  const [image, setImage] = useState(currentImage);
+  const { busy, error, save } = useSave(onSaved, "entity");
+
+  // the dialog is mounted fresh per entity, but a parent that reuses it has to see the new entity's values
+  useEffect(() => {
+    setDisplayName(currentName);
+    setImage(currentImage);
+  }, [currentName, currentImage]);
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void save(() => api.patch(path, { display_name: displayName, image }), `${name} saved`);
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Name and image of ${name}`}
+      footer={<Footer busy={busy} onCancel={onClose} label="Save" />}
+    >
+      <form id="schema-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <Field label="Name" htmlFor="media-name" hint="Empty falls back to the target name.">
+          <input
+            id="media-name"
+            className="input"
+            maxLength={128}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+          />
+        </Field>
+        <Field
+          label="Image"
+          htmlFor="media-image"
+          hint="A path or a URL. Empty falls back to the type's default image."
+        >
+          <input
+            id="media-image"
+            className="input"
+            maxLength={256}
+            placeholder="/images/weapons/ak47.png"
+            value={image}
+            onChange={(event) => setImage(event.target.value)}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
+}

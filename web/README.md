@@ -12,8 +12,13 @@ every dependency would have been more code than the app. What it does have:
 | `src/api/types.ts` | the response shapes (not exhaustive on purpose: an unknown new field must never break a page) |
 | `src/auth/AuthContext.tsx` | who is signed in and `can("servers.manage")` — asked by every component; notices a session that ended |
 | `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling, aborted when the page moves on), `useDebounced`, `useStored` |
-| `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, badges, and the value/date formatting |
+| `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Tile>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, `<SearchInput>` / `<AdvancedSearch>`, `<Field>` / `<SwitchRow>`, `<Tabs>`, `<Thumb>` / `<Banner>`, `useToast()`, badges and the value/date formatting |
+| `src/components/icons.tsx` | the icons, as inline SVG: twenty line icons that inherit `currentColor` and the font size of whatever they sit in, instead of an icon package |
 | `src/components/Layout.tsx` | the sidebar (a drawer on phones): server picker, permission-filtered navigation, theme toggle |
+| `src/components/RuleBuilder.tsx` | the rule editor: the form half of a stat's or an info's `value_config` |
+| `src/components/JsonEditor.tsx` | a textarea that edits one JSON object, with its parse error under it |
+| `src/components/SchemaForms.tsx` | the dialogs that write a schema: entity type, stat, info, entity, event type |
+| `src/components/AdminForms.tsx` | the dialogs that add or edit a game and a server (and show a new server's token once) |
 | `src/pages/` | one file per page, each mapped to a URL in `src/App.tsx` |
 
 ## Run it
@@ -89,11 +94,11 @@ with two origins the browser sends a CORS preflight first: `WebAPI.CORSOrigins` 
 /servers/:ref                       a server: online players, what it tracks, running periods, totals
 /servers/:ref/players               players (database) + /:targetName for a profile
 /servers/:ref/types                 every entity type: players, maps, weapons, teams, countries…
-/servers/:ref/types/:code           one type: ranking, all entities, definitions
-/servers/:ref/types/:code/:target   one entity: every stat and info, editable with entities.manage
+/servers/:ref/types/:code           one type: ranking, all entities, the definitions editor, its JSON
+/servers/:ref/types/:code/:target   one entity: every stat and info, its name and image, editable with entities.manage
 /servers/:ref/periods[/:id]         periods and their counters/awards (open ones are live)
 /servers/:ref/awards                every award the server gave
-/servers/:ref/events                the raw event log (needs events.view)
+/servers/:ref/events                event types (the schema, editable) and the raw log (needs events.view)
 /servers/:ref/schedules             maintenance schedules
 /servers/:ref/config                per-server configuration, and the game-server token (needs servers.manage)
 /settings /users /roles /audit      the panel's administration
@@ -102,6 +107,55 @@ with two origins the browser sends a CORS preflight first: `WebAPI.CORSOrigins` 
 
 `:ref` is a server's `short_name` or its id — the API accepts both, so `/servers/css1` and `/servers/3` are the
 same page. Every page is a real URL: a leaderboard or a player profile can be bookmarked and shared.
+
+## Editing a schema
+
+With `definitions.manage`, the panel is a schema editor: entity types, stat and info definitions with their rules,
+and event types. Three decisions shaped it, and they are worth knowing before changing `RuleBuilder.tsx`:
+
+1. **The object is the state; the form is a view of it.** Every control edits `value_config` immutably and hands
+   the whole object up, so the Form and JSON views cannot disagree, and a key the form does not know about (one
+   added to the daemon tomorrow) is carried through untouched instead of dropped on the next save.
+2. **What the form cannot express, it does not touch.** `isSimpleBlock()` decides whether one event's rule fits the
+   form — a single block, flat `if`/`elif`/`else` branches, no `{variable, value}` wrapper. Anything else is shown
+   as read-only JSON for that event with the JSON tab one click away: rendering an approximation and then saving
+   the approximation would silently rewrite somebody's rule.
+3. **The server validates, not the form.** `POST .../rule-check` compiles the config through the real
+   `ValueResolver` and answers valid/why-not without saving. The form prevents typos; re-implementing the
+   validator here would mean two definitions of what a rule may say, and the panel's would lag.
+
+What every field may name comes from one request, `GET .../rule-reference`: the events of *this* server with their
+roles and payload fields, the entity types with their stats and infos, the config keys, the operations, the
+functions an expression may call, the colour tags a message may use. So the suggestions under an expression are
+the ones that actually resolve on this server — and a rule naming an event the server does not have yet is kept
+and reported, not refused (a pack is often loaded before the plugin that pushes its events).
+
+Keys are never editable. A stat's values, an info's values and an event's logged events are stored against its id
+and found by its key, so renaming one would orphan them: the API refuses it, and the field is read-only rather
+than offering something that will fail. Deleting a stat does delete its values — the dialog says so in those words.
+
+## Searching
+
+Every listing has a search box, and most have an `<AdvancedSearch>` disclosure next to it with the filters that
+page can offer. Two rules:
+
+* **A filter is a query, never a filter applied to the page after it arrived.** Otherwise the pager still offers
+  pages the filter removed, and anything past the first page is invisible to it. Each filter here maps to a
+  parameter the API narrows with SQL, so `total` follows.
+* **A closed panel is not a hidden filter.** `<AdvancedSearch activeCount={n}>` shows how many are set, because a
+  filter you forgot you set is the one that makes a page look empty.
+
+A date field gives a local moment; convert it with `new Date(value).toISOString()` before sending, since the API
+takes an instant and the daemon stores UTC.
+
+## Images
+
+A game, a server, an entity type and an entity can each carry a picture, and the daemon only stores the text —
+there is no upload. `<Thumb>` renders one with a fallback that matters more than the image: most entities will
+never have one, so "no image" has to look deliberate rather than broken. It shows the first letters on a tint
+derived from the name, and a URL that fails to load falls back to the same thing, so an image that moved does not
+leave a broken-image glyph in every row of a table. `<Banner>` is the wide version at the top of a server's or a
+game's page, and a page without one keeps its shape.
 
 ## Permissions
 
@@ -137,13 +191,23 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   else branches on the theme.
 * **Confirmations are dialogs, not `window.confirm`.** `const [dialog, confirm] = useConfirm()`, render `{dialog}`
   once, and say in the dialog what the action will do.
+* **A write that worked says so in a toast.** `useToast()`: `toast.success("Saved")`, `toast.failure("Could not
+  save", caught)`. A notice pushed above a table moves everything down, and a page that reloads after saving
+  throws it away. An error toast stays until it is dismissed; a success disappears on its own. A dialog *also*
+  shows the API's message inline, because that is where the mistake is.
+* **Phones get the same pages, not fewer.** The sidebar is a drawer, a dialog is a bottom sheet with room for the
+  home bar, a toolbar's controls each take a full row, and a wide table scrolls inside its own `.table-wrap`
+  rather than widening the page. There is no mobile-only page and no hidden column.
 
 ## Adding a page
 
 1. Add the route in `src/App.tsx` (and, if it belongs in the sidebar, in `Layout.tsx` with its permission).
 2. Load with `useApi<T>(path, query)`; type the response in `src/api/types.ts`.
-3. Render with `<Card>` / `<Table>` / `<Pager>`, and `<Can>` around anything that writes.
-4. Writes go through `api.post/patch/put/delete` and then `reload()`; show the API's error message as it is.
+3. Render with `<Card>` / `<Table>` / `<Pager>` (or `<Tile>` for a grid), put the filters in a `.toolbar` with
+   `<SearchInput>` and `<AdvancedSearch>`, and wrap anything that writes in `<Can>`.
+4. Writes go through `api.post/patch/put/delete`, then `reload()` and a toast; show the API's error message as it
+   is — "your role is missing `definitions.manage`" and "'kills' is this server's main player stat" are the answer,
+   not something to replace with "Something went wrong".
 
 The API's interactive documentation (every route, parameter and response) is at `http://127.0.0.1:5000/docs`
 while the daemon runs — that is the reference for what the panel can show.

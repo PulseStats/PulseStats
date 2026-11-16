@@ -1,60 +1,186 @@
 /**
  * Every entity type of a server — players, maps, weapons, teams, countries, bosses, the server itself. Whatever
  * the game pack defines is here, because the daemon has no fixed list: a type is data.
+ *
+ * With `definitions.manage` it is also where a type is added, renamed or removed. A type with entities cannot be
+ * deleted and the API says so; the dialog does not pretend otherwise.
  */
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { EntityTypeSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Badge, Card, Empty, ErrorBox, Spinner } from "../components/ui";
+import { EntityTypeDialog } from "../components/SchemaForms";
+import { IconEdit, IconPlus, IconTrash } from "../components/icons";
+import {
+  Badge,
+  Can,
+  Empty,
+  ErrorBox,
+  SearchInput,
+  Spinner,
+  Thumb,
+  Tile,
+  useConfirm,
+  useToast,
+} from "../components/ui";
 
 export default function EntityTypesPage() {
   const { serverRef = "" } = useParams();
-  const { data, error, loading, reload } = useApi<{ items: EntityTypeSummary[] }>(serverPath(serverRef, "/entity-types"));
+  const { data, error, loading, reload } = useApi<{ items: EntityTypeSummary[] }>(
+    serverPath(serverRef, "/entity-types"),
+  );
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<EntityTypeSummary | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [confirmDialog, confirm] = useConfirm();
+  const toast = useToast();
+
+  // the list is one request and never long: filtering it here is instant and costs no round trip
+  const types = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const items = data?.items ?? [];
+    if (!needle) return items;
+    return items.filter(
+      (type) => type.code.toLowerCase().includes(needle) || type.display_name.toLowerCase().includes(needle),
+    );
+  }, [data, search]);
+
+  async function remove(type: EntityTypeSummary) {
+    const confirmed = await confirm({
+      title: `Delete ${type.display_name}?`,
+      body: (
+        <>
+          <p>
+            Its stat and info definitions go with it — and so does every value ever stored for them. The type can
+            only be deleted while it has no entity and no event type uses it.
+          </p>
+          <p className="muted">This cannot be undone.</p>
+        </>
+      ),
+      confirmLabel: "Delete the type",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.delete(serverPath(serverRef, `/entity-types/${encodeURIComponent(type.code)}`));
+      toast.success(`${type.display_name} deleted`);
+      reload();
+    } catch (caught) {
+      toast.failure(`Could not delete ${type.display_name}`, caught);
+    }
+  }
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
-  if (!data || data.items.length === 0) return <Empty>This server has no entity type yet.</Empty>;
 
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Entity types</h1>
-          <p className="muted">Everything {serverRef} keeps stats for. Each type has its own stats, infos and ranking.</p>
+          <p>
+            Everything {serverRef} keeps stats for. Each type has its own stats, infos and ranking — and its own
+            entities.
+          </p>
+        </div>
+        <div className="row">
+          <Can permission="definitions.manage">
+            <button type="button" className="button" onClick={() => setCreating(true)}>
+              <IconPlus /> New type
+            </button>
+          </Can>
         </div>
       </header>
 
-      <div className="grid">
-        {data.items.map((type) => (
-          <Card
-            key={type.id}
-            title={
-              <Link to={`/servers/${serverRef}/types/${type.code}`}>
-                {type.display_name} <span className="muted">({type.code})</span>
-              </Link>
-            }
-          >
-            <div className="row spaced">
-              <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
-              <span className="muted">entities</span>
-              {type.is_player && <Badge tone="info">players</Badge>}
-              {!type.auto_create && <Badge>no auto-create</Badge>}
-              {!type.keep_in_memory && <Badge>not cached</Badge>}
-            </div>
-            <p className="muted flush">
-              {type.stats_count} stat(s) · {type.infos_count} info(s)
-              {type.main_stat && (
-                <>
-                  {" · ranked by "}
-                  <code>{type.main_stat}</code>
-                </>
-              )}
-            </p>
-          </Card>
-        ))}
+      <div className="toolbar">
+        <SearchInput value={search} onChange={setSearch} placeholder="Search a type by name or code" />
+        <span className="spacer" />
+        <span className="muted">
+          {types.length} of {data?.items.length ?? 0}
+        </span>
       </div>
+
+      {(data?.items.length ?? 0) === 0 ? (
+        <Empty>
+          This server has no entity type yet. The plugin registers them when it connects, or add one here.
+        </Empty>
+      ) : types.length === 0 ? (
+        <Empty>No type matches “{search}”.</Empty>
+      ) : (
+        <div className="grid">
+          {types.map((type) => (
+            <Tile key={type.id}>
+              <div className="tile-head">
+                <Thumb src={type.image} name={type.display_name} size="md" />
+                <div style={{ minWidth: 0 }}>
+                  <div className="tile-title">
+                    <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
+                  </div>
+                  <code className="muted">{type.code}</code>
+                </div>
+              </div>
+
+              <div className="row">
+                <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
+                <span className="muted">entities</span>
+                {type.is_player && <Badge tone="info">players</Badge>}
+                {!type.auto_create && <Badge>no auto-create</Badge>}
+                {!type.keep_in_memory && <Badge>not cached</Badge>}
+                {type.hidden && <Badge tone="warn">hidden</Badge>}
+              </div>
+
+              <div className="tile-foot">
+                <span>
+                  {type.stats_count} stat(s) · {type.infos_count} info(s)
+                </span>
+                {type.main_stat && (
+                  <span>
+                    ranked by <code>{type.main_stat}</code>
+                  </span>
+                )}
+                <Can permission="definitions.manage">
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="button quiet small"
+                    aria-label={`Edit ${type.display_name}`}
+                    onClick={() => setEditing(type)}
+                  >
+                    <IconEdit />
+                  </button>
+                  <button
+                    type="button"
+                    className="button quiet small"
+                    aria-label={`Delete ${type.display_name}`}
+                    onClick={() => void remove(type)}
+                  >
+                    <IconTrash />
+                  </button>
+                </Can>
+              </div>
+            </Tile>
+          ))}
+        </div>
+      )}
+
+      {confirmDialog}
+      {(creating || editing) && (
+        <EntityTypeDialog
+          serverRef={serverRef}
+          existing={editing}
+          onClose={() => {
+            setCreating(false);
+            setEditing(null);
+          }}
+          onSaved={() => {
+            setCreating(false);
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

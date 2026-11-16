@@ -45,47 +45,55 @@ export default function LoginPage() {
 
   return (
     <div className="login">
-      <Card title="Sign in to PulseStats">
-        {signedIn && <div className="notice">You are already signed in. Signing in again replaces the session.</div>}
-        <form onSubmit={submit}>
-          <div className="field">
-            <label htmlFor="username">Username</label>
-            <input
-              id="username"
-              className="input"
-              autoComplete="username"
-              autoFocus
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-          </div>
-          {error && (
-            <div className="state error" role="alert">
-              <span>{error}</span>
+      <div className="login-box">
+        <div className="login-brand">
+          <span className="mark" aria-hidden="true">
+            P
+          </span>
+          <strong style={{ fontSize: "1.15rem" }}>PulseStats</strong>
+        </div>
+        <Card title="Sign in">
+          {signedIn && <div className="notice">You are already signed in. Signing in again replaces the session.</div>}
+          <form onSubmit={submit}>
+            <div className="field">
+              <label htmlFor="username">Username</label>
+              <input
+                id="username"
+                className="input"
+                autoComplete="username"
+                autoFocus
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+              />
             </div>
-          )}
-          <button className="button" type="submit" disabled={busy || !username || !password}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-        <p className="muted flush">
-          The first administrator is created when the daemon starts for the first time; its password is in the
-          daemon's log (or comes from <code>PULSESTATS_WEB_ADMIN_PASSWORD</code>).
-        </p>
-      </Card>
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </div>
+            {error && (
+              <div className="state error" role="alert">
+                <span>{error}</span>
+              </div>
+            )}
+            <button className="button" type="submit" disabled={busy || !username || !password}>
+              {busy ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+            <p className="muted flush">
+              The first administrator is created when the daemon starts for the first time; its password is printed
+              once on the daemon's stderr (or comes from <code>PULSESTATS_WEB_ADMIN_PASSWORD</code>).
+            </p>
+        </Card>
+      </div>
     </div>
   );
 }

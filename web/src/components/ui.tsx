@@ -5,11 +5,22 @@
  * `<Can permission="...">` is the rule for anything that writes: the API checks the permission anyway, so hiding
  * a button is only about not offering what would be refused.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { IconCheck, IconChevronDown, IconClose, IconCopy, IconFilter, IconSearch } from "./icons";
 
 export function Can({
   permission,
@@ -61,11 +72,14 @@ export function Card({
   action,
   children,
   className = "",
+  bodyClassName = "",
 }: {
   title?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** `"flush"` for a card whose body is only a table: the table and the pager draw their own padding. */
+  bodyClassName?: string;
 }) {
   return (
     <section className={`card ${className}`}>
@@ -75,9 +89,17 @@ export function Card({
           {action}
         </header>
       )}
-      <div className="card-body">{children}</div>
+      <div className={`card-body ${bodyClassName}`}>{children}</div>
     </section>
   );
+}
+
+/**
+ * A card that is a link to somewhere: an entity type, a game, a server. The whole tile is the hit area, which is
+ * what a grid of them should be — not a title that happens to be a link.
+ */
+export function Tile({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`tile ${className}`}>{children}</div>;
 }
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
@@ -166,12 +188,15 @@ export function Modal({
   onClose,
   children,
   footer,
+  wide = false,
 }: {
   open: boolean;
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** For the editors (a rule, an event type): a dialog the width of a form with two columns. */
+  wide?: boolean;
 }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -214,7 +239,14 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={box} tabIndex={-1}>
+      <div
+        className={`modal${wide ? " wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        ref={box}
+        tabIndex={-1}
+      >
         <h2 id={titleId} className="modal-title">
           {title}
         </h2>
@@ -342,15 +374,31 @@ export function Pager({
   const pages = Math.max(1, Math.ceil(total / limit));
   return (
     <div className="pager">
-      <button type="button" className="button small" disabled={offset <= 0} onClick={() => onChange(Math.max(0, offset - limit))}>
-        ← Previous
-      </button>
-      <span className="muted">
-        Page {page} of {pages} · {total.toLocaleString()} rows
+      <span>
+        {(offset + 1).toLocaleString()}–{Math.min(offset + limit, total).toLocaleString()} of{" "}
+        {total.toLocaleString()}
       </span>
-      <button type="button" className="button small" disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>
-        Next →
-      </button>
+      <div className="row">
+        <span className="muted">
+          Page {page} of {pages}
+        </span>
+        <button
+          type="button"
+          className="button ghost small"
+          disabled={offset <= 0}
+          onClick={() => onChange(Math.max(0, offset - limit))}
+        >
+          ← Previous
+        </button>
+        <button
+          type="button"
+          className="button ghost small"
+          disabled={offset + limit >= total}
+          onClick={() => onChange(offset + limit)}
+        >
+          Next →
+        </button>
+      </div>
     </div>
   );
 }
@@ -407,4 +455,436 @@ export function formatDuration(seconds: number | null | undefined): string {
   if (hours) return `${hours}h ${minutes}m`;
   if (minutes) return `${minutes}m`;
   return `${Math.floor(seconds)}s`;
+}
+
+/* ======================================================================================
+ * Search and filters
+ * ==================================================================================== */
+
+/**
+ * The search box every listing has: an icon inside, a clear button once there is something to clear, and
+ * `type="search"` so a phone keyboard offers the right action.
+ *
+ * It is deliberately not opinionated about *when* to search: the page keeps the text in state and debounces it
+ * (`useDebounced`) before it reaches a request, so typing is not one request per keystroke.
+ */
+export function SearchInput({
+  value,
+  onChange,
+  placeholder = "Search",
+  label,
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  /** The accessible name. Defaults to the placeholder, which is what a visible label would have said. */
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <div className={`search ${className}`}>
+      <IconSearch />
+      <input
+        className="input"
+        type="search"
+        aria-label={label ?? placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {value && (
+        <button type="button" className="clear" aria-label="Clear the search" onClick={() => onChange("")}>
+          <IconClose />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The advanced filters of a listing: a disclosure next to the search box that opens a panel of extra fields, and
+ * shows how many of them are set while it is closed.
+ *
+ * Why a disclosure and not a permanent panel: the common case is "type a name", and six empty fields above every
+ * table would make that harder. Why the count: a filter you forgot you set is the one that makes a page look
+ * empty, so it has to be visible without opening anything.
+ *
+ * The fields are passed in as children, because what can be filtered is per page — and the ones worth offering
+ * are the ones the API can really narrow, so that `total` and the pager follow the filter.
+ */
+export function AdvancedSearch({
+  activeCount,
+  onClear,
+  children,
+  label = "Advanced search",
+}: {
+  /** How many filters are set. Shown on the toggle, so a closed panel is never a hidden filter. */
+  activeCount: number;
+  onClear: () => void;
+  children: ReactNode;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className="button ghost small"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-pressed={activeCount > 0}
+        onClick={() => setOpen(!open)}
+      >
+        <IconFilter />
+        {label}
+        {activeCount > 0 && <span className="badge info">{activeCount}</span>}
+        <IconChevronDown style={{ transform: open ? "rotate(180deg)" : undefined }} />
+      </button>
+      {open && (
+        <div id={panelId} className="panel" style={{ flexBasis: "100%" }}>
+          <div className="field-row">{children}</div>
+          <div className="row end">
+            <button type="button" className="button quiet small" onClick={onClear} disabled={activeCount === 0}>
+              {activeCount > 0 ? `Clear ${activeCount} filter(s)` : "Clear filters"}
+            </button>
+            <button type="button" className="button ghost small" onClick={() => setOpen(false)}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A labelled form control. `hint` explains the field; `error` replaces the hint while it is set. */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  htmlFor,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | null;
+  children: ReactNode;
+  htmlFor?: string;
+}) {
+  return (
+    <div className="field">
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span className="field-label">{label}</span>}
+      {children}
+      {error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+/** A checkbox that reads as a setting: its label, and the sentence that says what turning it on does. */
+export function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled = false,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="switch-row">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>
+        <span className="field-label">{label}</span>
+        {hint && <span className="field-hint">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+/**
+ * A segmented control, in two flavours that look the same and mean different things.
+ *
+ * By default it is the tabs of a page: `role="tablist"`, and every use must render a matching
+ * `role="tabpanel"` (pass `idPrefix` so the panel can point back with `aria-labelledby`). With `asSwitch` it is a
+ * group of pressed buttons instead — for "two views of the same thing", such as a form and its JSON, where there
+ * is no separate panel for a `role="tab"` to point at.
+ */
+export function Tabs<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  idPrefix,
+  asSwitch = false,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: ReactNode; count?: number }[];
+  label: string;
+  idPrefix?: string;
+  asSwitch?: boolean;
+}) {
+  return (
+    <div className="tabs" role={asSwitch ? "group" : "tablist"} aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role={asSwitch ? undefined : "tab"}
+          id={idPrefix ? `${idPrefix}-${option.value}` : undefined}
+          aria-selected={asSwitch ? undefined : value === option.value}
+          aria-pressed={asSwitch ? value === option.value : undefined}
+          className="tab"
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+          {option.count !== undefined && <span className="muted"> {option.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ======================================================================================
+ * Images
+ * ==================================================================================== */
+
+/** The tint behind the initials of a thing with no image: stable per name, so one weapon is always one colour. */
+function tintOf(name: string): string {
+  let hash = 0;
+  for (let index = 0; index < name.length; index += 1) hash = (hash * 31 + name.charCodeAt(index)) % 360;
+  const light = window.matchMedia?.("(prefers-color-scheme: light)").matches ?? false;
+  const pinned = document.documentElement.dataset.theme;
+  const lightness = (pinned ? pinned === "light" : light) ? "88%" : "22%";
+  return `hsl(${hash} 45% ${lightness})`;
+}
+
+/**
+ * The picture of a game, a server or an entity — a weapon's icon, a map's screenshot.
+ *
+ * The daemon stores a path or a URL and nothing else: no upload, no resizing, no file of its own. Which is why
+ * the fallback matters — most entities will never have an image, so "no image" has to look deliberate rather
+ * than broken. It shows the first letters on a tint derived from the name, and a URL that fails to load falls
+ * back to the same thing (an image that moved must not leave a broken-image glyph in every row of a table).
+ */
+export function Thumb({
+  src,
+  name,
+  size = "sm",
+  rounded = false,
+}: {
+  src?: string | null;
+  name: string;
+  size?: "xs" | "sm" | "md" | "lg";
+  /** A circle instead of a rounded square: for a person rather than a thing. */
+  rounded?: boolean;
+}) {
+  const [broken, setBroken] = useState(false);
+  const initials = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 2) || "?";
+  const showing = Boolean(src) && !broken;
+  return (
+    <span
+      className={`thumb ${size}`}
+      style={{ borderRadius: rounded ? "50%" : undefined, background: showing ? undefined : tintOf(name) }}
+      title={name}
+    >
+      {showing ? (
+        <img src={src ?? undefined} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        <span className="thumb-fallback" aria-hidden="true">
+          {initials}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The wide image at the top of a server's or a game's page. Without one it is a plain bordered header, so the
+ * page keeps its shape whether or not anybody set an image.
+ */
+export function Banner({ src, children }: { src?: string | null; children: ReactNode }) {
+  const [broken, setBroken] = useState(false);
+  const showing = Boolean(src) && !broken;
+  return (
+    <div className={`banner${showing ? " has-image" : ""}`}>
+      {showing && <img src={src ?? undefined} alt="" onError={() => setBroken(true)} />}
+      {showing && <div className="banner-shade" />}
+      <div className="banner-body">{children}</div>
+    </div>
+  );
+}
+
+/* ======================================================================================
+ * Feedback
+ * ==================================================================================== */
+
+interface ToastEntry {
+  id: number;
+  tone: "info" | "success" | "error";
+  title: string;
+  detail?: string;
+}
+
+interface ToastApi {
+  /** "Saved", "Applied to the running server": what happened, in the past tense. */
+  success: (title: string, detail?: string) => void;
+  /** Takes the caught value: an ApiError's own message is what the API said went wrong. */
+  failure: (title: string, caught?: unknown) => void;
+  info: (title: string, detail?: string) => void;
+}
+
+const ToastContext = createContext<ToastApi | null>(null);
+
+/**
+ * The toasts. A write that worked has to say so somewhere that is not the middle of the page: a notice pushed
+ * above a table moves everything down, and a page that reloads after saving throws it away anyway.
+ *
+ * An error stays until it is dismissed — it usually needs reading twice, and often copying — while a success
+ * disappears on its own. At most four are kept: a loop of failures must not cover the page it is about.
+ */
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<ToastEntry[]>([]);
+  const next = useRef(1);
+
+  const remove = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
+
+  const push = useCallback(
+    (tone: ToastEntry["tone"], title: string, detail?: string) => {
+      const id = next.current;
+      next.current += 1;
+      setToasts((current) => [...current.slice(-3), { id, tone, title, detail }]);
+      if (tone !== "error") setTimeout(() => remove(id), 4500);
+    },
+    [remove],
+  );
+
+  const api = useMemo<ToastApi>(
+    () => ({
+      success: (title, detail) => push("success", title, detail),
+      info: (title, detail) => push("info", title, detail),
+      failure: (title, caught) => push("error", title, caught === undefined ? undefined : errorText(caught)),
+    }),
+    [push],
+  );
+
+  return (
+    <ToastContext.Provider value={api}>
+      {children}
+      {toasts.length > 0 &&
+        createPortal(
+          <div className="toast-host" role="status" aria-live="polite">
+            {toasts.map((toast) => (
+              <div key={toast.id} className={`toast ${toast.tone}`}>
+                <div className="toast-body">
+                  <strong>{toast.title}</strong>
+                  {toast.detail && <span>{toast.detail}</span>}
+                </div>
+                <button
+                  type="button"
+                  className="button quiet small"
+                  aria-label="Dismiss"
+                  onClick={() => remove(toast.id)}
+                >
+                  <IconClose />
+                </button>
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </ToastContext.Provider>
+  );
+}
+
+/**
+ * `const toast = useToast();` then `toast.success("Saved")` / `toast.failure("Could not save", caught)`.
+ *
+ * Outside a `<ToastProvider>` it is a no-op rather than a crash: a component should not have to know whether the
+ * tree it was mounted in has one.
+ */
+export function useToast(): ToastApi {
+  const value = useContext(ToastContext);
+  return value ?? { success: () => undefined, info: () => undefined, failure: () => undefined };
+}
+
+/** A button that copies one string: a server token, a SteamID, a rule's JSON. */
+export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="button ghost small"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setDone(true);
+          setTimeout(() => setDone(false), 1800);
+        } catch {
+          /* no clipboard permission, or no clipboard at all: the value is on screen to select by hand */
+        }
+      }}
+    >
+      {done ? <IconCheck /> : <IconCopy />}
+      {done ? "Copied" : label}
+    </button>
+  );
+}
+
+/** A placeholder shaped like what is loading, for a page that already knows its layout. */
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="stack tight" aria-hidden="true">
+      {Array.from({ length: rows }, (_item, index) => (
+        <div key={index} className="skeleton" style={{ width: `${100 - index * 12}%` }} />
+      ))}
+    </div>
+  );
+}
+
+/** A removable token: one chosen filter, one permission, one role of an event. */
+export function Chip({ children, onRemove }: { children: ReactNode; onRemove?: () => void }) {
+  return (
+    <span className="chip">
+      {children}
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label="Remove">
+          <IconClose />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Pretty-printed JSON with a copy button: what the API really answers, for someone writing a game pack. */
+export function JsonBlock({
+  value,
+  title,
+  maxHeight = "26rem",
+}: {
+  value: unknown;
+  title?: ReactNode;
+  maxHeight?: string;
+}) {
+  const text = useMemo(() => JSON.stringify(value, null, 2), [value]);
+  return (
+    <div>
+      <div className="json-head">
+        <span className="muted">{title}</span>
+        <CopyButton value={text} label="Copy JSON" />
+      </div>
+      <pre style={{ maxHeight, overflow: "auto" }}>{text}</pre>
+    </div>
+  );
 }

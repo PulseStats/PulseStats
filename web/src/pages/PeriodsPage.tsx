@@ -9,18 +9,20 @@ import { api, serverPath } from "../api/client";
 import type { OpenPeriod, Page, Period } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import {
+  AdvancedSearch,
   Badge,
   Can,
   Card,
   ErrorBox,
+  Field,
   Pager,
   Spinner,
   Table,
-  errorText,
   formatAgo,
   formatDate,
   formatDuration,
   useConfirm,
+  useToast,
 } from "../components/ui";
 
 interface PeriodsPayload extends Page<Period> {
@@ -28,17 +30,31 @@ interface PeriodsPayload extends Page<Period> {
   kinds: { kind: string; display_name: string; is_active: boolean }[];
 }
 
+/** A date-time field gives a local moment; the API takes an instant and the daemon stores UTC. */
+function asMoment(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export default function PeriodsPage() {
   const { serverRef = "" } = useParams();
   const [kind, setKind] = useState("");
+  const [state, setState] = useState<"any" | "open" | "closed">("any");
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
   const [offset, setOffset] = useState(0);
-  const [message, setMessage] = useState<string | null>(null);
   const [confirmDialog, confirm] = useConfirm();
+  const toast = useToast();
   const { data, error, loading, reload } = useApi<PeriodsPayload>(serverPath(serverRef, "/periods"), {
     kind: kind || undefined,
+    state,
+    since: asMoment(since),
+    until: asMoment(until),
     limit: 50,
     offset,
   });
+  const activeFilters = [state === "any" ? "" : state, since, until].filter(Boolean).length;
 
   async function close(periodKind: string) {
     const confirmed = await confirm({
@@ -50,10 +66,10 @@ export default function PeriodsPage() {
     if (!confirmed) return;
     try {
       await api.post(serverPath(serverRef, `/periods/${encodeURIComponent(periodKind)}/close`));
-      setMessage(`The ${periodKind} period was closed.`);
+      toast.success(`The ${periodKind} period was closed`, "Its awards were computed as if it had ended normally.");
       reload();
     } catch (caught) {
-      setMessage(errorText(caught));
+      toast.failure(`Could not close the ${periodKind} period`, caught);
     }
   }
 
@@ -62,8 +78,11 @@ export default function PeriodsPage() {
       <header className="page-head">
         <div>
           <h1>Periods</h1>
-          <p className="muted">Every window {serverRef} counted stats in, newest first.</p>
+          <p>Every window {serverRef} counted stats in, newest first.</p>
         </div>
+      </header>
+
+      <div className="toolbar">
         <select
           className="input input-filter"
           aria-label="Period kind"
@@ -80,17 +99,62 @@ export default function PeriodsPage() {
             </option>
           ))}
         </select>
-      </header>
+        <AdvancedSearch
+          activeCount={activeFilters}
+          onClear={() => {
+            setState("any");
+            setSince("");
+            setUntil("");
+            setOffset(0);
+          }}
+        >
+          <Field label="State" hint="Only the closed ones also hides the live list above.">
+            <select
+              className="input"
+              value={state}
+              onChange={(event) => {
+                setState(event.target.value as typeof state);
+                setOffset(0);
+              }}
+            >
+              <option value="any">Open and closed</option>
+              <option value="open">Only the open ones</option>
+              <option value="closed">Only the closed ones</option>
+            </select>
+          </Field>
+          <Field label="Started after">
+            <input
+              className="input"
+              type="datetime-local"
+              value={since}
+              onChange={(event) => {
+                setSince(event.target.value);
+                setOffset(0);
+              }}
+            />
+          </Field>
+          <Field label="Started before">
+            <input
+              className="input"
+              type="datetime-local"
+              value={until}
+              onChange={(event) => {
+                setUntil(event.target.value);
+                setOffset(0);
+              }}
+            />
+          </Field>
+        </AdvancedSearch>
+        <span className="spacer" />
+        <button type="button" className="button ghost small" onClick={reload}>
+          Refresh
+        </button>
+      </div>
 
-      {message && (
-        <div className="notice" role="status">
-          {message}
-        </div>
-      )}
       {confirmDialog}
 
       {(data?.open ?? []).length > 0 && (
-        <Card title="Running now">
+        <Card title="Running now" bodyClassName="flush">
           <Table head={["Kind", "Scope", "Started", "Players", "Counters", ""]} align={[undefined, undefined, undefined, "right", "right"]}>
             {(data?.open ?? []).map((period) => (
               <tr key={period.id}>
@@ -114,7 +178,7 @@ export default function PeriodsPage() {
         </Card>
       )}
 
-      <Card title="History">
+      <Card title="History" bodyClassName="flush">
         {error ? (
           <ErrorBox error={error} onRetry={reload} />
         ) : loading && !data ? (
