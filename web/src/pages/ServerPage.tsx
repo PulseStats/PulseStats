@@ -28,8 +28,10 @@ import {
   Tabs,
   Thumb,
   Tile,
+  formatAgo,
   formatDate,
   formatDuration,
+  formatValue,
   useConfirm,
   useToast,
 } from "../components/ui";
@@ -99,6 +101,11 @@ export default function ServerPage() {
   if (!server.data) return <Empty />;
   const detail = server.data;
   const totals = detail.totals ?? {};
+  // a server is an entity with stats like any other, when the pack defines one: rounds played, zombies escaped,
+  // whatever it counts about itself. The page used to show none of it.
+  const serverStats = (detail.entity?.stats ?? [])
+    .filter((stat) => stat.is_main || stat.is_leaderboard)
+    .slice(0, 6);
 
   return (
     <>
@@ -121,7 +128,8 @@ export default function ServerPage() {
 
       <div className="stats-row">
         <Stat label="Players online" value={detail.is_online ? detail.players_online : "—"} />
-        <Stat label="Players known" value={(totals.players ?? 0).toLocaleString()} />
+        <Stat label="Total players" value={(totals.players ?? 0).toLocaleString()} hint="people who have played here" />
+        <Stat label="Total bots" value={(totals.bots ?? 0).toLocaleString()} hint="bot player entities" />
         <Stat
           label="Entities"
           value={(totals.entities ?? 0).toLocaleString()}
@@ -134,6 +142,28 @@ export default function ServerPage() {
         />
         <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} />
       </div>
+
+      {serverStats.length > 0 && (
+        <Card
+          title="This server's own stats"
+          action={
+            <Link className="button ghost small" to={`/servers/${serverRef}/types/server/${encodeURIComponent(detail.entity!.target_name)}`}>
+              All of them
+            </Link>
+          }
+        >
+          <div className="stats-row flush">
+            {serverStats.map((stat) => (
+              <Stat
+                key={stat.stat_key}
+                label={stat.display_name}
+                value={formatValue(stat.value)}
+                hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
+              />
+            ))}
+          </div>
+        </Card>
+      )}
 
       {canSeePlayers && (
         <div className="chart-grid-layout" style={{ marginBottom: "1rem" }}>

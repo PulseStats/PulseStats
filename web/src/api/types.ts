@@ -144,6 +144,8 @@ export interface OpenPeriod {
 }
 
 export interface ServerDetail extends ServerSummary {
+  /** The server's own entity — a server is an entity with stats like anything else, when the pack defines one. */
+  entity?: EntityDetail;
   last_seq: number;
   buffered_events: number;
   cached_entities: number;

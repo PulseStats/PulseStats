@@ -580,6 +580,11 @@ a.tile:hover,
   margin-bottom: var(--space-4);
 }
 
+/* a row of tiles already inside a card draws no bottom margin of its own */
+.stats-row.flush {
+  margin-bottom: 0;
+}
+
 .stat {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -2318,4 +2323,118 @@ a + .dot-label {
 .chart-single-note {
   font-size: var(--fs-xs);
   margin: var(--space-3) 0 0;
+}
+
+/* ---- the sidebar's nested navigation ----------------------------------------------------
+ * "Entity types" lists the server's own types under it: a pack's types ARE the menu of the
+ * site (maps, weapons, teams, bosses), so they belong in the sidebar rather than one click
+ * away behind a label. The indent comes from a rule on the left, not from padding alone, so
+ * the nesting survives a long type name wrapping.
+ */
+.nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-count {
+  background: var(--bg-raised);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+}
+
+.nav-children {
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  margin: 0.1rem 0 0.25rem 0.95rem;
+  padding-left: 0.35rem;
+}
+
+.nav-item.nav-child {
+  font-size: var(--fs-sm);
+  font-weight: 450;
+  gap: 0.45rem;
+  padding: 0.3rem 0.5rem;
+}
+
+/* ---- a player's own trophies -------------------------------------------------------------
+ * The trophy wall's cards answer "who holds this award"; a profile already knows who, so its
+ * awards are tiles: the medal, what it is, the value it was won with. The rank is carried by
+ * the medallion and by a left edge in the same metal, so a gold row reads as gold at a glance
+ * without the colour being the only thing saying so.
+ */
+.award-grid {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+
+.award-tile {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+}
+
+.award-tile.rank-1 {
+  border-left-color: #eda100;
+}
+
+.award-tile.rank-2 {
+  border-left-color: #9aa4b2;
+}
+
+.award-tile.rank-3 {
+  border-left-color: #c2702f;
+}
+
+.award-tile-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+
+.award-tile-name {
+  font-weight: 600;
+}
+
+.award-tile-meta {
+  font-size: var(--fs-xs);
+}
+
+.award-tile-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+/* three numbers that say more than thirty rows */
+.medal-tally {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.medal-tally-entry {
+  align-items: center;
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  gap: 0.35rem;
+}
+
+.medal-tally-note {
+  font-size: var(--fs-xs);
 }

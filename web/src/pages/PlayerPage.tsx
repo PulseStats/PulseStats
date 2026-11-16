@@ -20,6 +20,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { AwardGrid, MedalTally } from "../components/Awards";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconImage } from "../components/icons";
@@ -277,29 +278,28 @@ export default function PlayerPage() {
               </Table>
             </Card>
 
-            <Card title={`Awards (${data.awards_total ?? 0})`}>
-              <Table
-                align={[undefined, "right", "right"]}
-                head={["Award", "Rank", "Value", "When"]}
-                empty={(data.awards ?? []).length === 0}
-              >
-                {(data.awards ?? []).slice(0, 8).map((award, index) => (
-                  <tr key={index}>
-                    <td className="wrap">{award.display_name}</td>
-                    <td className="numeric">#{award.rank}</td>
-                    <td className="numeric">{formatValue(award.value)}</td>
-                    <td className="muted">
-                      {award.period_id ? (
-                        <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
-                          {formatAgo(award.period_ended_at)}
-                        </Link>
-                      ) : (
-                        formatAgo(award.period_ended_at)
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
+            <Card
+              title={`Awards (${data.awards_total ?? 0})`}
+              action={
+                (data.awards ?? []).length > 6 && (
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    onClick={() => setParams({ tab: "awards" }, { replace: true })}
+                  >
+                    All of them
+                  </button>
+                )
+              }
+            >
+              {(data.awards ?? []).length === 0 ? (
+                <Empty>They have not won anything yet.</Empty>
+              ) : (
+                <>
+                  <MedalTally awards={data.awards ?? []} total={data.awards_total} />
+                  <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={6} />
+                </>
+              )}
             </Card>
           </div>
         </>
@@ -355,31 +355,15 @@ export default function PlayerPage() {
       )}
 
       {tab === "awards" && (
-        <Card title={`Awards (${data.awards_total ?? 0})`} bodyClassName="flush">
-          <Table
-            align={[undefined, "right", "right"]}
-            head={["Award", "Rank", "Value", "Period", "When"]}
-            empty={(data.awards ?? []).length === 0}
-          >
-            {(data.awards ?? []).map((award, index) => (
-              <tr key={index}>
-                <td className="wrap">{award.display_name}</td>
-                <td className="numeric">#{award.rank}</td>
-                <td className="numeric">{formatValue(award.value)}</td>
-                <td className="muted">
-                  {award.period_kind}
-                  {award.period_scope_target_name ? ` · ${award.period_scope_target_name}` : ""}
-                </td>
-                <td className="muted">
-                  {award.period_id ? (
-                    <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>{formatAgo(award.period_ended_at)}</Link>
-                  ) : (
-                    formatAgo(award.period_ended_at)
-                  )}
-                </td>
-              </tr>
-            ))}
-          </Table>
+        <Card title={`Awards (${data.awards_total ?? 0})`}>
+          {(data.awards ?? []).length === 0 ? (
+            <Empty>They have not won anything yet.</Empty>
+          ) : (
+            <>
+              <MedalTally awards={data.awards ?? []} total={data.awards_total} />
+              <AwardGrid awards={data.awards ?? []} serverRef={serverRef} />
+            </>
+          )}
         </Card>
       )}
 

@@ -1143,10 +1143,23 @@ class WebRepository:
             "periods": ("SELECT COUNT(*) AS total FROM pulsestats_periods WHERE server_id = %s", (server_id,)),
             "sessions": ("SELECT COUNT(*) AS total FROM pulsestats_player_sessions WHERE server_id = %s", (server_id,)),
         }
-        if player_type_id is not None:
-            queries["players"] = ("SELECT COUNT(*) AS total FROM pulsestats_entities WHERE type_id = %s",
-                                  (player_type_id,))
         for key, (query, params) in queries.items():
             row = self.db.fetch_one(query, params)
             totals[key] = int(row["total"]) if row else 0
+        if player_type_id is not None:
+            # People and bots are both player entities; a bot's target_name is SourceMod's "BOT…" auth id
+            # (player/PlayerManager.is_bot_id), which is the only thing that tells them apart. Counting them
+            # together made "players known" a number nobody could use: a server running twenty bots has twenty
+            # player entities that never were people.
+            row = self.db.fetch_one(
+                "SELECT COUNT(*) AS total, "
+                "SUM(CASE WHEN UPPER(target_name) LIKE 'BOT%%' THEN 1 ELSE 0 END) AS bots "
+                "FROM pulsestats_entities WHERE type_id = %s",
+                (player_type_id,),
+            )
+            total = int(row["total"]) if row else 0
+            bots = int(row["bots"] or 0) if row else 0
+            totals["players"] = total - bots
+            totals["bots"] = bots
+            totals["player_entities"] = total
         return totals

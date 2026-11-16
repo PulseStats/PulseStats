@@ -12,6 +12,7 @@ import { Link, useParams } from "react-router-dom";
 import { serverPath } from "../api/client";
 import type { Award, AwardShowcase, Page } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { Medal } from "../components/Awards";
 import {
   Badge,
   Card,
@@ -32,13 +33,6 @@ interface AwardsPayload extends Page<Award> {
 }
 
 type Tab = "wall" | "log";
-
-/** Gold, silver, bronze — then nothing: fourth place is a rank, not a medal. */
-const MEDALS: Record<number, { label: string; className: string }> = {
-  1: { label: "1st", className: "gold" },
-  2: { label: "2nd", className: "silver" },
-  3: { label: "3rd", className: "bronze" },
-};
 
 export default function AwardsPage() {
   const { serverRef = "" } = useParams();
@@ -184,23 +178,6 @@ export default function AwardsPage() {
         </Card>
       )}
     </>
-  );
-}
-
-/**
- * The rank as a medal where there is one, and as a plain number past third.
- *
- * The winner wears a crown and the runners-up a numbered medallion, so the rank is legible from the shape and
- * from the digit inside it — the metal colour is the third channel, never the only one.
- */
-function Medal({ rank }: { rank: number }) {
-  const medal = MEDALS[rank];
-  if (!medal) return <span className="muted rank-plain">#{rank}</span>;
-  return (
-    <span className={`medal ${medal.className}`} title={`${medal.label} place`}>
-      <span aria-hidden="true">{rank === 1 ? "♛" : rank}</span>
-      <span className="visually-hidden">{medal.label} place</span>
-    </span>
   );
 }
 

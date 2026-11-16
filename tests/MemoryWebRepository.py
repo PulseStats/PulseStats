@@ -803,5 +803,9 @@ class MemoryWebRepository:
         totals = {"entities": len(self.repository.entities), "events": len(self.repository.events),
                   "periods": len(self.repository.periods), "sessions": len(self.repository.sessions)}
         if player_type_id is not None:
-            totals["players"] = sum(1 for (type_id, _n) in self.repository.entities if type_id == int(player_type_id))
+            names = [name for (type_id, name) in self.repository.entities if type_id == int(player_type_id)]
+            bots = [name for name in names if str(name).upper().startswith("BOT")]
+            totals["players"] = len(names) - len(bots)
+            totals["bots"] = len(bots)
+            totals["player_entities"] = len(names)
         return totals

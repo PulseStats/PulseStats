@@ -8,10 +8,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
+import { serverPath } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
-import type { ServerSummary, WebsiteSettings } from "../api/types";
+import type { EntityTypeSummary, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
   IconAwards,
@@ -42,6 +43,8 @@ interface NavItem {
   permission?: string | string[];
   /** `end` on a route that is also the prefix of its children (a server's overview). */
   end?: boolean;
+  /** A nested list under this item: the server's entity types under "Entity types". */
+  children?: { to: string; label: string; image?: string | null }[];
 }
 
 type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
@@ -109,11 +112,23 @@ export default function Layout() {
   const currentServer = routeServer ?? find(current);
   const pickerValue = currentServer?.short_name ?? "";
 
+  // The entity types of the server being looked at, so the sidebar can list them instead of only pointing at
+  // the page that lists them. A pack's types ARE the server's menu — maps, weapons, teams, bosses — and hiding
+  // them one click away behind the words "Entity types" made the most interesting part of the site invisible.
+  const types = useApi<{ items: EntityTypeSummary[] }>(
+    current && can("definitions.view") ? serverPath(current, "/entity-types") : null,
+  );
+  const schemaEditor = can("definitions.manage");
+  // the player type has its own page with the ranking and the profiles: a second door to it is only confusing
+  const typeItems = (types.data?.items ?? []).filter((type) => schemaEditor || !type.is_player);
+
   const serverItems: NavItem[] = current
     ? [
         { to: `/servers/${current}`, label: "Overview", icon: <IconServer />, permission: "servers.view", end: true },
         { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view" },
-        { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view" },
+        { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view",
+          end: true, children: typeItems.map((type) => ({ to: `/servers/${current}/types/${type.code}`,
+                                                          label: type.display_name, image: type.image })) },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
@@ -235,10 +250,25 @@ export default function Layout() {
             )}
             <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className="nav-item">
-                  {item.icon}
-                  {item.label}
-                </NavLink>
+                <div key={item.to} className="nav-group">
+                  <NavLink to={item.to} end={item.end} className="nav-item">
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                    {item.children && item.children.length > 0 && (
+                      <span className="nav-count">{item.children.length}</span>
+                    )}
+                  </NavLink>
+                  {item.children && item.children.length > 0 && (
+                    <div className="nav-children">
+                      {item.children.map((child) => (
+                        <NavLink key={child.to} to={child.to} className="nav-item nav-child">
+                          <Thumb src={child.image} name={child.label} size="xs" />
+                          <span className="truncate">{child.label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ))}
             </nav>
           </div>
