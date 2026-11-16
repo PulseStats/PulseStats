@@ -271,6 +271,9 @@ function OperationEditor({
         <div className="stack tight">
           {rows.map((row, index) => {
             const key = conditionKeyOf(row) ?? "if";
+            // `elseif` is the spelling ValueResolver also accepts; the picker only offers `elif`, so a rule
+            // written with the long one must still select something (and keeps whichever it had until changed)
+            const picked = key === "elseif" ? "elif" : key;
             const isElse = key === "else";
             return (
               <div key={index} className="row nowrap" style={{ alignItems: "flex-start" }}>
@@ -278,7 +281,7 @@ function OperationEditor({
                   className="input"
                   style={{ maxWidth: "6.5rem" }}
                   aria-label={`Branch ${index + 1} kind`}
-                  value={key}
+                  value={picked}
                   onChange={(event) => {
                     const nextKey = event.target.value as "if" | "elif" | "else";
                     const branch = isElse ? row.else : row.then;
