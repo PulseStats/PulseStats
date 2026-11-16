@@ -71,7 +71,8 @@ class ServerManager:
                 self.pulsestats_handler, game, id=row["id"], token_hash=row["token_hash"], name=row["name"],
                 short_name=row["short_name"], ip=row["ip"], port=row["port"], hidden=bool(row["hidden"]),
                 disabled=bool(row["disabled"]), last_event_seq=row["last_event_seq"],
-                main_player_stat=row.get("main_player_stat"),
+                main_player_stat=row.get("main_player_stat"), image=row.get("image"),
+                thumbnail=row.get("thumbnail"),
             )
             server.load()   # after construction: building a Server has no side effect
             servers.append(server)

@@ -16,6 +16,7 @@ Two things are worth knowing:
 """
 from __future__ import annotations
 
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
@@ -35,6 +36,22 @@ from pulsestats.api.web.security import new_server_token
 from pulsestats.core.Config import Config
 
 router = APIRouter(prefix="/api", tags=["admin"])
+
+# Columns of a game / a server that may be set back to NULL. Everything else is NOT NULL in the database, so a
+# PATCH that sends it as null is a mistake worth a 400 rather than an IntegrityError. A field that is simply absent
+# is left alone (which is why these routes read `exclude_unset`, not `exclude_none`: otherwise there would be no
+# way to remove an image once it is set).
+_CLEARABLE = ("image", "thumbnail", "main_player_stat")
+
+
+def _changed_fields(body: Any) -> dict[str, Any]:
+    fields = body.model_dump(exclude_unset=True)
+    nulls = sorted(key for key, value in fields.items() if value is None and key not in _CLEARABLE)
+    if nulls:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "These fields cannot be null: " + ", ".join(nulls))
+    return fields
+
 
 # Settings that would need the listener to be rebuilt: changing them only takes effect on a restart.
 # Settings that decide who gets in (the anonymous role, trusted proxies, CORS, sessions), where the daemon listens
@@ -139,7 +156,8 @@ async def create_game(
 ) -> dict:
     if context.find_game(body.short_name) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"The game '{body.short_name}' already exists")
-    game_id = await context.run(repository.create_game, body.name, body.short_name, body.hidden, body.image)
+    game_id = await context.run(repository.create_game, body.name, body.short_name, body.hidden, body.image,
+                                body.thumbnail)
     # the daemon picks the new game up at once: the rows are read in a worker thread, the managers are only
     # changed here on the event loop (the flush loop iterates them)
     rows = await context.run(context.handler.repository.load_games)
@@ -161,7 +179,7 @@ async def update_game(
     game = context.find_game(game_ref)
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No game '{game_ref}'")
-    fields = body.model_dump(exclude_none=True)
+    fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     await context.run(repository.update_game, game.id, **fields)
@@ -218,7 +236,8 @@ async def create_server(
 
     token, token_hash = new_server_token()
     server_id = await context.run(repository.create_server, game.id, token_hash, body.name, body.short_name,
-                                  body.ip, body.port, body.hidden, body.disabled, body.main_player_stat)
+                                  body.ip, body.port, body.hidden, body.disabled, body.main_player_stat,
+                                  body.image, body.thumbnail)
     await _reload_servers(context)
     await context.audit(viewer, "server.create", f"server:{body.short_name}",
                         {**body.model_dump(), "game": game.short_name}, client_ip(request))
@@ -247,7 +266,7 @@ async def update_server(
     server = context.find_server(server_ref)
     if server is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
-    fields = body.model_dump(exclude_none=True)
+    fields = _changed_fields(body)
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     if "main_player_stat" in fields and fields["main_player_stat"]:

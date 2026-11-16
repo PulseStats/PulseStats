@@ -29,8 +29,9 @@ _VALUE_COLUMNS = ("value_int", "value_real", "value_text")
 # Columns of pulsestats_web_users a route may write (the password has its own method).
 _USER_COLUMNS = {"username", "display_name", "email", "role_id", "steam_id", "is_active"}
 # Columns of pulsestats_games / pulsestats_servers a route may write.
-_GAME_COLUMNS = {"name", "short_name", "hidden", "image"}
-_SERVER_COLUMNS = {"game_id", "name", "short_name", "ip", "port", "hidden", "disabled", "main_player_stat"}
+_GAME_COLUMNS = {"name", "short_name", "hidden", "image", "thumbnail"}
+_SERVER_COLUMNS = {"game_id", "name", "short_name", "ip", "port", "hidden", "disabled", "main_player_stat",
+                   "image", "thumbnail"}
 _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys", "older_than_days",
                      "interval_hours", "is_active"}
 
@@ -734,12 +735,80 @@ class WebRepository:
         return self.db.execute("DELETE FROM pulsestats_schedules WHERE id = %s", (schedule_id,))
 
     # ==================================================================================
+    # Schema editing (what a game pack used to be the only way to change)
+    #
+    # The daemon's own repository has the upserts (a plugin registering its pack goes through them); what it has no
+    # reason to own is the DELETEs and "create one entity by hand", which only the panel does.
+    # ==================================================================================
+    def create_entity(self, server_id: int, type_id: int, target_name: str,
+                      data: Mapping[str, Any] | None = None) -> int:
+        """
+        Insert one entity. Unlike the daemon's `get_or_create_entity` this is not idempotent: the caller has
+        already checked that the name is free, and a duplicate must be a 409, not a silent no-op.
+        """
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, %s)",
+                (server_id, type_id, target_name, json.dumps(dict(data or {}))),
+            )
+            return int(cur.lastrowid)
+
+    def set_entity_data(self, entity_id: int, data: Mapping[str, Any]) -> int:
+        """
+        The entity's `data` column (its display name, its image). A flush never writes this column - it only
+        writes stat and info values - so a direct UPDATE cannot be overwritten by one.
+        """
+        return self.db.execute("UPDATE pulsestats_entities SET data = %s WHERE id = %s",
+                               (json.dumps(dict(data)), entity_id))
+
+    def count_entities_of_type(self, type_id: int) -> int:
+        row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_entities WHERE type_id = %s", (type_id,))
+        return int(row["total"]) if row else 0
+
+    def delete_entity_type(self, type_id: int) -> int:
+        """
+        Delete an entity type with the definitions it owns, in one transaction: the stat/info definitions are
+        part of the type (and their values and period rows go with them, ON DELETE CASCADE), while entities and
+        event types are not and keep the type alive (ON DELETE RESTRICT). The route checks those first and says
+        so, so reaching the RESTRICT here means a race, not a normal answer.
+        """
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM pulsestats_stat_definitions WHERE entity_type_id = %s", (type_id,))
+            cur.execute("DELETE FROM pulsestats_info_definitions WHERE entity_type_id = %s", (type_id,))
+            cur.execute("DELETE FROM pulsestats_entity_types WHERE id = %s", (type_id,))
+            return int(cur.rowcount)
+
+    def delete_stat_definition(self, definition_id: int) -> int:
+        """Its values, period rows and awards go with it (ON DELETE CASCADE): the history of that stat is gone."""
+        return self.db.execute("DELETE FROM pulsestats_stat_definitions WHERE id = %s", (definition_id,))
+
+    def delete_info_definition(self, definition_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_info_definitions WHERE id = %s", (definition_id,))
+
+    def count_events_of_type(self, event_type_id: int) -> int:
+        """
+        How many logged events belong to this event type. `pulsestats_events` RESTRICTs the delete, so the route
+        asks first and offers to deactivate the event instead. LIMITed by the index, not a full count: the answer
+        only has to be "none" or "some".
+        """
+        row = self.db.fetch_one(
+            "SELECT 1 AS found FROM pulsestats_events WHERE event_type_id = %s LIMIT 1", (event_type_id,)
+        )
+        return 1 if row else 0
+
+    def delete_event_type(self, event_type_id: int) -> int:
+        """Its roles go with it (ON DELETE CASCADE); logged events do not, they RESTRICT the delete."""
+        return self.db.execute("DELETE FROM pulsestats_event_types WHERE id = %s", (event_type_id,))
+
+    # ==================================================================================
     # Games and servers (the panel replaces the INSERT statements of the README)
     # ==================================================================================
-    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None) -> int:
+    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,
+                    thumbnail: str | None = None) -> int:
         with self.db.transaction() as cur:
-            cur.execute("INSERT INTO pulsestats_games (name, short_name, hidden, image) VALUES (%s, %s, %s, %s)",
-                        (name, short_name, int(hidden), image))
+            cur.execute("INSERT INTO pulsestats_games (name, short_name, hidden, image, thumbnail) "
+                        "VALUES (%s, %s, %s, %s, %s)",
+                        (name, short_name, int(hidden), image, thumbnail))
             return int(cur.lastrowid)
 
     def update_game(self, game_id: int, **fields: Any) -> None:
@@ -752,12 +821,14 @@ class WebRepository:
         return self.db.execute("DELETE FROM pulsestats_games WHERE id = %s", (game_id,))
 
     def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
-                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None) -> int:
+                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None,
+                      image: str | None = None, thumbnail: str | None = None) -> int:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_servers (game_id, token_hash, name, short_name, ip, port, hidden, disabled, "
-                "main_player_stat) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (game_id, token_hash, name, short_name, ip, int(port), int(hidden), int(disabled), main_player_stat),
+                "main_player_stat, image, thumbnail) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (game_id, token_hash, name, short_name, ip, int(port), int(hidden), int(disabled), main_player_stat,
+                 image, thumbnail),
             )
             return int(cur.lastrowid)
 

@@ -28,7 +28,8 @@ class GameManager:
             rows = self.pulsestats_handler.repository.load_games()
         added = 0
         for row in rows:
-            fields = dict(name=row["name"], short_name=row["short_name"], hidden=bool(row["hidden"]), image=row["image"])
+            fields = dict(name=row["name"], short_name=row["short_name"], hidden=bool(row["hidden"]),
+                          image=row["image"], thumbnail=row.get("thumbnail"))
             game = self.games.get(row["id"])
             if game is not None:
                 for key, value in fields.items():

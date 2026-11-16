@@ -27,7 +27,8 @@ from pulsestats.utils.common import is_identifier
 
 # A notification template: "{green}You have {attacker.stats.skill} points". A token is a color tag or an expression.
 TEMPLATE_TOKEN = re.compile(r"\{([^{}]+)\}")
-_COLOR_TAGS = {
+# The tags MultiColors replaces in a notification. Public: the web API serves them to the panel's editor.
+COLOR_TAGS = {
     "default", "team", "teamcolor", "green", "lightgreen", "olive", "blue", "red", "yellow", "darkred", "purple",
     "grey", "gray", "grey2", "lime", "lightred", "lightred2", "lightblue", "lightgrey", "darkblue", "darkgrey", "darkgray",
     "bluegrey", "orange", "orchid",
@@ -38,7 +39,7 @@ TRUSTED_PREFIXES = ("config.", "server.", "event.", "variables.") # The prefixes
 
 def is_color_token(token: str) -> bool:
     """A token MultiColors replaces: one of its color names, or a #RRGGBB / #RRGGBBAA color."""
-    return token.lower() in _COLOR_TAGS or _HEX_COLOR.fullmatch(token) is not None
+    return token.lower() in COLOR_TAGS or _HEX_COLOR.fullmatch(token) is not None
 
 
 @dataclass

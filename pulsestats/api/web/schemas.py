@@ -68,7 +68,9 @@ class GameCreateBody(Body):
     name: str = Field(min_length=1, max_length=64)
     short_name: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9_]+$")
     hidden: bool = False
-    image: str | None = Field(None, max_length=128)
+    # paths or URLs the website renders; the daemon only stores them
+    image: str | None = Field(None, max_length=128, description="The large artwork")
+    thumbnail: str | None = Field(None, max_length=128, description="The small logo")
 
 
 class GameUpdateBody(Body):
@@ -76,6 +78,7 @@ class GameUpdateBody(Body):
     short_name: str | None = Field(None, min_length=1, max_length=16, pattern=r"^[A-Za-z0-9_]+$")
     hidden: bool | None = None
     image: str | None = Field(None, max_length=128)
+    thumbnail: str | None = Field(None, max_length=128)
 
 
 class ServerCreateBody(Body):
@@ -87,6 +90,8 @@ class ServerCreateBody(Body):
     hidden: bool = False
     disabled: bool = False
     main_player_stat: str | None = Field(None, max_length=64)
+    image: str | None = Field(None, max_length=128, description="The server's banner")
+    thumbnail: str | None = Field(None, max_length=128, description="The server's small icon")
 
 
 class ServerUpdateBody(Body):
@@ -97,6 +102,8 @@ class ServerUpdateBody(Body):
     hidden: bool | None = None
     disabled: bool | None = None
     main_player_stat: str | None = Field(None, max_length=64)
+    image: str | None = Field(None, max_length=128)
+    thumbnail: str | None = Field(None, max_length=128)
 
 
 # ---- settings and server config ---------------------------------------------------------------------
@@ -109,10 +116,97 @@ class ServerConfigUpdateBody(Body):
                                    description="Config key -> value; a null value removes the override")
 
 
+# ---- the schema editor (entity types, stat/info definitions, event types) ---------------------------
+# These bodies are deliberately thin: `value_config` and `event_data` are handed to the daemon's own validators
+# (EntityStatDefinition._compile, ValueResolver.resolve, Event.FIELDS), which are the only definition of what a
+# rule may say. Duplicating that here as pydantic models would be a second, lagging source of truth - and the
+# panel's rule builder composes exactly the object its JSON editor shows.
+IDENTIFIER = r"^[A-Za-z0-9_]+$"
+
+
+class EntityTypeCreateBody(Body):
+    code: str = Field(min_length=1, max_length=64, pattern=IDENTIFIER)
+    display_name: str = Field(min_length=1, max_length=128)
+    # The flags of EntityType.data, named: a panel user should not have to know they are JSON keys.
+    auto_create: bool = Field(False, description="Unknown target names seen in events create an entity")
+    keep_in_memory: bool = Field(True, description="False for write-once types (chat messages): not cached")
+    hidden: bool = Field(False, description="Only visible to a viewer with 'hidden.view'")
+    image: str | None = Field(None, max_length=256, description="Default image of the type's entities")
+    data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
+
+
+class EntityTypeUpdateBody(Body):
+    display_name: str | None = Field(None, min_length=1, max_length=128)
+    auto_create: bool | None = None
+    keep_in_memory: bool | None = None
+    hidden: bool | None = None
+    image: str | None = Field(None, max_length=256)
+    data: dict[str, Any] | None = None
+
+
+class StatDefinitionBody(Body):
+    """
+    A stat definition. `value_config` is the whole rule object -
+    `{"type": "int", "initial": 0, "events": {...}, "min": ..., "max": ..., "formula": ...}` - and is replaced as
+    a whole: a PUT with one event removed really removes it (a merge patch could not).
+    """
+    stat_key: str = Field(min_length=1, max_length=64, pattern=IDENTIFIER)
+    display_name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(None, max_length=256)
+    value_config: dict[str, Any]
+    is_main: bool = False
+    is_leaderboard: bool = False
+    is_hidden: bool = False
+
+
+class InfoDefinitionBody(Body):
+    """Same as StatDefinitionBody for an info; `value_config.type` may also be `entity_<entity_type_code>`."""
+    info_key: str = Field(min_length=1, max_length=64, pattern=IDENTIFIER)
+    display_name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(None, max_length=256)
+    value_config: dict[str, Any]
+    is_hidden: bool = False
+
+
+class EventTypeBody(Body):
+    """
+    An event type: who takes part (`roles`) and the payload the game server sends (`event_data`). Replaced as a
+    whole, like a stat's `value_config`.
+    """
+    event_name: str = Field(min_length=1, max_length=64, pattern=IDENTIFIER)
+    event_displayname: str = Field(min_length=1, max_length=256)
+    description: str | None = Field(None, max_length=255)
+    event_entity_type: str | None = Field(None, max_length=64,
+                                          description="The entity type the event is mainly about (informational)")
+    roles: dict[str, str] = Field(default_factory=dict,
+                                  description="{\"attacker\": \"player\", \"weapon\": \"weapon\"}")
+    event_data: dict[str, Any] = Field(
+        default_factory=dict,
+        description="{\"headshot\": {\"type\": \"bool\", \"default\": false}}; empty accepts any scalar field")
+    event_override_name: str | None = Field(None, max_length=64,
+                                            description="This event replaces that one on this server")
+    is_active: bool = True
+
+
 # ---- entities ---------------------------------------------------------------------------------------
+class EntityCreateBody(Body):
+    """
+    Add one entity by hand (a weapon, a map, a team...). Players are not created here: a player entity is created
+    by the game server when someone connects, with their SteamID as the target name.
+    """
+    target_name: str = Field(min_length=1, max_length=128)
+    display_name: str | None = Field(None, max_length=128)
+    image: str | None = Field(None, max_length=256)
+    data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
+    stats: dict[str, Any] = Field(default_factory=dict, description="stat_key -> starting value")
+    infos: dict[str, Any] = Field(default_factory=dict, description="info_key -> starting value")
+
+
 class EntityValuesBody(Body):
     stats: dict[str, Any] = Field(default_factory=dict, description="stat_key -> new value")
     infos: dict[str, Any] = Field(default_factory=dict, description="info_key -> new value")
+    display_name: str | None = Field(None, max_length=128, description="Its `data.display_name`")
+    image: str | None = Field(None, max_length=256, description="Its `data.image`; an empty string removes it")
     reason: str | None = Field(None, max_length=256, description="Shows up in the audit log")
 
 

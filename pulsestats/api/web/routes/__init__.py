@@ -11,6 +11,7 @@ from fastapi import APIRouter
 from pulsestats.api.web.routes import (
     admin,
     auth,
+    definitions,
     entities,
     events,
     games,
@@ -24,6 +25,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     auth.router,
     games.router,
     servers.router,
+    definitions.router,
     entities.router,
     players.router,
     periods.router,

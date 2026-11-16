@@ -166,6 +166,19 @@ class EntityManager:
         )
         return self._apply_entity_type(type_id, code, display_name, new_data)
 
+    def remove_entity_type(self, entity_type: EntityType) -> None:
+        """
+        Forget a type the panel deleted. Its row and its definitions are already gone; what is left is this
+        manager's two indexes and the event indexes, which still hold the definitions' rules.
+        """
+        self.entity_types.pop(entity_type.id, None)
+        if self._types_by_code.get(entity_type.code) is entity_type:
+            del self._types_by_code[entity_type.code]
+        entity_type.stats.clear()
+        entity_type.infos.clear()
+        self.stat_manager.rebuild_index()
+        self.info_manager.rebuild_index()
+
     async def manage_entity_type_registry(self, data: Mapping[str, Any]) -> int:
         validate_data(EntityType.FIELDS, data)
         entity_type = await self.register_entity_type(

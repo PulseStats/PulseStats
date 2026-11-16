@@ -784,3 +784,400 @@ class ReviewFixesTests(WebBase):
             await WebClient(self.app, client_ip=f"192.0.2.{attempt}").login("admin", "wrong")
         response = await WebClient(self.app, client_ip="192.0.2.99").login("admin", ADMIN_PASSWORD)
         self.assertEqual(response.status, 429, response.text)
+
+
+class SchemaEditorTests(WebBase):
+    """
+    Adding an entity type, a stat with its rules, an entity, an event type and a config key from the panel
+    (api/web/routes/definitions.py). The point of every test here is that the DAEMON changed, not only a row: a
+    stat added through the API has to fire on the next event without a restart.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+
+    def type_of(self, code: str):
+        return self.server.entity_manager.get_entity_type(code=code)
+
+    async def add_type(self, code: str = "boss", **fields) -> dict:
+        admin = await self.as_admin()
+        body = {"code": code, "display_name": code.title(), **fields}
+        response = await admin.post("/api/servers/test1/entity-types", body)
+        self.assertEqual(response.status, 201, response.text)
+        return response.json()
+
+    # ---- entity types --------------------------------------------------------------------------
+    async def test_an_entity_type_is_created_in_the_running_daemon(self):
+        payload = await self.add_type("boss", auto_create=True, image="/img/boss.png")
+        self.assertEqual(payload["code"], "boss")
+        self.assertEqual(payload["image"], "/img/boss.png")
+        entity_type = self.type_of("boss")
+        self.assertIsNotNone(entity_type)
+        self.assertTrue(entity_type.auto_create)
+        self.assertEqual(self.repo.entity_types[(self.server.id, "boss")]["display_name"], "Boss")
+
+    async def test_a_duplicate_entity_type_is_a_409(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types",
+                                    {"code": "boss", "display_name": "Bosses"})
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_entity_type_is_patched_without_losing_its_other_flags(self):
+        await self.add_type("boss", auto_create=True, keep_in_memory=False)
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"display_name": "Bosses"})
+        self.assertEqual(response.status, 200, response.text)
+        entity_type = self.type_of("boss")
+        self.assertEqual(entity_type.display_name, "Bosses")
+        self.assertTrue(entity_type.auto_create)                 # untouched by a patch that did not mention it
+        self.assertFalse(entity_type.keep_in_memory)
+
+    async def test_the_builtin_types_keep_auto_create(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player", {"auto_create": False})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertTrue(self.type_of("player").auto_create)
+
+    async def test_a_builtin_entity_type_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.delete("/api/servers/test1/entity-types/player")).status, 409)
+
+    async def test_an_entity_type_with_entities_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/entities", {"target_name": "nemesis"})
+        self.assertEqual(created.status, 201, created.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("entity", response.json()["detail"])
+        self.assertIsNotNone(self.type_of("boss"))
+
+    async def test_an_empty_entity_type_is_deleted_with_its_definitions(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "defeats", "display_name": "Defeats", "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(created.status, 201, created.text)
+        stat_id = created.json()["id"]
+
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(self.type_of("boss"))
+        self.assertNotIn((self.server.id, "boss"), self.repo.entity_types)
+        self.assertFalse([row for row in self.repo.stat_defs.values() if row["id"] == stat_id])
+
+    async def test_an_entity_type_used_by_an_event_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        event = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "boss_killed", "event_displayname": "Boss killed",
+            "roles": {"boss": "boss", "attacker": "player"},
+        })
+        self.assertEqual(event.status, 201, event.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("boss_killed", response.json()["detail"])
+
+    # ---- stats and their rules -----------------------------------------------------------------
+    async def test_a_stat_added_with_a_rule_fires_on_the_next_event(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "panel_headshots",
+            "display_name": "Headshots (added from the panel)",
+            "is_leaderboard": True,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {"player_death": {"role": "attacker",
+                                            "increment": [{"if": "event.headshot", "then": 1}]}},
+            },
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["stat_key"], "panel_headshots")
+
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B, headshot=True))
+        self.assertEqual(self.stat("player", A, "panel_headshots"), 1)
+
+    async def test_an_invalid_rule_is_a_400_and_changes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "broken", "display_name": "Broken",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"player_death": {"increment": [{"elif": "1 > 0", "then": 1}]}}},
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertNotIn("broken", self.type_of("player").stats)
+
+    async def test_replacing_a_stat_removes_the_event_it_no_longer_lists(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "panel_headshots", "display_name": "Headshots",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"player_death": {"role": "attacker", "increment": 1}}},
+        })
+        response = await admin.put("/api/servers/test1/entity-types/player/stats/panel_headshots", {
+            "stat_key": "panel_headshots", "display_name": "Head shots",
+            "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(response.status, 200, response.text)
+        definition = self.type_of("player").stats["panel_headshots"]
+        self.assertEqual(definition.display_name, "Head shots")
+        self.assertEqual(definition.value_resolver.event_rules, {})
+        # the event index was rebuilt: nothing reacts to player_death for this stat any more
+        reacting = [d.stat_key for d, _rule in self.server.entity_manager.stat_manager.rules_for_event("player_death")]
+        self.assertNotIn("panel_headshots", reacting)
+
+    async def test_a_stat_cannot_be_renamed(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/entity-types/player/stats/kills", {
+            "stat_key": "frags", "display_name": "Frags", "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_deleting_a_stat_removes_its_values_everywhere(self):
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+        definition = self.type_of("player").stats["kills"]
+        self.assertTrue([key for key in self.repo.stat_values if key[1] == definition.id])
+
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertNotIn("kills", self.type_of("player").stats)
+        self.assertFalse([key for key in self.repo.stat_values if key[1] == definition.id])
+        # the cached player object no longer carries it either: the next flush must not write it back
+        player = self.type_of("player").get_entity_by_targetname(A)
+        self.assertNotIn("kills", player.stats)
+
+    async def test_the_main_player_stat_cannot_be_deleted_while_it_is_the_main_one(self):
+        self.server.main_player_stat = "kills"
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("kills", self.type_of("player").stats)
+
+    # ---- infos ---------------------------------------------------------------------------------
+    async def test_an_info_is_created_and_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/infos", {
+            "info_key": "tier", "display_name": "Tier", "value_config": {"type": "string", "initial": "normal"},
+        })
+        self.assertEqual(created.status, 201, created.text)
+        self.assertEqual(self.type_of("boss").infos["tier"].default_value, "normal")
+
+        deleted = await admin.delete("/api/servers/test1/entity-types/boss/infos/tier")
+        self.assertEqual(deleted.status, 200, deleted.text)
+        self.assertNotIn("tier", self.type_of("boss").infos)
+
+    # ---- entities ------------------------------------------------------------------------------
+    async def test_an_entity_is_created_with_its_image_and_starting_values(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/weapon/entities", {
+            "target_name": "awp", "display_name": "AWP", "image": "/img/weapons/awp.png",
+            "stats": {"kills": 3},
+        })
+        self.assertEqual(response.status, 201, response.text)
+        payload = response.json()
+        self.assertEqual(payload["image"], "/img/weapons/awp.png")
+        self.assertEqual(payload["name"], "AWP")
+        entity = self.type_of("weapon").get_entity_by_targetname("awp")
+        self.assertIsNotNone(entity)
+        self.assertEqual(entity.get_stat_value("kills"), 3)
+
+    async def test_a_duplicate_entity_is_a_409(self):
+        admin = await self.as_admin()
+        body = {"target_name": "awp"}
+        self.assertEqual((await admin.post("/api/servers/test1/entity-types/weapon/entities", body)).status, 201)
+        self.assertEqual((await admin.post("/api/servers/test1/entity-types/weapon/entities", body)).status, 409)
+
+    async def test_a_player_cannot_be_created_by_hand(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/entities",
+                                    {"target_name": "STEAM_1:0:999"})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_entity_image_is_patched_without_touching_its_stats(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/weapon/entities",
+                         {"target_name": "awp", "stats": {"kills": 2}})
+        response = await admin.patch("/api/servers/test1/entities/weapon/awp",
+                                     {"image": "/img/weapons/awp.png", "display_name": "AWP"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/weapons/awp.png")
+        entity = self.type_of("weapon").get_entity_by_targetname("awp")
+        self.assertEqual(entity.data["image"], "/img/weapons/awp.png")
+        self.assertEqual(entity.get_stat_value("kills"), 2)
+
+        cleared = await admin.patch("/api/servers/test1/entities/weapon/awp", {"image": ""})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("image", self.type_of("weapon").get_entity_by_targetname("awp").data)
+
+    async def test_an_entity_type_image_is_the_fallback_of_its_entities(self):
+        await self.add_type("boss", auto_create=True, image="/img/boss.png")
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/boss/entities", {"target_name": "nemesis"})
+        response = await admin.get("/api/servers/test1/entities/boss/nemesis")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/boss.png")
+
+    # ---- event types ---------------------------------------------------------------------------
+    async def test_an_event_type_is_created_and_can_be_pushed(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "bomb_planted", "event_displayname": "Bomb planted",
+            "roles": {"planter": "player"},
+            "event_data": {"site": {"type": "string", "default": "A"}},
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["definition"]["roles"], {"planter": "player"})
+        event = self.server.event_manager.get_event_by_name("bomb_planted")
+        self.assertIsNotNone(event)
+        self.assertEqual(event.validate_payload({"planter": A})["site"], "A")
+
+    async def test_an_event_role_of_an_unknown_type_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "boss_killed", "event_displayname": "Boss killed", "roles": {"boss": "boss"},
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIsNone(self.server.event_manager.get_event_by_name("boss_killed"))
+
+    async def test_a_builtin_event_cannot_be_created_or_deleted(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "player_connect", "event_displayname": "Mine now",
+        })
+        self.assertEqual(created.status, 409, created.text)       # it already exists
+        deleted = await admin.delete("/api/servers/test1/event-types/player_connect")
+        self.assertEqual(deleted.status, 409, deleted.text)
+        self.assertIn("built-in", deleted.json()["detail"])
+
+    async def test_an_event_with_logged_events_cannot_be_deleted(self):
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/event-types/player_death")
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_unused_event_is_deleted_and_reports_the_rules_left_behind(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/event-types",
+                         {"event_name": "bomb_planted", "event_displayname": "Bomb planted",
+                          "roles": {"planter": "player"}})
+        await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "plants", "display_name": "Plants",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"bomb_planted": {"role": "planter", "increment": 1}}},
+        })
+        response = await admin.delete("/api/servers/test1/event-types/bomb_planted")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["orphaned_rules"], ["player.plants"])
+        self.assertIsNone(self.server.event_manager.get_event_by_name("bomb_planted"))
+
+    # ---- the editor's helpers ------------------------------------------------------------------
+    async def test_the_rule_reference_describes_this_server(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/rule-reference")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["operations"], ["increment", "decrement", "absolute"])
+        self.assertIn("min", payload["functions"])
+        self.assertIn("green", payload["color_tags"])
+        death_event = next(event for event in payload["events"] if event["event_name"] == "player_death")
+        self.assertEqual(death_event["roles"].get("attacker"), "player")
+        self.assertIn("attacker", death_event["player_roles"])
+        player_type = next(t for t in payload["entity_types"] if t["code"] == "player")
+        self.assertIn("kills", [stat["stat_key"] for stat in player_type["stats"]])
+
+    async def test_rule_check_validates_without_saving(self):
+        admin = await self.as_admin()
+        good = await admin.post("/api/servers/test1/rule-check", {"value_config": {
+            "type": "int", "initial": 0,
+            "events": {"player_death": {"role": "attacker", "increment": 1}},
+        }})
+        self.assertEqual(good.status, 200, good.text)
+        self.assertTrue(good.json()["valid"])
+        self.assertEqual(good.json()["events"], ["player_death"])
+        self.assertEqual(good.json()["unknown_events"], [])
+
+        bad = await admin.post("/api/servers/test1/rule-check",
+                               {"value_config": {"type": "int", "initial": 0,
+                                                 "events": {"player_death": {"increment": "1 +"}}}})
+        self.assertEqual(bad.status, 200, bad.text)
+        self.assertFalse(bad.json()["valid"])
+        self.assertTrue(bad.json()["error"])
+        self.assertNotIn("preview", self.type_of("player").stats)
+
+    async def test_rule_check_reports_an_event_this_server_does_not_have(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/rule-check", {"value_config": {
+            "type": "int", "initial": 0, "events": {"ze_round_end": {"increment": 1}},
+        }})
+        self.assertTrue(response.json()["valid"])
+        self.assertEqual(response.json()["unknown_events"], ["ze_round_end"])
+
+    async def test_the_schema_export_round_trips_a_stat(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/schema")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        player = next(t for t in payload["entity_types"] if t["code"] == "player")
+        kills = next(stat for stat in player["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["value_config"], self.type_of("player").stats["kills"].value_config)
+        self.assertIn("player_death", [event["event_name"] for event in payload["event_types"]])
+
+    # ---- permissions ---------------------------------------------------------------------------
+    async def test_the_schema_editor_needs_definitions_manage(self):
+        client = await self.as_role("Moderator", "mod", "mod-password")
+        body = {"code": "boss", "display_name": "Bosses"}
+        self.assertEqual((await client.post("/api/servers/test1/entity-types", body)).status, 403)
+        self.assertEqual((await client.post("/api/servers/test1/entity-types/weapon/entities",
+                                            {"target_name": "awp"})).status, 403)
+        self.assertEqual((await client.get("/api/servers/test1/rule-reference")).status, 200)
+
+    async def test_a_manager_can_edit_the_schema(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        response = await client.post("/api/servers/test1/entity-types", {"code": "boss", "display_name": "Bosses"})
+        self.assertEqual(response.status, 201, response.text)
+
+    # ---- server config -------------------------------------------------------------------------
+    async def test_a_new_config_key_can_be_added(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config",
+                                   {"values": {"css_zescape.boss_points": 25}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("css_zescape.boss_points"), 25)
+        # and a rule can read it at once (config.* is read on every event)
+        self.assertEqual(self.server.config.to_context()["css_zescape"]["boss_points"], 25)
+
+    # ---- games and servers ---------------------------------------------------------------------
+    async def test_a_game_and_a_server_keep_their_images(self):
+        admin = await self.as_admin()
+        game = await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2",
+                                               "image": "/img/tf2.jpg", "thumbnail": "/img/tf2-logo.png"})
+        self.assertEqual(game.status, 201, game.text)
+        self.assertEqual(game.json()["thumbnail"], "/img/tf2-logo.png")
+
+        updated = await admin.patch("/api/servers/test1/settings", {"image": "/img/test1.jpg"})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertEqual(updated.json()["image"], "/img/test1.jpg")
+        self.assertEqual(self.server.image, "/img/test1.jpg")
+
+        cleared = await admin.patch("/api/servers/test1/settings", {"image": None})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertIsNone(self.server.image)
+
+    async def test_a_patch_cannot_null_a_required_column(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/settings", {"name": None})
+        self.assertEqual(response.status, 400, response.text)

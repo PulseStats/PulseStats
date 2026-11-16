@@ -76,12 +76,12 @@ class Repository:
     # Games / servers
     # ======================================================================================
     def load_games(self) -> list[dict[str, Any]]:
-        return self.db.fetch_all("SELECT id, name, short_name, hidden, image FROM pulsestats_games")
+        return self.db.fetch_all("SELECT id, name, short_name, hidden, image, thumbnail FROM pulsestats_games")
 
     def load_servers(self) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, main_player_stat "
-            "FROM pulsestats_servers"
+            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, "
+            "main_player_stat, image, thumbnail FROM pulsestats_servers"
         )
 
     def load_server_config(self, server_id: int) -> dict[str, Any]:

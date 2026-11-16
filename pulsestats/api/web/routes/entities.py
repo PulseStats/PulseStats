@@ -6,6 +6,7 @@ entity — whatever the game pack defines. One set of routes covers all of them,
 as entities with stats and infos.
 
     GET  /api/servers/{ref}/entity-types/{code}/entities      paged, searchable, sortable by any stat
+    POST /api/servers/{ref}/entity-types/{code}/entities      add one by hand (a weapon, a map, a team...)
     GET  /api/servers/{ref}/entity-types/{code}/leaderboard   the type's main stat unless ?stat= says otherwise
     GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
     PATCH/DELETE on that last one for the panel's corrections
@@ -40,7 +41,8 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.schemas import EntityValuesBody
+from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
+from pulsestats.utils.common import valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
 
@@ -99,6 +101,68 @@ async def list_entities(
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["entity_type"] = ser.entity_type_summary(entity_type, total)
     payload["sorted_by"] = stat
+    return payload
+
+
+@router.post("/{server_ref}/entity-types/{code}/entities", status_code=status.HTTP_201_CREATED)
+async def create_entity(
+    code: str,
+    body: EntityCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add one entity of a type the game server does not create itself: a weapon the pack forgot, a map that is not
+    in rotation yet, a team, a boss. Types with `auto_create` get theirs from the events; this is the way in for
+    the ones that do not (which is the default since entity types stopped auto-creating).
+
+    Players are refused on purpose: a player entity's target name is their SteamID and the daemon creates it when
+    they connect, with their session and their profile. Adding one by hand would make a row no login matches.
+
+    The row is inserted here (so a duplicate is a 409 instead of a silent no-op), then the entity is loaded
+    through the entity manager, so the object the game server works with from now on is the one that was just
+    created - and the starting values go through `edit_values`, which applies the stats' limits.
+    """
+    entity_type = get_entity_type(server, code)
+    if entity_type.is_player:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Players are created by the game server when someone connects, not here")
+    if entity_type.code == "server":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{server.short_name}' already has its server entity")
+
+    target_name = valid_target_name(body.target_name)
+    if target_name is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "target_name must be 1-128 characters without leading or trailing spaces")
+    if (entity_type.get_entity_by_targetname(target_name) is not None
+            or await context.run(repository.get_entity_row, entity_type.id, target_name) is not None):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{code} '{target_name}' already exists on {server.short_name}")
+
+    data = dict(body.data or {})
+    if body.display_name:
+        data["display_name"] = body.display_name
+    if body.image:
+        data["image"] = body.image
+    entity_id = await context.run(repository.create_entity, server.id, entity_type.id, target_name, data)
+
+    entity = entity_type.create_entity(entity_id, target_name, data)
+    if body.stats or body.infos:
+        try:
+            await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
+                                                    server.config.to_context())
+        except ValueError as error:
+            # the row stays: it was created, and the panel shows the entity with the values that did apply
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+    await context.audit(viewer, "entity.create", f"server:{server.short_name}/{code}:{target_name}",
+                        {"entity_id": entity_id, "data": data, "stats": body.stats, "infos": body.infos},
+                        client_ip(request))
+    payload = ser.entity(entity, _hidden_allowed(viewer))
+    payload["entity_id"] = entity_id
     return payload
 
 
@@ -236,23 +300,46 @@ async def edit_entity_values(
     through the daemon, so limits are applied, the value is what the game server sees from now on, and the change
     is written by the next flush. Nothing is logged as an event and no period counter moves (it is a correction).
     """
-    if not body.stats and not body.infos:
+    sent = body.model_dump(exclude_unset=True)
+    media = [field for field in ("display_name", "image") if field in sent]
+    if not body.stats and not body.infos and not media:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     entity_type = get_entity_type(server, code)
     # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
     # in the panel would insert a junk entity
-    if (entity_type.get_entity_by_targetname(target_name) is None
-            and await context.run(repository.get_entity_row, entity_type.id, target_name) is None):
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if entity_type.get_entity_by_targetname(target_name) is None and row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
-    try:
-        entity = await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
-                                                         server.config.to_context())
-    except ValueError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    entity = entity_type.get_entity_by_targetname(target_name)
+    if body.stats or body.infos:
+        try:
+            entity = await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
+                                                             server.config.to_context())
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+    if media:
+        # `data` is the one column a flush never writes (it only writes stat and info values), so this UPDATE
+        # cannot be overwritten by one; the cached object is changed too, so the next page load agrees with it
+        data = dict(entity.data if entity is not None else (row or {}).get("data") or {})
+        for field in media:
+            value = (sent[field] or "").strip()
+            if value:
+                data[field] = value
+            else:
+                data.pop(field, None)       # an empty value removes it instead of storing ""
+        entity_id = int(entity.id) if entity is not None else int(row["id"])
+        await context.run(repository.set_entity_data, entity_id, data)
+        if entity is not None:
+            entity.data = data
 
     await context.audit(viewer, "entity.edit", f"server:{server.short_name}/{code}:{target_name}",
-                        {"stats": body.stats, "infos": body.infos, "reason": body.reason}, client_ip(request))
-    return ser.entity(entity, _hidden_allowed(viewer))
+                        {"stats": body.stats, "infos": body.infos,
+                         **{field: sent[field] for field in media}, "reason": body.reason}, client_ip(request))
+    if entity is not None:
+        return ser.entity(entity, _hidden_allowed(viewer))
+    # not cached (a type with keep_in_memory = false): answer with what is stored, like GET does
+    return await get_entity(code, target_name, context, server, viewer, repository)
 
 
 @router.delete("/{server_ref}/entities/{code}/{target_name}")

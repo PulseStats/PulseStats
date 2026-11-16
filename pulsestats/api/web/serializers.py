@@ -55,6 +55,7 @@ def game(game_object: Game, include_hidden: bool = False, with_servers: bool = T
         "short_name": game_object.short_name,
         "hidden": game_object.hidden,
         "image": game_object.image,
+        "thumbnail": game_object.thumbnail,
         "servers_count": len(servers),
         "players_online": sum(server.current_players_count for server in servers if server.is_online),
         "servers_online": sum(1 for server in servers if server.is_online),
@@ -82,6 +83,8 @@ def server_summary(server: Server) -> dict[str, Any]:
         "players_online": server.current_players_count if server.is_online else 0,
         "max_players": server.max_players_count,
         "main_player_stat": server.main_player_stat,
+        "image": server.image,
+        "thumbnail": server.thumbnail,
         "current_map": current_map(server),
     }
 
@@ -152,6 +155,9 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "auto_create": entity_type.auto_create,
         "keep_in_memory": entity_type.keep_in_memory,
         "is_player": entity_type.is_player,
+        "hidden": bool(entity_type.data.get("hidden")),
+        # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
+        "image": entity_type.data.get("image") or None,
         "stats_count": len(entity_type.stats),
         "infos_count": len(entity_type.infos),
         "cached_entities": len(entity_type.entities),
@@ -213,12 +219,27 @@ def event_type(event: Any) -> dict[str, Any]:
         "scope_entity_type": event.event_entity_type.code if event.event_entity_type else None,
         "roles": {key: role.entity_type.code for key, role in event.roles.items() if role.entity_type is not None},
         "fields": event.event_data,
+        # exactly what a PUT of this event takes back: the panel's JSON view shows it, developers read it to learn
+        # the shape, and "edit as JSON" round-trips it without the panel having to rebuild it
+        "definition": {"event_name": event.event_name, **event.persisted_fields()},
     }
 
 
 # ======================================================================================
 # Entities
 # ======================================================================================
+def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType) -> str | None:
+    """
+    The picture the website shows for an entity: its own `data.image` (a weapon icon, a map screenshot), or the
+    one its type sets for all of them. Only ever a path or URL the panel was given - the daemon stores no files.
+    """
+    own = (data or {}).get("image")
+    if isinstance(own, str) and own:
+        return own
+    fallback = entity_type.data.get("image")
+    return fallback if isinstance(fallback, str) and fallback else None
+
+
 def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mapping[int, Any] | None = None,
            info_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
     """
@@ -254,6 +275,7 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
         "target_name": entity_object.target_name,
         "name": entity_object.display_name,
         "data": entity_object.data,
+        "image": entity_image(entity_object.data, entity_object.type),
         "cached": True,
         "stats": stats,
         "infos": infos,
@@ -315,6 +337,7 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
         "target_name": row["target_name"],
         "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
         "data": row.get("data") or {},
+        "image": entity_image(row.get("data"), entity_type),
         "created_at": iso(row.get("created_at")),
         "updated_at": iso(row.get("updated_at")),
         "last_seen": iso(row.get("last_seen")),

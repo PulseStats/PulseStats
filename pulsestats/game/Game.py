@@ -22,6 +22,7 @@ class Game:
         short_name: str,
         hidden: bool = False,
         image: str | None = None,
+        thumbnail: str | None = None,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.pulsestats_handler = pulsestats_handler
@@ -29,7 +30,9 @@ class Game:
         self.name = name
         self.short_name = short_name
         self.hidden = hidden
+        # paths/URLs the website renders: `image` is the artwork, `thumbnail` the small logo
         self.image = image
+        self.thumbnail = thumbnail
         self.servers: dict[int, Server] = {}
 
     def add_server(self, server: Server) -> None:

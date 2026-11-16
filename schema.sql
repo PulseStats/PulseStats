@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_games (
     name        VARCHAR(64) NOT NULL,
     short_name  VARCHAR(16) COLLATE utf8mb4_bin NOT NULL UNIQUE,
     hidden      TINYINT(1) NOT NULL DEFAULT 0,
-    image       VARCHAR(128) DEFAULT NULL
+    -- paths/URLs the website renders; the daemon only stores them (`image` is the artwork, `thumbnail` the logo)
+    image       VARCHAR(128) DEFAULT NULL,
+    thumbnail   VARCHAR(128) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
@@ -58,6 +60,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     current_players_count INT NOT NULL DEFAULT 0,
     max_players_count     INT NOT NULL DEFAULT 0,
     main_player_stat      VARCHAR(64) COLLATE utf8mb4_bin NULL DEFAULT NULL,
+    -- like a game's: `image` is the banner, `thumbnail` the small icon (the website renders them, the daemon stores them)
+    image                 VARCHAR(128) DEFAULT NULL,
+    thumbnail             VARCHAR(128) DEFAULT NULL,
     last_connected        DATETIME NULL,
     -- highest event sequence number that is safely stored. The plugin resends everything after it
     -- when it reconnects (at-least-once delivery) and the daemon drops duplicates.
@@ -94,6 +99,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_entities (
     server_id     INT NOT NULL,
     type_id     INT NOT NULL,
     target_name VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+    -- free-form: {"display_name": "AK-47", "image": "/images/weapons/ak47.png"} (the panel writes both)
     data        JSON NOT NULL,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- last time one of its stat/info values changed (Repository.write_batch); NULL = never, only created_at

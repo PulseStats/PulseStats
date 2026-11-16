@@ -385,6 +385,25 @@ class PeriodManager:
                 return period
         return None
 
+    def forget_stat(self, stat_id: int) -> None:
+        """
+        A stat definition was deleted (web API): drop what the open and closing periods counted for it, for the
+        same reason as forget_entity - its period rows went with the definition (ON DELETE CASCADE), and a flush
+        that still held them would write rows for a stat id that no longer exists.
+        """
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            for store in (period.counters, period.values):
+                for key in [key for key in store if key[1] == stat_id]:
+                    del store[key]
+            period.dirty = {key for key in period.dirty if key[1] != stat_id}
+
+    def forget_info(self, info_id: int) -> None:
+        """forget_stat() for an info definition."""
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            for key in [key for key in period.infos if key[1] == info_id]:
+                del period.infos[key]
+            period.dirty_infos = {key for key in period.dirty_infos if key[1] != info_id}
+
     def forget_entity(self, entity_id: int) -> None:
         """
         The entity was deleted (web API): drop everything the open and closing periods hold for it. Its period rows

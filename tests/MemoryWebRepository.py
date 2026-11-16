@@ -218,7 +218,8 @@ class MemoryWebRepository:
             if search and search.lower() not in name.lower() and search.lower() not in str(
                     profile.get("current_name", "")).lower():
                 continue
-            row = {"id": entity_id, "target_name": name, "data": {}, "created_at": utcnow(), "updated_at": None,
+            row = {"id": entity_id, "target_name": name, "data": self._data_of(entity_id),
+                   "created_at": utcnow(), "updated_at": None,
                    "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
             if sort_stat_id is not None and sort_column:
                 value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
@@ -234,11 +235,15 @@ class MemoryWebRepository:
             rows.sort(key=lambda r: r["id"], reverse=True)
         return rows[offset:offset + limit], len(rows)
 
+    def _data_of(self, entity_id: int) -> dict:
+        return dict(self.repository.entity_data.get(int(entity_id)) or {})
+
     def get_entity_row(self, type_id: int, target_name: str) -> dict | None:
         entity_id = self.repository.entities.get((int(type_id), target_name))
         if entity_id is None:
             return None
-        return {"id": entity_id, "server_id": 1, "type_id": int(type_id), "target_name": target_name, "data": {},
+        return {"id": entity_id, "server_id": 1, "type_id": int(type_id), "target_name": target_name,
+                "data": self._data_of(entity_id),
                 "created_at": self.repository.entity_created_at.get(entity_id),
                 "updated_at": self.repository.entity_updated_at.get(entity_id)}
 
@@ -280,6 +285,80 @@ class MemoryWebRepository:
                          "value": row[column], "updated_at": None})
         rows.sort(key=lambda r: (r["value"], -r["id"]), reverse=True)
         return rows[offset:offset + limit], len(rows)
+
+    def create_entity(self, server_id: int, type_id: int, target_name: str, data: Any = None) -> int:
+        key = (int(type_id), target_name)
+        if key in self.repository.entities:
+            raise ValueError(f"Duplicate entry for uq_entity: {key}")
+        entity_id = self.repository.get_or_create_entity(int(server_id), int(type_id), target_name)
+        self.repository.entity_data[entity_id] = dict(data or {})
+        return entity_id
+
+    def set_entity_data(self, entity_id: int, data: Any) -> int:
+        self.repository.entity_data[int(entity_id)] = dict(data)
+        return 1
+
+    def count_entities_of_type(self, type_id: int) -> int:
+        return sum(1 for (tid, _name) in self.repository.entities if tid == int(type_id))
+
+    def delete_entity_type(self, type_id: int) -> int:
+        repository = self.repository
+        for key, row in list(repository.stat_defs.items()):
+            if row["entity_type_id"] == int(type_id):
+                self.delete_stat_definition(row["id"])
+                repository.stat_defs.pop(key, None)
+        for key, row in list(repository.info_defs.items()):
+            if row["entity_type_id"] == int(type_id):
+                self.delete_info_definition(row["id"])
+                repository.info_defs.pop(key, None)
+        removed = 0
+        for key, row in list(repository.entity_types.items()):
+            if row["id"] == int(type_id):
+                del repository.entity_types[key]
+                removed += 1
+        return removed
+
+    def delete_stat_definition(self, definition_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.stat_defs.items()):
+            if row["id"] == int(definition_id):
+                del repository.stat_defs[key]
+                removed += 1
+        # ON DELETE CASCADE: the values and the period rows of that stat
+        repository.stat_values = {key: value for key, value in repository.stat_values.items()
+                                  if key[1] != int(definition_id)}
+        repository.period_stats = {key: value for key, value in repository.period_stats.items()
+                                   if key[2] != int(definition_id)}
+        repository.period_values = {key: value for key, value in repository.period_values.items()
+                                    if key[2] != int(definition_id)}
+        return removed
+
+    def delete_info_definition(self, definition_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.info_defs.items()):
+            if row["id"] == int(definition_id):
+                del repository.info_defs[key]
+                removed += 1
+        repository.info_values = {key: value for key, value in repository.info_values.items()
+                                  if key[1] != int(definition_id)}
+        repository.period_infos = {key: value for key, value in repository.period_infos.items()
+                                   if key[2] != int(definition_id)}
+        return removed
+
+    def count_events_of_type(self, event_type_id: int) -> int:
+        return 1 if any(event["event_type_id"] == int(event_type_id) for event in self.repository.events) else 0
+
+    def delete_event_type(self, event_type_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.event_types.items()):
+            if row["id"] == int(event_type_id):
+                del repository.event_types[key]
+                removed += 1
+        repository.event_roles.pop(int(event_type_id), None)
+        return removed
 
     def delete_entity(self, entity_id: int) -> int:
         self.deleted_entities.append(int(entity_id))
@@ -513,10 +592,11 @@ class MemoryWebRepository:
         return 1 if self.repository.schedules.pop(int(schedule_id), None) else 0
 
     # ---- games and servers -------------------------------------------------------------------
-    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None) -> int:
+    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,
+                    thumbnail: str | None = None) -> int:
         game_id = max((game["id"] for game in self.repository.games), default=0) + 1
         self.repository.games.append({"id": game_id, "name": name, "short_name": short_name,
-                                      "hidden": int(hidden), "image": image})
+                                      "hidden": int(hidden), "image": image, "thumbnail": thumbnail})
         return game_id
 
     def update_game(self, game_id: int, **fields: Any) -> None:
@@ -530,12 +610,14 @@ class MemoryWebRepository:
         return before - len(self.repository.games)
 
     def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
-                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None) -> int:
+                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None,
+                      image: str | None = None, thumbnail: str | None = None) -> int:
         server_id = max((server["id"] for server in self.repository.servers), default=0) + 1
         self.repository.servers.append({"id": server_id, "game_id": int(game_id), "token_hash": token_hash,
                                         "name": name, "short_name": short_name, "ip": ip, "port": int(port),
                                         "hidden": int(hidden), "disabled": int(disabled), "last_event_seq": 0,
-                                        "main_player_stat": main_player_stat})
+                                        "main_player_stat": main_player_stat, "image": image,
+                                        "thumbnail": thumbnail})
         return server_id
 
     def update_server(self, server_id: int, **fields: Any) -> None:

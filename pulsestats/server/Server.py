@@ -57,6 +57,8 @@ class Server:
         disabled: bool = False,
         last_event_seq: int = 0,
         main_player_stat: str | None = None,
+        image: str | None = None,
+        thumbnail: str | None = None,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.pulsestats_handler = pulsestats_handler
@@ -72,6 +74,9 @@ class Server:
         # pulsestats_servers.main_player_stat: the stat players are ranked by by default (see main_stat)
         self.main_player_stat = main_player_stat or None
         self._main_stat_warned = False
+        # paths/URLs the website renders: `image` is the banner, `thumbnail` the small icon
+        self.image = image
+        self.thumbnail = thumbnail
 
         self.repository = pulsestats_handler.repository
         self.config = ServerConfig(pulsestats_handler.config["ServerConfig_Default"])
