@@ -15,13 +15,37 @@ A session token arrives either in the cookie (`WebAPI.SessionCookieName`, what t
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import Depends, HTTPException, Path, Query, Request, status
+from pydantic import AfterValidator
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.utils.common import hash_token
+
+
+def to_naive_utc(moment: datetime | None) -> datetime | None:
+    """
+    Every datetime in the daemon and in the database is naive UTC (utils.common.utcnow, MySQL DATETIME). A query
+    string can say anything - `2026-01-31T00:00:00Z`, `+02:00`, or no offset at all - so an offset is converted
+    to UTC and dropped here, at the edge. Without it a tz-aware value would reach a comparison against a naive
+    column: python raises, and MySQL would silently compare the wrong instant.
+    """
+    if moment is None or moment.tzinfo is None:
+        return moment
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+# What every `?since=` / `?until=` filter is declared with:
+#
+#     since: Annotated[datetime | None, NAIVE_UTC, Query(description="...")] = None
+#
+# The Query() has to be inside the Annotated next to it. With `since: Moment = Query(None, ...)` FastAPI keeps
+# the default as the parameter's only metadata and the validator never runs, which is exactly the silent failure
+# this guards against.
+NAIVE_UTC = AfterValidator(to_naive_utc)
 
 
 def get_context(request: Request) -> WebContext:

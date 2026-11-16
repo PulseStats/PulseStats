@@ -1181,3 +1181,86 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         response = await admin.patch("/api/servers/test1/settings", {"name": None})
         self.assertEqual(response.status, 400, response.text)
+
+
+class AdvancedSearchTests(WebBase):
+    """
+    The filters the panel's advanced search sends. Every one of them is a WHERE clause, not a filter applied to a
+    page after it was read: narrowing a search has to change `total` too, or the pager lies.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        for seq in range(1, 6):
+            await self.game_client.push_events(death(seq, A, B))
+        await self.server.flush()
+
+    async def test_entities_can_be_narrowed_to_a_value_range(self):
+        admin = await self.as_admin()
+        path = "/api/servers/test1/entity-types/weapon/entities"
+        all_weapons = await admin.get(path, stat="kills")
+        self.assertEqual(all_weapons.status, 200, all_weapons.text)
+        self.assertEqual(all_weapons.json()["total"], 1)
+
+        matching = await admin.get(path, stat="kills", min_value=5)
+        self.assertEqual(matching.json()["total"], 1)
+        self.assertEqual(matching.json()["items"][0]["target_name"], "ak47")
+
+        # the count follows the filter: an empty page with total 1 would make the pager offer a page 2
+        missing = await admin.get(path, stat="kills", min_value=500)
+        self.assertEqual(missing.json()["total"], 0)
+        self.assertEqual(missing.json()["items"], [])
+
+    async def test_a_value_range_without_a_stat_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/weapon/entities", min_value=1)
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_players_can_be_narrowed_to_who_is_online(self):
+        admin = await self.as_admin()
+        online = await admin.get("/api/servers/test1/players", online=True)
+        self.assertEqual(online.status, 200, online.text)
+        self.assertEqual({row["target_name"] for row in online.json()["items"]}, {A, B})
+
+        offline = await admin.get("/api/servers/test1/players", online=False)
+        self.assertEqual(offline.json()["total"], 0)
+
+    async def test_players_can_be_narrowed_by_session_count(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get("/api/servers/test1/players", min_sessions=1)).json()["total"], 2)
+        self.assertEqual((await admin.get("/api/servers/test1/players", min_sessions=9)).json()["total"], 0)
+
+    async def test_events_can_be_narrowed_to_a_time_range(self):
+        admin = await self.as_admin()
+        everything = await admin.get("/api/servers/test1/events")
+        self.assertEqual(everything.status, 200, everything.text)
+        self.assertTrue(everything.json()["total"])
+
+        future = await admin.get("/api/servers/test1/events", since="2099-01-01T00:00:00Z")
+        self.assertEqual(future.json()["total"], 0)
+        past = await admin.get("/api/servers/test1/events", until="2000-01-01T00:00:00Z")
+        self.assertEqual(past.json()["total"], 0)
+        within = await admin.get("/api/servers/test1/events", since="2000-01-01T00:00:00Z")
+        self.assertEqual(within.json()["total"], everything.json()["total"])
+
+    async def test_the_audit_log_can_be_narrowed_by_target_and_time(self):
+        admin = await self.as_admin()
+        await admin.patch(f"/api/servers/test1/entities/player/{A}", {"stats": {"kills": 7}})
+
+        by_target = await admin.get("/api/audit", target="server:test1")
+        self.assertEqual(by_target.status, 200, by_target.text)
+        self.assertTrue(by_target.json()["items"])
+        self.assertTrue(all("server:test1" in entry["target"] for entry in by_target.json()["items"]))
+
+        self.assertEqual((await admin.get("/api/audit", since="2099-01-01T00:00:00Z")).json()["total"], 0)
+        self.assertEqual((await admin.get("/api/audit", action="entity.")).json()["items"][0]["action"],
+                         "entity.edit")
+
+    async def test_periods_can_be_narrowed_by_state(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/periods", state="closed")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["open"], [])        # "only the closed ones" means the open list too

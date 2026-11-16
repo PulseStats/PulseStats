@@ -14,7 +14,8 @@ leaderboards. Both are honoured for everyone without `players.view_sensitive`, w
 """
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -22,6 +23,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
+    NAIVE_UTC,
     Paging,
     client_ip,
     get_context,
@@ -46,15 +48,27 @@ async def list_players(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
     sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
+    seen_since: Annotated[datetime | None, NAIVE_UTC,
+                          Query(description="Only players last seen at or after this moment")] = None,
+    seen_before: Annotated[datetime | None, NAIVE_UTC,
+                           Query(description="Only players last seen at or before this moment")] = None,
+    online: bool | None = Query(None, description="true: only players with an open session; false: only the rest"),
+    min_sessions: int | None = Query(None, ge=1, description="Only players with at least this many sessions"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
+    """
+    One page of the players of a server, from the database. Everything but `limit`/`offset` is the panel's search:
+    the name or SteamID, the column to sort by, a `last_seen` range, whether they are playing right now, and a
+    minimum number of sessions ("who actually plays here" rather than "who connected once").
+    """
     player_type = server.entity_manager.player_entity_type
     rows, total = await context.run(repository.list_players, server.id, player_type.id, search, sort,
-                                    order == "desc", paging.limit, paging.offset, _sensitive(viewer))
+                                    order == "desc", paging.limit, paging.offset, _sensitive(viewer),
+                                    seen_since, seen_before, online, min_sessions)
     items = [ser.player_row(row, _sensitive(viewer)) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]

@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import asyncio
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -30,6 +31,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
+    NAIVE_UTC,
     Paging,
     client_ip,
     get_context,
@@ -69,14 +71,28 @@ async def list_entities(
     search: str | None = Query(None, max_length=128, description="Matches the target name, or a player's name"),
     stat: str | None = Query(None, description="Sort by this stat instead of by newest"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
+    min_value: float | None = Query(None, description="Only entities whose `stat` is at least this (needs ?stat=)"),
+    max_value: float | None = Query(None, description="Only entities whose `stat` is at most this (needs ?stat=)"),
+    created_since: Annotated[datetime | None, NAIVE_UTC,
+                             Query(description="Only entities created at or after this moment")] = None,
+    created_before: Annotated[datetime | None, NAIVE_UTC,
+                              Query(description="Only entities created at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
+    """
+    One page of the entities of a type. Everything but `limit`/`offset` is the panel's search: `search` over the
+    name, a stat to sort by, a range on that stat (the weapons with more than 100 kills) and a range on when the
+    entity first appeared. A value range needs `?stat=`: it is that stat's value being compared.
+    """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
+    if (min_value is not None or max_value is not None) and not stat:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "min_value and max_value narrow the stat being sorted by: send ?stat= too")
 
     sort_stat_id, sort_column = None, None
     if stat:
@@ -89,7 +105,8 @@ async def list_entities(
 
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc", paging.limit, paging.offset, hide_private)
+                                    order == "desc", paging.limit, paging.offset, hide_private, min_value,
+                                    max_value, created_since, created_before)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)

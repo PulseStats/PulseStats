@@ -188,10 +188,14 @@ class MemoryWebRepository:
                            "target": target, "detail": detail, "ip": ip, "created_at": utcnow()})
 
     def list_audit(self, limit: int = 50, offset: int = 0, action: str | None = None,
-                   username: str | None = None) -> tuple[list[dict], int]:
+                   username: str | None = None, target: str | None = None, since: Any = None,
+                   until: Any = None) -> tuple[list[dict], int]:
         rows = [row for row in reversed(self.audit)
                 if (action is None or row["action"].startswith(action))
-                and (username is None or row["username"] == username)]
+                and (username is None or row["username"] == username)
+                and (target is None or target in (row.get("target") or ""))
+                and (since is None or row["created_at"] >= since)
+                and (until is None or row["created_at"] <= until)]
         return rows[offset:offset + limit], len(rows)
 
     # ---- entities -------------------------------------------------------------------------
@@ -207,7 +211,9 @@ class MemoryWebRepository:
 
     def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
-                      offset: int = 0, exclude_hidden_profiles: bool = False) -> tuple[list[dict], int]:
+                      offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
+                      max_value: Any = None, created_since: Any = None,
+                      created_before: Any = None) -> tuple[list[dict], int]:
         rows = []
         for (entity_type_id, name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
@@ -224,6 +230,16 @@ class MemoryWebRepository:
             if sort_stat_id is not None and sort_column:
                 value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
                 row[sort_column] = value
+                # like the SQL: a value range filters on the joined column, so an entity without a row drops out
+                if min_value is not None and (value is None or value < min_value):
+                    continue
+                if max_value is not None and (value is None or value > max_value):
+                    continue
+            created = row["created_at"]
+            if created_since is not None and created is not None and created < created_since:
+                continue
+            if created_before is not None and created is not None and created > created_before:
+                continue
             rows.append(row)
         if sort_stat_id is not None and sort_column:
             # "<column> IS NULL, <column> DESC|ASC, e.id" in SQL: an entity with no row for that stat comes last
@@ -367,7 +383,8 @@ class MemoryWebRepository:
     # ---- players --------------------------------------------------------------------------
     def list_players(self, server_id: int, player_type_id: int, search: str | None = None, sort: str = "last_seen",
                      descending: bool = True, limit: int = 50, offset: int = 0,
-                     include_hidden: bool = False) -> tuple[list[dict], int]:
+                     include_hidden: bool = False, seen_since: Any = None, seen_before: Any = None,
+                     online: bool | None = None, min_sessions: int | None = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id):
@@ -389,6 +406,13 @@ class MemoryWebRepository:
                                                if s["player_id"] == entity_id),
                          "is_online": any(s["player_id"] == entity_id and s.get("disconnected_at") is None
                                           for s in self.repository.sessions.values())})
+            last = rows[-1]
+            drop = ((seen_since is not None and (last["last_seen"] or seen_since) < seen_since)
+                    or (seen_before is not None and (last["last_seen"] or seen_before) > seen_before)
+                    or (online is not None and bool(last["is_online"]) is not online)
+                    or (min_sessions is not None and last["sessions_count"] < int(min_sessions)))
+            if drop:
+                rows.pop()
         column = {"last_seen": "last_seen", "first_joined": "first_joined", "name": "current_name"}.get(sort, "last_seen")
         rows.sort(key=lambda r: r["id"])
         rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
@@ -439,12 +463,20 @@ class MemoryWebRepository:
 
     # ---- periods, awards, events ------------------------------------------------------------
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False, limit: int = 50,
-                     offset: int = 0) -> tuple[list[dict], int]:
+                     offset: int = 0, only_open: bool = False, since: Any = None,
+                     until: Any = None) -> tuple[list[dict], int]:
         rows = []
         for period in self.repository.periods.values():
             if period.get("server_id") != int(server_id) or (kind and period["kind"] != kind):
                 continue
             if only_closed and period.get("ended_at") is None:
+                continue
+            if only_open and period.get("ended_at") is not None:
+                continue
+            started = period.get("started_at")
+            if since is not None and started is not None and started < since:
+                continue
+            if until is not None and started is not None and started > until:
                 continue
             rows.append({**period, "scope_target_name": None, "players_count": 0, "awards_count": 0,
                          "data": period.get("data") or {}})
@@ -501,7 +533,8 @@ class MemoryWebRepository:
         return rows[offset:offset + limit], len(rows)
 
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
-                    limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+                    limit: int = 50, offset: int = 0, since: Any = None,
+                    until: Any = None) -> tuple[list[dict], int]:
         rows = []
         involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
                     if entity_id is not None else None)
@@ -511,6 +544,11 @@ class MemoryWebRepository:
             if event_type_id is not None and event["event_type_id"] != int(event_type_id):
                 continue
             if involved is not None and event.get("id") not in involved:
+                continue
+            occurred = event.get("occurred_at")
+            if since is not None and occurred is not None and occurred < since:
+                continue
+            if until is not None and occurred is not None and occurred > until:
                 continue
             rows.append({"id": event.get("id", index), "event_type_id": event["event_type_id"],
                          "server_seq": event.get("server_seq"), "event_data": event.get("event_data") or {},

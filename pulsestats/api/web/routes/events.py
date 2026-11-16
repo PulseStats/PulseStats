@@ -7,14 +7,15 @@ always ordered by id DESC (newest first), never by a column without an index.
 """
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import Paging, get_context, get_paging, get_server, require, web_repository
+from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, get_context, get_paging, get_server, require, web_repository
 from pulsestats.api.web.repository import WebRepository
 
 router = APIRouter(prefix="/api/servers", tags=["events"])
@@ -25,6 +26,10 @@ async def list_events(
     event: str | None = Query(None, description="Only this event name (player_death, round_end...)"),
     target_name: str | None = Query(None, description="Only events this entity took part in"),
     entity_type: str | None = Query(None, description="The type of `target_name` (default: player)"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only events that happened at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only events that happened at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_EVENTS_VIEW)),
@@ -50,7 +55,7 @@ async def list_events(
         entity_id = int(row["id"])
 
     rows, total = await context.run(repository.list_events, server.id, event_type_id, entity_id,
-                                    paging.limit, paging.offset)
+                                    paging.limit, paging.offset, since, until)
     payload = ser.page([ser.event_row(row) for row in rows], total, paging.limit, paging.offset)
     payload["event_names"] = sorted(e.event_name for e in server.event_manager.events.values())
     payload["buffered"] = len(server.event_buffer)       # events not written yet (the next flush takes them)

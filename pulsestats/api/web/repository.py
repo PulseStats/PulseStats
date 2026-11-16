@@ -250,7 +250,13 @@ class WebRepository:
         )
 
     def list_audit(self, limit: int = 50, offset: int = 0, action: str | None = None,
-                   username: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                   username: str | None = None, target: str | None = None, since: datetime | None = None,
+                   until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        The panel's audit log. Everything but `limit`/`offset` is a filter of the advanced search: `action` is a
+        prefix ("entity." is every entity action), `target` a substring ("server:css1"), `since`/`until` a range
+        over `created_at`.
+        """
         conditions, params = ["1 = 1"], []
         if action:
             conditions.append("action LIKE %s")
@@ -258,6 +264,15 @@ class WebRepository:
         if username:
             conditions.append("username = %s")
             params.append(username)
+        if target:
+            conditions.append("target LIKE %s")
+            params.append(f"%{target}%")
+        if since is not None:
+            conditions.append("created_at >= %s")
+            params.append(since)
+        if until is not None:
+            conditions.append("created_at <= %s")
+            params.append(until)
         where = " AND ".join(conditions)
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_web_audit WHERE {where}", params)
         rows = self.db.fetch_all(
@@ -285,12 +300,19 @@ class WebRepository:
 
     def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
-                      offset: int = 0, exclude_hidden_profiles: bool = False) -> tuple[list[dict[str, Any]], int]:
+                      offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
+                      max_value: Any = None, created_since: datetime | None = None,
+                      created_before: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
         given (a LEFT JOIN so entities without a row for that stat still appear, after the ones that have it).
         `search` matches the target_name and, for players, the current name. `exclude_hidden_profiles` leaves out
         the players who hid their profile (what /players does for a viewer without players.view_sensitive).
+
+        The advanced search adds two things: `min_value`/`max_value` narrow the sorted stat (the weapons with more
+        than 100 kills), which only applies while one is being sorted by - the join is what holds the value - and
+        `created_since`/`created_before` narrow when the entity first appeared. A value range turns the LEFT JOIN
+        into a filter: an entity with no row for that stat has no value to compare, so it drops out.
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
@@ -299,7 +321,12 @@ class WebRepository:
         if search:
             conditions.append("(e.target_name LIKE %s OR p.current_name LIKE %s)")
             where_params += [f"%{search}%", f"%{search}%"]
-        where = " AND ".join(conditions)
+        if created_since is not None:
+            conditions.append("e.created_at >= %s")
+            where_params.append(created_since)
+        if created_before is not None:
+            conditions.append("e.created_at <= %s")
+            where_params.append(created_before)
 
         # the sort join's placeholder comes before the WHERE ones in the statement, so it comes first in the params
         join, join_params, order = "", [], "e.id DESC"
@@ -307,12 +334,20 @@ class WebRepository:
             join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
             join_params = [sort_stat_id]
             order = f"sv.{sort_column} IS NULL, sv.{sort_column} {'DESC' if descending else 'ASC'}, e.id"
+            if min_value is not None:
+                conditions.append(f"sv.{sort_column} >= %s")
+                where_params.append(min_value)
+            if max_value is not None:
+                conditions.append(f"sv.{sort_column} <= %s")
+                where_params.append(max_value)
+        where = " AND ".join(conditions)
 
         total = self.db.fetch_one(
             "SELECT COUNT(*) AS total FROM pulsestats_entities e "
+            f"{join}"
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where}",
-            where_params,
+            (*join_params, *where_params),
         )
         rows = self.db.fetch_all(
             "SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.last_seen "
@@ -404,7 +439,14 @@ class WebRepository:
     # ==================================================================================
     def list_players(self, server_id: int, player_type_id: int, search: str | None = None,
                      sort: str = "last_seen", descending: bool = True, limit: int = 50, offset: int = 0,
-                     include_hidden: bool = False) -> tuple[list[dict[str, Any]], int]:
+                     include_hidden: bool = False, seen_since: datetime | None = None,
+                     seen_before: datetime | None = None, online: bool | None = None,
+                     min_sessions: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
+        idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
+        covers) and a minimum number of sessions - "who actually plays here" rather than "who connected once".
+        """
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [server_id, player_type_id]
         if search:
@@ -412,6 +454,19 @@ class WebRepository:
             params += [f"%{search}%", f"%{search}%"]
         if not include_hidden:
             conditions.append("p.hide_profile = 0")
+        if seen_since is not None:
+            conditions.append("p.last_seen >= %s")
+            params.append(seen_since)
+        if seen_before is not None:
+            conditions.append("p.last_seen <= %s")
+            params.append(seen_before)
+        if online is not None:
+            negation = "" if online else "NOT "
+            conditions.append(f"{negation}EXISTS(SELECT 1 FROM pulsestats_player_sessions s3 "
+                              f"WHERE s3.player_id = e.id AND s3.disconnected_at IS NULL)")
+        if min_sessions:
+            conditions.append("(SELECT COUNT(*) FROM pulsestats_player_sessions s4 WHERE s4.player_id = e.id) >= %s")
+            params.append(int(min_sessions))
         where = " AND ".join(conditions)
         column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name"}.get(
             sort, "p.last_seen")
@@ -501,13 +556,22 @@ class WebRepository:
     # Periods and awards
     # ==================================================================================
     def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False,
-                     limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+                     limit: int = 50, offset: int = 0, only_open: bool = False,
+                     since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
         conditions, params = ["p.server_id = %s"], [server_id]
         if kind:
             conditions.append("p.kind = %s")
             params.append(kind)
         if only_closed:
             conditions.append("p.ended_at IS NOT NULL")
+        if only_open:
+            conditions.append("p.ended_at IS NULL")
+        if since is not None:
+            conditions.append("p.started_at >= %s")
+            params.append(since)
+        if until is not None:
+            conditions.append("p.started_at <= %s")
+            params.append(until)
         where = " AND ".join(conditions)
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total FROM pulsestats_periods p WHERE {where}", params)
         rows = self.db.fetch_all(
@@ -600,12 +664,20 @@ class WebRepository:
     # Raw events
     # ==================================================================================
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
-                    limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+                    limit: int = 50, offset: int = 0, since: datetime | None = None,
+                    until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
         conditions: list[str] = ["ev.server_id = %s"]
         where_params: list[Any] = [server_id]
         if event_type_id is not None:
             conditions.append("ev.event_type_id = %s")
             where_params.append(event_type_id)
+        # the advanced search's "between these two moments"; occurred_at is the game server's clock, and indexed
+        if since is not None:
+            conditions.append("ev.occurred_at >= %s")
+            where_params.append(since)
+        if until is not None:
+            conditions.append("ev.occurred_at <= %s")
+            where_params.append(until)
         # "every event this entity took part in": the participants join comes first, so does its placeholder
         join, join_params = "", []
         if entity_id is not None:

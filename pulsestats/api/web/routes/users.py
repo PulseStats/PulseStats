@@ -10,14 +10,15 @@ A user also cannot delete or disable their own account (ask another administrato
 """
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import Paging, client_ip, get_context, get_paging, require, web_repository
+from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, client_ip, get_context, get_paging, require, web_repository
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import RoleCreateBody, RoleUpdateBody, UserCreateBody, UserUpdateBody
 from pulsestats.api.web.security import hash_password
@@ -312,11 +313,21 @@ async def delete_role(
 async def list_audit(
     action: str | None = Query(None, description="Only entries whose action starts with this"),
     username: str | None = Query(None),
+    target: str | None = Query(None, description="Only entries whose target contains this"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only entries written at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only entries written at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     viewer: Viewer = Depends(require(perms.PERM_AUDIT_VIEW)),
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
-    rows, total = await context.run(repository.list_audit, paging.limit, paging.offset, action, username)
+    """
+    The panel's audit log, newest first. `action` is a prefix, so "entity." is every entity action and
+    "entity.delete" only the deletions; `target`, `username` and the date range narrow it further.
+    """
+    rows, total = await context.run(repository.list_audit, paging.limit, paging.offset, action, username, target,
+                                    since, until)
     return {"items": [ser.with_iso(row, "created_at") for row in rows], "total": total, "limit": paging.limit,
             "offset": paging.offset}

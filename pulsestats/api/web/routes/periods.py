@@ -9,7 +9,8 @@ both, so the page looks the same whether the map is still being played or ended 
 """
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -17,6 +18,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
+    NAIVE_UTC,
     Paging,
     client_ip,
     get_context,
@@ -34,19 +36,29 @@ router = APIRouter(prefix="/api/servers", tags=["periods"])
 @router.get("/{server_ref}/periods")
 async def list_periods(
     kind: str | None = Query(None, description="Only this period kind (map, day, week, event...)"),
+    state: str = Query("any", pattern="^(any|open|closed)$", description="Only the open ones, or only the closed"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only periods that started at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only periods that started at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
+    """
+    The periods of a server, newest first, with the ones running right now in `open` (those come from the daemon's
+    memory, so their counters are live). `state`, `kind` and the date range are the panel's search.
+    """
     manager = server.period_manager
-    rows, total = await context.run(repository.list_periods, server.id, kind, False, paging.limit, paging.offset)
+    rows, total = await context.run(repository.list_periods, server.id, kind, state == "closed", paging.limit,
+                                    paging.offset, state == "open", since, until)
     items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
     return {
         **ser.page(items, total, paging.limit, paging.offset),
-        "open": [ser.open_period(server, period) for period in manager.open.values()
-                 if kind is None or period.kind == kind],
+        "open": [] if state == "closed" else [ser.open_period(server, period) for period in manager.open.values()
+                                              if kind is None or period.kind == kind],
         "kinds": [{"kind": period_type.kind, "display_name": period_type.display_name,
                    "is_active": period_type.is_active, "level": period_type.level}
                   for period_type in manager.types.values()],
