@@ -34,6 +34,7 @@ Three rules shaped this module:
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -138,11 +139,18 @@ async def update_entity_type(
     if not sent:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
     data = _merged_type_data(body, entity_type.data)
-    # the daemon forces auto_create back on for its own three types on every start: accepting "off" here would be
-    # a setting that silently undoes itself
-    if code in BUILTIN_TYPES and not data.get("auto_create", True):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            f"'{code}' is a built-in type: the daemon needs it to create entities on sight")
+    if code in BUILTIN_TYPES:
+        # the daemon forces auto_create back on for its own three types on every start: accepting "off" here would
+        # be a setting that silently undoes itself. A `data` object sent without the key (the JSON editor replaces
+        # it wholesale) must not turn it off either: EntityType.auto_create defaults to False.
+        if data.get("auto_create") is False:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{code}' is a built-in type: the daemon needs it to create entities on sight")
+        data["auto_create"] = True
+        # evict_transient_entities would drop online players and the server entity after every flush, and the
+        # next lookup would load a second copy of the same row
+        if not data.get("keep_in_memory", True):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' is a built-in type: it must stay in memory")
     display_name = sent.get("display_name") or entity_type.display_name
     try:
         updated = await server.entity_manager.register_entity_type(entity_type.code, display_name, data)
@@ -183,6 +191,19 @@ async def delete_entity_type(
     if used_by:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"These event types use '{code}': {', '.join(used_by)}. Change or delete them first")
+    # pulsestats_award_definitions RESTRICTs the delete (a 500 otherwise)
+    awards = sorted(f"{row['period_kind']}.{row['award_key']}" for row in server.period_manager._award_rows
+                    if row.get("entity_type_code") == code)
+    if awards:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"These awards rank '{code}': {', '.join(awards)}. Change or delete them first")
+    # an entity_<code> info of another type would stay bound to the detached type and create rows for it
+    infos = sorted(f"{other.code}.{info.info_key}" for other in server.entity_manager.entity_types.values()
+                   if other is not entity_type for info in other.infos.values()
+                   if info.value_entity_type_code == code)
+    if infos:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"These infos hold a '{code}': {', '.join(infos)}. Change or delete them first")
 
     await context.run(repository.delete_entity_type, entity_type.id)
     server.entity_manager.remove_entity_type(entity_type)
@@ -276,8 +297,10 @@ async def delete_stat(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"'{stat_key}' is this server's main player stat: pick another one in the server's "
                             f"settings first")
+    # whole identifier: deleting `kill` must not trip on a formula that reads `stats.kills`
+    reads_it = re.compile(rf"\bstats\.{re.escape(stat_key)}\b")
     derived = sorted(other.stat_key for other in entity_type.stats.values()
-                     if other.is_derived and f"stats.{stat_key}" in (other.formula or ""))
+                     if other.is_derived and reads_it.search(other.formula or ""))
     if derived:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"These derived stats read '{stat_key}': {', '.join(derived)}. Change them first")
@@ -460,14 +483,21 @@ async def delete_event_type(
     if event.builtin:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"'{event_name}' is a built-in event: deactivate it instead of deleting it")
+    logged_message = (f"'{event_name}' has events in the log, which is why they can still be read. Set is_active "
+                      f"to false to stop it from firing")
     if await context.run(repository.count_events_of_type, event.id):
-        raise HTTPException(status.HTTP_409_CONFLICT,
-                            f"'{event_name}' has events in the log, which is why they can still be read. Set "
-                            f"is_active to false to stop it from firing")
+        raise HTTPException(status.HTTP_409_CONFLICT, logged_message)
 
     orphaned = _rules_for_event(server, event_name)
-    await context.run(repository.delete_event_type, event.id)
-    server.event_manager.remove_event(event)
+    # Events fired since the last flush are still in server.event_buffer: write them first and count again under
+    # the flush lock, or every later write_batch would hit the RESTRICT on pulsestats_events and retry forever.
+    await server.flush()
+    async with server._flush_lock:
+        if (await context.run(repository.count_events_of_type, event.id)
+                or any(buffered.event_type_id == event.id for buffered in list(server.event_buffer))):
+            raise HTTPException(status.HTTP_409_CONFLICT, logged_message)
+        await context.run(repository.delete_event_type, event.id)
+        server.event_manager.remove_event(event)
     await context.audit(viewer, "event_type.delete", f"server:{server.short_name}/{event_name}",
                         {"orphaned_rules": orphaned}, client_ip(request))
     return {"success": True, "event_name": event_name, "orphaned_rules": orphaned}

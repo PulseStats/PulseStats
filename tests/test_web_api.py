@@ -840,6 +840,39 @@ class SchemaEditorTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertTrue(self.type_of("player").auto_create)
 
+    async def test_a_data_object_without_auto_create_keeps_it_on_a_builtin_type(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player", {"data": {"hidden": False}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertTrue(self.type_of("player").auto_create)      # EntityType.auto_create defaults to False
+
+    async def test_the_builtin_types_stay_in_memory(self):
+        admin = await self.as_admin()
+        for code in ("player", "server"):
+            response = await admin.patch(f"/api/servers/test1/entity-types/{code}", {"keep_in_memory": False})
+            self.assertEqual(response.status, 400, response.text)
+            self.assertTrue(self.type_of(code).keep_in_memory)
+
+    async def test_an_entity_type_held_by_an_info_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        info = await admin.post("/api/servers/test1/entity-types/player/infos", {
+            "info_key": "nemesis", "display_name": "Nemesis", "value_config": {"type": "entity_boss", "initial": ""},
+        })
+        self.assertEqual(info.status, 201, info.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("player.nemesis", response.json()["detail"])
+
+    async def test_an_entity_type_ranked_by_an_award_cannot_be_deleted(self):
+        await self.add_type("boss")
+        self.server.period_manager._award_rows.append(
+            {"period_kind": "day", "award_key": "top_boss", "entity_type_code": "boss", "is_active": True})
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)    # the RESTRICT would have been a 500
+        self.assertIn("day.top_boss", response.json()["detail"])
+
     async def test_a_builtin_entity_type_cannot_be_deleted(self):
         admin = await self.as_admin()
         self.assertEqual((await admin.delete("/api/servers/test1/entity-types/player")).status, 409)
@@ -1068,6 +1101,19 @@ class SchemaEditorTests(WebBase):
         admin = await self.as_admin()
         response = await admin.delete("/api/servers/test1/event-types/player_death")
         self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_event_fired_since_the_last_flush_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/event-types",
+                                   {"event_name": "bomb_planted", "event_displayname": "Bomb planted",
+                                    "roles": {"planter": "player"}})
+        self.assertEqual(created.status, 201, created.text)
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events({"name": "bomb_planted", "data": {"planter": A}})
+        self.assertTrue(self.server.event_buffer)                 # not written yet
+        response = await admin.delete("/api/servers/test1/event-types/bomb_planted")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIsNotNone(self.server.event_manager.get_event_by_name("bomb_planted"))
 
     async def test_an_unused_event_is_deleted_and_reports_the_rules_left_behind(self):
         admin = await self.as_admin()
