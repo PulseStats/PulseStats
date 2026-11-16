@@ -75,14 +75,19 @@ async def get_period(
     payload = ser.period_row(row, getattr(period_type, "display_name", None))
 
     open_period = next((period for period in manager.open.values() if period.id == period_id), None)
-    stat_filter = None
+    type_filter = None
+    if entity_type is not None:
+        type_object = server.entity_manager.get_entity_type(code=entity_type)
+        if type_object is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No entity type '{entity_type}' on this server")
+        type_filter = type_object.id
+    stat_filter: list[int] | None = None
     if stat:
-        for type_object in server.entity_manager.entity_types.values():
-            definition = type_object.stats.get(stat)
-            if definition is not None and (entity_type is None or type_object.code == entity_type):
-                stat_filter = definition.id
-                break
-        if stat_filter is None:
+        # every type that has this stat key (kills of players AND of weapons), unless ?entity_type= narrows it
+        stat_filter = [definition.id for type_object in server.entity_manager.entity_types.values()
+                       if (entity_type is None or type_object.code == entity_type)
+                       and (definition := type_object.stats.get(stat)) is not None]
+        if not stat_filter:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
 
     if open_period is not None:
@@ -98,9 +103,8 @@ async def get_period(
             for award_key, entity_id, rank, value in manager.compute_awards(open_period)
         ]
     else:
-        counters = await context.run(repository.period_stats, period_id, stat_filter, 500)
-        payload["counters"] = [_counter_row(server, counter) for counter in counters
-                               if entity_type is None or _type_code(server, counter.get("type_id")) == entity_type]
+        counters = await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter)
+        payload["counters"] = [_counter_row(server, counter) for counter in counters]
         awards = await context.run(repository.period_awards, period_id)
         definitions = {award.award_key: award for award in manager.applicable_awards(_period_stub(row))} \
             if period_type is not None else {}
@@ -218,4 +222,7 @@ async def close_period(
     closed = await manager.close_period(kind, utcnow(), replaced=replaced)
     await context.audit(viewer, "period.close", f"server:{server.short_name}/{kind}",
                         {"period_id": period.id, "replaced": replaced}, client_ip(request))
-    return {"success": closed is not None, "period_id": period.id, "kind": kind, "replaced": replaced}
+    # a failed write is queued and retried on the next tick: the period is closed in memory, not yet in the database
+    queued = closed is not None and manager.is_closing(closed)
+    return {"success": closed is not None and not queued, "queued_for_retry": queued, "period_id": period.id,
+            "kind": kind, "replaced": replaced}

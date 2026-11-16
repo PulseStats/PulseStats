@@ -138,8 +138,10 @@ PERM_AUDIT_VIEW = "audit.view"
 
 # What the public pages need: every read permission except the panel-administration ones, the hidden flag, player
 # IPs and the raw event log (`events.view` is a debugging tool over the biggest table, not something a visitor reads).
+# The daemon settings (whitelisted IPs, TLS paths, the bootstrap username) and the maintenance schedules are
+# operator information, not stats: they are not public either.
 _NOT_PUBLIC = (PERM_HIDDEN_VIEW, PERM_PLAYERS_VIEW_SENSITIVE, PERM_EVENTS_VIEW, PERM_USERS_VIEW, PERM_ROLES_VIEW,
-               PERM_AUDIT_VIEW)
+               PERM_AUDIT_VIEW, PERM_SETTINGS_VIEW, PERM_SCHEDULES_VIEW)
 _PUBLIC_READ = tuple(name for name in ALL_PERMISSIONS if name.endswith(".view") and name not in _NOT_PUBLIC)
 
 # ---- the built-in roles ------------------------------------------------------------------------------
@@ -205,3 +207,13 @@ def expand(granted: Iterable[str]) -> list[str]:
     """Every concrete permission a role grants (the panel uses it to show/hide what it renders)."""
     granted = set(granted)
     return [permission for permission in ALL_PERMISSIONS if has_permission(granted, permission)]
+
+
+def covers(granted: Iterable[str], wanted: Iterable[str]) -> bool:
+    """
+    True when `granted` includes every permission `wanted` grants. A viewer may only hand out (to a role or, by a
+    role change, to a user) what they hold themselves, and may only manage a user whose role they cover: otherwise
+    `users.manage` or `roles.manage` alone would be a way to become Administrator.
+    """
+    granted = set(granted)
+    return all(has_permission(granted, permission) for permission in expand(wanted))

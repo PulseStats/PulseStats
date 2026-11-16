@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import type { Overview } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { Card, Empty, ErrorBox, OnlineDot, Spinner, Stat, Table } from "../components/ui";
+import { Badge, Card, Empty, ErrorBox, OnlineDot, Spinner, Stat, Table } from "../components/ui";
 
 export default function DashboardPage() {
   const { me, signedIn } = useAuth();
@@ -29,7 +29,7 @@ export default function DashboardPage() {
             {signedIn ? `Signed in as ${me?.display_name} (${me?.role})` : `Browsing as ${me?.role || "a visitor"}`}
           </p>
         </div>
-        <button className="button ghost small" onClick={reload}>
+        <button type="button" className="button ghost small" onClick={reload}>
           Refresh
         </button>
       </header>
@@ -42,13 +42,13 @@ export default function DashboardPage() {
       </div>
 
       <Card title="Servers">
-        <Table head={["Server", "Game", "Status", "Players", "Map", "Address"]} empty={data.servers.length === 0}>
+        <Table align={[undefined, undefined, undefined, "right"]} head={["Server", "Game", "Status", "Players", "Map", "Address"]} empty={data.servers.length === 0}>
           {data.servers.map((server) => (
             <tr key={server.id}>
               <td>
                 <Link to={`/servers/${server.short_name}`}>{server.name}</Link>
-                {server.disabled && <span className="badge warn" style={{ marginLeft: 6 }}>disabled</span>}
-                {server.hidden && <span className="badge" style={{ marginLeft: 6 }}>hidden</span>}
+                {server.disabled && <Badge tone="warn">disabled</Badge>}
+                {server.hidden && <Badge>hidden</Badge>}
               </td>
               <td className="muted">{server.game_short_name}</td>
               <td>

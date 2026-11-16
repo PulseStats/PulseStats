@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import socket
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, TYPE_CHECKING
 
@@ -42,13 +43,24 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("pulsestats.webapi")
 
+# How long a shutdown waits for uvicorn to finish the requests in flight before cancelling it. The daemon closes the
+# database pool right after, so this wait is what keeps those requests from failing with "not connected".
+_SHUTDOWN_TIMEOUT_SECONDS = 5.0
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "Enabled": True,
     "host": "127.0.0.1",
     "port": 5000,
     "RootPath": "",
     "CORSOrigins": ["http://localhost:5173"],
+    "TrustedProxies": ["127.0.0.1"],
 }
+
+# Requests that change something must carry this header (any value): a cross-site form or <img> cannot add a custom
+# header, and a cross-origin fetch() that adds one needs a CORS preflight that only CORSOrigins pass. The session
+# cookie is SameSite=Lax, which already blocks most of it; this also covers sibling subdomains (same site).
+CSRF_HEADER = "x-requested-with"
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 DESCRIPTION = """
 The API of the PulseStats website and panel.
@@ -70,8 +82,7 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
     """
     context: WebContext | None = None
     if handler is not None:
-        web_repository = WebRepository(handler.database_handler) if handler.database_handler is not None else None
-        context = WebContext(handler, web_repository)
+        context = WebContext(handler, _web_repository(handler))
 
     @asynccontextmanager
     async def lifespan(app: fastapi.FastAPI) -> AsyncIterator[None]:
@@ -84,6 +95,8 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
             except Exception:
                 logger.exception("The panel could not be bootstrapped (roles/administrator)")
         yield
+        if running is not None:
+            running.close()
 
     settings = dict((handler.config.get("WebAPI") if handler is not None else None) or DEFAULT_CONFIG)
     app = fastapi.FastAPI(
@@ -103,8 +116,19 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
             # cookies are only sent when the origin is named explicitly; "*" would make the browser refuse them
             allow_credentials="*" not in origins,
             allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
         )
+
+    @app.middleware("http")
+    async def csrf_guard(request: fastapi.Request, call_next: Any) -> Any:
+        """
+        A browser sends the session cookie by itself; a script using `Authorization: Bearer` cannot be forged by
+        another site. So only cookie-authenticated writes need the header (the panel's client always sends it).
+        """
+        if (request.method not in _SAFE_METHODS and CSRF_HEADER not in request.headers
+                and "authorization" not in request.headers and request.cookies):
+            return JSONResponse(status_code=403, content={"detail": f"Missing the {CSRF_HEADER} header"})
+        return await call_next(request)
 
     for router in ROUTERS:
         app.include_router(router)
@@ -121,6 +145,42 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
     return app
 
 
+def _web_repository(handler: PulseStatsHandler) -> WebRepository | None:
+    """
+    The panel's SQL goes through its own small pool (WebAPI.DatabasePoolSize): mysql-connector's pool raises
+    "pool exhausted" instead of waiting, so a busy panel page must never take the daemon's connections.
+    """
+    if handler.database_handler is None:
+        return None
+    from pulsestats.core.DatabaseHandler import DatabaseHandler
+
+    size = int((handler.config.get("WebAPI") or {}).get("DatabasePoolSize", 4) or 4)
+    try:
+        return WebRepository(DatabaseHandler(handler.config, pool_name="pulsestats_web", pool_size=size))
+    except Exception:
+        logger.exception("The panel's own database pool could not be opened; it shares the daemon's")
+        return WebRepository(handler.database_handler)
+
+
+def _bind(host: str, port: int) -> socket.socket:
+    """
+    Bind the listening socket here, synchronously: when the port is taken this raises OSError, which
+    PulseStatsHandler.start_web_api() catches (the daemon keeps running). Left to uvicorn, a bind error is a
+    sys.exit() inside the serving task, and that SystemExit stops the whole daemon.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(2048)
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
 def start_api(handler: PulseStatsHandler) -> asyncio.Task | None:
     """
     Start the web API in the daemon's event loop and return its task (None when it is disabled). Uvicorn is
@@ -133,17 +193,20 @@ def start_api(handler: PulseStatsHandler) -> asyncio.Task | None:
         logger.info("Web API is disabled (WebAPI.Enabled)")
         return None
 
-    app = create_app(handler)
     host = str(settings.get("host", DEFAULT_CONFIG["host"]))
     port = int(settings.get("port", DEFAULT_CONFIG["port"]))
+    sock = _bind(host, port)            # before anything else: a taken port fails here, not inside uvicorn
+    app = create_app(handler)
     config = uvicorn.Config(
         app=app,
         host=host,
         port=port,
         log_config=None,            # keep the daemon's logging setup (core/Config.py's Logging settings)
         access_log=False,
-        proxy_headers=True,         # X-Forwarded-For, so a login is throttled per real client IP
-        forwarded_allow_ips="*",
+        # X-Forwarded-For is only believed from these peers (the reverse proxy): uvicorn then puts the real client
+        # in request.client. Trusting every peer would let anyone pick their IP and dodge the login throttle.
+        proxy_headers=True,
+        forwarded_allow_ips=[str(ip) for ip in settings.get("TrustedProxies", DEFAULT_CONFIG["TrustedProxies"])],
     )
     server = uvicorn.Server(config)
     server.install_signal_handlers = lambda: None       # type: ignore[method-assign]
@@ -155,7 +218,7 @@ def start_api(handler: PulseStatsHandler) -> asyncio.Task | None:
         the real serve task gets a few seconds to finish: otherwise every shutdown logs a cancelled lifespan.
         """
         logger.info("Web API listening on http://%s:%d (docs at /docs)", host, port)
-        serving = asyncio.create_task(server.serve(), name="webapi-uvicorn")
+        serving = asyncio.create_task(server.serve(sockets=[sock]), name="webapi-uvicorn")
         try:
             await asyncio.shield(serving)
         except asyncio.CancelledError:

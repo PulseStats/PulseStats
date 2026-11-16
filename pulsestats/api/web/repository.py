@@ -44,6 +44,14 @@ def _placeholders(values: Collection[Any]) -> str:
     return ", ".join(["%s"] * len(values))
 
 
+# list_events() counts at most this many rows (an exact COUNT(*) of a server's events is a full index scan per page)
+EVENTS_COUNT_CAP = 10_000
+
+# The players a public ranking leaves out: hide_rank, and hide_profile too (the daemon's Repository.get_leaderboard,
+# i.e. `!top` in game, does the same, so the website and the game agree).
+_RANK_VISIBILITY = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
+
+
 class WebRepository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -276,14 +284,17 @@ class WebRepository:
 
     def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
-                      offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+                      offset: int = 0, exclude_hidden_profiles: bool = False) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
         given (a LEFT JOIN so entities without a row for that stat still appear, after the ones that have it).
-        `search` matches the target_name and, for players, the current name.
+        `search` matches the target_name and, for players, the current name. `exclude_hidden_profiles` leaves out
+        the players who hid their profile (what /players does for a viewer without players.view_sensitive).
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
+        if exclude_hidden_profiles:
+            conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
         if search:
             conditions.append("(e.target_name LIKE %s OR p.current_name LIKE %s)")
             where_params += [f"%{search}%", f"%{search}%"]
@@ -339,13 +350,22 @@ class WebRepository:
         )
         return {int(row["info_id"]): json_loads_maybe(row["info_value"]) for row in rows}
 
-    def stat_rank(self, stat_id: int, column: str, value: Any) -> int | None:
-        """1-based position of `value` in the leaderboard of that stat (how many entities are strictly above it)."""
+    def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,
+                  exclude_hidden_players: bool = True) -> int | None:
+        """
+        1-based position of `value` in the leaderboard of that stat, counted the way leaderboard() orders it: the
+        entities strictly above, plus the ties with a smaller id; players hidden from the ranking do not count.
+        """
         if column not in _VALUE_COLUMNS or value is None:
             return None
+        visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        tie = f" OR (v.{column} = %s AND v.entity_id < %s)" if entity_id is not None else ""
+        params: tuple = (stat_id, value, value, entity_id) if entity_id is not None else (stat_id, value)
         row = self.db.fetch_one(
-            f"SELECT COUNT(*) AS above FROM pulsestats_stat_values WHERE stat_id = %s AND {column} > %s",
-            (stat_id, value),
+            f"SELECT COUNT(*) AS above FROM pulsestats_stat_values v "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
+            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}",
+            params,
         )
         return int(row["above"]) + 1 if row else None
 
@@ -353,7 +373,7 @@ class WebRepository:
                     exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
         if column not in _VALUE_COLUMNS:
             raise ValueError(f"Cannot rank by {column!r}")
-        visibility = "AND (p.entity_id IS NULL OR p.hide_rank = 0) " if exclude_hidden_players else ""
+        visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
@@ -513,11 +533,19 @@ class WebRepository:
             row["data"] = json_loads_maybe(row["data"], {})
         return row
 
-    def period_stats(self, period_id: int, stat_id: int | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
+                     type_id: int | None = None) -> list[dict[str, Any]]:
+        """
+        The counters of a closed period, biggest first. Both filters are in the SQL, before the LIMIT: filtering
+        the top `limit` rows afterwards would leave a small type (maps) out behind the players' counters.
+        """
         conditions, params = ["ps.period_id = %s"], [period_id]
-        if stat_id is not None:
-            conditions.append("ps.stat_id = %s")
-            params.append(stat_id)
+        if stat_ids:
+            conditions.append(f"ps.stat_id IN ({_placeholders(stat_ids)})")
+            params.extend(int(stat_id) for stat_id in stat_ids)
+        if type_id is not None:
+            conditions.append("e.type_id = %s")
+            params.append(type_id)
         where = " AND ".join(conditions)
         rows = self.db.fetch_all(
             f"SELECT ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
@@ -584,8 +612,10 @@ class WebRepository:
             join_params = [entity_id]
         where = " AND ".join(conditions)
 
+        # the events table is the biggest one: the count stops at EVENTS_COUNT_CAP (the panel shows "10000+")
         total = self.db.fetch_one(
-            f"SELECT COUNT(*) AS total FROM pulsestats_events ev {join}WHERE {where}",
+            f"SELECT COUNT(*) AS total FROM (SELECT 1 FROM pulsestats_events ev {join}WHERE {where} "
+            f"LIMIT {EVENTS_COUNT_CAP}) capped",
             (*join_params, *where_params),
         )
         rows = self.db.fetch_all(

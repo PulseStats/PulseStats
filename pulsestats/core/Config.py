@@ -82,12 +82,14 @@ class Config:
             "port": 5000,
             "RootPath": "",                      # when the API is served under a path prefix by a reverse proxy
             "CORSOrigins": ["http://localhost:5173"],   # the panel's dev server; add your website's origin
+            "TrustedProxies": ["127.0.0.1"],     # reverse proxies whose X-Forwarded-For is believed
+            "DatabasePoolSize": 4,               # the panel's own MySQL connections (separate from the daemon's)
             "SessionTTLHours": 72,               # how long a panel login stays valid
             "SessionCookieName": "pulsestats_session",
             "SessionCookieSecure": False,        # True once the panel is served over HTTPS
             "AnonymousRole": "Viewer",           # role used for requests without a login ("" = login required)
             "BootstrapAdminUsername": "admin",   # created on the first start when there is no user yet
-            "MaxLoginAttemptsPerMinute": 10,     # per IP
+            "MaxLoginAttemptsPerMinute": 10,     # per IP and per username
             "DefaultPageSize": 50,
             "MaxPageSize": 500,
         },
@@ -119,14 +121,20 @@ class Config:
         "WebAPI.port": "TCP port of the web API.",
         "WebAPI.RootPath": "Path prefix the API is served under by a reverse proxy (e.g. '/api'); empty for none.",
         "WebAPI.CORSOrigins": "Origins the panel may call the API from ('*' allows everyone, but then cookies are refused).",
+        "WebAPI.TrustedProxies": "Addresses of the reverse proxies in front of the API: X-Forwarded-For is only "
+                                 "believed from them (the login throttle and the audit log use the client IP).",
+        "WebAPI.DatabasePoolSize": "MySQL connections of the panel, in their own pool so the panel never takes the "
+                                   "daemon's.",
         "WebAPI.SessionTTLHours": "How many hours a panel login stays valid.",
         "WebAPI.SessionCookieName": "Name of the session cookie the panel receives.",
         "WebAPI.SessionCookieSecure": "Mark the session cookie Secure (set it to true once the panel uses HTTPS).",
         "WebAPI.AnonymousRole": "Role granted to requests without a login, for the public stats pages "
                                 "(empty = everything requires a login).",
         "WebAPI.BootstrapAdminUsername": "Username created with the Administrator role when the panel has no user yet "
-                                         "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated and logged once).",
-        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per IP per minute before it is throttled.",
+                                         "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated "
+                                         "and printed once on stderr).",
+        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per IP, and per username, per minute before "
+                                            "they are throttled.",
         "WebAPI.DefaultPageSize": "Rows a paged endpoint returns when the caller asks for no size.",
         "WebAPI.MaxPageSize": "Largest page size a caller may ask for.",
     }
@@ -265,7 +273,10 @@ class Config:
             raise ConfigError("WebAPI.port must be an integer between 0 and 65535")
         if not isinstance(web.get("CORSOrigins"), list) or not all(isinstance(x, str) for x in web["CORSOrigins"]):
             raise ConfigError("WebAPI.CORSOrigins must be a list of strings")
-        for key in ("SessionTTLHours", "MaxLoginAttemptsPerMinute", "DefaultPageSize", "MaxPageSize"):
+        if not isinstance(web.get("TrustedProxies"), list) or not all(isinstance(x, str) for x in web["TrustedProxies"]):
+            raise ConfigError("WebAPI.TrustedProxies must be a list of strings")
+        for key in ("SessionTTLHours", "MaxLoginAttemptsPerMinute", "DefaultPageSize", "MaxPageSize",
+                    "DatabasePoolSize"):
             value = web.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
                 raise ConfigError(f"WebAPI.{key} must be a number > 0")

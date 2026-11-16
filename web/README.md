@@ -8,12 +8,12 @@ every dependency would have been more code than the app. What it does have:
 
 | | |
 |---|---|
-| `src/api/client.ts` | the only place that calls `fetch`; turns an error response into an `ApiError` with the API's own message |
+| `src/api/client.ts` | the only place that calls `fetch`; turns an error response into an `ApiError` with the API's own message, sends `X-Requested-With`, and signals a 401 |
 | `src/api/types.ts` | the response shapes (not exhaustive on purpose: an unknown new field must never break a page) |
-| `src/auth/AuthContext.tsx` | who is signed in and `can("servers.manage")` — asked by every component |
-| `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling), `useDebounced`, `useStored` |
-| `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Table>`, `<Pager>`, badges, and the value/date formatting |
-| `src/components/Layout.tsx` | the sidebar: server picker, permission-filtered navigation, theme toggle |
+| `src/auth/AuthContext.tsx` | who is signed in and `can("servers.manage")` — asked by every component; notices a session that ended |
+| `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling, aborted when the page moves on), `useDebounced`, `useStored` |
+| `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, badges, and the value/date formatting |
+| `src/components/Layout.tsx` | the sidebar (a drawer on phones): server picker, permission-filtered navigation, theme toggle |
 | `src/pages/` | one file per page, each mapped to a URL in `src/App.tsx` |
 
 ## Run it
@@ -56,7 +56,7 @@ server {
 
     location /api/ {
         proxy_pass http://127.0.0.1:5000;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;   # the API throttles logins per real IP
+        proxy_set_header X-Forwarded-For $remote_addr;   # the real client IP (never append to what the client sent)
         proxy_set_header Host $host;
     }
 
@@ -69,9 +69,17 @@ server {
 
 Nothing else to configure: the cookie is first-party, and `WebAPI.CORSOrigins` is not involved.
 
-**Two origins.** Build with `VITE_API_BASE=https://api.example.com`, add the panel's origin to
-`WebAPI.CORSOrigins`, and set `WebAPI.SessionCookieSecure` to `true` (the browser refuses a cross-site cookie
-otherwise). Keep `WebAPI.host` on `127.0.0.1` and put a TLS proxy in front; the API is HTTP only by design.
+**Two origins, same site.** Build with `VITE_API_BASE=https://api.example.com`, add the panel's origin to
+`WebAPI.CORSOrigins`, and set `WebAPI.SessionCookieSecure` to `true`. Keep `WebAPI.host` on `127.0.0.1` and put a
+TLS proxy in front; the API is HTTP only by design.
+
+This only works when the panel and the API are on the **same site** (the same registrable domain, e.g.
+`stats.example.com` and `api.example.com`): the session cookie is `SameSite=Lax`, and a browser never attaches a
+Lax cookie to a `fetch` from another site. A panel on `example.net` talking to an API on `example.com` signs in
+and then looks signed out on every request. For that, use the one-origin setup above.
+
+Every request also carries `X-Requested-With: PulseStats` (the API requires it on writes, as CSRF protection), so
+with two origins the browser sends a CORS preflight first: `WebAPI.CORSOrigins` must list the panel's origin.
 
 ## How the pages are organised
 
@@ -87,9 +95,9 @@ otherwise). Keep `WebAPI.host` on `127.0.0.1` and put a TLS proxy in front; the 
 /servers/:ref/awards                every award the server gave
 /servers/:ref/events                the raw event log (needs events.view)
 /servers/:ref/schedules             maintenance schedules
-/servers/:ref/config                per-server configuration, and the game-server token
+/servers/:ref/config                per-server configuration, and the game-server token (needs servers.manage)
 /settings /users /roles /audit      the panel's administration
-/login                              sign in
+/login                              sign in (`?next=/servers/css1` comes back there afterwards)
 ```
 
 `:ref` is a server's `short_name` or its id — the API accepts both, so `/servers/css1` and `/servers/3` are the
@@ -123,8 +131,12 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   `formatDuration` in `components/ui.tsx` are the only place that decides how they read.
 * **Errors are shown, not swallowed.** `<ErrorBox>` prints the API's message, including "your role is missing
   `x.manage`" — a blank page with a console error is never acceptable.
-* **Themes are CSS variables.** `data-theme="dark" | "light"` on `<html>`; `src/styles.css` defines both palettes
-  and nothing else branches on the theme.
+* **Themes are CSS variables.** With no choice stored the palette follows the system (`prefers-color-scheme`);
+  the sidebar's toggle cycles System / Light / Dark and pins `data-theme="dark" | "light"` on `<html>` (a small
+  script in `index.html` applies it before the first paint). `src/styles.css` defines both palettes and nothing
+  else branches on the theme.
+* **Confirmations are dialogs, not `window.confirm`.** `const [dialog, confirm] = useConfirm()`, render `{dialog}`
+  once, and say in the dialog what the action will do.
 
 ## Adding a page
 

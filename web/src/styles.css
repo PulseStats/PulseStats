@@ -1,7 +1,14 @@
 /*
- * One stylesheet, driven by CSS variables: `data-theme="dark"` / `"light"` on <html> (the sidebar's toggle) swaps
- * the palette and nothing else. No CSS framework — the panel is tables, cards and forms, and a framework would be
- * more bytes than the whole app.
+ * One stylesheet, driven by CSS variables. The palette follows the system (prefers-color-scheme) until the sidebar's
+ * toggle pins it with `data-theme="dark"` / `"light"` on <html>; nothing else branches on the theme. No CSS
+ * framework — the panel is tables, cards and forms, and a framework would be more bytes than the whole app.
+ *
+ * Contrast (WCAG 2.x ratios, computed, not eyeballed):
+ *   dark   white on --accent-strong #2f6fdf 4.71:1, on --danger-strong #c93a35 5.07:1
+ *          --offline-text #8b949e on --bg-input 6.00:1, on --bg-elevated 5.66:1; --focus #6ea8ff on --bg 7.84:1
+ *   light  white on --accent-strong #1f6feb 4.63:1, on --danger-strong #cf222e 5.36:1
+ *          --offline-text #656d76 on #ffffff 5.25:1, on --bg 4.89:1; --focus #1f6feb on --bg 4.32:1
+ * Hovered filled buttons get darker (brightness < 1), which only raises those ratios.
  */
 
 :root {
@@ -12,13 +19,25 @@
   --text: #e6e8ee;
   --text-muted: #949cad;
   --accent: #4c8dff;
+  --accent-strong: #2f6fdf;
   --accent-text: #ffffff;
   --online: #3fb950;
   --offline: #6e7681;
+  --offline-text: #8b949e;
   --warn: #d29922;
   --danger: #f85149;
+  --danger-strong: #c93a35;
+  --focus: #6ea8ff;
   --radius: 10px;
+  --radius-sm: 8px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --fs-sm: 0.85rem;
+  --fs-xs: 0.75rem;
   --shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  --overlay: rgb(0 0 0 / 55%);
   color-scheme: dark;
 }
 
@@ -30,12 +49,41 @@
   --text: #1a1d23;
   --text-muted: #626b7a;
   --accent: #1f6feb;
+  --accent-strong: #1f6feb;
   --online: #1a7f37;
   --offline: #8c959f;
+  --offline-text: #656d76;
   --warn: #9a6700;
   --danger: #cf222e;
+  --danger-strong: #cf222e;
+  --focus: #1f6feb;
   --shadow: 0 1px 2px rgb(16 22 26 / 10%);
+  --overlay: rgb(16 22 26 / 40%);
   color-scheme: light;
+}
+
+/* no choice stored: follow the system (same tokens as [data-theme="light"] above) */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #f6f7f9;
+    --bg-elevated: #ffffff;
+    --bg-input: #ffffff;
+    --border: #dde1e7;
+    --text: #1a1d23;
+    --text-muted: #626b7a;
+    --accent: #1f6feb;
+    --accent-strong: #1f6feb;
+    --online: #1a7f37;
+    --offline: #8c959f;
+    --offline-text: #656d76;
+    --warn: #9a6700;
+    --danger: #cf222e;
+    --danger-strong: #cf222e;
+    --focus: #1f6feb;
+    --shadow: 0 1px 2px rgb(16 22 26 / 10%);
+    --overlay: rgb(16 22 26 / 40%);
+    color-scheme: light;
+  }
 }
 
 * {
@@ -66,7 +114,7 @@ a:hover {
 
 h1 {
   font-size: 1.5rem;
-  margin: 0 0 0.25rem;
+  margin: 0 0 var(--space-1);
 }
 
 h2 {
@@ -76,14 +124,14 @@ h2 {
 
 h3 {
   font-size: 0.95rem;
-  margin: 1rem 0 0.5rem;
+  margin: var(--space-4) 0 var(--space-2);
 }
 
 code {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: var(--fs-sm);
   padding: 0 4px;
 }
 
@@ -93,14 +141,52 @@ pre {
   border-radius: var(--radius);
   margin: 0;
   overflow-x: auto;
-  padding: 0.75rem;
+  padding: var(--space-3);
+}
+
+/* keyboard focus is always visible; the mouse does not get the ring */
+a:focus-visible,
+button:focus-visible,
+.button:focus-visible,
+.nav-item:focus-visible,
+.input:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="dialog"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 /* ---- shell ------------------------------------------------------------------------- */
 .shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 100%;
+}
+
+.splash {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+}
+
+.topbar {
+  display: none;
 }
 
 .sidebar {
@@ -108,12 +194,16 @@ pre {
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem 0.75rem;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3);
   position: sticky;
   top: 0;
   height: 100vh;
   overflow-y: auto;
+}
+
+.sidebar-overlay {
+  display: none;
 }
 
 .brand a {
@@ -128,7 +218,7 @@ pre {
 }
 
 .nav-item {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   padding: 0.4rem 0.6rem;
 }
@@ -155,34 +245,45 @@ pre {
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--space-2);
   margin-top: auto;
-  padding-top: 0.75rem;
+  padding-top: var(--space-3);
 }
 
 .who {
   align-items: center;
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   justify-content: space-between;
 }
 
 .content {
-  padding: 1.5rem;
   max-width: 1400px;
+  min-width: 0;          /* lets a wide table scroll inside .table-wrap instead of widening the page */
+  padding: 1.5rem;
 }
 
 .page-head {
   align-items: flex-start;
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-4);
   justify-content: space-between;
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
 }
 
 .page-head p {
   margin: 0;
+}
+
+/* filters and pickers next to a title or above a table stay narrow, but never wider than the screen */
+.page-head .input,
+.toolbar .input {
+  max-width: min(14rem, 100%);
+}
+
+.toolbar {
+  margin-bottom: var(--space-4);
 }
 
 /* ---- cards and grids ---------------------------------------------------------------- */
@@ -191,36 +292,43 @@ pre {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
+  min-width: 0;
 }
 
 .card-head {
   align-items: center;
   border-bottom: 1px solid var(--border);
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: var(--space-4);
   justify-content: space-between;
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
 }
 
 .card-body {
-  padding: 1rem;
+  padding: var(--space-4);
 }
 
 .grid {
   display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
 }
 
 .grid.wide {
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
+}
+
+.grid > * {
+  min-width: 0;
 }
 
 .stats-row {
   display: grid;
-  gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  margin-bottom: var(--space-4);
 }
 
 .stat {
@@ -230,12 +338,12 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0.75rem;
+  padding: var(--space-3);
 }
 
 .stat-label {
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -250,9 +358,14 @@ pre {
   font-size: 0.8rem;
 }
 
+.big-number {
+  font-size: 1.3rem;
+}
+
 /* ---- tables ------------------------------------------------------------------------- */
 .table-wrap {
-  overflow-x: auto;
+  max-height: 70vh;
+  overflow: auto;
 }
 
 table {
@@ -263,12 +376,13 @@ table {
 th,
 td {
   border-bottom: 1px solid var(--border);
-  padding: 0.5rem 0.6rem;
+  padding: var(--space-2) 0.6rem;
   text-align: left;
   white-space: nowrap;
 }
 
 th {
+  background: var(--bg-elevated);
   color: var(--text-muted);
   font-size: 0.78rem;
   font-weight: 600;
@@ -276,7 +390,19 @@ th {
   text-transform: uppercase;
 }
 
-tbody tr:hover {
+/* the header stays visible while a long table scrolls inside its .table-wrap */
+.table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* only rows that act as a link light up: a hover that does nothing is noise */
+tbody tr.clickable {
+  cursor: pointer;
+}
+
+tbody tr.clickable:hover {
   background: var(--bg-input);
 }
 
@@ -293,9 +419,10 @@ th.wrap {
 .pager {
   align-items: center;
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   justify-content: space-between;
-  padding-top: 0.75rem;
+  padding-top: var(--space-3);
 }
 
 /* ---- controls ----------------------------------------------------------------------- */
@@ -303,26 +430,48 @@ th.wrap {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .row.gap-lg {
-  gap: 1rem;
+  gap: var(--space-4);
+}
+
+.row.nowrap {
+  flex-wrap: nowrap;
+}
+
+.row.spaced {
+  margin-bottom: var(--space-2);
+}
+
+.flush {
+  margin: 0;
+}
+
+.flush-bottom {
+  margin-bottom: 0;
 }
 
 .button {
-  background: var(--accent);
+  background: var(--accent-strong);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--accent-text);
   cursor: pointer;
+  display: inline-block;
   font: inherit;
   font-weight: 500;
   padding: 0.45rem 0.8rem;
+  text-align: center;
+}
+
+a.button:hover {
+  text-decoration: none;
 }
 
 .button:hover:not(:disabled) {
-  filter: brightness(1.08);
+  filter: brightness(0.9);
 }
 
 .button:disabled {
@@ -331,7 +480,7 @@ th.wrap {
 }
 
 .button.small {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   padding: 0.3rem 0.6rem;
 }
 
@@ -341,8 +490,17 @@ th.wrap {
   color: var(--text);
 }
 
+.button.ghost:hover:not(:disabled) {
+  background: var(--bg-input);
+  filter: none;
+}
+
+.button.ghost[aria-pressed="true"] {
+  border-color: var(--warn);
+}
+
 .button.danger {
-  background: var(--danger);
+  background: var(--danger-strong);
 }
 
 .input,
@@ -350,7 +508,7 @@ select.input,
 textarea.input {
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
   padding: 0.4rem 0.6rem;
@@ -359,19 +517,43 @@ textarea.input {
 
 .input:focus {
   border-color: var(--accent);
-  outline: none;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.input.input-narrow {
+  max-width: min(10rem, 100%);
+}
+
+.input.input-filter {
+  max-width: min(16rem, 100%);
+}
+
+.input.input-value {
+  max-width: min(14rem, 100%);
+  min-width: 8rem;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
 }
 
 .field label {
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+
+.field-error {
+  color: var(--danger);
+  display: block;
+  font-size: var(--fs-xs);
+  margin-top: var(--space-1);
+  white-space: normal;
 }
 
 .inline-field {
@@ -386,14 +568,19 @@ textarea.input {
   gap: 0.4rem;
 }
 
+.checkbox.inline {
+  display: inline-flex;
+  font-weight: 400;
+}
+
 /* ---- states and badges ------------------------------------------------------------- */
 .state {
   align-items: center;
   color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 1rem;
+  gap: var(--space-2);
+  padding: var(--space-4);
 }
 
 .state.error {
@@ -423,14 +610,32 @@ textarea.input {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-top-color: var(--border);
+    border-color: var(--accent);
+  }
+}
+
 .badge {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-muted);
-  font-size: 0.75rem;
-  padding: 0.1rem 0.5rem;
+  font-size: var(--fs-xs);
+  padding: 0.1rem var(--space-2);
   white-space: nowrap;
+}
+
+/* a badge or a bare dot right after a name (no .row around them) keeps its distance */
+* + .badge,
+a + .dot-label {
+  margin-left: 0.35rem;
+}
+
+.row > .badge {
+  margin-left: 0;
 }
 
 .badge.online {
@@ -439,7 +644,7 @@ textarea.input {
 }
 
 .badge.offline {
-  color: var(--offline);
+  color: var(--offline-text);
 }
 
 .badge.warn {
@@ -485,7 +690,7 @@ textarea.input {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: var(--radius);
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
   padding: 0.6rem 0.8rem;
 }
 
@@ -494,13 +699,53 @@ textarea.input {
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
 }
 
+/* ---- dialogs ------------------------------------------------------------------------ */
+.modal-backdrop {
+  align-items: center;
+  background: var(--overlay);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: var(--space-4);
+  position: fixed;
+  z-index: 50;
+}
+
+.modal {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: var(--space-4);
+  width: min(32rem, 100%);
+}
+
+.modal-title {
+  font-size: 1.1rem;
+  margin-bottom: var(--space-3);
+}
+
+.modal-body p:first-child {
+  margin-top: 0;
+}
+
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+
 /* ---- login -------------------------------------------------------------------------- */
 .login {
   align-items: center;
   display: flex;
   justify-content: center;
   min-height: 100vh;
-  padding: 1rem;
+  padding: var(--space-4);
 }
 
 .login .card {
@@ -508,18 +753,65 @@ textarea.input {
   width: min(380px, 100%);
 }
 
-/* ---- small screens ------------------------------------------------------------------ */
+/* ---- small screens: a top bar with a menu button, the sidebar as an off-canvas drawer ---- */
 @media (max-width: 860px) {
+  /* the drawer and its overlay are fixed, out of the grid: the rows are the top bar and the page */
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .topbar {
+    align-items: center;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  .topbar-brand {
+    color: var(--text);
+    font-weight: 600;
   }
 
   .sidebar {
-    height: auto;
-    position: static;
+    border-right: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    height: 100vh;
+    left: 0;
+    position: fixed;
+    top: 0;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease, visibility 0.2s;
+    visibility: hidden;          /* closed: out of the tab order too */
+    width: min(280px, 85vw);
+    z-index: 40;
+  }
+
+  .sidebar.open {
+    transform: none;
+    visibility: visible;
+  }
+
+  .sidebar-overlay {
+    background: var(--overlay);
+    display: block;
+    inset: 0;
+    position: fixed;
+    z-index: 35;
   }
 
   .content {
-    padding: 1rem;
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 860px) and (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
   }
 }

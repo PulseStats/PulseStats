@@ -1,17 +1,29 @@
 /**
  * Signing in. Nothing here is a secret: the public pages work without a login, this is the door to the panel.
  * The password is sent once and exchanged for a session cookie (the API never sends it back).
+ *
+ * `?next=/servers/css1/config` brings the user back where they were. Only a path on this site is followed (it
+ * starts with one "/"), so a crafted link cannot send someone elsewhere after they typed their password.
  */
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Card } from "../components/ui";
 
+/** A same-origin relative path, or null: "//evil.example" and "/\\evil.example" are other hosts to a browser. */
+function safeNext(value: string | null): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return null;
+  if (value.startsWith("/login")) return null;
+  return value;
+}
+
 export default function LoginPage() {
   const { login, signedIn } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get("next"));
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +35,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await login(username, password);
-      navigate("/");
+      navigate(next ?? "/", { replace: true });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : String(caught));
     } finally {
@@ -69,7 +81,7 @@ export default function LoginPage() {
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
-        <p className="muted" style={{ marginBottom: 0 }}>
+        <p className="muted flush">
           The first administrator is created when the daemon starts for the first time; its password is in the
           daemon's log (or comes from <code>PULSESTATS_WEB_ADMIN_PASSWORD</code>).
         </p>

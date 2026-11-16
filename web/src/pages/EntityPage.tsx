@@ -8,11 +8,36 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { ApiError, api, serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { EntityDetail } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { Badge, Can, Card, Empty, ErrorBox, OnlineDot, Spinner, Table, formatDate, formatValue } from "../components/ui";
+import {
+  Badge,
+  Can,
+  Card,
+  Empty,
+  ErrorBox,
+  OnlineDot,
+  Spinner,
+  Table,
+  errorText,
+  formatDate,
+  formatValue,
+  useConfirm,
+} from "../components/ui";
+
+/** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
+function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
+  if (type === "bool") return raw === "true" || raw === "false" ? { value: raw === "true" } : { error: "Pick yes or no." };
+  if (type !== "int" && type !== "float") return { value: raw };
+  const text = raw.trim();
+  if (text === "") return { error: "A number is required." };
+  const number = Number(text);
+  if (!Number.isFinite(number)) return { error: "Not a finite number." };
+  if (type === "int" && !Number.isSafeInteger(number)) return { error: "A whole number is required." };
+  return { value: number };
+}
 
 export default function EntityPage() {
   const { serverRef = "", code = "", targetName = "" } = useParams();
@@ -23,24 +48,32 @@ export default function EntityPage() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmDialog, confirm] = useConfirm();
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Empty />;
 
+  const parsed = Object.fromEntries(
+    Object.entries(edits).map(([key, raw]) => {
+      const definition = data.stats.find((stat) => stat.stat_key === key);
+      return [key, parseStat(definition?.type ?? "string", raw)];
+    }),
+  );
+  const invalid = Object.values(parsed).some((result) => "error" in result);
+
+  function edit(key: string, raw: string) {
+    // an emptied field is "no change"
+    setEdits(({ [key]: _previous, ...others }) => (raw === "" ? others : { ...others, [key]: raw }));
+  }
+
   async function save() {
+    if (invalid) return;
     setBusy(true);
     setMessage(null);
     const stats: Record<string, unknown> = {};
-    for (const [key, raw] of Object.entries(edits)) {
-      const definition = data!.stats.find((stat) => stat.stat_key === key);
-      if (!definition || raw === "") continue;
-      stats[key] =
-        definition.type === "int" || definition.type === "float"
-          ? Number(raw)
-          : definition.type === "bool"
-            ? raw === "true"
-            : raw;
+    for (const [key, result] of Object.entries(parsed)) {
+      if ("value" in result) stats[key] = result.value;
     }
     try {
       await api.patch(path, { stats, infos: {} });
@@ -48,19 +81,25 @@ export default function EntityPage() {
       setMessage("Saved. The daemon writes it to the database with its next flush.");
       reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (!window.confirm(`Delete ${data!.name} and every value, session and award that belongs to it?`)) return;
+    const confirmed = await confirm({
+      title: `Delete ${data!.name}?`,
+      body: "The entity is deleted with every value, session and award that belongs to it. This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.delete(path);
       navigate(`/servers/${serverRef}/types/${code}`);
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
@@ -89,20 +128,25 @@ export default function EntityPage() {
             </Badge>
           )}
           <Can permission="entities.manage">
-            <button className="button danger small" onClick={remove}>
+            <button type="button" className="button danger small" onClick={remove}>
               Delete
             </button>
           </Can>
         </div>
       </header>
 
-      {message && <div className="notice">{message}</div>}
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
+      {confirmDialog}
 
       <Card
         title="Stats"
         action={
           editable && Object.keys(edits).length > 0 ? (
-            <button className="button small" onClick={save} disabled={busy}>
+            <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
               {busy ? "Saving…" : `Save ${Object.keys(edits).length} change(s)`}
             </button>
           ) : null
@@ -110,45 +154,61 @@ export default function EntityPage() {
       >
         <Table
           head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
+          align={[undefined, "right"]}
           empty={data.stats.length === 0}
         >
-          {data.stats.map((stat) => (
-            <tr key={stat.stat_key}>
-              <td>
-                {stat.display_name} <span className="muted">({stat.stat_key})</span>
-                {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                {stat.is_main && <Badge tone="info">main</Badge>}
-              </td>
-              <td className="numeric">{formatValue(stat.value)}</td>
-              <td className="muted">{stat.updated_at ? formatDate(stat.updated_at) : "—"}</td>
-              {editable && (
+          {data.stats.map((stat) => {
+            const result = parsed[stat.stat_key];
+            const error = result && "error" in result ? result.error : null;
+            const errorId = `stat-error-${stat.stat_key}`;
+            return (
+              <tr key={stat.stat_key}>
                 <td>
-                  {stat.is_derived ? (
-                    <span className="muted">computed</span>
-                  ) : stat.type === "bool" ? (
-                    <select
-                      className="input"
-                      value={edits[stat.stat_key] ?? ""}
-                      onChange={(event) => setEdits({ ...edits, [stat.stat_key]: event.target.value })}
-                    >
-                      <option value="">—</option>
-                      <option value="true">yes</option>
-                      <option value="false">no</option>
-                    </select>
-                  ) : (
-                    <input
-                      className="input"
-                      style={{ maxWidth: 140 }}
-                      inputMode={stat.type === "string" ? "text" : "decimal"}
-                      placeholder="—"
-                      value={edits[stat.stat_key] ?? ""}
-                      onChange={(event) => setEdits({ ...edits, [stat.stat_key]: event.target.value })}
-                    />
-                  )}
+                  {stat.display_name} <span className="muted">({stat.stat_key})</span>
+                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                  {stat.is_main && <Badge tone="info">main</Badge>}
                 </td>
-              )}
-            </tr>
-          ))}
+                <td className="numeric">{formatValue(stat.value)}</td>
+                <td className="muted">{stat.updated_at ? formatDate(stat.updated_at) : "—"}</td>
+                {editable && (
+                  <td>
+                    {stat.is_derived ? (
+                      <span className="muted">computed</span>
+                    ) : stat.type === "bool" ? (
+                      <select
+                        className="input input-narrow"
+                        aria-label={`New value for ${stat.display_name}`}
+                        value={edits[stat.stat_key] ?? ""}
+                        onChange={(event) => edit(stat.stat_key, event.target.value)}
+                      >
+                        <option value="">—</option>
+                        <option value="true">yes</option>
+                        <option value="false">no</option>
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          className="input input-narrow"
+                          aria-label={`New value for ${stat.display_name} (${stat.type})`}
+                          aria-invalid={Boolean(error)}
+                          aria-describedby={error ? errorId : undefined}
+                          inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
+                          placeholder="—"
+                          value={edits[stat.stat_key] ?? ""}
+                          onChange={(event) => edit(stat.stat_key, event.target.value)}
+                        />
+                        {error && (
+                          <span id={errorId} className="field-error">
+                            {error}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
         </Table>
       </Card>
 

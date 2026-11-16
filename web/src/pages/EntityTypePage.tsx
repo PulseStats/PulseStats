@@ -61,10 +61,15 @@ export default function EntityTypePage() {
             {detail.infos_count} infos
           </p>
         </div>
-        <div className="row">
+        <div className="row" role="tablist" aria-label="View">
           {(["ranking", "entities", "definitions"] as Tab[]).map((name) => (
             <button
               key={name}
+              type="button"
+              role="tab"
+              id={`tab-${name}`}
+              aria-selected={tab === name}
+              aria-controls="entity-type-panel"
               className={`button small ${tab === name ? "" : "ghost"}`}
               onClick={() => {
                 setTab(name);
@@ -77,165 +82,168 @@ export default function EntityTypePage() {
         </div>
       </header>
 
-      {(tab === "ranking" || tab === "entities") && rankable.length > 0 && (
-        <div className="row" style={{ marginBottom: "1rem" }}>
-          <label className="muted" htmlFor="stat-picker">
-            Stat
-          </label>
-          <select
-            id="stat-picker"
-            className="input"
-            style={{ maxWidth: 260 }}
-            value={stat}
-            onChange={(event) => {
-              const next = new URLSearchParams(params);
-              if (event.target.value) next.set("stat", event.target.value);
-              else next.delete("stat");
-              setParams(next, { replace: true });
-              setOffset(0);
-            }}
-          >
-            <option value="">
-              {detail.default_leaderboard_stat ? `Default (${detail.default_leaderboard_stat})` : "Default"}
-            </option>
-            {rankable.map((definition) => (
-              <option key={definition.stat_key} value={definition.stat_key}>
-                {definition.display_name} ({definition.stat_key})
-              </option>
-            ))}
-          </select>
-          {tab === "entities" && (
-            <input
-              className="input"
-              style={{ maxWidth: 260 }}
-              placeholder="Search a name or target name"
-              value={search}
+      <div role="tabpanel" id="entity-type-panel" aria-labelledby={`tab-${tab}`}>
+        {(tab === "ranking" || tab === "entities") && rankable.length > 0 && (
+          <div className="row toolbar">
+            <label className="muted" htmlFor="stat-picker">
+              Stat
+            </label>
+            <select
+              id="stat-picker"
+              className="input input-filter"
+              value={stat}
               onChange={(event) => {
-                setSearch(event.target.value);
+                const next = new URLSearchParams(params);
+                if (event.target.value) next.set("stat", event.target.value);
+                else next.delete("stat");
+                setParams(next, { replace: true });
                 setOffset(0);
               }}
-            />
-          )}
-        </div>
-      )}
+            >
+              <option value="">
+                {detail.default_leaderboard_stat ? `Default (${detail.default_leaderboard_stat})` : "Default"}
+              </option>
+              {rankable.map((definition) => (
+                <option key={definition.stat_key} value={definition.stat_key}>
+                  {definition.display_name} ({definition.stat_key})
+                </option>
+              ))}
+            </select>
+            {tab === "entities" && (
+              <input
+                className="input input-filter"
+                type="search"
+                aria-label="Search a name or target name"
+                placeholder="Search a name or target name"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setOffset(0);
+                }}
+              />
+            )}
+          </div>
+        )}
 
-      {tab === "ranking" && (
-        <Card title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}>
-          {ranking.error ? (
-            <ErrorBox error={ranking.error} onRetry={ranking.reload} />
-          ) : ranking.loading && !ranking.data ? (
-            <Spinner />
-          ) : (
-            <>
-              <Table head={["#", detail.display_name, "Value", "Last seen"]} empty={(ranking.data?.items ?? []).length === 0}>
-                {(ranking.data?.items ?? []).map((row) => (
-                  <tr key={row.target_name}>
-                    <td className="numeric muted">{row.rank}</td>
+        {tab === "ranking" && (
+          <Card title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}>
+            {ranking.error ? (
+              <ErrorBox error={ranking.error} onRetry={ranking.reload} />
+            ) : ranking.loading && !ranking.data ? (
+              <Spinner />
+            ) : (
+              <>
+                <Table align={["right", undefined, "right"]} head={["#", detail.display_name, "Value", "Last seen"]} empty={(ranking.data?.items ?? []).length === 0}>
+                  {(ranking.data?.items ?? []).map((row) => (
+                    <tr key={row.target_name}>
+                      <td className="numeric muted">{row.rank}</td>
+                      <td>
+                        <Link to={`/servers/${serverRef}/types/${code}/${encodeURIComponent(row.target_name)}`}>
+                          {row.name}
+                        </Link>
+                        {detail.is_player && row.online && <OnlineDot online label="" />}
+                      </td>
+                      <td className="numeric">{formatValue(row.value)}</td>
+                      <td className="muted">{row.last_seen ? formatAgo(row.last_seen) : "—"}</td>
+                    </tr>
+                  ))}
+                </Table>
+                <Pager
+                  total={ranking.data?.total ?? 0}
+                  limit={ranking.data?.limit ?? 50}
+                  offset={offset}
+                  onChange={setOffset}
+                />
+              </>
+            )}
+          </Card>
+        )}
+
+        {tab === "entities" && (
+          <Card title="All entities">
+            {entities.error ? (
+              <ErrorBox error={entities.error} onRetry={entities.reload} />
+            ) : entities.loading && !entities.data ? (
+              <Spinner />
+            ) : (
+              <>
+                <Table
+                  head={["Name", "Target name", stat ? stat : "Created", "Last change", ""]}
+                  align={[undefined, undefined, "right"]}
+                  empty={(entities.data?.items ?? []).length === 0}
+                >
+                  {(entities.data?.items ?? []).map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <Link to={`/servers/${serverRef}/types/${code}/${encodeURIComponent(row.target_name)}`}>
+                          {row.name}
+                        </Link>
+                      </td>
+                      <td className="muted">{row.target_name}</td>
+                      <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
+                      <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
+                      <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                    </tr>
+                  ))}
+                </Table>
+                <Pager
+                  total={entities.data?.total ?? 0}
+                  limit={entities.data?.limit ?? 50}
+                  offset={offset}
+                  onChange={setOffset}
+                />
+              </>
+            )}
+          </Card>
+        )}
+
+        {tab === "definitions" && (
+          <>
+            <Card title="Stats">
+              <Table align={[undefined, undefined, undefined, "right"]} head={["Key", "Name", "Type", "Initial", "Flags", "Formula"]} empty={detail.stats.length === 0}>
+                {detail.stats.map((definition) => (
+                  <tr key={definition.id}>
                     <td>
-                      <Link to={`/servers/${serverRef}/types/${code}/${encodeURIComponent(row.target_name)}`}>
-                        {row.name}
-                      </Link>
-                      {detail.is_player && row.online && <OnlineDot online label="" />}
+                      <code>{definition.stat_key}</code>
                     </td>
-                    <td className="numeric">{formatValue(row.value)}</td>
-                    <td className="muted">{row.last_seen ? formatAgo(row.last_seen) : "—"}</td>
+                    <td>
+                      {definition.display_name}
+                      {definition.description && <div className="muted wrap">{definition.description}</div>}
+                    </td>
+                    <td className="muted">{definition.type}</td>
+                    <td className="numeric">{formatValue(definition.initial)}</td>
+                    <td>
+                      {definition.is_main && <Badge tone="info">main</Badge>}
+                      {definition.is_leaderboard && <Badge>ranked</Badge>}
+                      {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                      {definition.is_derived && <Badge tone="warn">derived</Badge>}
+                    </td>
+                    <td className="muted wrap">{definition.formula ? <code>{definition.formula}</code> : "—"}</td>
                   </tr>
                 ))}
               </Table>
-              <Pager
-                total={ranking.data?.total ?? 0}
-                limit={ranking.data?.limit ?? 50}
-                offset={offset}
-                onChange={setOffset}
-              />
-            </>
-          )}
-        </Card>
-      )}
-
-      {tab === "entities" && (
-        <Card title="All entities">
-          {entities.error ? (
-            <ErrorBox error={entities.error} onRetry={entities.reload} />
-          ) : entities.loading && !entities.data ? (
-            <Spinner />
-          ) : (
-            <>
-              <Table
-                head={["Name", "Target name", stat ? stat : "Created", "Last change", ""]}
-                empty={(entities.data?.items ?? []).length === 0}
-              >
-                {(entities.data?.items ?? []).map((row) => (
-                  <tr key={row.id}>
+            </Card>
+            <Card title="Infos">
+              <Table head={["Key", "Name", "Type", "Default", "Flags"]} empty={detail.infos.length === 0}>
+                {detail.infos.map((definition) => (
+                  <tr key={definition.id}>
                     <td>
-                      <Link to={`/servers/${serverRef}/types/${code}/${encodeURIComponent(row.target_name)}`}>
-                        {row.name}
-                      </Link>
+                      <code>{definition.info_key}</code>
                     </td>
-                    <td className="muted">{row.target_name}</td>
-                    <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
-                    <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
-                    <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                    <td>
+                      {definition.display_name}
+                      {definition.description && <div className="muted wrap">{definition.description}</div>}
+                    </td>
+                    <td className="muted">{definition.type}</td>
+                    <td>{formatValue(definition.default)}</td>
+                    <td>{definition.is_hidden && <Badge tone="warn">hidden</Badge>}</td>
                   </tr>
                 ))}
               </Table>
-              <Pager
-                total={entities.data?.total ?? 0}
-                limit={entities.data?.limit ?? 50}
-                offset={offset}
-                onChange={setOffset}
-              />
-            </>
-          )}
-        </Card>
-      )}
-
-      {tab === "definitions" && (
-        <>
-          <Card title="Stats">
-            <Table head={["Key", "Name", "Type", "Initial", "Flags", "Formula"]} empty={detail.stats.length === 0}>
-              {detail.stats.map((definition) => (
-                <tr key={definition.id}>
-                  <td>
-                    <code>{definition.stat_key}</code>
-                  </td>
-                  <td>
-                    {definition.display_name}
-                    {definition.description && <div className="muted wrap">{definition.description}</div>}
-                  </td>
-                  <td className="muted">{definition.type}</td>
-                  <td className="numeric">{formatValue(definition.initial)}</td>
-                  <td>
-                    {definition.is_main && <Badge tone="info">main</Badge>}
-                    {definition.is_leaderboard && <Badge>ranked</Badge>}
-                    {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                    {definition.is_derived && <Badge tone="warn">derived</Badge>}
-                  </td>
-                  <td className="muted wrap">{definition.formula ? <code>{definition.formula}</code> : "—"}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
-          <Card title="Infos">
-            <Table head={["Key", "Name", "Type", "Default", "Flags"]} empty={detail.infos.length === 0}>
-              {detail.infos.map((definition) => (
-                <tr key={definition.id}>
-                  <td>
-                    <code>{definition.info_key}</code>
-                  </td>
-                  <td>
-                    {definition.display_name}
-                    {definition.description && <div className="muted wrap">{definition.description}</div>}
-                  </td>
-                  <td className="muted">{definition.type}</td>
-                  <td>{formatValue(definition.default)}</td>
-                  <td>{definition.is_hidden && <Badge tone="warn">hidden</Badge>}</td>
-                </tr>
-              ))}
-            </Table>
-          </Card>
-        </>
-      )}
+            </Card>
+          </>
+        )}
+      </div>
     </>
   );
 }

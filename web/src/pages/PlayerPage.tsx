@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { ApiError, api, serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { EntityDetail } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
@@ -19,6 +19,7 @@ import {
   Spinner,
   Stat,
   Table,
+  errorText,
   formatAgo,
   formatDate,
   formatDuration,
@@ -43,7 +44,7 @@ export default function PlayerPage() {
       setMessage("Privacy updated.");
       reload();
     } catch (caught) {
-      setMessage(caught instanceof ApiError ? caught.message : String(caught));
+      setMessage(errorText(caught));
     }
   }
 
@@ -68,9 +69,6 @@ export default function PlayerPage() {
               #{data.rank.position} by {data.rank.display_name}
             </Badge>
           )}
-          <Link className="button ghost small" to={`/servers/${serverRef}/types/player/${encodeURIComponent(targetName)}`}>
-            As an entity
-          </Link>
           {can("events.view") && (
             <Link className="button ghost small" to={`/servers/${serverRef}/events?target=${encodeURIComponent(targetName)}`}>
               Their events
@@ -79,7 +77,11 @@ export default function PlayerPage() {
         </div>
       </header>
 
-      {message && <div className="notice">{message}</div>}
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
 
       <div className="stats-row">
         {leaderboardStats.slice(0, 5).map((stat) => (
@@ -114,7 +116,7 @@ export default function PlayerPage() {
 
       <div className="grid wide">
         <Card title="Stats">
-          <Table head={["Stat", "Value", "Changed"]} empty={data.stats.length === 0}>
+          <Table align={[undefined, "right"]} head={["Stat", "Value", "Changed"]} empty={data.stats.length === 0}>
             {[...leaderboardStats, ...otherStats].map((stat) => (
               <tr key={stat.stat_key}>
                 <td>
@@ -130,7 +132,7 @@ export default function PlayerPage() {
 
         <div>
           <Card title="Recent sessions">
-            <Table head={["Connected", "Duration", "Active", "State"]} empty={(data.sessions ?? []).length === 0}>
+            <Table align={[undefined, "right", "right"]} head={["Connected", "Duration", "Active", "State"]} empty={(data.sessions ?? []).length === 0}>
               {(data.sessions ?? []).map((session, index) => (
                 <tr key={index}>
                   <td className="muted">{formatDate(session.connected_at)}</td>
@@ -145,7 +147,7 @@ export default function PlayerPage() {
           </Card>
 
           <Card title="Names used">
-            <Table head={["Name", "Times", "Last seen"]} empty={(data.names ?? []).length === 0}>
+            <Table align={[undefined, "right"]} head={["Name", "Times", "Last seen"]} empty={(data.names ?? []).length === 0}>
               {(data.names ?? []).map((entry) => (
                 <tr key={entry.changed_value}>
                   <td>{entry.changed_value}</td>
@@ -158,7 +160,7 @@ export default function PlayerPage() {
 
           {can("players.view_sensitive") && (data.ips ?? []).length > 0 && (
             <Card title="IP addresses">
-              <Table head={["IP", "Times", "Last seen"]}>
+              <Table align={[undefined, "right"]} head={["IP", "Times", "Last seen"]}>
                 {(data.ips ?? []).map((entry) => (
                   <tr key={entry.changed_value}>
                     <td className="muted">{entry.changed_value}</td>
@@ -173,7 +175,7 @@ export default function PlayerPage() {
       </div>
 
       <Card title={`Awards (${data.awards_total ?? 0})`}>
-        <Table head={["Award", "Rank", "Value", "Period", "When"]} empty={(data.awards ?? []).length === 0}>
+        <Table align={[undefined, "right", "right"]} head={["Award", "Rank", "Value", "Period", "When"]} empty={(data.awards ?? []).length === 0}>
           {(data.awards ?? []).map((award, index) => (
             <tr key={index}>
               <td>{award.display_name}</td>

@@ -45,8 +45,8 @@ export default function EventsPage() {
         </div>
         <div className="row">
           <select
-            className="input"
-            style={{ maxWidth: 200 }}
+            className="input input-narrow"
+            aria-label="Event name"
             value={event}
             onChange={(eventChange) => {
               setEvent(eventChange.target.value);
@@ -62,7 +62,8 @@ export default function EventsPage() {
           </select>
           <input
             className="input"
-            style={{ maxWidth: 220 }}
+            type="search"
+            aria-label="SteamID of a participant"
             placeholder="SteamID of a participant"
             value={target}
             onChange={(eventChange) => {
@@ -70,7 +71,7 @@ export default function EventsPage() {
               setOffset(0);
             }}
           />
-          <button className="button ghost small" onClick={reload}>
+          <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>
         </div>
@@ -83,7 +84,7 @@ export default function EventsPage() {
           <Spinner />
         ) : (
           <>
-            <Table head={["When", "Event", "Participants", "Payload", "Seq"]} empty={(data?.items ?? []).length === 0}>
+            <Table align={[undefined, undefined, undefined, undefined, "right"]} head={["When", "Event", "Participants", "Payload", "Seq"]} empty={(data?.items ?? []).length === 0}>
               {(data?.items ?? []).map((row) => (
                 <tr key={row.id}>
                   <td className="muted">{formatDate(row.occurred_at)}</td>

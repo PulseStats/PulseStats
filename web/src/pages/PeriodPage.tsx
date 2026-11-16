@@ -42,7 +42,7 @@ export default function PeriodPage() {
         <div className="row">
           {data.is_open && <Badge tone="online">open</Badge>}
           {data.aborted && <Badge tone="warn">aborted</Badge>}
-          <button className="button ghost small" onClick={reload}>
+          <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>
         </div>
@@ -60,7 +60,7 @@ export default function PeriodPage() {
         action={data.is_open ? <span className="muted">computed from the live counters</span> : null}
       >
         {data.is_open ? (
-          <Table head={["Award", "Rank", "Who", "Value"]} empty={(data.pending_awards ?? []).length === 0}>
+          <Table align={[undefined, "right", undefined, "right"]} head={["Award", "Rank", "Who", "Value"]} empty={(data.pending_awards ?? []).length === 0}>
             {(data.pending_awards ?? []).map((award, index) => (
               <tr key={index}>
                 <td>
@@ -73,7 +73,7 @@ export default function PeriodPage() {
             ))}
           </Table>
         ) : (
-          <Table head={["Award", "Rank", "Who", "Value"]} empty={(data.awards ?? []).length === 0}>
+          <Table align={[undefined, "right", undefined, "right"]} head={["Award", "Rank", "Who", "Value"]} empty={(data.awards ?? []).length === 0}>
             {(data.awards ?? []).map((award, index) => (
               <tr key={index}>
                 <td>{award.display_name}</td>
@@ -97,7 +97,12 @@ export default function PeriodPage() {
       <Card
         title="Counters"
         action={
-          <select className="input" style={{ maxWidth: 220 }} value={stat} onChange={(event) => setStat(event.target.value)}>
+          <select
+            className="input input-filter"
+            aria-label="Stat"
+            value={stat}
+            onChange={(event) => setStat(event.target.value)}
+          >
             <option value="">All stats</option>
             {statKeys.map((key) => (
               <option key={key} value={key}>
@@ -107,7 +112,7 @@ export default function PeriodPage() {
           </select>
         }
       >
-        <Table head={["Entity", "Type", "Stat", "Gained", "Before", "After"]} empty={data.counters.length === 0}>
+        <Table align={[undefined, undefined, undefined, "right", "right", "right"]} head={["Entity", "Type", "Stat", "Gained", "Before", "After"]} empty={data.counters.length === 0}>
           {data.counters.map((row, index) => (
             <tr key={index}>
               <td>

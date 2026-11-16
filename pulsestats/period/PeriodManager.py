@@ -374,6 +374,33 @@ class PeriodManager:
             period.players.add(player_id)
             period.dirty_players.add(player_id)
 
+    def is_closing(self, period: Period) -> bool:
+        """True while the close of `period` failed to be written and waits for tick() to retry it."""
+        return any(waiting is period for waiting, _end, _replaced in self._closing)
+
+    def scopes_entity(self, entity_id: int) -> Period | None:
+        """The open (or closing) period scoped to this entity, if any."""
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            if period.scope_entity_id == entity_id:
+                return period
+        return None
+
+    def forget_entity(self, entity_id: int) -> None:
+        """
+        The entity was deleted (web API): drop everything the open and closing periods hold for it. Its period rows
+        are already gone (ON DELETE CASCADE); keeping its counters, values or player id would make the next flush,
+        and the period close, write rows that reference a missing entity, which the database refuses forever.
+        """
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            for store in (period.counters, period.values, period.infos):
+                for key in [key for key in store if key[0] == entity_id]:
+                    del store[key]
+            period.dirty = {key for key in period.dirty if key[0] != entity_id}
+            period.dirty_infos = {key for key in period.dirty_infos if key[0] != entity_id}
+            period.players.discard(entity_id)
+            period.dirty_players.discard(entity_id)
+            period.meta.pop(entity_id, None)
+
     def collect_dirty(self, batch) -> list[tuple[Period, set, set, set]]:
         """Move what changed into the flush batch. Returns what is needed to undo it if the write fails."""
         restore = []

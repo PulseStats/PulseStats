@@ -137,7 +137,7 @@ class PulseStatsHandler:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
-        for server in self.server_manager.servers.values():
+        for server in list(self.server_manager.servers.values()):
             await server.period_manager.retry_closes()         # a period close that failed earlier
         await self.game_manager.flush_all()
         if self.geoip_reader is not None:
@@ -155,21 +155,29 @@ class PulseStatsHandler:
         last_heartbeat = 0.0
         while True:
             await asyncio.sleep(interval)
-            await self.game_manager.flush_all()
-            # fixed-window periods roll over, the player count is saved when it changed, and open player sessions get
-            # their heartbeat (about once a minute)
+            # open player sessions get their heartbeat about once a minute
             beat = time.monotonic() - last_heartbeat >= 60
-            for server in self.server_manager.servers.values():
-                try:
-                    await server.period_manager.tick()
-                    if server.is_online:
-                        await server.save_runtime()
-                    if beat and server.is_online:
-                        await server.player_manager.heartbeat()
-                except Exception:
-                    self.logger.exception("[%s] period tick / player count / heartbeat failed", server.short_name)
+            try:
+                await self._flush_tick(beat)
+            except Exception:
+                # never let one bad tick end the loop: nobody awaits this task before shutdown, so it would die silently
+                self.logger.exception("Flush tick failed")
             if beat:
                 last_heartbeat = time.monotonic()
+
+    async def _flush_tick(self, beat: bool) -> None:
+        """One flush: memory -> DB, then fixed-window periods roll over and the player count is saved when it changed."""
+        await self.game_manager.flush_all()
+        # a snapshot: the web API adds and removes servers while this awaits
+        for server in list(self.server_manager.servers.values()):
+            try:
+                await server.period_manager.tick()
+                if server.is_online:
+                    await server.save_runtime()
+                if beat and server.is_online:
+                    await server.player_manager.heartbeat()
+            except Exception:
+                self.logger.exception("[%s] period tick / player count / heartbeat failed", server.short_name)
 
     async def _cleanup_loop(self) -> None:
         if self._cleanup_time_days <= 0 and self._period_cleanup_days <= 0:
@@ -196,7 +204,7 @@ class PulseStatsHandler:
     async def _schedule_loop(self) -> None:
         await asyncio.sleep(60)   # not during startup
         while True:
-            for server in self.server_manager.servers.values():
+            for server in list(self.server_manager.servers.values()):
                 try:
                     await server.schedule_manager.run_due()
                 except Exception:

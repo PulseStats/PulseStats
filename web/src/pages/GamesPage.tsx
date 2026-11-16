@@ -9,7 +9,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 
 import type { Game } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Card, Empty, ErrorBox, OnlineDot, Spinner, Table } from "../components/ui";
+import { Badge, Card, Empty, ErrorBox, OnlineDot, Spinner, Table } from "../components/ui";
 
 interface GamesPayload {
   items: Game[];
@@ -65,7 +65,7 @@ function GameCard({ game }: { game: Game }) {
       title={
         <span>
           {game.name} <span className="muted">({game.short_name})</span>
-          {game.hidden && <span className="badge" style={{ marginLeft: 8 }}>hidden</span>}
+          {game.hidden && <Badge>hidden</Badge>}
         </span>
       }
       action={
@@ -74,7 +74,7 @@ function GameCard({ game }: { game: Game }) {
         </span>
       }
     >
-      <Table head={["Server", "Status", "Players", "Map", "Address"]} empty={(game.servers ?? []).length === 0}>
+      <Table align={[undefined, undefined, "right"]} head={["Server", "Status", "Players", "Map", "Address"]} empty={(game.servers ?? []).length === 0}>
         {(game.servers ?? []).map((server) => (
           <tr key={server.id}>
             <td>

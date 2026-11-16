@@ -4,11 +4,18 @@
  * * Requests always send the session cookie (`credentials: "include"`), which is what the API sets on login.
  * * An error response is turned into an `ApiError` carrying the status and the API's own `detail` message, so a
  *   page can tell "you are not signed in" (401) from "your role may not do this" (403) and show the real reason.
+ * * A 401 from anything but `/api/auth/*` also fires `UNAUTHORIZED_EVENT` on `window`: the session may have
+ *   expired, and `AuthContext` re-reads `/api/auth/me` to find out (and offers to sign in again).
+ * * Every request carries `X-Requested-With: PulseStats`. The API requires it on writes: a cross-site form or
+ *   `<img>` cannot set a custom header, so it is the panel's CSRF protection on top of the SameSite cookie.
  * * `VITE_API_BASE` is only needed when the panel is served from another origin than the API; in development the
  *   Vite proxy makes `/api` local (see vite.config.ts).
  */
 
 const BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
+
+/** Fired on `window` when the API answers 401 to a request that was not about signing in. */
+export const UNAUTHORIZED_EVENT = "pulsestats:unauthorized";
 
 export class ApiError extends Error {
   constructor(
@@ -46,17 +53,32 @@ function url(path: string, query?: Query): string {
   return `${BASE}${path}${queryString ? `?${queryString}` : ""}`;
 }
 
-async function request<T>(method: string, path: string, options: { query?: Query; body?: unknown } = {}): Promise<T> {
+interface RequestOptions {
+  query?: Query;
+  body?: unknown;
+  /** Aborting it rejects with the fetch's own `AbortError` (not an `ApiError`): the caller asked for it. */
+  signal?: AbortSignal;
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { "X-Requested-With": "PulseStats" };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
   let response: Response;
   try {
     response = await fetch(url(path, options.query), {
       method,
       credentials: "include",
-      headers: options.body === undefined ? {} : { "Content-Type": "application/json" },
+      headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
     });
   } catch (cause) {
+    if (options.signal?.aborted) throw cause;
     throw new ApiError(0, "The API is not reachable. Is the daemon running?", cause);
+  }
+
+  if (response.status === 401 && !path.startsWith("/api/auth/")) {
+    window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { method, path } }));
   }
 
   if (response.status === 204) return undefined as T;
@@ -92,7 +114,7 @@ function messageOf(detail: unknown): string | undefined {
 }
 
 export const api = {
-  get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
+  get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>("GET", path, { query, signal }),
   post: <T>(path: string, body?: unknown, query?: Query) => request<T>("POST", path, { body, query }),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, { body }),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, { body }),

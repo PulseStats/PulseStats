@@ -19,6 +19,8 @@ overwrite a direct UPDATE with the value still held in memory.
 """
 from __future__ import annotations
 
+import asyncio
+
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -71,7 +73,7 @@ async def list_entities(
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
-    entity_type = get_entity_type(server, code)
+    entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
 
     sort_stat_id, sort_column = None, None
@@ -83,8 +85,9 @@ async def list_entities(
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of '{code}'")
         sort_stat_id, sort_column = definition.id, definition.stat_type.column
 
+    hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc", paging.limit, paging.offset)
+                                    order == "desc", paging.limit, paging.offset, hide_private)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -113,7 +116,7 @@ async def leaderboard(
     The ranking of a type by one stat. Without `?stat=` it is the stat the daemon itself ranks by
     (`Server.main_stat`), which is what `!top` in game and the website's default leaderboard show.
     """
-    entity_type = get_entity_type(server, code)
+    entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
 
     if stat:
@@ -160,18 +163,24 @@ async def get_entity(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """One entity with every stat (derived ones computed) and info of its type, plus its rank for the main stat."""
-    entity_type = get_entity_type(server, code)
+    entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
     include_hidden = _hidden_allowed(viewer)
 
     cached = entity_type.get_entity_by_targetname(target_name)
+    row = None if cached is not None else await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    # the same privacy as /players/{target}: a hidden profile is a 404, a hidden rank shows no position
+    profile = None
+    if entity_type.is_player:
+        profile = await context.run(repository.get_player, int(cached.id if cached is not None else row["id"]))
+        if profile and profile.get("hide_profile") and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
     if cached is not None:
         payload = ser.entity(cached, include_hidden)
         entity_id = cached.id
     else:
-        row = await context.run(repository.get_entity_row, entity_type.id, target_name)
-        if row is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
         # a throw-away object of the right type, filled with the stored values: the serializer then behaves
         # exactly as it does for a cached entity (derived stats included)
         detached = entity_type.entity_class(id=int(row["id"]), type=entity_type, target_name=row["target_name"],
@@ -195,12 +204,14 @@ async def get_entity(
         entity_id = int(row["id"])
 
     main = server.main_stat(entity_type)
+    rank_hidden = bool(profile and (profile.get("hide_rank") or profile.get("hide_profile")))
     if main is not None and not main.is_derived:
         value = next((s["value"] for s in payload["stats"] if s["stat_key"] == main.stat_key), None)
         payload["rank"] = {
             "stat_key": main.stat_key,
             "display_name": main.display_name,
-            "position": await context.run(repository.stat_rank, main.id, main.stat_type.column, value),
+            "position": None if rank_hidden else await context.run(
+                repository.stat_rank, main.id, main.stat_type.column, value, int(entity_id)),
             "value": value,
         }
     payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
@@ -218,6 +229,7 @@ async def edit_entity_values(
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
     Correct an entity's stat/info values. This is the panel's version of the plugin's `edit` request: it goes
@@ -226,7 +238,12 @@ async def edit_entity_values(
     """
     if not body.stats and not body.infos:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
-    get_entity_type(server, code)
+    entity_type = get_entity_type(server, code)
+    # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
+    # in the panel would insert a junk entity
+    if (entity_type.get_entity_by_targetname(target_name) is None
+            and await context.run(repository.get_entity_row, entity_type.id, target_name) is None):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
     try:
         entity = await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
                                                          server.config.to_context())
@@ -250,7 +267,11 @@ async def delete_entity(
 ) -> dict:
     """
     Delete an entity and everything that belongs to it (values, sessions, period rows, awards: ON DELETE CASCADE).
-    The cached object is dropped first, so a pending flush cannot write the row back.
+
+    It runs under the server's flush lock, so no flush can start in between, and in this order: what the entity
+    already changed is written, the cached object and its counters in the open periods are forgotten, the row is
+    deleted, then a copy that a game event re-loaded meanwhile (from the row not yet deleted) is forgotten too.
+    Otherwise the next flush or period close would write rows for an id that no longer exists, and keep failing.
     """
     entity_type = get_entity_type(server, code)
     if entity_type.code == "server":
@@ -262,13 +283,36 @@ async def delete_entity(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
     if entity_type.is_player and server.player_manager.is_online(target_name):
         raise HTTPException(status.HTTP_409_CONFLICT, "That player is online right now")
+    entity_id = int(row["id"]) if row else int(cached.id)
+    scoped = server.period_manager.scopes_entity(entity_id)
+    if scoped is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"The open '{scoped.kind}' period is scoped to it: delete it after that period closes")
 
-    if cached is not None:
-        await server.flush()                       # write what it already changed, then forget it
-        server.entity_manager.dirty_entities.discard(cached)
-        entity_type.remove_entity(cached)
-    entity_id = int(row["id"]) if row else (cached.id if cached else 0)
-    deleted = await context.run(repository.delete_entity, entity_id)
+    await server.flush()                               # write what it already changed (takes the lock itself)
+    async with server._flush_lock:
+        _forget_entity(server, entity_type, target_name, entity_id)
+        deleted = await context.run(repository.delete_entity, entity_id)
+        await _settle_loading(server, entity_type, target_name)
+        _forget_entity(server, entity_type, target_name, entity_id)
     await context.audit(viewer, "entity.delete", f"server:{server.short_name}/{code}:{target_name}",
                         {"entity_id": entity_id}, client_ip(request))
     return {"success": bool(deleted), "entity_id": entity_id}
+
+
+def _forget_entity(server: Any, entity_type: Any, target_name: str, entity_id: int) -> None:
+    """Drop the cached object of `entity_id` (if it is the one cached) and its state in the open periods."""
+    cached = entity_type.get_entity_by_targetname(target_name)
+    if cached is not None and int(cached.id) == entity_id:
+        server.entity_manager.dirty_entities.discard(cached)
+        entity_type.remove_entity(cached)
+    server.period_manager.forget_entity(entity_id)
+
+
+async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> None:
+    """Wait for a load of this entity that a game event started while the row was being deleted."""
+    loading = server.entity_manager._loading
+    tasks = [task for (type_id, name, _create), task in list(loading.items())
+             if type_id == entity_type.id and name == target_name]
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)

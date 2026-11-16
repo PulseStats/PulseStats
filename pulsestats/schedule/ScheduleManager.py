@@ -42,8 +42,14 @@ class ScheduleManager:
         self.logger = logging.getLogger(self.__class__.__name__)
         self.server = server
         self.repository = repository
+        # the check loop and the web API's "run due now" must not run the same due schedule twice at once
+        self._running = asyncio.Lock()
 
     async def run_due(self) -> None:
+        async with self._running:
+            await self._run_due()
+
+    async def _run_due(self) -> None:
         rows = await asyncio.to_thread(self.repository.load_active_schedules, self.server.id)
         now = utcnow()
         for row in rows:
