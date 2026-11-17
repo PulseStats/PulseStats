@@ -28,6 +28,7 @@ import {
   Badge,
   Can,
   Card,
+  CopyValue,
   Empty,
   ErrorBox,
   OnlineDot,
@@ -434,7 +435,18 @@ export default function PlayerPage() {
               </div>
             </div>
             <div className="profile-identity">
-              <Fact label="SteamID" value={<code>{data.target_name}</code>} />
+              {/* One account, four spellings. The SteamID64 is the identity the daemon stores; the others are
+                  what people actually have to paste somewhere — a SourceMod config wants STEAM_1:…, a plugin
+                  or an API wants [U:1:…] — and converting between them by hand is error-prone busywork. Each
+                  one is copyable on its own. A bot has no SteamID, so it gets the plain row and nothing else. */}
+              <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
+              {profile?.steam_ids && (
+                <>
+                  <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
+                  <Fact label="SteamID3" value={<CopyValue value={profile.steam_ids.steam3} />} />
+                  <Fact label="Account ID" value={<CopyValue value={profile.steam_ids.account_id} />} />
+                </>
+              )}
               <Fact label="Name" value={profile?.name ?? data.name} />
               <Fact label="First joined" value={formatDate(profile?.first_joined)} />
               <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />

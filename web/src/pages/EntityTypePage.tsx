@@ -8,7 +8,7 @@
  * two things it refuses to offer are renaming a key and deleting a stat without saying what that destroys — both
  * because the stored values are found by the key and nothing else.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -45,6 +45,7 @@ import {
   StatCell,
   Table,
   Tabs,
+  type SortState,
   Thumb,
   Trend,
   formatAgo,
@@ -101,6 +102,8 @@ export default function EntityTypePage() {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
+  const [definitionSearch, setDefinitionSearch] = useState("");
   const debounced = useDebounced(search);
   const stat = params.get("stat") ?? "";
 
@@ -238,6 +241,36 @@ export default function EntityTypePage() {
 
   // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
   const infoColumns = entities.data?.infos ?? [];
+
+  // the definitions tab's search, over the name, the key and the description of each definition
+  const definitionNeedle = definitionSearch.trim().toLowerCase();
+  const matchesNeedle = (...parts: (string | null | undefined)[]) =>
+    !definitionNeedle || parts.some((part) => (part ?? "").toLowerCase().includes(definitionNeedle));
+  const shownDefinitions = {
+    stats: detail.stats.filter((definition) =>
+      matchesNeedle(definition.display_name, definition.stat_key, definition.description),
+    ),
+    infos: detail.infos.filter((definition) =>
+      matchesNeedle(definition.display_name, definition.info_key, definition.description),
+    ),
+  };
+  /**
+   * Clicking a column header orders the listing by it.
+   *
+   * A stat column becomes `?stat=<key>` (the API orders by that stat's stored value); "First seen" clears it
+   * and orders by insertion instead, which is the default a listing of chat messages lives in. Both directions
+   * go through the same `order` the advanced search exposes, so the two controls cannot disagree.
+   */
+  const sortState: SortState = {
+    by: stat || "created",
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      setStat(by && by !== "created" ? by : "");
+      setFilters({ ...filters, order: desc ? "desc" : "asc" });
+      setOffset(0);
+    },
+  };
+
   // an info that points at another entity can be filtered by it: "only the messages this player sent"
   const linkInfos = infoColumns.filter((column) => column.entity_type);
   const filterInfo = linkInfos.find((column) => column.info_key === filters.infoKey) ?? linkInfos[0] ?? null;
@@ -302,6 +335,14 @@ export default function EntityTypePage() {
             ...(schemaEditor ? [{ value: "json" as const, label: "JSON" }] : []),
           ]}
         />
+
+        {tab === "definitions" && detail.stats.length + detail.infos.length > 8 && (
+          <SearchInput
+            value={definitionSearch}
+            onChange={setDefinitionSearch}
+            placeholder="Find a stat or an info"
+          />
+        )}
 
         {tab === "entities" && (
           <SearchInput
@@ -522,7 +563,12 @@ export default function EntityTypePage() {
                     uses, so the two can never disagree about what kind of type this is. */}
                 {!canRank && infoColumns.length > 0 ? (
                   <Table
-                    head={["When", ...infoColumns.map((column) => column.display_name), ""]}
+                    columns={[
+                      { label: "When", sort: "created" },
+                      ...infoColumns.map((column) => ({ label: column.display_name })),
+                      { label: "" },
+                    ]}
+                    sort={sortState}
                     empty={(entities.data?.items ?? []).length === 0}
                   >
                     {(entities.data?.items ?? []).map((row) => (
@@ -539,7 +585,11 @@ export default function EntityTypePage() {
                               {blank ? (
                                 <span className="muted">—</span>
                               ) : href ? (
-                                <Link to={href}>{formatValue(info!.value)}</Link>
+                                // the name on screen, the target name in the link and the tooltip: a column of
+                                // SteamIDs is not a chat log anybody can read
+                                <Link to={href} title={String(info!.value)}>
+                                  {info!.display ?? formatValue(info!.value)}
+                                </Link>
                               ) : (
                                 formatValue(info!.value)
                               )}
@@ -556,22 +606,21 @@ export default function EntityTypePage() {
                   </Table>
                 ) : (
                   <Table
-                    head={[
-                      "Name",
-                      "Target name",
-                      ...(entities.data?.stats ?? []).map((column) => column.display_name),
-                      ...infoColumns.map((column) => column.display_name),
-                      stat || "First seen",
-                      "Last change",
-                      "",
+                    columns={[
+                      { label: "Name" },
+                      { label: "Target name" },
+                      ...(entities.data?.stats ?? []).map((column) => ({
+                        label: column.display_name,
+                        align: "right" as const,
+                        // a derived stat is computed from the others: there is no stored column to order by
+                        sort: column.is_derived ? undefined : column.stat_key,
+                      })),
+                      ...infoColumns.map((column) => ({ label: column.display_name })),
+                      { label: stat || "First seen", align: "right" as const, sort: "created" },
+                      { label: "Last change" },
+                      { label: "" },
                     ]}
-                    align={[
-                      undefined,
-                      undefined,
-                      ...(entities.data?.stats ?? []).map(() => "right" as const),
-                      ...infoColumns.map(() => undefined),
-                      "right",
-                    ]}
+                    sort={sortState}
                     empty={(entities.data?.items ?? []).length === 0}
                   >
                     {(entities.data?.items ?? []).map((row) => (
@@ -604,7 +653,15 @@ export default function EntityTypePage() {
                           const blank = info?.value === null || info?.value === undefined || info.value === "";
                           return (
                             <td key={column.info_key} className="muted wrap">
-                              {blank ? "—" : href ? <Link to={href}>{formatValue(info!.value)}</Link> : formatValue(info!.value)}
+                              {blank ? (
+                                "—"
+                              ) : href ? (
+                                <Link to={href} title={String(info!.value)}>
+                                  {info!.display ?? formatValue(info!.value)}
+                                </Link>
+                              ) : (
+                                formatValue(info!.value)
+                              )}
                             </td>
                           );
                         })}
@@ -630,7 +687,7 @@ export default function EntityTypePage() {
           <>
             {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
             <Card
-              title="Stats"
+              title={`Stats (${detail.stats.length})`}
               action={
                 <Can permission="definitions.manage">
                   <button type="button" className="button small" onClick={() => setAddingStat(true)}>
@@ -640,73 +697,83 @@ export default function EntityTypePage() {
               }
               bodyClassName="flush"
             >
+              {/* Four columns, not seven. The old table put the key and the display name in separate columns
+                  (the same thing twice), then the type and its starting value in two more columns three
+                  characters wide, then a column of badges — so the one thing worth reading, what the stat
+                  reacts to, was squeezed into a wrapping blob at the end. Identity is now one cell, the type
+                  carries its own starting value, and the rule gets the room. */}
               <Table
-                align={[undefined, undefined, undefined, "right"]}
-                head={["Key", "Name", "Type", "Starts at", "Reacts to", "Flags", ""]}
-                empty={detail.stats.length === 0}
+                columns={[
+                  { label: "Stat" },
+                  { label: "Type" },
+                  { label: "Changed by" },
+                  { label: "" },
+                ]}
+                empty={shownDefinitions.stats.length === 0}
               >
-                {detail.stats.map((definition) => {
-                  const events = Object.keys(definition.value_config?.events ?? {});
-                  return (
-                    <tr key={definition.id}>
-                      <td>
-                        <code>{definition.stat_key}</code>
-                      </td>
-                      <td>
-                        {definition.display_name}
-                        {definition.description && <div className="muted wrap">{definition.description}</div>}
-                      </td>
-                      <td className="muted">{definition.type}</td>
-                      <td className="numeric">{formatValue(definition.initial)}</td>
-                      <td className="muted wrap">
-                        {definition.is_derived ? (
-                          <code>{definition.formula}</code>
-                        ) : events.length ? (
-                          events.map((name) => (
-                            <code key={name} style={{ marginRight: "0.25rem" }}>
-                              {name}
-                            </code>
-                          ))
-                        ) : (
-                          "nothing"
-                        )}
-                      </td>
-                      <td>
-                        {definition.is_main && <Badge tone="info">main</Badge>}
-                        {definition.is_leaderboard && <Badge>ranked</Badge>}
-                        {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                        {definition.is_derived && <Badge tone="warn">derived</Badge>}
-                      </td>
-                      <td className="shrink">
-                        <Can permission="definitions.manage">
-                          <div className="row nowrap">
-                            <button
-                              type="button"
-                              className="button quiet small"
-                              aria-label={`Edit ${definition.stat_key}`}
-                              onClick={() => setEditingStat(definition)}
-                            >
-                              <IconEdit />
-                            </button>
-                            <button
-                              type="button"
-                              className="button quiet small"
-                              aria-label={`Delete ${definition.stat_key}`}
-                              onClick={() => void deleteStat(definition)}
-                            >
-                              <IconTrash />
-                            </button>
-                          </div>
-                        </Can>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {shownDefinitions.stats.map((definition) => (
+                  <tr key={definition.id}>
+                    <td>
+                      <DefinitionName
+                        name={definition.display_name}
+                        definitionKey={definition.stat_key}
+                        description={definition.description}
+                        badges={
+                          <>
+                            {definition.stat_key === detail.main_stat && <Badge tone="info">ranked by</Badge>}
+                            {definition.is_main && <Badge tone="info">main</Badge>}
+                            {definition.is_leaderboard && <Badge>leaderboard</Badge>}
+                            {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                            {definition.is_derived && <Badge tone="warn">derived</Badge>}
+                          </>
+                        }
+                      />
+                    </td>
+                    <td className="nowrap">
+                      <span className="definition-type">{definition.type}</span>
+                      {!definition.is_derived && (
+                        <span className="muted definition-sub">from {formatValue(definition.initial)}</span>
+                      )}
+                    </td>
+                    <td className="wrap">
+                      <RuleSummary
+                        derived={definition.is_derived}
+                        formula={definition.formula}
+                        events={Object.keys(definition.value_config?.events ?? {})}
+                      />
+                    </td>
+                    <td className="shrink">
+                      <Can permission="definitions.manage">
+                        <div className="row nowrap">
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Edit ${definition.stat_key}`}
+                            onClick={() => setEditingStat(definition)}
+                          >
+                            <IconEdit />
+                          </button>
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Delete ${definition.stat_key}`}
+                            onClick={() => void deleteStat(definition)}
+                          >
+                            <IconTrash />
+                          </button>
+                        </div>
+                      </Can>
+                    </td>
+                  </tr>
+                ))}
               </Table>
+              {definitionSearch && shownDefinitions.stats.length === 0 && detail.stats.length > 0 && (
+                <Empty>No stat matches “{definitionSearch}”.</Empty>
+              )}
             </Card>
 
             <Card
-              title="Infos"
+              title={`Infos (${detail.infos.length})`}
               action={
                 <Can permission="definitions.manage">
                   <button type="button" className="button small" onClick={() => setAddingInfo(true)}>
@@ -717,58 +784,60 @@ export default function EntityTypePage() {
               bodyClassName="flush"
             >
               <Table
-                head={["Key", "Name", "Type", "Default", "Reacts to", "Flags", ""]}
-                empty={detail.infos.length === 0}
+                columns={[{ label: "Info" }, { label: "Type" }, { label: "Changed by" }, { label: "" }]}
+                empty={shownDefinitions.infos.length === 0}
               >
-                {detail.infos.map((definition) => {
-                  const events = Object.keys(definition.value_config?.events ?? {});
-                  return (
-                    <tr key={definition.id}>
-                      <td>
-                        <code>{definition.info_key}</code>
-                      </td>
-                      <td>
-                        {definition.display_name}
-                        {definition.description && <div className="muted wrap">{definition.description}</div>}
-                      </td>
-                      <td className="muted">{definition.type}</td>
-                      <td>{formatValue(definition.default)}</td>
-                      <td className="muted wrap">
-                        {events.length
-                          ? events.map((name) => (
-                              <code key={name} style={{ marginRight: "0.25rem" }}>
-                                {name}
-                              </code>
-                            ))
-                          : "nothing"}
-                      </td>
-                      <td>{definition.is_hidden && <Badge tone="warn">hidden</Badge>}</td>
-                      <td className="shrink">
-                        <Can permission="definitions.manage">
-                          <div className="row nowrap">
-                            <button
-                              type="button"
-                              className="button quiet small"
-                              aria-label={`Edit ${definition.info_key}`}
-                              onClick={() => setEditingInfo(definition)}
-                            >
-                              <IconEdit />
-                            </button>
-                            <button
-                              type="button"
-                              className="button quiet small"
-                              aria-label={`Delete ${definition.info_key}`}
-                              onClick={() => void deleteInfo(definition)}
-                            >
-                              <IconTrash />
-                            </button>
-                          </div>
-                        </Can>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {shownDefinitions.infos.map((definition) => (
+                  <tr key={definition.id}>
+                    <td>
+                      <DefinitionName
+                        name={definition.display_name}
+                        definitionKey={definition.info_key}
+                        description={definition.description}
+                        badges={definition.is_hidden ? <Badge tone="warn">hidden</Badge> : null}
+                      />
+                    </td>
+                    <td className="nowrap">
+                      <span className="definition-type">{definition.type}</span>
+                      {definition.default !== null && definition.default !== "" && (
+                        <span className="muted definition-sub">from {formatValue(definition.default)}</span>
+                      )}
+                    </td>
+                    <td className="wrap">
+                      <RuleSummary
+                        derived={false}
+                        formula={null}
+                        events={Object.keys(definition.value_config?.events ?? {})}
+                      />
+                    </td>
+                    <td className="shrink">
+                      <Can permission="definitions.manage">
+                        <div className="row nowrap">
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Edit ${definition.info_key}`}
+                            onClick={() => setEditingInfo(definition)}
+                          >
+                            <IconEdit />
+                          </button>
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Delete ${definition.info_key}`}
+                            onClick={() => void deleteInfo(definition)}
+                          >
+                            <IconTrash />
+                          </button>
+                        </div>
+                      </Can>
+                    </td>
+                  </tr>
+                ))}
               </Table>
+              {definitionSearch && shownDefinitions.infos.length === 0 && detail.infos.length > 0 && (
+                <Empty>No info matches “{definitionSearch}”.</Empty>
+              )}
             </Card>
           </>
         )}
@@ -855,5 +924,71 @@ export default function EntityTypePage() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * A definition's identity as one cell: its name, its key, and what it is.
+ *
+ * The old table spent a column on the key and another on the display name, which is the same thing written
+ * twice and left nothing for the part worth reading. Here the name leads, the key sits under it in the muted
+ * monospace every key in the panel uses, the description follows when there is one, and the flags ride along as
+ * badges instead of occupying a column of their own.
+ */
+function DefinitionName({
+  name,
+  definitionKey,
+  description,
+  badges,
+}: {
+  name: string;
+  definitionKey: string;
+  description?: string | null;
+  badges?: ReactNode;
+}) {
+  return (
+    <div className="definition-name">
+      <div className="definition-title">
+        <strong>{name}</strong>
+        {badges}
+      </div>
+      <code className="muted">{definitionKey}</code>
+      {description && <div className="muted definition-note wrap">{description}</div>}
+    </div>
+  );
+}
+
+/**
+ * What changes a definition: the events it reacts to, or the formula it is computed from.
+ *
+ * Events are chips rather than a run-together list of `<code>` tags, because the question being asked is "does
+ * this react to player_death" and a chip is what makes that answerable at a glance. A stat nothing changes says
+ * so plainly — that is usually a mistake somebody is looking for, not a blank to skip over.
+ */
+function RuleSummary({
+  derived,
+  formula,
+  events,
+}: {
+  derived: boolean;
+  formula?: string | null;
+  events: string[];
+}) {
+  if (derived) {
+    return (
+      <span className="definition-formula">
+        <code>{formula || "a formula"}</code>
+      </span>
+    );
+  }
+  if (events.length === 0) return <span className="muted">nothing yet</span>;
+  return (
+    <span className="definition-events">
+      {events.map((name) => (
+        <code key={name} className="event-chip">
+          {name}
+        </code>
+      ))}
+    </span>
   );
 }

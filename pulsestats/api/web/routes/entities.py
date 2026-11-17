@@ -125,6 +125,19 @@ async def list_entities(
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
 
+    # "search the chat for Alice". A message row holds the sender's SteamID and not their name, so the senders
+    # whose name matches are resolved first and their target names become the filter - without this, searching a
+    # type whose subject is another entity could only ever match somebody who typed a full SteamID.
+    search_info_targets: dict[int, list[str]] = {}
+    if search:
+        for definition in info_definitions:
+            target_type = definition.value_entity_type
+            if target_type is None:
+                continue
+            matches = await context.run(repository.entity_ids_named, target_type.id, search)
+            if matches:
+                search_info_targets[definition.id] = matches
+
     sort_stat_id, sort_column = None, None
     if stat:
         definition = entity_type.stats.get(stat)
@@ -138,7 +151,7 @@ async def list_entities(
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_value)
+                                    filter_info_id, info_value, search_info_targets)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -151,7 +164,7 @@ async def list_entities(
     definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
-    await listings.attach_infos(context, repository, entity_type, info_definitions, rows, items)
+    await listings.attach_infos(context, repository, server, entity_type, info_definitions, rows, items)
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)

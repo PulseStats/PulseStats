@@ -565,9 +565,9 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
-| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats on every row; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats on every row; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot |
 | `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |
 | `.../charts/entities/{code}/{name}`, `/api/overview/charts` | one entity's main stats over the last periods (`gained` during each one, `total` at its end), and both server series for every server in one request, which is what the dashboard draws |
 | `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give. `?roots=true` lists the periods that are inside no other and `?parent_id=` the ones inside one, which is how the panel walks the nesting (`level`) a level at a time |
@@ -673,7 +673,7 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 | Method | Body | Reply `data` |
 |---|---|---|
 | `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
-| `push` | `event`, `player`, `server`, `entity_stat` or `info`, see below | depends on the type |
+| `push` | `event`, `player`, `server`, `entity`, `entity_stat` or `info`, see below | depends on the type |
 | `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names` |
 | | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `entity_type`, `stat_key`, `display_name`, `rows` |
 | | `{"type": "server"}` | the server, its config, `main_player_stat`, the time |
@@ -691,6 +691,8 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "entities": [{"target_name": "ze_boss_mako", "display_name": "Mako"}, {"target_name": "ze_boss_tyrant", "display_name": "Tyrant"}]}}
 {"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
 {"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map", "value": "de_dust2"}}
 ```
@@ -698,6 +700,17 @@ Registering the same definition again is free (nothing is written), so a plugin 
 For the `server` entity type (`push entity_stat`, `push info`, `edit entity`, `get entity`), `target_name` can be left
 out: it is always the server that sends the request, and another name is refused.
 
+- **Entities** (up to 200 per push): "this thing exists, and here is what it is called". A plugin could already
+  push a stat or an info for a boss - which creates a nameless row when the type has `auto_create`, and nothing at
+  all when it does not - but it had no way to say that `ze_boss_mako` should read **Mako**, so a display name could
+  only be set in the panel. `display_name`, `image` and any other `data` key go in with the row, and `stats` /
+  `infos` set starting values through the same path an `edit entity` uses (so the stats' limits hold).
+  `auto_create` is not consulted: that flag stops *events* from inventing rows for every name they mention, which
+  is a guess, where a plugin naming an entity outright is a statement. An entity that already exists keeps its
+  stored `data` unless `overwrite: true` is sent, so re-sending a pack on every connect cannot revert a name
+  somebody fixed in the panel. Players and the server entity are refused (one is created on connect, the other
+  already exists). The reply is `{"created": n, "results": [...]}`, one entry per entity, so one bad name does not
+  lose the good ones.
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
   name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad

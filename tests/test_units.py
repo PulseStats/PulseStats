@@ -9,7 +9,8 @@ from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.server.ServerConfig import ServerConfig
 from pulsestats.utils.common import (
     check_patch_keys, deep_merge, flatten_dict, from_unix, hash_token, is_identifier, is_ip_in_cidr, is_ip_whitelisted,
-    json_loads_maybe, merge_patch, tokens_equal, unflatten_dict, utcnow, valid_target_name, validate_data,
+    json_loads_maybe, merge_patch, steam_account_id, steam_ids, tokens_equal, unflatten_dict, utcnow,
+    valid_target_name, validate_data,
 )
 from pulsestats.utils.sql import split_sql_statements
 
@@ -338,3 +339,38 @@ class ServerConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SteamIdTests(unittest.TestCase):
+    """
+    A player's target_name is their SteamID64; the three other spellings are derived, never stored. A SourceMod
+    config wants STEAM_1:..., a plugin or an API wants [U:1:...], and converting by hand is error-prone busywork.
+    """
+
+    def test_a_real_steamid_converts_to_every_spelling(self):
+        self.assertEqual(steam_ids("76561198261281541"), {
+            "steam64": "76561198261281541",
+            "steam32": "STEAM_1:1:150507906",
+            "steam3": "[U:1:301015813]",
+            "account_id": "301015813",
+        })
+
+    def test_the_parity_bit_is_the_account_ids_own(self):
+        # an even account id puts 0 in the Y slot, an odd one puts 1: the halves must round-trip
+        even = steam_ids(76561197960265728 + 4)
+        self.assertEqual(even["steam32"], "STEAM_1:0:2")
+        odd = steam_ids(76561197960265728 + 5)
+        self.assertEqual(odd["steam32"], "STEAM_1:1:2")
+
+    def test_a_number_is_as_good_as_a_string(self):
+        self.assertEqual(steam_ids(76561198261281541), steam_ids("76561198261281541"))
+
+    def test_anything_that_is_not_a_steamid_is_none(self):
+        # a bot, a weapon, a map, a number below the public-universe base, junk: never a negative account id
+        for value in ("BOT_Jerry", "ak47", "ze_mako", "", "123", "76561197960265728", None, True, 12.5,
+                      "7656119826128154x", " "):
+            self.assertIsNone(steam_ids(value), value)
+            self.assertIsNone(steam_account_id(value), value)
+
+    def test_surrounding_space_is_tolerated(self):
+        self.assertEqual(steam_account_id("  76561198261281541  "), 301015813)

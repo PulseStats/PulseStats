@@ -23,7 +23,15 @@ import { Link, useLocation } from "react-router-dom";
 import { ApiError } from "../api/client";
 import type { ListedStat, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { IconCheck, IconChevronDown, IconClose, IconCopy, IconFilter, IconSearch } from "./icons";
+import {
+  IconCheck,
+  IconChevronDown,
+  IconClose,
+  IconConnect,
+  IconCopy,
+  IconFilter,
+  IconSearch,
+} from "./icons";
 
 export function Can({
   permission,
@@ -266,6 +274,39 @@ export function isBrowsableType(
   return schemaEditor || !type.is_player;
 }
 
+/**
+ * "Connect" — a `steam://connect/` link, which is how somebody actually joins a server.
+ *
+ * The address was already on the page as text to be copied by hand, which is the one thing a stats site exists
+ * to make unnecessary. Steam registers the protocol, so the browser hands it to the client and the client joins.
+ *
+ * It is a plain `<a>`, not a button with an onClick: a protocol link is a link, so it keeps the middle-click and
+ * context menu a reader expects, and it degrades to "nothing happens" rather than to a broken script when Steam
+ * is not installed. `rel="nofollow"` because no crawler should be following it.
+ */
+export function ConnectButton({
+  address,
+  name,
+  className = "button quiet small",
+}: {
+  address: string;
+  name?: string;
+  className?: string;
+}) {
+  if (!address) return null;
+  return (
+    <a
+      className={className}
+      href={`steam://connect/${address}`}
+      rel="nofollow noreferrer"
+      title={`Join ${name ?? address} in Counter-Strike (${address})`}
+    >
+      <IconConnect />
+      <span>Connect</span>
+    </a>
+  );
+}
+
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "online" | "offline" | "warn" | "info"; children: ReactNode }) {
   return <span className={`badge ${tone}`}>{children}</span>;
 }
@@ -287,14 +328,41 @@ export type Align = "left" | "right" | "center";
  * `align` is per column (by index) and applies to the header cell: a column of numbers (`className="numeric"` on
  * its cells) gets `"right"` so its header sits over the digits.
  */
+/**
+ * What a sortable table needs to know: which column is sorted, which way, and how to change it.
+ *
+ * `by` is whatever key the page uses (a stat key, "name", "last_seen"); `null` means "the page's own default
+ * order", which is not the same as any column — a listing of chat messages is newest-first, and that is not a
+ * column anybody clicked.
+ */
+export interface SortState {
+  by: string | null;
+  desc: boolean;
+  onSort: (by: string | null, desc: boolean) => void;
+}
+
+/** A column of a sortable table: `sort` is the key to send when its header is clicked. */
+export interface Column {
+  label: ReactNode;
+  align?: Align;
+  /** Omitted for a column there is nothing to order by (an actions column, a thumbnail). */
+  sort?: string;
+  /** Numbers read high-to-low first; text reads A-Z first. */
+  numeric?: boolean;
+}
+
 export function Table({
   head,
+  columns,
   children,
   empty,
   align = [],
   headHidden = false,
+  sort,
 }: {
-  head: ReactNode[];
+  head?: ReactNode[];
+  /** Instead of `head`: columns that can carry a sort key, which is what makes the header clickable. */
+  columns?: Column[];
   children: ReactNode;
   empty?: boolean;
   align?: (Align | undefined)[];
@@ -304,23 +372,55 @@ export function Table({
    * still exists in the markup, because a table with no header is a table a screen reader cannot navigate.
    */
   headHidden?: boolean;
+  /** Pass it with `columns` to make the headers sort the listing. */
+  sort?: SortState;
 }) {
+  const cells: Column[] =
+    columns ?? (head ?? []).map((label, index) => ({ label, align: align[index] }));
+
   return (
     <div className="table-wrap">
       <table>
         <thead className={headHidden ? "visually-hidden" : undefined}>
           <tr>
-            {head.map((cell, index) => (
-              <th key={index} scope="col" className={alignClass(align[index])}>
-                {cell}
-              </th>
-            ))}
+            {cells.map((column, index) => {
+              const sortable = sort && column.sort;
+              const active = sortable && sort.by === column.sort;
+              // clicking the sorted column flips it; clicking another starts it the way that column reads
+              // best — a number high-to-low, a name A-Z — rather than inheriting the last column's direction
+              const nextDesc = active ? !sort.desc : (column.numeric ?? true);
+              return (
+                <th
+                  key={index}
+                  scope="col"
+                  className={[alignClass(column.align), sortable ? "sortable" : undefined]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined}
+                >
+                  {sortable ? (
+                    <button
+                      type="button"
+                      className={`th-sort${active ? " active" : ""}`}
+                      onClick={() => sort!.onSort(column.sort!, nextDesc)}
+                    >
+                      <span>{column.label}</span>
+                      <span className="th-arrow" aria-hidden="true">
+                        {active ? (sort.desc ? "▾" : "▴") : "⇅"}
+                      </span>
+                    </button>
+                  ) : (
+                    column.label
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
           {empty ? (
             <tr>
-              <td colSpan={head.length} className="muted center">
+              <td colSpan={cells.length} className="muted center">
                 Nothing to show.
               </td>
             </tr>
@@ -1090,6 +1190,39 @@ export function CopyButton({ value, label = "Copy" }: { value: string; label?: s
     >
       {done ? <IconCheck /> : <IconCopy />}
       {done ? "Copied" : label}
+    </button>
+  );
+}
+
+/**
+ * A value that exists to be copied: shown as code, with a copy affordance on the value itself.
+ *
+ * `CopyButton` is a button beside something; this is for a row of identifiers (a player's four SteamID
+ * spellings) where a button per row would be four buttons of furniture. The whole value is the hit area, and
+ * the feedback replaces the icon in place so nothing moves.
+ */
+export function CopyValue({ value, label }: { value: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`copy-value${done ? " done" : ""}`}
+      title={done ? "Copied" : `Copy ${label ?? value}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setDone(true);
+          setTimeout(() => setDone(false), 1800);
+        } catch {
+          /* no clipboard permission, or no clipboard at all: the value is on screen to select by hand */
+        }
+      }}
+    >
+      <code>{value}</code>
+      <span className="copy-value-icon" aria-hidden="true">
+        {done ? <IconCheck /> : <IconCopy />}
+      </span>
+      <span className="visually-hidden">{done ? "Copied" : "Copy"}</span>
     </button>
   );
 }

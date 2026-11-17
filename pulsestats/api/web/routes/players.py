@@ -34,6 +34,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.utils.common import steam_ids
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
@@ -177,6 +178,9 @@ async def get_player(
     payload["profile"] = {
         "target_name": target_name,
         "name": (profile or {}).get("current_name") or target_name,
+        # the same account in the spellings people paste elsewhere: STEAM_1:..., [U:1:...], the bare
+        # account id. Derived, never stored - the SteamID64 is the identity - and null for a bot.
+        "steam_ids": steam_ids(target_name),
         "first_joined": ser.iso((profile or {}).get("first_joined")),
         "last_seen": ser.iso((profile or {}).get("last_seen")),
         "hide_rank": bool((profile or {}).get("hide_rank")),

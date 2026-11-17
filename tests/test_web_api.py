@@ -1732,6 +1732,38 @@ class InfoListingTests(WebBase):
             said[values["text"]] = values["player"]
         self.assertEqual(said, {"hello everyone": A, "rush B": B, "nice shot": A})
 
+    async def test_who_said_it_comes_before_what_they_said(self):
+        # an entity info names the subject of the row: "Alice / hello everyone", never the other way round
+        payload = await self.listing()
+        self.assertEqual([column["info_key"] for column in payload["infos"]], ["player", "text"])
+
+    async def test_the_sender_is_shown_by_name_and_linked_by_id(self):
+        """
+        A chat log whose "Sent by" column reads 76561198000000001 is a chat log nobody can use. The row keeps
+        the target name - that is the identity, and what a link needs - and carries the name to print beside it.
+        """
+        payload = await self.listing()
+        for row in payload["items"]:
+            sender = next(info for info in row["infos"] if info["info_key"] == "player")
+            self.assertIn(sender["value"], (A, B))                     # the SteamID, for the link
+            self.assertEqual(sender["display"], "Alice" if sender["value"] == A else "Bob")
+        # a plain text info has no entity behind it, so nothing to resolve
+        text = next(info for info in payload["items"][0]["infos"] if info["info_key"] == "text")
+        self.assertIsNone(text["display"])
+
+    async def test_a_message_is_found_by_its_senders_name(self):
+        payload = await self.listing(search="Alice")
+        self.assertEqual(payload["total"], 2)                          # Alice sent two of the three
+        for row in payload["items"]:
+            sender = next(info for info in row["infos"] if info["info_key"] == "player")
+            self.assertEqual(sender["value"], A)
+
+    async def test_a_message_is_still_found_by_a_steamid(self):
+        payload = await self.listing(search=B)
+        self.assertEqual(payload["total"], 1)
+        sender = next(info for info in payload["items"][0]["infos"] if info["info_key"] == "player")
+        self.assertEqual(sender["value"], B)
+
     async def test_newest_first(self):
         payload = await self.listing()
         texts = [next(i["value"] for i in row["infos"] if i["info_key"] == "text") for row in payload["items"]]

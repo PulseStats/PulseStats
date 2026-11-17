@@ -304,6 +304,7 @@ class WebRepository:
                       max_value: Any = None, created_since: datetime | None = None,
                       created_before: datetime | None = None, search_info_ids: Collection[int] = (),
                       info_id: int | None = None, info_value: str | None = None,
+                      search_info_targets: Mapping[int, Sequence[str]] | None = None,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -341,6 +342,19 @@ class WebRepository:
                 )
                 where_params += [int(one) for one in search_info_ids]
                 where_params.append(f"%{search}%")
+            if search_info_targets:
+                # "the chat of a player called Alice": a message row holds the sender's SteamID, never their
+                # name, so the matching senders were resolved first (`entity_ids_named`) and this matches their
+                # target names exactly. Searching the stored value alone could only ever match a typed SteamID.
+                for info_id_key, targets in search_info_targets.items():
+                    if not targets:
+                        continue
+                    clauses.append(
+                        f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                        f"AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) IN ({_placeholders(targets)}))"
+                    )
+                    where_params.append(int(info_id_key))
+                    where_params += [str(one) for one in targets]
             conditions.append("(" + " OR ".join(clauses) + ")")
         if info_id is not None and info_value is not None:
             conditions.append(
@@ -355,8 +369,11 @@ class WebRepository:
             conditions.append("e.created_at <= %s")
             where_params.append(created_before)
 
-        # the sort join's placeholder comes before the WHERE ones in the statement, so it comes first in the params
-        join, join_params, order = "", [], "e.id DESC"
+        # the sort join's placeholder comes before the WHERE ones in the statement, so it comes first in the params.
+        # Without a stat the order is the id, which is insertion order: `descending` then means newest first,
+        # and honouring it here is what lets a listing of chat messages be read oldest-first as well.
+        join, join_params = "", []
+        order = f"e.id {'DESC' if descending else 'ASC'}"
         if sort_stat_id is not None and sort_column in _VALUE_COLUMNS:
             join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
             join_params = [sort_stat_id]
@@ -426,6 +443,49 @@ class WebRepository:
         for row in rows:
             values.setdefault(int(row["entity_id"]), {})[int(row["info_id"])] = json_loads_maybe(row["info_value"])
         return values
+
+    def entity_names_for(self, wanted: Collection[tuple[int, str]]) -> dict[tuple[int, str], str]:
+        """
+        (type_id, target_name) -> the name to print for that entity, for a whole listing page in one query.
+
+        An `entity_<code>` info stores a target name, and for a player that is their SteamID. A chat log whose
+        "Sent by" column reads `76561198261281541` is a chat log nobody can use, so the names are resolved here:
+        a player's `current_name`, anything else's `data.display_name`, and the target name itself when neither
+        exists (an entity that was deleted since is better shown as its raw name than as a blank).
+        """
+        if not wanted:
+            return {}
+        pairs = sorted({(int(type_id), str(target_name)) for type_id, target_name in wanted})
+        clauses = " OR ".join(["(e.type_id = %s AND e.target_name = %s)"] * len(pairs))
+        rows = self.db.fetch_all(
+            f"SELECT e.type_id, e.target_name, e.data, p.current_name FROM pulsestats_entities e "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE {clauses}",
+            tuple(value for pair in pairs for value in pair),
+        )
+        names: dict[tuple[int, str], str] = {}
+        for row in rows:
+            data = json_loads_maybe(row["data"], {}) or {}
+            name = row.get("current_name") or data.get("display_name") or row["target_name"]
+            names[(int(row["type_id"]), str(row["target_name"]))] = str(name)
+        return names
+
+    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+        """
+        The target names of a type whose name matches `search` - a player's current name or an entity's
+        `data.display_name`, as well as the target name itself.
+
+        This is what makes "search the chat for a player" work. A chat message's own row holds the sender's
+        SteamID, not their name, so a LIKE over the message rows can never match "Alice": the matching players
+        have to be found first and their SteamIDs used as the filter. Capped, because it feeds an IN clause.
+        """
+        rows = self.db.fetch_all(
+            "SELECT e.target_name FROM pulsestats_entities e "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "WHERE e.type_id = %s AND (e.target_name LIKE %s OR p.current_name LIKE %s "
+            "  OR JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.display_name')) LIKE %s) LIMIT 500",
+            (int(type_id), f"%{search}%", f"%{search}%", f"%{search}%"),
+        )
+        return [str(row["target_name"]) for row in rows]
 
     def info_values(self, entity_id: int) -> dict[int, Any]:
         rows = self.db.fetch_all(

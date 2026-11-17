@@ -2799,3 +2799,173 @@ a + .dot-label {
   align-self: center;
   font-size: var(--fs-xs);
 }
+
+/* ---- sortable column headers ----------------------------------------------------------
+ * The whole header is the hit area, and the arrow is always drawn — a glyph that only
+ * appears on the sorted column leaves the others looking inert, so an unsorted sortable
+ * column shows a faint ⇅ and says "you can click me" without being asked.
+ *
+ * The arrow sits in a fixed-width slot so switching between ⇅, ▴ and ▾ never reflows the
+ * header, and the header never becomes narrower than its own label.
+ */
+th.sortable {
+  padding: 0;
+}
+
+.th-sort {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.3rem;
+  letter-spacing: inherit;
+  padding: var(--space-2) var(--space-3);
+  text-transform: inherit;
+  white-space: nowrap;
+  width: 100%;
+}
+
+/* a right-aligned (numeric) column keeps its label on the right */
+th.numeric .th-sort {
+  justify-content: flex-end;
+}
+
+th.center .th-sort {
+  justify-content: center;
+}
+
+.th-sort:hover,
+.th-sort:focus-visible {
+  color: var(--text);
+}
+
+.th-sort .th-arrow {
+  color: var(--text-muted);
+  display: inline-block;
+  flex: none;
+  font-size: 0.8em;
+  opacity: 0.45;
+  text-align: center;
+  width: 0.8em;
+}
+
+.th-sort:hover .th-arrow {
+  opacity: 0.8;
+}
+
+.th-sort.active {
+  color: var(--text);
+}
+
+.th-sort.active .th-arrow {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* ---- a value that exists to be copied -------------------------------------------------
+ * A player's four SteamID spellings are rows of text whose only purpose is to end up in
+ * somebody's clipboard. A copy button per row would be four pieces of furniture, so the
+ * value itself is the hit area and the icon only appears on hover or focus — until it is
+ * the check mark, which stays visible long enough to be seen.
+ */
+.copy-value {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.4rem;
+  margin: -0.15rem -0.3rem;
+  padding: 0.15rem 0.3rem;
+  text-align: left;
+}
+
+.copy-value:hover,
+.copy-value:focus-visible {
+  background: var(--bg-raised);
+}
+
+.copy-value-icon {
+  color: var(--text-muted);
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.copy-value:hover .copy-value-icon,
+.copy-value:focus-visible .copy-value-icon,
+.copy-value.done .copy-value-icon {
+  opacity: 1;
+}
+
+.copy-value.done .copy-value-icon {
+  color: var(--online);
+}
+
+/* ---- stat and info definitions ---------------------------------------------------------
+ * The schema editor's two tables. They used to spend one column on a definition's key and
+ * another on its display name — the same thing twice — then two more columns three
+ * characters wide on the type and its starting value, and one on badges; which left the
+ * part worth reading, what the definition reacts to, as a wrapping blob at the end.
+ *
+ * Identity is one cell now: name, key, description, flags. The type carries its own
+ * starting value under it. The rule gets the room it needs.
+ */
+.definition-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.definition-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.definition-note {
+  font-size: var(--fs-xs);
+  max-width: 34rem;
+}
+
+.definition-type {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.definition-sub {
+  display: block;
+  font-size: var(--fs-xs);
+}
+
+/* the events a definition reacts to, as chips: "does this react to player_death" is a
+ * question a reader should be able to answer without parsing a sentence */
+.definition-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.event-chip {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+  padding: 0.1rem 0.35rem;
+  white-space: nowrap;
+}
+
+.definition-formula code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}

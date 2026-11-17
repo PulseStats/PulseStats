@@ -182,6 +182,21 @@ class MemoryRepository:
                 self.entity_created_at[eid] = utcnow()
             return self.entities[key]
 
+    def create_entity_with_data(self, server_id, type_id, target_name, data):
+        with self._lock:
+            key = (type_id, target_name)
+            if key in self.entities:
+                return self.entities[key], False
+            eid = self._id("entities")
+            self.entities[key] = eid
+            self.entity_created_at[eid] = utcnow()
+            self.entity_data[eid] = dict(data or {})
+            return eid, True
+
+    def set_entity_data(self, entity_id, data):
+        with self._lock:
+            self.entity_data[int(entity_id)] = dict(data or {})
+
     def find_entity(self, type_id, target_name):
         with self._lock:
             return self.entities.get((type_id, target_name))

@@ -29,6 +29,7 @@ import {
   Spinner,
   StatCell,
   Table,
+  type SortState,
   Thumb,
   formatAgo,
 } from "../components/ui";
@@ -69,6 +70,8 @@ export default function PlayersPage() {
   const [search, setSearch] = useState("");
   // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
   const [sort, setSort] = useState<Sort>("stat");
+  // which stat `sort=stat` ranks by. Empty = the server's own main stat, which is what the page opens on.
+  const [statKey, setStatKey] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [offset, setOffset] = useState(0);
   const debounced = useDebounced(search);
@@ -76,6 +79,7 @@ export default function PlayersPage() {
   const { data, error, loading, reload } = useApi<PlayersPayload>(serverPath(serverRef, "/players"), {
     search: debounced || undefined,
     sort,
+    stat: sort === "stat" ? statKey || undefined : undefined,
     order: filters.order,
     online: filters.online || undefined,
     min_sessions: filters.minSessions || undefined,
@@ -107,6 +111,30 @@ export default function PlayersPage() {
   const columns = data?.stats ?? [];
   const trend = data?.trend;
   const ranked = data?.ranked_by ?? null;
+
+  /**
+   * Clicking a column header orders the listing by it.
+   *
+   * The API has two ways of saying "order by": `sort=last_seen|first_joined|name` for the columns that are
+   * properties of a player, and `sort=stat&stat=<key>` for the ranked ones. A reader clicking "Kills" does not
+   * know or care which kind it is, so one handler decides from the key itself — a stat column's key is in
+   * `columns`, everything else is a plain sort.
+   */
+  const statKeys = new Set(columns.map((column) => column.stat_key));
+  const sortState: SortState = {
+    by: sort === "stat" ? statKey || ranked : sort,
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      if (by && statKeys.has(by)) {
+        setSort("stat");
+        setStatKey(by);
+      } else if (by) {
+        setSort(by as Sort);
+      }
+      setFilters((current) => ({ ...current, order: desc ? "desc" : "asc" }));
+      setOffset(0);
+    },
+  };
 
   return (
     <>
@@ -209,21 +237,20 @@ export default function PlayersPage() {
         ) : (
           <>
             <Table
-              head={[
-                ...(sort === "stat" ? ["#"] : []),
-                "Player",
-                ...columns.map((column) => column.display_name),
-                "Last seen",
-                "Sessions",
-                ...(sensitive ? ["IP"] : []),
+              columns={[
+                ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
+                { label: "Player", sort: "name", numeric: false },
+                ...columns.map((column) => ({
+                  label: column.display_name,
+                  align: "right" as const,
+                  // a derived stat is computed, so there is no column to order by in SQL
+                  sort: column.is_derived ? undefined : column.stat_key,
+                })),
+                { label: "Last seen", sort: "last_seen" },
+                { label: "Sessions", align: "right" as const },
+                ...(sensitive ? [{ label: "IP" }] : []),
               ]}
-              align={[
-                ...(sort === "stat" ? (["right"] as const) : []),
-                undefined,
-                ...columns.map(() => "right" as const),
-                undefined,
-                "right",
-              ]}
+              sort={sortState}
               empty={(data?.items ?? []).length === 0}
             >
               {(data?.items ?? []).map((player, index) => (

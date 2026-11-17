@@ -375,16 +375,19 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
 
 def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
                  info_rows: Mapping[int, Mapping[int, Any]],
-                 entity: Entity | None = None) -> list[dict[str, Any]]:
+                 entity: Entity | None = None,
+                 names: Mapping[str, Mapping[str, str]] | None = None) -> list[dict[str, Any]]:
     """
     One listing row's info values, the way `listed_stats` does its stats.
 
     A cached entity answers from memory, because that is the value the game server is working with right now;
     everything else comes from the page's single `info_values_for` query.
 
-    `entity_type` is carried through for an `entity_<code>` info: the value is another entity's target name, so
-    the panel needs the code to know whose page to link to. A chat message's `player` info is exactly that, and
-    without it "Sent by" could only ever be unlinked text.
+    An `entity_<code>` info stores another entity's **target name**, which for a player is their SteamID - and
+    a SteamID is not what a reader of a chat log wants to see in the "Sent by" column. `names` is the resolved
+    display name per target name (one query for the whole page, `entity_names_for`), so each value carries both:
+    `value` stays the target name, because that is the identity and what a link needs, and `display` is the name
+    to actually print. `entity_type` says whose page to link to.
     """
     values = []
     for definition in definitions:
@@ -393,13 +396,20 @@ def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
         else:
             stored = (info_rows.get(entity_id) or {})
             value = stored.get(definition.id, definition.default_value)
-        values.append({
+        entry = {
             "info_key": definition.info_key,
             "display_name": definition.display_name,
             "type": definition.value_type_str,
             "entity_type": definition.value_entity_type_code,
             "value": value,
-        })
+            "display": None,
+        }
+        if definition.value_entity_type_code and isinstance(value, str) and value:
+            resolved = (names or {}).get(definition.value_entity_type_code, {}).get(value)
+            # the target name itself is the last resort, not the first: an entity the page could not resolve
+            # (deleted since, or never created) is better shown as its raw name than as nothing
+            entry["display"] = resolved or value
+        values.append(entry)
     return values
 
 
@@ -411,9 +421,15 @@ def listed_info_definitions(entity_type: EntityType, include_hidden: bool = Fals
     Capped, because a column per info of a type that has twenty is a table nobody can read. Six is enough for
     the case this exists for - a type whose content *is* its infos, like a chat message (who said it, what they
     said) - without turning a weapon listing into a spreadsheet.
+
+    **Who comes before what.** An `entity_<code>` info names the subject of the row, so those lead and the rest
+    follow in pack order: a chat log reads "Alice / hello everyone", never "hello everyone / Alice". The pack's
+    own order is kept inside each group, so nothing else is reshuffled.
     """
-    return [definition for definition in entity_type.infos.values()
-            if include_hidden or not definition.is_hidden][:limit]
+    shown = [definition for definition in entity_type.infos.values()
+             if include_hidden or not definition.is_hidden]
+    shown.sort(key=lambda definition: 0 if definition.value_entity_type_code else 1)
+    return shown[:limit]
 
 
 def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, Any]]:

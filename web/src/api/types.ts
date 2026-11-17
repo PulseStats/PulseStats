@@ -197,9 +197,20 @@ export interface EntityDetail {
   server?: { id: number; short_name: string; name: string };
 }
 
+/** The same Steam account in the spellings people paste elsewhere. Null for a bot, which has no SteamID. */
+export interface SteamIds {
+  steam64: string;
+  /** `STEAM_1:Y:Z` — what a SourceMod config wants. */
+  steam32: string;
+  /** `[U:1:N]` — what most plugins and APIs want. */
+  steam3: string;
+  account_id: string;
+}
+
 export interface PlayerProfile {
   target_name: string;
   name: string;
+  steam_ids?: SteamIds | null;
   first_joined: string | null;
   last_seen: string | null;
   hide_rank: boolean;
@@ -248,7 +259,14 @@ export interface ListedInfo {
   display_name: string;
   type: string;
   entity_type: string | null;
+  /** The stored value — a target name for an entity info, which for a player is their SteamID. */
   value: unknown;
+  /**
+   * The name to *print* for an entity info: the player's current name, resolved by the API. Null for a plain
+   * value, where `value` is already the thing to show. The split matters because a chat log needs the name on
+   * screen and the SteamID in the link.
+   */
+  display: string | null;
 }
 
 /** The columns a listing's `infos` fill, in the order the pack defined them. */

@@ -20,6 +20,7 @@ import {
   Badge,
   Can,
   Card,
+  ConnectButton,
   Empty,
   ErrorBox,
   isBrowsableType,
@@ -180,7 +181,7 @@ export default function ServerPage() {
 
       <Card bodyClassName="flush" className="spaced">
         <Table
-          head={["Server", "Status", "Players", "IP", "Port", ...serverInfos.map((info) => info.display_name)]}
+          head={["Server", "Status", "Players", "IP", "Port", ...serverInfos.map((info) => info.display_name), ""]}
           align={[undefined, undefined, "right", undefined, "right"]}
         >
           <tr>
@@ -206,6 +207,9 @@ export default function ServerPage() {
                 {formatValue(info.value)}
               </td>
             ))}
+            <td className="shrink">
+              <ConnectButton address={detail.address} name={detail.name} className="button small" />
+            </td>
           </tr>
         </Table>
       </Card>

@@ -109,14 +109,18 @@ def trend_meta(kind: str | None, entity_type: Any, trend_days: int) -> dict[str,
     return {"basis": "days", "period_kind": kind, "days": trend_days}
 
 
-async def attach_infos(context: WebContext, repository: WebRepository, entity_type: Any,
+async def attach_infos(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
                        definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]]) -> None:
     """
-    Fill `infos` on every row of a listing, in one query for the whole page.
+    Fill `infos` on every row of a listing, in at most two queries for the whole page.
 
     The same shape `attach_stats` has, for the types whose interesting content is not a number. A chat message
     has no stats at all - what was said and who said it are both infos - so without this a listing of them can
     only show synthetic ids and a timestamp, which is what made that page useless.
+
+    The second query resolves names. An `entity_<code>` info stores a target name, which for a player is their
+    SteamID; a "Sent by" column full of SteamIDs is not a chat log anybody can read, so every target name the
+    page references is looked up once and each value carries the name to print beside the id to link to.
     """
     if not definitions:
         for item in items:
@@ -124,9 +128,36 @@ async def attach_infos(context: WebContext, repository: WebRepository, entity_ty
         return
     info_rows = await context.run(repository.info_values_for, [int(row["id"]) for row in rows],
                                   [definition.id for definition in definitions])
+
+    # every (type, target name) the page's entity infos point at, gathered before anything is serialized so the
+    # lookup is one query rather than one per row
+    linked = {definition.id: definition.value_entity_type
+              for definition in definitions if definition.value_entity_type_code}
+    wanted: set[tuple[int, str]] = set()
+    cached_names: dict[str, dict[str, str]] = {}
+    for row in rows:
+        stored = info_rows.get(int(row["id"])) or {}
+        for definition_id, target_type in linked.items():
+            value = stored.get(definition_id)
+            if isinstance(value, str) and value and target_type is not None:
+                # an entity the daemon already holds needs no query: its display name is in memory
+                in_memory = target_type.get_entity_by_targetname(value)
+                if in_memory is not None:
+                    cached_names.setdefault(target_type.code, {})[value] = in_memory.display_name
+                else:
+                    wanted.add((target_type.id, value))
+    names = cached_names
+    if wanted:
+        by_id = {entity_type_object.id: entity_type_object.code
+                 for entity_type_object in server.entity_manager.entity_types.values()}
+        for (type_id, target_name), name in (await context.run(repository.entity_names_for, wanted)).items():
+            code = by_id.get(type_id)
+            if code is not None:
+                names.setdefault(code, {})[target_name] = name
+
     for row, item in zip(rows, items, strict=False):
         entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
-        item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity)
+        item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names)
 
 
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:

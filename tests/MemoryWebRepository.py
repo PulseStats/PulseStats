@@ -214,7 +214,8 @@ class MemoryWebRepository:
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: Any = None,
                       created_before: Any = None, search_info_ids: Collection[int] = (),
-                      info_id: int | None = None, info_value: str | None = None) -> tuple[list[dict], int]:
+                      info_id: int | None = None, info_value: str | None = None,
+                      search_info_targets: Any = None) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
@@ -228,7 +229,14 @@ class MemoryWebRepository:
                 # like the SQL: a free-text search also looks inside the text infos it was given
                 haystacks += [str(value) for (eid, iid), value in self.repository.info_values.items()
                               if eid == entity_id and iid in wanted_search_infos]
-                if not any(search.lower() in one.lower() for one in haystacks):
+                matched = any(search.lower() in one.lower() for one in haystacks)
+                # ...and matches an entity info against the target names whose NAME matched (the SQL's
+                # search_info_targets): a chat row holds a SteamID, so "Alice" can only match this way
+                for iid, targets in (search_info_targets or {}).items():
+                    stored = self.repository.info_values.get((entity_id, int(iid)))
+                    if stored is not None and str(stored) in {str(one) for one in targets}:
+                        matched = True
+                if not matched:
                     continue
             if info_id is not None and info_value is not None:
                 stored = self.repository.info_values.get((entity_id, int(info_id)))
@@ -258,7 +266,7 @@ class MemoryWebRepository:
             valued.sort(key=lambda r: r[sort_column], reverse=descending)
             rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
         else:
-            rows.sort(key=lambda r: r["id"], reverse=True)
+            rows.sort(key=lambda r: r["id"], reverse=descending)
         return rows[offset:offset + limit], len(rows)
 
     def _data_of(self, entity_id: int) -> dict:
@@ -276,6 +284,33 @@ class MemoryWebRepository:
     def stat_values(self, entity_id: int) -> dict[int, dict]:
         return {stat_id: dict(row, updated_at=None)
                 for (eid, stat_id), row in self.repository.stat_values.items() if eid == int(entity_id)}
+
+    def entity_names_for(self, wanted: Collection[Any]) -> dict[Any, str]:
+        names = self._entity_ids()
+        by_pair = {(type_id, target): entity_id for entity_id, (type_id, target) in names.items()}
+        resolved: dict[Any, str] = {}
+        for type_id, target_name in wanted:
+            entity_id = by_pair.get((int(type_id), str(target_name)))
+            if entity_id is None:
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            data = self._data_of(entity_id)
+            resolved[(int(type_id), str(target_name))] = str(
+                profile.get("current_name") or data.get("display_name") or target_name
+            )
+        return resolved
+
+    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+        found = []
+        for (entity_type_id, target_name), entity_id in self.repository.entities.items():
+            if entity_type_id != int(type_id):
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            data = self._data_of(entity_id)
+            haystack = f"{target_name} {profile.get('current_name') or ''} {data.get('display_name') or ''}"
+            if search.lower() in haystack.lower():
+                found.append(str(target_name))
+        return found
 
     def info_values_for(self, entity_ids: Collection[int],
                         info_ids: Collection[int]) -> dict[int, dict[int, Any]]:

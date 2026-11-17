@@ -328,3 +328,14 @@ export function IconGithub(props: IconProps) {
     </svg>
   );
 }
+
+/** A plug: the "Connect" action that hands a `steam://connect/` link to the game client. */
+export function IconConnect(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M9 3v5M15 3v5" />
+      <path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0V8Z" />
+      <path d="M12 16.5V21" />
+    </Icon>
+  );
+}

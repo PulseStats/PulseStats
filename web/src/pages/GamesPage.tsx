@@ -20,6 +20,7 @@ import {
   Banner,
   Can,
   Card,
+  ConnectButton,
   Empty,
   ErrorBox,
   OnlineDot,
@@ -230,7 +231,7 @@ function GameCard({
       <Card bodyClassName="flush">
         <Table
           align={[undefined, undefined, "right"]}
-          head={["Server", "Status", "Players", "Map", "Address"]}
+          head={["Server", "Status", "Players", "Map", "Address", ""]}
           empty={servers.length === 0}
         >
           {servers.map((server: ServerSummary) => (
@@ -251,6 +252,11 @@ function GameCard({
               <td className="numeric">{server.is_online ? server.players_online : "—"}</td>
               <td className="muted">{server.current_map ?? "—"}</td>
               <td className="muted mono">{server.address}</td>
+              <td className="shrink">
+                {/* the address was already here as text to copy by hand, which is the one thing a stats site
+                    exists to make unnecessary */}
+                <ConnectButton address={server.address} name={server.name} />
+              </td>
             </tr>
           ))}
         </Table>
