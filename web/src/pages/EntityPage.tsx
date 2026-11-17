@@ -1,6 +1,18 @@
 /**
- * One entity of any type: every stat and info it has, its picture, its rank, and — with `entities.manage` — an
- * editor.
+ * One entity of any type — a weapon, a map, a team, a boss, the server itself: everything it has, in sections.
+ *
+ * The page used to be a single column of four stacked cards: the headline tiles, a wall of charts, every stat
+ * as an editable table, then every info. On a type with thirty stats that is a page nobody scrolls to the end
+ * of, and the two things a reader actually wants — what it is, and how it is doing — were separated by a screen
+ * and a half of edit forms. So it is tabbed now, the way a player's profile already was:
+ *
+ * * **Overview** — the headline stats and the charts. What you came to see.
+ * * **Stats** — every stat, with the editor for whoever has `entities.manage`.
+ * * **Infos** — the pack's own fields.
+ * * **About** — what it *is*: its type, its identity, its rank, whether the daemon has it in memory.
+ *
+ * The tab is in the URL, so a link can point at the one you mean, and the charts are only requested while the
+ * Overview is open rather than on every visit.
  *
  * Editing sends the new values to `PATCH /api/servers/{ref}/entities/{type}/{name}`, which goes through the
  * daemon's own `edit_values`: limits are applied, the game server sees the new value immediately, and the write
@@ -9,8 +21,8 @@
  * Its name and image are the exception: they live in the entity's `data` column, which no flush ever writes, so
  * they are saved straight away.
  */
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
@@ -25,7 +37,9 @@ import {
   Card,
   Empty,
   ErrorBox,
+  JsonBlock,
   OnlineDot,
+  SearchInput,
   Spinner,
   Stat,
   Table,
@@ -37,6 +51,8 @@ import {
   useConfirm,
   useToast,
 } from "../components/ui";
+
+type Tab = "overview" | "stats" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -55,16 +71,23 @@ export default function EntityPage() {
   const { serverRef = "", code = "", targetName = "" } = useParams();
   const navigate = useNavigate();
   const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") ?? "overview") as Tab;
+  const setTab = (next: Tab) => setParams(next === "overview" ? {} : { tab: next }, { replace: true });
+
   const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
+  const [statSearch, setStatSearch] = useState("");
   // the same history endpoint a player profile draws: an entity's main stats over the last periods
   const [kind, setKind] = useState<string>("");
   const [cumulative, setCumulative] = useState(true);
   const history = useApi<EntityHistory>(
-    serverPath(serverRef, `/charts/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`),
+    tab === "overview"
+      ? serverPath(serverRef, `/charts/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`)
+      : null,
     { kind: kind || undefined, limit: 30 },
   );
   const [confirmDialog, confirm] = useConfirm();
@@ -125,25 +148,42 @@ export default function EntityPage() {
 
   const editable = can("entities.manage");
   const pending = Object.keys(edits).length;
+  const isPlayerLike = data.type === "player";
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
   const series = history.data?.series ?? [];
-  // the tile's arrow is what the chart below it draws: the same movement, as a number
-  const movement = new Map(
-    series.map((entry) => [entry.stat_key, entry.points.reduce((total, point) => total + point.gained, 0)]),
-  );
+  // the tile's arrow is the LAST point of the chart below it, not the sum of all of them: "what it did the
+  // most recent map" is a trend, where a re-added career total only looks like one (see PlayerPage)
+  const lastGain = (statKey: string): number | null => {
+    const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
+    return points.length > 0 ? points[points.length - 1].gained : null;
+  };
+
+  // a type with thirty stats needs a filter; one with four must not show an empty control
+  const needle = statSearch.trim().toLowerCase();
+  const shownStats = needle
+    ? data.stats.filter(
+        (stat) => stat.display_name.toLowerCase().includes(needle) || stat.stat_key.toLowerCase().includes(needle),
+      )
+    : data.stats;
+
+  const TABS: { value: Tab; label: string; count?: number }[] = [
+    { value: "overview", label: "Overview" },
+    { value: "stats", label: "Stats", count: data.stats.length },
+    { value: "infos", label: "Infos", count: data.infos.length },
+    { value: "about", label: "About" },
+  ];
 
   return (
     <>
       <header className="page-head">
-        <div className="row">
-          <Thumb src={data.image} name={data.name} size="lg" rounded={data.type === "player"} />
+        <div className="profile-head">
+          <Thumb src={data.image} name={data.name} size="lg" rounded={isPlayerLike} />
           <div style={{ minWidth: 0 }}>
             <h1 className="truncate">{data.name}</h1>
-            <p>
+            <p className="muted">
               <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
               <code>{data.target_name}</code>
-              {data.cached ? " · in memory (live values)" : " · read from the database"}
-              {data.type === "player" && (
+              {isPlayerLike && (
                 <>
                   {" · "}
                   <OnlineDot online={data.online} />
@@ -171,175 +211,242 @@ export default function EntityPage() {
 
       {confirmDialog}
 
-      {mainStats.length > 0 && (
-        <div className="stats-row">
-          {mainStats.map((stat) => (
-            <Stat
-              key={stat.stat_key}
-              label={stat.display_name}
-              value={formatValue(stat.value)}
-              trend={stat.is_derived ? null : movement.get(stat.stat_key) ?? null}
-              hint={stat.updated_at ? formatAgo(stat.updated_at) : undefined}
-            />
-          ))}
-        </div>
-      )}
-
-      <Card
-        title="How it has been going"
-        action={
+      <div className="toolbar">
+        <Tabs value={tab} onChange={setTab} options={TABS} label="What to show" idPrefix="entity" />
+        {tab === "stats" && data.stats.length > 8 && (
+          <SearchInput value={statSearch} onChange={setStatSearch} placeholder="Find a stat" />
+        )}
+        <span className="spacer" />
+        {tab === "stats" && editable && (
           <div className="row">
-            {(history.data?.kinds ?? []).length > 1 && (
-              <select
-                className="input input-narrow"
-                aria-label="Chart over"
-                value={kind || history.data?.kind || ""}
-                onChange={(event) => setKind(event.target.value)}
-              >
-                {(history.data?.kinds ?? []).map((entry) => (
-                  <option key={entry.kind} value={entry.kind} disabled={entry.rows === 0}>
-                    per {entry.display_name.toLowerCase()}
-                    {entry.rows === 0 ? " (nothing recorded)" : ""}
-                  </option>
-                ))}
-              </select>
+            {pending > 0 ? (
+              <>
+                <button type="button" className="button ghost small" onClick={() => setEdits({})} disabled={busy}>
+                  Discard
+                </button>
+                <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
+                  {busy ? "Saving…" : `Save ${pending} change(s)`}
+                </button>
+              </>
+            ) : (
+              <span className="muted hint-inline">
+                <IconEdit /> Type a new value to correct one
+              </span>
             )}
-            <Tabs
-              value={cumulative ? "total" : "gained"}
-              onChange={(next) => setCumulative(next === "total")}
-              options={[
-                { value: "total", label: "Total" },
-                { value: "gained", label: "Gained" },
-              ]}
-              label="What the chart plots"
-              asSwitch
-            />
-          </div>
-        }
-      >
-        {history.error ? (
-          <ErrorBox error={history.error} onRetry={history.reload} />
-        ) : history.loading && !history.data ? (
-          <Spinner />
-        ) : series.length === 0 ? (
-          <Empty>No period has recorded a change to its stats yet.</Empty>
-        ) : (
-          <div className="chart-grid-layout">
-            {series.map((entry) => (
-              <Card key={entry.stat_key} title={entry.display_name}>
-                <Chart
-                  points={entry.points.map(
-                    (point): ChartPoint => ({
-                      key: point.period_id,
-                      label: point.label,
-                      value: cumulative && point.total !== null ? point.total : point.gained,
-                      hint: point.started_at ? formatDate(point.started_at) : undefined,
-                    }),
-                  )}
-                  valueLabel={entry.display_name}
-                  axisLabel={history.data?.kind ?? "Period"}
-                  caption={`${entry.display_name}, ${cumulative ? "total" : "gained"} per ${history.data?.kind}`}
-                  empty={`Nothing recorded for ${entry.display_name} yet.`}
-                />
-              </Card>
-            ))}
           </div>
         )}
-      </Card>
+      </div>
 
-      <Card
-        title="Stats"
-        action={
-          editable && pending > 0 ? (
-            <div className="row">
-              <button type="button" className="button ghost small" onClick={() => setEdits({})} disabled={busy}>
-                Discard
-              </button>
-              <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
-                {busy ? "Saving…" : `Save ${pending} change(s)`}
-              </button>
+      {tab === "overview" && (
+        <>
+          {mainStats.length > 0 && (
+            <div className="stats-row">
+              {mainStats.map((stat) => (
+                <Stat
+                  key={stat.stat_key}
+                  label={stat.display_name}
+                  value={formatValue(stat.value)}
+                  trend={stat.is_derived ? null : lastGain(stat.stat_key)}
+                  hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
+                />
+              ))}
             </div>
-          ) : editable ? (
-            <span className="muted">
-              <IconEdit /> Type a new value to correct one
-            </span>
-          ) : null
-        }
-        bodyClassName="flush"
-      >
-        <Table
-          head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
-          align={[undefined, "right"]}
-          empty={data.stats.length === 0}
-        >
-          {data.stats.map((stat) => {
-            const result = parsed[stat.stat_key];
-            const fieldError = result && "error" in result ? result.error : null;
-            const errorId = `stat-error-${stat.stat_key}`;
-            return (
-              <tr key={stat.stat_key}>
-                <td className="wrap">
-                  {stat.display_name} <span className="muted">({stat.stat_key})</span>
-                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                  {stat.is_main && <Badge tone="info">main</Badge>}
-                </td>
-                <td className="numeric">{formatValue(stat.value)}</td>
-                <td className="muted">{stat.updated_at ? formatDate(stat.updated_at) : "—"}</td>
-                {editable && (
-                  <td>
-                    {stat.is_derived ? (
-                      <span className="muted">computed</span>
-                    ) : stat.type === "bool" ? (
-                      <select
-                        className="input input-narrow"
-                        aria-label={`New value for ${stat.display_name}`}
-                        value={edits[stat.stat_key] ?? ""}
-                        onChange={(event) => edit(stat.stat_key, event.target.value)}
-                      >
-                        <option value="">—</option>
-                        <option value="true">yes</option>
-                        <option value="false">no</option>
-                      </select>
-                    ) : (
-                      <>
-                        <input
+          )}
+
+          <Card
+            title="How it has been going"
+            action={
+              <div className="row">
+                {(history.data?.kinds ?? []).length > 1 && (
+                  <select
+                    className="input input-narrow"
+                    aria-label="Chart over"
+                    value={kind || history.data?.kind || ""}
+                    onChange={(event) => setKind(event.target.value)}
+                  >
+                    {(history.data?.kinds ?? []).map((entry) => (
+                      <option key={entry.kind} value={entry.kind} disabled={entry.rows === 0}>
+                        per {entry.display_name.toLowerCase()}
+                        {entry.rows === 0 ? " (nothing recorded)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Tabs
+                  value={cumulative ? "total" : "gained"}
+                  onChange={(next) => setCumulative(next === "total")}
+                  options={[
+                    { value: "total", label: "Total" },
+                    { value: "gained", label: "Gained" },
+                  ]}
+                  label="What the chart plots"
+                  asSwitch
+                />
+              </div>
+            }
+          >
+            {history.error ? (
+              <ErrorBox error={history.error} onRetry={history.reload} />
+            ) : history.loading && !history.data ? (
+              <Spinner />
+            ) : series.length === 0 ? (
+              <Empty>No period has recorded a change to its stats yet.</Empty>
+            ) : (
+              <div className="chart-grid-layout">
+                {series.map((entry) => (
+                  <Card key={entry.stat_key} title={entry.display_name}>
+                    <Chart
+                      points={entry.points.map(
+                        (point): ChartPoint => ({
+                          key: point.period_id,
+                          label: point.label,
+                          value: cumulative && point.total !== null ? point.total : point.gained,
+                          hint: point.started_at ? formatDate(point.started_at) : undefined,
+                        }),
+                      )}
+                      valueLabel={entry.display_name}
+                      axisLabel={history.data?.kind ?? "Period"}
+                      caption={`${entry.display_name}, ${cumulative ? "total" : "gained"} per ${history.data?.kind}`}
+                      empty={`Nothing recorded for ${entry.display_name} yet.`}
+                    />
+                  </Card>
+                ))}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+
+      {tab === "stats" && (
+        <Card bodyClassName="flush">
+          <Table
+            head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
+            align={[undefined, "right"]}
+            empty={shownStats.length === 0}
+          >
+            {shownStats.map((stat) => {
+              const result = parsed[stat.stat_key];
+              const fieldError = result && "error" in result ? result.error : null;
+              const errorId = `stat-error-${stat.stat_key}`;
+              return (
+                <tr key={stat.stat_key}>
+                  <td className="wrap">
+                    <span className="value-name">{stat.display_name}</span>
+                    <code className="muted">{stat.stat_key}</code>
+                    {stat.is_main && <Badge tone="info">main</Badge>}
+                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                  </td>
+                  <td className="numeric value-figure">{formatValue(stat.value)}</td>
+                  <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
+                  {editable && (
+                    <td>
+                      {stat.is_derived ? (
+                        <span className="muted">computed</span>
+                      ) : stat.type === "bool" ? (
+                        <select
                           className="input input-narrow"
-                          aria-label={`New value for ${stat.display_name} (${stat.type})`}
-                          aria-invalid={Boolean(fieldError)}
-                          aria-describedby={fieldError ? errorId : undefined}
-                          inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
-                          placeholder="—"
+                          aria-label={`New value for ${stat.display_name}`}
                           value={edits[stat.stat_key] ?? ""}
                           onChange={(event) => edit(stat.stat_key, event.target.value)}
-                        />
-                        {fieldError && (
-                          <span id={errorId} className="field-error">
-                            {fieldError}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </Table>
-      </Card>
+                        >
+                          <option value="">—</option>
+                          <option value="true">yes</option>
+                          <option value="false">no</option>
+                        </select>
+                      ) : (
+                        <>
+                          <input
+                            className="input input-narrow"
+                            aria-label={`New value for ${stat.display_name} (${stat.type})`}
+                            aria-invalid={Boolean(fieldError)}
+                            aria-describedby={fieldError ? errorId : undefined}
+                            inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
+                            placeholder="—"
+                            value={edits[stat.stat_key] ?? ""}
+                            onChange={(event) => edit(stat.stat_key, event.target.value)}
+                          />
+                          {fieldError && (
+                            <span id={errorId} className="field-error">
+                              {fieldError}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </Table>
+        </Card>
+      )}
 
-      <Card title="Infos" bodyClassName="flush">
-        <Table head={["Info", "Type", "Value"]} empty={data.infos.length === 0}>
-          {data.infos.map((info) => (
-            <tr key={info.info_key}>
-              <td className="wrap">
-                {info.display_name} <span className="muted">({info.info_key})</span>
-              </td>
-              <td className="muted">{info.type}</td>
-              <td>{formatValue(info.value)}</td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+      {tab === "infos" && (
+        <Card bodyClassName="flush">
+          <Table head={["Info", "Type", "Value"]} empty={data.infos.length === 0}>
+            {data.infos.map((info) => (
+              <tr key={info.info_key}>
+                <td className="wrap">
+                  <span className="value-name">{info.display_name}</span>
+                  <code className="muted">{info.info_key}</code>
+                </td>
+                <td className="muted">{info.type}</td>
+                <td className="value-figure">{formatValue(info.value)}</td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+
+      {tab === "about" && (
+        <div className="grid wide">
+          <Card title="What this is" bodyClassName="flush">
+            <Table head={["Field", "Value"]} headHidden>
+              <FactRow label="Type">
+                <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link>{" "}
+                <code className="muted">{code}</code>
+              </FactRow>
+              <FactRow label="Target name" mono>
+                {data.target_name}
+              </FactRow>
+              <FactRow label="Name">{data.name}</FactRow>
+              {data.rank && (
+                <FactRow label={`Rank by ${data.rank.display_name}`}>
+                  {data.rank.position ? `#${data.rank.position}` : "unranked"}
+                  {data.rank.value !== null && data.rank.value !== undefined && (
+                    <span className="muted"> · {formatValue(data.rank.value)}</span>
+                  )}
+                </FactRow>
+              )}
+              <FactRow label="Stats">{data.stats.length.toLocaleString()}</FactRow>
+              <FactRow label="Infos">{data.infos.length.toLocaleString()}</FactRow>
+              <FactRow label="Values read from">
+                {data.cached ? (
+                  <>
+                    <Badge tone="online">memory</Badge>{" "}
+                    <span className="muted">live, as the game server has them</span>
+                  </>
+                ) : (
+                  <>
+                    <Badge>the database</Badge> <span className="muted">nothing has it cached right now</span>
+                  </>
+                )}
+              </FactRow>
+              {data.server && <FactRow label="Server">{data.server.name}</FactRow>}
+            </Table>
+          </Card>
+
+          <Can permission="definitions.manage">
+            <Card title="Its stored data">
+              <p className="field-hint">
+                The entity&rsquo;s own <code>data</code> column — its display name, its image, and anything a pack
+                put there. No flush ever writes it.
+              </p>
+              <JsonBlock value={data.data ?? {}} maxHeight="22rem" />
+            </Card>
+          </Can>
+        </div>
+      )}
 
       {editingMedia && (
         <EntityMediaDialog
@@ -355,5 +462,17 @@ export default function EntityPage() {
         />
       )}
     </>
+  );
+}
+
+/** One row of the About table: a label in the first column, whatever you like in the second. */
+function FactRow({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
+  return (
+    <tr>
+      <th scope="row" className="muted fact-label">
+        {label}
+      </th>
+      <td className={mono ? "mono" : undefined}>{children}</td>
+    </tr>
   );
 }

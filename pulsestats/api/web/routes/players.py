@@ -49,7 +49,7 @@ async def list_players(
     sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     stat: str | None = Query(None, description="Rank by this stat (with sort=stat); defaults to the main one"),
-    trend_days: int = Query(7, ge=1, le=365, description="Over how many days each stat's trend is measured"),
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     seen_since: Annotated[datetime | None, NAIVE_UTC,
                           Query(description="Only players last seen at or after this moment")] = None,
     seen_before: Annotated[datetime | None, NAIVE_UTC,
@@ -67,9 +67,10 @@ async def list_players(
     the name or SteamID, the column to sort by, a `last_seen` range, whether they are playing right now, and a
     minimum number of sessions ("who actually plays here" rather than "who connected once").
 
-    Every row carries the player's main stats - their skill first, the one the server ranks by - each with the
-    `trend` it has over the last `trend_days`, so the listing says who is climbing and who is sliding instead of
-    only saying who connected most recently. `sort=stat` ranks the page by that stat (`?stat=` names another one).
+    Every row carries the player's main stats - their skill first, the one the server ranks by - each with what
+    it did during that player's **last session**, so the listing says how their last sitting went instead of
+    only saying who connected most recently. `trend` describes that window (`basis`, `period_kind`); `trend_days`
+    does not apply to players and comes back null. `sort=stat` ranks the page by that stat (`?stat=` names one).
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
@@ -95,12 +96,13 @@ async def list_players(
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
 
-    await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
-                                trend_days)
+    trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
+                                        trend_days)
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stats"] = listings.stat_columns(definitions)
     payload["ranked_by"] = ranked.stat_key if ranked else None
-    payload["trend_days"] = trend_days
+    payload["trend"] = trend
+    payload["trend_days"] = trend["days"]
     return payload
 
 @router.get("/{server_ref}/players/online")

@@ -67,7 +67,7 @@ There is no configuration file.
 |---|---|
 | **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
 | **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change. |
-| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. |
+| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. The name is matched case-insensitively, because Windows upper-cases every variable it passes to a process. |
 | **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the defaults a plugin registers. |
 
 Settings (`pulsestats_settings`):
@@ -117,10 +117,23 @@ is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in 
 The panel does the same thing without SQL and without a restart: `POST /api/games` and `POST /api/servers` generate
 the token, show it once and load the new server into the running daemon ([Web API and panel](#web-api-and-panel)).
 
-`pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's players are ranked by when
-nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`. Empty,
-or a stat that is not a leaderboard stat of the player type: the player stat with `is_main`, then the first leaderboard
-stat. Like the rest of the row, it is read at startup.
+`pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's **players** are ranked by
+when nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`.
+Like the rest of the row, it is read at startup.
+
+Every other type chooses its own, with `main_stat` in the entity type's `data` — maps by rounds played, weapons by
+kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat happens to come first", which is an
+arbitrary answer to a question a pack author has an opinion about. The resolution order is:
+
+1. for players, the server's `main_player_stat`;
+2. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
+   as "Ranked by" on the type's editor);
+3. the leaderboard stat with `is_main`, then the first leaderboard stat.
+
+A configured key that names nothing rankable — hidden, derived, not a leaderboard stat, deleted since — is skipped
+with a warning rather than honoured, because a pack is loaded before its stats exist and a stale key must never
+leave a type with no ranking at all. The API refuses one outright once the type *does* have stats, where a typo is
+a typo rather than a loading order.
 
 Bot handling is split per server: `IncludeBotsPlayers` controls whether bots get player entities, while
 `IncludeBotsInvoled` controls whether events involving bots are processed. Existing
@@ -552,18 +565,19 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (`main_player_stat`, then `is_main`), the same list as `!top` in game |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats on every row; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards |
 | `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |
 | `.../charts/entities/{code}/{name}`, `/api/overview/charts` | one entity's main stats over the last periods (`gained` during each one, `total` at its end), and both server series for every server in one request, which is what the dashboard draws |
 | `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give. `?roots=true` lists the periods that are inside no other and `?parent_id=` the ones inside one, which is how the panel walks the nesting (`level`) a level at a time |
 | `.../awards/showcase` | who holds each award right now: one entry per award with the podium of the last period that gave it, including the awards nobody has won yet |
+| `GET .../awards` | the log of every award ever given, narrowed by `award_key`, `period_kind`, `scope` (the map it was won on), `winner` (a name or target name), `rank`, `since`/`until`. The payload also carries what there *is* to filter by — the definitions, the period kinds that define an award, and the scopes that have actually given one — so a page builds its controls without a second round of requests |
 | `GET/PUT /api/website` | what the public site looks like — its name, theme, accent colour and dashboard notice. The one family of settings read on every request instead of at startup, so a change is live; reading is public, writing needs `settings.manage` |
 | `.../events` | the raw event log, filterable by event name and by participant |
 | `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
-| `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
+| `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image, the `main_stat` it is ranked by), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
 | `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |
 | `POST .../entity-types/{code}/entities` | add one entity by hand — a weapon a pack forgot, a map, a team — with its starting values. Players are refused: their target name is a SteamID the daemon learns when they connect |
@@ -573,13 +587,31 @@ A few rules keep the permissions honest:
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
+| `GET /api/health` | liveness for a proxy or a monitor, and the daemon's `version` and `repository`. Public: it is what the website's footer reads, and the footer is the one part of the site a visitor who is not signed in also sees |
 
 **Stats on a listing row.** `.../players`, `.../entities` and `.../leaderboard` each carry `stats`: the columns
 the page fills (the stat the daemon ranks by first, then the type's other main stats) and, per row, each stat's
-value and its `trend` — how much it moved over the last `trend_days` (7 by default). The trend is summed from
-`pulsestats_period_stats`, which the daemon already writes per period, so there is no history table and no
-counter anywhere. `trend: null` means no period recorded a change, which is deliberately not the same as a trend
-of zero: the panel draws no arrow for it rather than claiming the player stood still.
+value and its `trend` — how much it moved. The trend is summed from `pulsestats_period_stats`, which the daemon
+already writes per period, so there is no history table and no counter anywhere. `trend: null` means no period
+recorded a change, which is deliberately not the same as a trend of zero: the panel draws nothing for the first
+and `±0` for the second, rather than claiming a player who was away stood still.
+
+The payload's `trend` object says how that figure was measured, because it is not the same window for everything:
+
+| field | meaning |
+| --- | --- |
+| `basis` | `session` for players — what they did during their **last session**, one sitting; `days` for everything without sessions (a map, a weapon, a team); `none` when the server defines no period type, so nothing ever recorded a change |
+| `period_kind` | the single period kind that was counted |
+| `days` | the window for `basis: "days"` (`?trend_days=`, 7 by default), and `null` for a player |
+
+`period_kind` matters more than it looks. A server's period kinds **run at the same time**: one kill is a row
+under the round, another under the map, another under the day, another under the week. Summing every kind — which
+is what this used to do — multiplied every trend by however many kinds the pack happened to define, so a player
+who had gained 161 points of skill was shown as "+636". Only one kind is counted now, the finest **nested** one
+(the lowest `level`), whose periods tile the timeline instead of nesting inside each other.
+
+The panel draws this as the green ▲ / red ▼ it always was, with the window in the arrow's tooltip rather than
+beside it: a column of six stats whose every cell spells out "in their last session" is unreadable.
 
 **Charts.** The `charts/*` routes are derived from the same rows: `pulsestats_period_players` is the attendance
 of a period, `pulsestats_players.first_joined` is exactly "new players in the last 24 hours", and
@@ -686,9 +718,9 @@ out: it is always the server that sends the request, and another name is refused
   lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
   `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
-  main stat (`main_player_stat` of the server for players, see [Add a game and a server](#add-a-game-and-a-server),
-  else the leaderboard stat with `is_main`, else the first leaderboard stat). `get entity` gives the `display_names` of
-  the stats and infos it returns.
+  main stat (`main_player_stat` of the server for players, then the type's own `data.main_stat`, then the leaderboard
+  stat with `is_main`, then the first leaderboard stat — see [Add a game and a server](#add-a-game-and-a-server)).
+  `get entity` gives the `display_names` of the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
 

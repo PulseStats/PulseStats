@@ -94,7 +94,8 @@ async def list_entity_types(
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     types = ser.sorted_types(server, include_hidden)
     counts = await context.run(repository.count_entities_by_type, [entity_type.id for entity_type in types])
-    return {"items": [ser.entity_type_summary(entity_type, counts.get(entity_type.id, 0)) for entity_type in types]}
+    return {"items": [ser.entity_type_summary(entity_type, counts.get(entity_type.id, 0), server)
+                      for entity_type in types]}
 
 
 @router.get("/{server_ref}/entity-types/{code}")
@@ -108,7 +109,7 @@ async def get_entity_type_detail(
     entity_type = get_entity_type(server, code, viewer)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     counts = await context.run(repository.count_entities_by_type, [entity_type.id])
-    payload = ser.entity_type_detail(entity_type, counts.get(entity_type.id, 0), include_hidden)
+    payload = ser.entity_type_detail(entity_type, counts.get(entity_type.id, 0), include_hidden, server)
     main = server.main_stat(entity_type)
     payload["default_leaderboard_stat"] = main.stat_key if main else None
     return payload

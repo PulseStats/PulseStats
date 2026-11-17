@@ -299,16 +299,19 @@ export default function EventsPage() {
                     </td>
                     <td className="shrink">
                       <div className="row nowrap">
-                        <button
-                          type="button"
-                          className="button quiet small"
-                          aria-expanded={showJson === candidate.event_name}
-                          onClick={() =>
-                            setShowJson(showJson === candidate.event_name ? null : candidate.event_name)
-                          }
-                        >
-                          JSON
-                        </button>
+                        {/* the raw definition is for whoever writes the schema, not for whoever reads the list */}
+                        <Can permission="definitions.manage">
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-expanded={showJson === candidate.event_name}
+                            onClick={() =>
+                              setShowJson(showJson === candidate.event_name ? null : candidate.event_name)
+                            }
+                          >
+                            JSON
+                          </button>
+                        </Can>
                         <Can permission="definitions.manage">
                           <button
                             type="button"

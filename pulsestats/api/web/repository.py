@@ -302,25 +302,52 @@ class WebRepository:
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: datetime | None = None,
-                      created_before: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+                      created_before: datetime | None = None, search_info_ids: Collection[int] = (),
+                      info_id: int | None = None, info_value: str | None = None,
+                      ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
         given (a LEFT JOIN so entities without a row for that stat still appear, after the ones that have it).
-        `search` matches the target_name and, for players, the current name. `exclude_hidden_profiles` leaves out
-        the players who hid their profile (what /players does for a viewer without players.view_sensitive).
+        `exclude_hidden_profiles` leaves out the players who hid their profile (what /players does for a viewer
+        without players.view_sensitive).
 
-        The advanced search adds two things: `min_value`/`max_value` narrow the sorted stat (the weapons with more
-        than 100 kills), which only applies while one is being sorted by - the join is what holds the value - and
-        `created_since`/`created_before` narrow when the entity first appeared. A value range turns the LEFT JOIN
-        into a filter: an entity with no row for that stat has no value to compare, so it drops out.
+        `search` matches the target_name and, for players, the current name - and the stored value of any info in
+        `search_info_ids`. That last part is what makes a type whose content lives in its **infos** searchable at
+        all: a chat message's target name is a synthetic id and its text is an info, so without it "search the
+        chat" could only ever match ids nobody has seen.
+
+        `info_id` + `info_value` is an exact match on one info, which is how "only the messages this player sent"
+        is asked: the info is `entity_player` and its stored value is the player's target name.
+
+        The advanced search adds two more things: `min_value`/`max_value` narrow the sorted stat (the weapons with
+        more than 100 kills), which only applies while one is being sorted by - the join is what holds the value -
+        and `created_since`/`created_before` narrow when the entity first appeared. A value range turns the LEFT
+        JOIN into a filter: an entity with no row for that stat has no value to compare, so it drops out.
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
         if exclude_hidden_profiles:
             conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
         if search:
-            conditions.append("(e.target_name LIKE %s OR p.current_name LIKE %s)")
+            clauses = ["e.target_name LIKE %s", "p.current_name LIKE %s"]
             where_params += [f"%{search}%", f"%{search}%"]
+            if search_info_ids:
+                # info_value is JSON, so a stored string is quoted in it; LIKE over the JSON text finds it either
+                # way, and JSON_UNQUOTE keeps a value that is exactly the needle matching too
+                clauses.append(
+                    f"EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                    f"AND iv.info_id IN ({_placeholders(search_info_ids)}) "
+                    f"AND JSON_UNQUOTE(iv.info_value) LIKE %s)"
+                )
+                where_params += [int(one) for one in search_info_ids]
+                where_params.append(f"%{search}%")
+            conditions.append("(" + " OR ".join(clauses) + ")")
+        if info_id is not None and info_value is not None:
+            conditions.append(
+                "EXISTS (SELECT 1 FROM pulsestats_info_values iv2 WHERE iv2.entity_id = e.id "
+                "AND iv2.info_id = %s AND JSON_UNQUOTE(iv2.info_value) = %s)"
+            )
+            where_params += [int(info_id), str(info_value)]
         if created_since is not None:
             conditions.append("e.created_at >= %s")
             where_params.append(created_since)
@@ -379,6 +406,26 @@ class WebRepository:
             (entity_id,),
         )
         return {int(row["stat_id"]): row for row in rows}
+
+    def info_values_for(self, entity_ids: Collection[int],
+                        info_ids: Collection[int]) -> dict[int, dict[int, Any]]:
+        """
+        entity_id -> info_id -> value, for a whole listing page in one query.
+
+        The counterpart of `stat_values_for`. A listing of a type whose content is its infos - chat messages,
+        most obviously - needs them per row, and reading them one entity at a time would be a query per line.
+        """
+        if not entity_ids or not info_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT entity_id, info_id, info_value FROM pulsestats_info_values "
+            f"WHERE entity_id IN ({_placeholders(entity_ids)}) AND info_id IN ({_placeholders(info_ids)})",
+            (*(int(one) for one in entity_ids), *(int(one) for one in info_ids)),
+        )
+        values: dict[int, dict[int, Any]] = {}
+        for row in rows:
+            values.setdefault(int(row["entity_id"]), {})[int(row["info_id"])] = json_loads_maybe(row["info_value"])
+        return values
 
     def info_values(self, entity_id: int) -> dict[int, Any]:
         rows = self.db.fetch_all(
@@ -664,30 +711,57 @@ class WebRepository:
             (period_id,),
         )
 
-    def latest_award_podiums(self, server_id: int) -> list[dict[str, Any]]:
+    def latest_award_podiums(self, server_id: int, periods: int = 1) -> list[dict[str, Any]]:
         """
-        Every award's most recent podium: the rows of the last period that gave it, ranks in order.
+        Every award's `periods` most recent podiums, newest first: the rows of the last period that gave it,
+        then the one before, and so on. Each row carries `recency` - 1 for the current holder's period, 2 for
+        the one before it - so the caller can group them without re-deriving the order.
 
-        The correlated subquery picks that period per award_key, so one query answers "who holds each award right
-        now" for the whole server - which is what a wall of award cards is, rather than a page of the newest
-        rows in which one popular award can push every other one off the first page.
+        One query answers "who holds each award, and who held it before" for the whole server. That is what a
+        wall of award cards is: a page of the newest award rows would let one popular award push every other one
+        off the first page, and showing only the current holder throws away the thing people actually scroll an
+        award for, which is whether the same name keeps appearing.
+
+        `DENSE_RANK` rather than a correlated subquery because the subquery could only ever pick *one* period
+        per award; the window numbers all of them in the same pass. `periods=1` gives exactly what the previous
+        version did.
         """
         return self.db.fetch_all(
-            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
-            "p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
-            "se.target_name AS scope_target_name "
-            "FROM pulsestats_awards a "
-            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
-            "JOIN pulsestats_entities e ON e.id = a.entity_id "
-            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            "LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
-            "WHERE pe.server_id = %s AND a.period_id = ("
-            "    SELECT a2.period_id FROM pulsestats_awards a2 "
-            "    JOIN pulsestats_periods pe2 ON pe2.id = a2.period_id "
-            "    WHERE a2.award_key = a.award_key AND pe2.server_id = %s "
-            "    ORDER BY pe2.ended_at IS NULL, pe2.ended_at DESC, a2.period_id DESC LIMIT 1) "
-            "ORDER BY a.award_key, a.rank_position",
-            (server_id, server_id),
+            "SELECT * FROM ("
+            "  SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
+            "  p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
+            "  se.target_name AS scope_target_name, "
+            "  DENSE_RANK() OVER (PARTITION BY a.award_key "
+            "                     ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, a.period_id DESC) AS recency "
+            "  FROM pulsestats_awards a "
+            "  JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "  JOIN pulsestats_entities e ON e.id = a.entity_id "
+            "  LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "  LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
+            "  WHERE pe.server_id = %s"
+            ") ranked WHERE recency <= %s "
+            "ORDER BY award_key, recency, rank_position",
+            (server_id, int(periods)),
+        )
+
+    def update_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str,
+                                fields: Mapping[str, Any]) -> int:
+        """
+        Change the presentation of one award definition: its picture, its name, its description.
+
+        Only those three. What an award *ranks* is an expression compiled by the period manager against the stat
+        definitions, and editing that through a PATCH would mean re-resolving it and reporting back which stats
+        it can no longer read - a real editor, not a column write. A pack still owns the ranking; this is the
+        panel being able to put a trophy next to it.
+        """
+        columns = [column for column in ("image", "display_name", "description") if column in fields]
+        if not columns:
+            return 0
+        assignments = ", ".join(f"{column} = %s" for column in columns)
+        return self.db.execute(
+            f"UPDATE pulsestats_award_definitions SET {assignments} "
+            f"WHERE server_id = %s AND period_kind = %s AND award_key = %s AND scope_target = %s",
+            (*(fields[column] for column in columns), server_id, period_kind, award_key, scope_target),
         )
 
     def award_counts(self, server_id: int) -> dict[str, int]:
@@ -701,7 +775,23 @@ class WebRepository:
         return {str(row["award_key"]): int(row["total"]) for row in rows}
 
     def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
-                    limit: int = 50, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+                    limit: int = 50, offset: int = 0, period_kind: str | None = None,
+                    scope: str | None = None, winner: str | None = None, rank: int | None = None,
+                    since: datetime | None = None, until: datetime | None = None,
+                    ) -> tuple[list[dict[str, Any]], int]:
+        """
+        The award log, newest first, narrowed by whatever the caller asked for.
+
+        Every filter is SQL rather than a sieve over one page, so `total` and the pager agree with what is shown.
+        `scope` is the period's scope entity — the map an award was won on — and `winner` matches a name or a
+        target name, which for a player means their current name or their SteamID.
+        """
+        joins = [
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id",
+            "JOIN pulsestats_entities e ON e.id = a.entity_id",
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id",
+            "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id",
+        ]
         conditions, params = ["pe.server_id = %s"], [server_id]
         if entity_id is not None:
             conditions.append("a.entity_id = %s")
@@ -709,22 +799,55 @@ class WebRepository:
         if award_key:
             conditions.append("a.award_key = %s")
             params.append(award_key)
-        where = " AND ".join(conditions)
+        if period_kind:
+            conditions.append("pe.kind = %s")
+            params.append(period_kind)
+        if scope:
+            conditions.append("scope.target_name = %s")
+            params.append(scope)
+        if rank is not None:
+            conditions.append("a.rank_position = %s")
+            params.append(rank)
+        # "won since" / "won until" is the moment the period closed, which is when an award is given
+        if since is not None:
+            conditions.append("pe.ended_at >= %s")
+            params.append(since)
+        if until is not None:
+            conditions.append("pe.ended_at <= %s")
+            params.append(until)
+        if winner:
+            # the display name a player carries now, the name an entity was stored under, or a raw SteamID
+            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
+            params.extend([f"%{winner}%", f"%{winner}%"])
+        where, join_sql = " AND ".join(conditions), " ".join(joins)
         total = self.db.fetch_one(
-            f"SELECT COUNT(*) AS total FROM pulsestats_awards a "
-            f"JOIN pulsestats_periods pe ON pe.id = a.period_id WHERE {where}", params)
+            f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
         rows = self.db.fetch_all(
             f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, pe.started_at, "
-            f"pe.ended_at, e.target_name, p.current_name, scope.target_name AS scope_target_name "
-            f"FROM pulsestats_awards a "
-            f"JOIN pulsestats_periods pe ON pe.id = a.period_id "
-            f"JOIN pulsestats_entities e ON e.id = a.entity_id "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            f"pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
+            f"scope.target_name AS scope_target_name "
+            f"FROM pulsestats_awards a {join_sql} "
             f"WHERE {where} ORDER BY pe.ended_at DESC, a.award_key, a.rank_position LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0
+
+    def award_scopes(self, server_id: int) -> list[dict[str, Any]]:
+        """
+        The scope entities awards have actually been won on — the maps, in practice — with how many each has.
+
+        Read from the awards themselves rather than from the list of maps: a filter offering three hundred maps
+        of which four have ever given an award is a worse filter than one offering the four.
+        """
+        return self.db.fetch_all(
+            "SELECT scope.target_name, COUNT(*) AS awards "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            "WHERE pe.server_id = %s "
+            "GROUP BY scope.target_name ORDER BY awards DESC, scope.target_name",
+            (server_id,),
+        )
 
     # ==================================================================================
     # Raw events
@@ -1025,25 +1148,69 @@ class WebRepository:
         return values
 
     def stat_trends(self, server_id: int, entity_ids: Collection[int], stat_ids: Collection[int],
-                    since: datetime) -> dict[int, dict[int, float]]:
+                    since: datetime, kind: str) -> dict[int, dict[int, float]]:
         """
-        entity_id -> stat_id -> how much that stat moved since `since`.
+        entity_id -> stat_id -> how much that stat moved since `since`, counted over periods of ONE kind.
 
         `pulsestats_period_stats.value` is the sum of the changes an entity made to a stat during one period, so
         summing it over the periods that started since a moment is exactly "what this player gained this week" -
         without a history table, and without recomputing anything. Admin edits do not count towards it, which is
         what makes it an honest trend.
+
+        `kind` is not optional, and that is the whole point. A server's period kinds run *at the same time*: one
+        kill is a row under the round, another under the map, another under the day, another under the week. The
+        first version of this query summed every kind, so a player who had gained 10 kills was shown "+40" - the
+        number grew with the number of period types the pack happened to define, which is why the arrows could
+        not be trusted. Counting a single kind, whose periods tile the timeline instead of nesting inside each
+        other, gives the real figure. The caller picks it (`listings.trend_kind`): the finest nested one.
         """
         if not entity_ids or not stat_ids:
             return {}
         rows = self.db.fetch_all(
             f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
-            f"WHERE p.server_id = %s AND p.started_at >= %s "
+            f"WHERE p.server_id = %s AND p.kind = %s AND p.started_at >= %s "
             f"  AND ps.entity_id IN ({_placeholders(entity_ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)}) "
             f"GROUP BY ps.entity_id, ps.stat_id",
-            (server_id, since, *(int(entity_id) for entity_id in entity_ids),
+            (server_id, kind, since, *(int(entity_id) for entity_id in entity_ids),
              *(int(stat_id) for stat_id in stat_ids)),
+        )
+        trends: dict[int, dict[int, float]] = {}
+        for row in rows:
+            trends.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["delta"] or 0.0)
+        return trends
+
+    def session_stat_trends(self, server_id: int, player_ids: Collection[int], stat_ids: Collection[int],
+                            kind: str) -> dict[int, dict[int, float]]:
+        """
+        player_id -> stat_id -> how much that stat moved during the player's **most recent session**.
+
+        "Up 1,284 over the last 7 days" is a true sentence that tells a reader nothing: of course a player who
+        plays here has more kills than last week. What a listing is actually asked is "did they do well the last
+        time they played", and a session is the unit that answers it - it is one sitting, it ends when they leave,
+        and a player who has not been back since is not quietly credited with somebody else's week.
+
+        The window is the latest session row (the open one when they are online), and the periods counted are
+        the ones of `kind` that overlap it. A player who connected mid-map keeps that map's whole row, because
+        the only changes it holds for them are the ones they made while connected.
+        """
+        if not player_ids or not stat_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
+            f"FROM pulsestats_player_sessions s "
+            f"JOIN pulsestats_periods p ON p.server_id = s.server_id AND p.kind = %s "
+            f"  AND COALESCE(p.ended_at, UTC_TIMESTAMP()) >= s.connected_at "
+            f"  AND p.started_at <= COALESCE(s.disconnected_at, UTC_TIMESTAMP()) "
+            f"JOIN pulsestats_period_stats ps ON ps.period_id = p.id AND ps.entity_id = s.player_id "
+            f"  AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+            f"WHERE s.server_id = %s AND s.player_id IN ({_placeholders(player_ids)}) "
+            # the latest session of each player, by id: the column is an AUTO_INCREMENT, so the newest row wins
+            f"  AND s.id = (SELECT MAX(s2.id) FROM pulsestats_player_sessions s2 "
+            f"              WHERE s2.player_id = s.player_id AND s2.server_id = s.server_id) "
+            f"GROUP BY ps.entity_id, ps.stat_id",
+            (kind, *(int(stat_id) for stat_id in stat_ids), server_id,
+             *(int(player_id) for player_id in player_ids)),
         )
         trends: dict[int, dict[int, float]] = {}
         for row in rows:

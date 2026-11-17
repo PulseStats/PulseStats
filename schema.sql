@@ -398,6 +398,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions (
     -- (an entity no branch applies to is not ranked). value_expression is the older plain form ({"value": ...}).
     value_expression VARCHAR(512) NULL,
     value_config     JSON NULL,
+    -- a picture for the award: a trophy, a medal, a weapon icon. A path or a URL the website renders; the daemon
+    -- stores the text and never a file, exactly like a game's or an entity's image.
+    image            VARCHAR(256) NULL DEFAULT NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',     -- 'desc' (highest wins) or 'asc'
     min_value        DOUBLE NOT NULL DEFAULT 1,              -- needs at least this value to be awarded
     top_n            INT NOT NULL DEFAULT 1,                 -- how many ranks are awarded
@@ -737,6 +740,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions_defaults (
     entity_type_id   INT NOT NULL,
     value_expression VARCHAR(512) NULL,
     value_config     JSON NULL,
+    image            VARCHAR(256) NULL DEFAULT NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',
     min_value        DOUBLE NOT NULL DEFAULT 1,
     top_n            INT NOT NULL DEFAULT 1,

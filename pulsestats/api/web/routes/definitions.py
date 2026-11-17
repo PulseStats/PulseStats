@@ -96,7 +96,37 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data["image"] = image
         else:
             data.pop("image", None)       # an empty image clears it instead of storing ""
+    if "main_stat" in sent:
+        main_stat = (sent["main_stat"] or "").strip()
+        if main_stat:
+            data["main_stat"] = main_stat
+        else:
+            data.pop("main_stat", None)   # empty = back to "whichever stat the type says is the main one"
     return data
+
+
+def _check_main_stat(entity_type: Any, data: dict[str, Any]) -> None:
+    """
+    Refuse a `main_stat` that names nothing this type can be ranked by - but only once it has stats.
+
+    A type is created empty and a pack registers its stats afterwards, so "unknown stat" is the normal state at
+    that moment and rejecting it would make a pack unloadable. Once the stats are there, a typo is a typo: the
+    daemon would silently fall back to another stat and the panel would show a ranking nobody asked for.
+    """
+    chosen = data.get("main_stat")
+    if not chosen or not entity_type.stats:
+        return
+    definition = entity_type.stats.get(str(chosen))
+    if definition is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{chosen}' is not a stat of '{entity_type.code}'")
+    if definition.is_derived:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{chosen}' is computed from other stats, it cannot be ranked")
+    if not definition.is_leaderboard:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{chosen}' is not a leaderboard stat of '{entity_type.code}': turn its "
+                            f"leaderboard flag on first")
 
 
 @router.post("/{server_ref}/entity-types", status_code=status.HTTP_201_CREATED)
@@ -121,7 +151,7 @@ async def create_entity_type(
         raise _bad_request(error) from None
     await context.audit(viewer, "entity_type.create", f"server:{server.short_name}/{body.code}",
                         {"display_name": body.display_name, "data": data}, client_ip(request))
-    return ser.entity_type_detail(entity_type, 0, include_hidden=True)
+    return ser.entity_type_detail(entity_type, 0, include_hidden=True, server=server)
 
 
 @router.patch("/{server_ref}/entity-types/{code}")
@@ -151,6 +181,7 @@ async def update_entity_type(
         # next lookup would load a second copy of the same row
         if not data.get("keep_in_memory", True):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' is a built-in type: it must stay in memory")
+    _check_main_stat(entity_type, data)
     display_name = sent.get("display_name") or entity_type.display_name
     try:
         updated = await server.entity_manager.register_entity_type(entity_type.code, display_name, data)
@@ -159,7 +190,7 @@ async def update_entity_type(
     await context.audit(viewer, "entity_type.update", f"server:{server.short_name}/{code}",
                         {"display_name": display_name, "data": data}, client_ip(request))
     count = await context.run(repository.count_entities_of_type, updated.id)
-    return ser.entity_type_detail(updated, count, include_hidden=True)
+    return ser.entity_type_detail(updated, count, include_hidden=True, server=server)
 
 
 @router.delete("/{server_ref}/entity-types/{code}")

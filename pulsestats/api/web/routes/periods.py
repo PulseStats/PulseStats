@@ -28,9 +28,14 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.schemas import AwardPresentationBody
 from pulsestats.utils.common import utcnow
 
 router = APIRouter(prefix="/api/servers", tags=["periods"])
+
+# How many of an award's past periods the trophy wall may ask for at once. Twelve is a row of thumbnails or a
+# sparkline of winners; past that the wall is a log, which is what /awards already is.
+MAX_AWARD_HISTORY = 12
 
 
 @router.get("/{server_ref}/periods")
@@ -202,19 +207,39 @@ def _period_stub(row: dict[str, Any]) -> Any:
 
 @router.get("/{server_ref}/awards")
 async def list_awards(
-    award_key: str | None = Query(None),
+    award_key: str | None = Query(None, description="Only this award"),
+    period_kind: str | None = Query(None, description="Only awards from periods of this kind (map, day, week...)"),
+    scope: str | None = Query(None, description="Only awards won on this scope entity (a map's target name)"),
+    winner: str | None = Query(None, max_length=128, description="Name or target name of the winner, a substring"),
+    rank: int | None = Query(None, ge=1, description="Only this placing (1 = the winners)"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only awards given at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only awards given at or before this moment")] = None,
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
     repository: WebRepository = Depends(web_repository),
     paging: Paging = Depends(get_paging),
 ) -> dict:
-    """Every award given on this server, newest first (the "hall of fame" of the website)."""
-    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit, paging.offset)
+    """
+    Every award given on this server, newest first (the "hall of fame" of the website), narrowed by any of the
+    filters above: one award, one period kind, the map it was won on, who won it, the placing, a date range.
+
+    They are SQL, not a filter over one page, so `total` and the pager follow them. The payload also carries
+    what there is to filter *by* — the award definitions, the period kinds and the scopes that have actually
+    given an award — so the page can build its own controls without a second round of requests.
+    """
+    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit,
+                                    paging.offset, period_kind, scope, winner, rank, since, until)
     definitions = {definition.award_key: definition
                    for definitions_of_kind in server.period_manager.awards.values()
                    for definition in definitions_of_kind}
-    payload = ser.page([ser.award_row(row, definitions) for row in rows], total, paging.limit, paging.offset)
+    types_by_id = {entity_type.id: entity_type
+                   for entity_type in server.entity_manager.entity_types.values()}
+    scopes = await context.run(repository.award_scopes, server.id)
+    payload = ser.page([ser.award_row(row, definitions, types_by_id) for row in rows],
+                       total, paging.limit, paging.offset)
     payload["definitions"] = [
         {
             "award_key": definition.award_key,
@@ -226,25 +251,42 @@ async def list_awards(
         }
         for definitions_of_kind in server.period_manager.awards.values() for definition in definitions_of_kind
     ]
+    # the kinds that define an award, not every kind the server has: a filter that can only return nothing is noise
+    payload["period_kinds"] = [
+        {"kind": period_type.kind, "display_name": period_type.display_name}
+        for period_type in server.period_manager.types.values()
+        if any(period_type.kind == definition.period_kind
+               for definitions_of_kind in server.period_manager.awards.values()
+               for definition in definitions_of_kind)
+    ]
+    payload["scopes"] = [{"target_name": row["target_name"], "awards": int(row["awards"])} for row in scopes]
+    payload["filters"] = {"award_key": award_key, "period_kind": period_kind, "scope": scope,
+                          "winner": winner, "rank": rank}
     return payload
 
 
 @router.get("/{server_ref}/awards/showcase")
 async def award_showcase(
+    history: int = Query(1, ge=1, le=MAX_AWARD_HISTORY,
+                         description="How many of each award's most recent periods to include"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
-    Who holds each award right now: one entry per award the server defines, with the podium of the last period
-    that gave it.
+    Who holds each award, and who held it before: one entry per award the server defines, with the podium of the
+    last period that gave it and - with `?history=` - the podiums of the periods before that.
 
     This is a different question from `/awards`, which is the log of every award ever given, newest first - a
     page of which one busy award can fill on its own. Here every award gets its own place whether it was given
     an hour ago or never, so the page reads as a trophy wall rather than as a feed.
+
+    `history` is why the wall is worth scrolling. "Who holds it" alone says nothing about whether the same name
+    keeps winning, which is the thing people look at an award for; the last few periods say it at a glance. The
+    current holder stays in `winners` whatever `history` is, so a caller that only wants that is unaffected.
     """
-    podiums = await context.run(repository.latest_award_podiums, server.id)
+    podiums = await context.run(repository.latest_award_podiums, server.id, history)
     counts = await context.run(repository.award_counts, server.id)
 
     by_key: dict[str, list[dict[str, Any]]] = {}
@@ -266,28 +308,111 @@ async def award_showcase(
         if key not in seen:
             items.append(_showcase_entry(server, None, rows, counts.get(key, 0), key))
     items.sort(key=lambda entry: (entry["winners"] == [], entry["display_name"].lower()))
-    return {"items": items}
+    return {"items": items, "history": history}
+
+
+@router.patch("/{server_ref}/awards/{period_kind}/{award_key}")
+async def update_award_presentation(
+    period_kind: str,
+    award_key: str,
+    body: AwardPresentationBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Give an award a picture, a name or a description.
+
+    Awards arrive from a game pack, and until now nothing about one could be changed from the panel at all - so
+    an installation that wanted a trophy next to "Player of the day" had to edit SQL. This is the presentation
+    half only: what an award *ranks* stays the pack's (and `value_config`'s) business, because changing that
+    means re-resolving the expression against the stat definitions and reporting which stats it can no longer
+    read, which is a real editor rather than a column write.
+
+    The change is live. The row is written, the period manager's copy of it is replaced and its awards are
+    resolved again, so the next period that closes uses the new name without a restart.
+    """
+    sent = body.model_dump(exclude_unset=True)
+    scope_target = str(sent.pop("scope_target", "") or "")
+    if not sent:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+
+    manager = server.period_manager
+    row = next((candidate for candidate in manager._award_rows
+                if candidate["period_kind"] == period_kind and candidate["award_key"] == award_key
+                and (candidate.get("scope_target") or "") == scope_target), None)
+    if row is None:
+        where = f" for '{scope_target}'" if scope_target else ""
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"[{server.short_name}] has no award '{period_kind}.{award_key}'{where}")
+
+    fields: dict[str, Any] = {}
+    if "image" in sent:
+        fields["image"] = (sent["image"] or "").strip() or None     # empty clears it rather than storing ""
+    if "display_name" in sent and sent["display_name"]:
+        fields["display_name"] = sent["display_name"].strip()
+    if "description" in sent:
+        fields["description"] = (sent["description"] or "").strip() or None
+
+    changed = await context.run(repository.update_award_definition, server.id, period_kind, award_key,
+                                scope_target, fields)
+    if not changed:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"'{period_kind}.{award_key}' is in memory but not in the database: reload the server")
+    row.update(fields)                      # the manager's own copy, so refresh_awards sees the new values
+    manager.refresh_awards()
+    await context.audit(viewer, "award.update", f"server:{server.short_name}/{period_kind}.{award_key}",
+                        fields, client_ip(request))
+    return {"success": True, "award_key": award_key, "period_kind": period_kind,
+            "scope_target": scope_target, **fields}
 
 
 def _showcase_entry(server: Any, definition: Any, rows: list[dict[str, Any]], total: int,
                     key: str | None = None) -> dict[str, Any]:
     entity_type = server.entity_manager.get_entity_type(code=getattr(definition, "entity_type_code", None))         if definition is not None else None
-    winners = [
+    def podium(of_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {
+                "rank": int(row["rank_position"]),
+                "target_name": row.get("target_name"),
+                "name": (row.get("current_name") or ser.json_data(row).get("display_name")
+                         or row.get("target_name")),
+                "image": ser.entity_image(ser.json_data(row), entity_type) if entity_type is not None else None,
+                "value": row["value"],
+                "entity_type": _type_code(server, row.get("type_id")),
+            }
+            for row in sorted(of_rows, key=lambda entry: int(entry["rank_position"]))
+        ]
+
+    # Grouped by period, newest first. `recency` comes from the query's window function; a row without it (a
+    # single-period call, or a repository that does not set it) lands in one group, which is the old behaviour.
+    by_period: dict[Any, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_period.setdefault(row.get("recency", 1), []).append(row)
+    ordered = [by_period[place] for place in sorted(by_period)]
+
+    history = [
         {
-            "rank": int(row["rank_position"]),
-            "target_name": row.get("target_name"),
-            "name": row.get("current_name") or (ser.json_data(row).get("display_name")) or row.get("target_name"),
-            "image": ser.entity_image(ser.json_data(row), entity_type) if entity_type is not None else None,
-            "value": row["value"],
-            "entity_type": _type_code(server, row.get("type_id")),
+            "period_id": int(group[0]["period_id"]) if group[0].get("period_id") is not None else None,
+            "kind": group[0].get("kind"),
+            "scope_target_name": group[0].get("scope_target_name"),
+            "started_at": ser.iso(group[0].get("started_at")),
+            "ended_at": ser.iso(group[0].get("ended_at")),
+            "winners": podium(group),
         }
-        for row in sorted(rows, key=lambda entry: int(entry["rank_position"]))
+        for group in ordered
     ]
-    last = rows[0] if rows else {}
+    # the current holder on its own as well as first in the history: a card that names the holder wants one, a
+    # card that draws the last few periods wants the other, and neither should have to slice the other's shape
+    winners = history[0]["winners"] if history else []
+    last = ordered[0][0] if ordered else {}
     return {
         "award_key": getattr(definition, "award_key", key),
         "display_name": getattr(definition, "display_name", None) or key,
         "description": getattr(definition, "description", None),
+        "image": getattr(definition, "image", None),
         "period_kind": getattr(definition, "period_kind", None) or last.get("kind"),
         "entity_type": getattr(definition, "entity_type_code", None),
         "top_n": getattr(definition, "top_n", None) or len(winners),
@@ -302,6 +427,7 @@ def _showcase_entry(server: Any, definition: Any, rows: list[dict[str, Any]], to
             "ended_at": ser.iso(last.get("ended_at")),
         } if last else None,
         "winners": winners,
+        "history": history,
     }
 
 

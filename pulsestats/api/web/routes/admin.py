@@ -20,6 +20,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from pulsestats import REPOSITORY_URL, __version__
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -34,6 +35,7 @@ from pulsestats.api.web.schemas import (
     SettingsUpdateBody,
 )
 from pulsestats.api.web.security import new_server_token
+from pulsestats.Constants import PROTOCOL_VERSION
 from pulsestats.core.Config import Config
 
 router = APIRouter(prefix="/api", tags=["admin"])
@@ -392,10 +394,17 @@ async def health(context: WebContext = Depends(get_context), viewer: Viewer = De
     """
     Liveness for a reverse proxy or a monitor: no permission needed, and nothing that identifies the deployment
     beyond what is already public (how many servers are connected).
+
+    `version` and `repository` are here because the website's footer says which daemon it is talking to, and the
+    footer is the one part of the site a visitor who is not signed in also sees. Neither is operator information:
+    the version is the version of this published source, and the repository is where that source lives.
     """
     servers = list(context.handler.server_manager.servers.values())
     return {
         "status": "ok",
+        "version": __version__,
+        "repository": REPOSITORY_URL,
+        "protocol": PROTOCOL_VERSION,
         "servers": len(servers),
         "servers_online": sum(1 for server in servers if server.is_online),
         "players_online": sum(server.current_players_count for server in servers if server.is_online),

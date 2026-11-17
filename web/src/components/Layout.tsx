@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
 import { serverPath } from "../api/client";
+import Footer from "./Footer";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
@@ -33,7 +34,16 @@ import {
   IconUsers,
   IconWebsite,
 } from "./icons";
-import { Badge, Banner, OnlineDot, PageErrorBoundary, Spinner, Thumb, imageSource } from "./ui";
+import {
+  Badge,
+  Banner,
+  imageSource,
+  isBrowsableType,
+  OnlineDot,
+  PageErrorBoundary,
+  Spinner,
+  Thumb,
+} from "./ui";
 
 interface NavItem {
   to: string;
@@ -119,8 +129,9 @@ export default function Layout() {
     current && can("definitions.view") ? serverPath(current, "/entity-types") : null,
   );
   const schemaEditor = can("definitions.manage");
-  // the player type has its own page with the ranking and the profiles: a second door to it is only confusing
-  const typeItems = (types.data?.items ?? []).filter((type) => schemaEditor || !type.is_player);
+  // `server` is never here (one entity, the one you are looking at) and `player` only for a schema
+  // editor, who needs it to define their stats: see isBrowsableType
+  const typeItems = (types.data?.items ?? []).filter((type) => isBrowsableType(type, schemaEditor));
 
   const serverItems: NavItem[] = current
     ? [
@@ -348,6 +359,7 @@ export default function Layout() {
         <PageErrorBoundary key={location.pathname}>
           <Outlet />
         </PageErrorBoundary>
+        <Footer />
       </main>
     </div>
   );

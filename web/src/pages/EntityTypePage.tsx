@@ -21,7 +21,9 @@ import type {
   Page,
   StatColumn,
   StatDefinition,
+  TrendMeta,
 } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useRuleReference } from "../components/RuleBuilder";
 import { EntityDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
@@ -63,10 +65,21 @@ interface Filters {
   maxValue: string;
   createdSince: string;
   createdBefore: string;
+  /** An exact match on one info: `infoKey` names it, `infoValue` is what it must hold. */
+  infoKey: string;
+  infoValue: string;
   order: "desc" | "asc";
 }
 
-const NO_FILTERS: Filters = { minValue: "", maxValue: "", createdSince: "", createdBefore: "", order: "desc" };
+const NO_FILTERS: Filters = {
+  minValue: "",
+  maxValue: "",
+  createdSince: "",
+  createdBefore: "",
+  infoKey: "",
+  infoValue: "",
+  order: "desc",
+};
 
 /** A date-time field gives `2026-01-31T18:30`; the API wants an instant, and the daemon stores UTC. */
 function asMoment(value: string): string | undefined {
@@ -78,6 +91,9 @@ function asMoment(value: string): string | undefined {
 export default function EntityTypePage() {
   const { serverRef = "", code = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  const { can } = useAuth();
+  // the JSON tab is a schema author's view, not a reader's: see JsonBlock
+  const schemaEditor = can("definitions.manage");
   const [tab, setTab] = useState<Tab>("ranking");
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
@@ -97,11 +113,11 @@ export default function EntityTypePage() {
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
 
-  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend_days?: number }>(
+  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend?: TrendMeta }>(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, limit: 50, offset },
   );
-  const entities = useApi<Page<EntityRow> & { stats?: StatColumn[]; trend_days?: number }>(
+  const entities = useApi<Page<EntityRow> & { stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }>(
     tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
       search: debounced || undefined,
@@ -111,6 +127,9 @@ export default function EntityTypePage() {
       max_value: stat ? filters.maxValue || undefined : undefined,
       created_since: asMoment(filters.createdSince),
       created_before: asMoment(filters.createdBefore),
+      // "only the ones this entity is attached to" — the messages one player sent
+      info: filters.infoKey || undefined,
+      info_value: filters.infoKey ? filters.infoValue || undefined : undefined,
       limit: 50,
       offset,
     },
@@ -123,6 +142,7 @@ export default function EntityTypePage() {
         stat ? filters.maxValue : "",
         filters.createdSince,
         filters.createdBefore,
+        filters.infoKey && filters.infoValue ? filters.infoValue : "",
         filters.order === "asc" ? "asc" : "",
       ].filter(Boolean).length,
     [filters, stat],
@@ -209,10 +229,18 @@ export default function EntityTypePage() {
               {(detail.entities_count ?? 0).toLocaleString()} entities · {detail.stats_count} stats ·{" "}
               {detail.infos_count} infos
             </p>
+            {/* every type is ranked by something now, not only players: say which, and whether somebody chose
+                it or the daemon fell back to it */}
+            {detail.main_stat && (
+              <p className="muted flush">
+                Ranked by <strong>{detail.main_stat_display_name ?? detail.main_stat}</strong>
+                {detail.main_stat_choice ? "" : " (the default — nothing has been chosen)"}
+              </p>
+            )}
           </div>
         </div>
         <div className="row">
-          {!detail.is_player && detail.code !== "server" && (
+          {!detail.is_player && !detail.is_server && (
             <Can permission="entities.manage">
               <button type="button" className="button" onClick={() => setAddingEntity(true)}>
                 <IconPlus /> New entity
@@ -235,7 +263,9 @@ export default function EntityTypePage() {
             { value: "ranking", label: "Ranking" },
             { value: "entities", label: "Entities", count: detail.entities_count ?? undefined },
             { value: "definitions", label: "Definitions", count: detail.stats_count + detail.infos_count },
-            { value: "json", label: "JSON" },
+            // the raw definition is a schema author's tool, and the one view that shows what the page filters:
+            // hidden keys, internal flags, whatever a `data` object happens to carry. Not a reader's tab.
+            ...(schemaEditor ? [{ value: "json" as const, label: "JSON" }] : []),
           ]}
         />
 
@@ -394,14 +424,14 @@ export default function EntityTypePage() {
                       <td className="numeric">
                         <span className="stat-cell">
                           <span className="stat-cell-value">{formatValue(row.value)}</span>
-                          <Trend value={row.trend} days={ranking.data?.trend_days} />
+                          <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
                         </span>
                       </td>
                       {(ranking.data?.stats ?? []).map((column) => {
                         const value = statOf(row, column.stat_key);
                         return (
                           <td key={column.stat_key} className="numeric">
-                            {value ? <StatCell stat={value} days={ranking.data?.trend_days} /> : "—"}
+                            {value ? <StatCell stat={value} trend={ranking.data?.trend} /> : "—"}
                           </td>
                         );
                       })}
@@ -460,7 +490,7 @@ export default function EntityTypePage() {
                         const value = statOf(row, column.stat_key);
                         return (
                           <td key={column.stat_key} className="numeric">
-                            {value ? <StatCell stat={value} days={entities.data?.trend_days} /> : "—"}
+                            {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
                           </td>
                         );
                       })}
@@ -628,7 +658,7 @@ export default function EntityTypePage() {
           </>
         )}
 
-        {tab === "json" && (
+        {tab === "json" && schemaEditor && (
           <Card title="This type, as a game pack would hold it">
             <p className="field-hint">
               The same objects the API takes back: a stat's <code>value_config</code> is its whole rule. This is

@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
-from pulsestats.Constants import ValueType
+from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.info import EntityInfoDefinition
@@ -107,7 +107,8 @@ def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any
         "flushed_seq": server.flushed_seq,
         "buffered_events": len(server.event_buffer),
         "cached_entities": server.entity_manager.cached_entity_count,
-        "entity_types": [entity_type_summary(entity_type) for entity_type in sorted_types(server, include_hidden)],
+        "entity_types": [entity_type_summary(entity_type, server=server)
+                         for entity_type in sorted_types(server, include_hidden)],
         "open_periods": [open_period(server, period) for period in server.period_manager.open.values()],
         "period_types": [
             {
@@ -137,7 +138,7 @@ def sorted_types(server: Server, include_hidden: bool = False) -> list[EntityTyp
         types = [entity_type for entity_type in types if not entity_type.data.get("hidden")]
 
     def key(entity_type: EntityType) -> tuple:
-        rank = 0 if entity_type.is_player else (1 if entity_type.code == "server" else 2)
+        rank = 0 if entity_type.is_player else (1 if entity_type.code == SERVER_ENTITY_TYPE else 2)
         return rank, entity_type.display_name.lower()
 
     return sorted(types, key=key)
@@ -146,8 +147,22 @@ def sorted_types(server: Server, include_hidden: bool = False) -> list[EntityTyp
 # ======================================================================================
 # Entity types and definitions
 # ======================================================================================
-def entity_type_summary(entity_type: EntityType, entities_count: int | None = None) -> dict[str, Any]:
-    main = next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
+def entity_type_summary(entity_type: EntityType, entities_count: int | None = None,
+                        server: Server | None = None) -> dict[str, Any]:
+    """
+    One entity type as a listing row.
+
+    `main_stat` is the stat this type is actually ranked by — what its leaderboard opens on. With `server` it is
+    resolved the way the daemon resolves it (`Server.main_stat`: the configured choice, then the type's is_main
+    stat, then the first rankable one), which is the only answer that cannot disagree with the ranking the page
+    then shows. Without a server it falls back to the type's own is_main stat, as it always did.
+
+    `main_stat_choice` is the *configured* key (`data.main_stat`) or null: the difference matters to an editor,
+    because "ranked by kills because somebody chose it" and "ranked by kills because it happened to be first"
+    are the same word and not the same fact.
+    """
+    resolved = server.main_stat(entity_type) if server is not None else None
+    main = resolved or next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
     return {
         "id": entity_type.id,
         "code": entity_type.code,
@@ -156,6 +171,10 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "auto_create": entity_type.auto_create,
         "keep_in_memory": entity_type.keep_in_memory,
         "is_player": entity_type.is_player,
+        # The server's own type is infrastructure, not a thing a visitor browses: one entity, which is the
+        # server whose page they are already on. The panel needs to be able to tell, so it is a flag here
+        # rather than a hardcoded "server" string in the browser.
+        "is_server": entity_type.code == SERVER_ENTITY_TYPE,
         "hidden": bool(entity_type.data.get("hidden")),
         # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
         "image": entity_type.data.get("image") or None,
@@ -164,12 +183,14 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "cached_entities": len(entity_type.entities),
         "entities_count": entities_count,
         "main_stat": main.stat_key if main else None,
+        "main_stat_display_name": main.display_name if main else None,
+        "main_stat_choice": entity_type.main_stat_key,
     }
 
 
 def entity_type_detail(entity_type: EntityType, entities_count: int | None = None,
-                       include_hidden: bool = False) -> dict[str, Any]:
-    payload = entity_type_summary(entity_type, entities_count)
+                       include_hidden: bool = False, server: Server | None = None) -> dict[str, Any]:
+    payload = entity_type_summary(entity_type, entities_count, server)
     payload["stats"] = [stat_definition(d) for d in entity_type.stats.values() if include_hidden or not d.is_hidden]
     payload["infos"] = [info_definition(d) for d in entity_type.infos.values() if include_hidden or not d.is_hidden]
     return payload
@@ -352,6 +373,56 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
     }
 
 
+def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
+                 info_rows: Mapping[int, Mapping[int, Any]],
+                 entity: Entity | None = None) -> list[dict[str, Any]]:
+    """
+    One listing row's info values, the way `listed_stats` does its stats.
+
+    A cached entity answers from memory, because that is the value the game server is working with right now;
+    everything else comes from the page's single `info_values_for` query.
+
+    `entity_type` is carried through for an `entity_<code>` info: the value is another entity's target name, so
+    the panel needs the code to know whose page to link to. A chat message's `player` info is exactly that, and
+    without it "Sent by" could only ever be unlinked text.
+    """
+    values = []
+    for definition in definitions:
+        if entity is not None:
+            value = entity.get_info_value(definition.info_key)
+        else:
+            stored = (info_rows.get(entity_id) or {})
+            value = stored.get(definition.id, definition.default_value)
+        values.append({
+            "info_key": definition.info_key,
+            "display_name": definition.display_name,
+            "type": definition.value_type_str,
+            "entity_type": definition.value_entity_type_code,
+            "value": value,
+        })
+    return values
+
+
+def listed_info_definitions(entity_type: EntityType, include_hidden: bool = False,
+                            limit: int = 6) -> list[EntityInfoDefinition]:
+    """
+    The infos a listing of this type shows as its own columns, in the order the pack defined them.
+
+    Capped, because a column per info of a type that has twenty is a table nobody can read. Six is enough for
+    the case this exists for - a type whose content *is* its infos, like a chat message (who said it, what they
+    said) - without turning a weapon listing into a spreadsheet.
+    """
+    return [definition for definition in entity_type.infos.values()
+            if include_hidden or not definition.is_hidden][:limit]
+
+
+def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, Any]]:
+    """What the listing's `infos` columns are, so a page can render a header without guessing."""
+    return [{"info_key": definition.info_key, "display_name": definition.display_name,
+             "type": definition.value_type_str, "entity_type": definition.value_entity_type_code}
+            for definition in definitions]
+
+
 # ======================================================================================
 # The stats a listing shows
 # ======================================================================================
@@ -523,16 +594,28 @@ def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[
     }
 
 
-def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = None,
+              types_by_id: Mapping[int, EntityType] | None = None) -> dict[str, Any]:
+    """
+    One row of the award log.
+
+    `entity_type` and `image` are here because not every award is won by a player - a pack can rank maps, teams
+    or bosses - and the panel linked every winner to a player profile regardless, which 404s for all of them.
+    With the type code it can link to the right page, and with the image it can show the winner's face.
+    """
     definition = (definitions or {}).get(row["award_key"])
+    entity_type = (types_by_id or {}).get(int(row["type_id"])) if row.get("type_id") else None
+    data = json_loads_maybe(row.get("entity_data"), {}) or {}
     return {
         "award_key": row["award_key"],
         "display_name": getattr(definition, "display_name", None) or row["award_key"],
         "rank": int(row["rank_position"]),
         "value": row["value"],
         "entity_id": int(row["entity_id"]) if row.get("entity_id") is not None else None,
+        "entity_type": entity_type.code if entity_type is not None else None,
         "target_name": row.get("target_name"),
-        "name": row.get("current_name") or row.get("target_name"),
+        "name": row.get("current_name") or data.get("display_name") or row.get("target_name"),
+        "image": entity_image(data, entity_type) if entity_type is not None else None,
         "period_id": int(row["period_id"]) if row.get("period_id") is not None else None,
         "period_kind": row.get("kind"),
         "period_started_at": iso(row.get("started_at")),

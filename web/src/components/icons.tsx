@@ -16,6 +16,14 @@ function Icon({ children, ...props }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
+      // An SVG with no intrinsic size falls back to 300x150 scaled by its viewBox, and the only reason that was
+      // never obvious is that `.button svg`, `.nav-item svg` and friends size it. An icon dropped into plain
+      // text — the pencil in front of "Type a new value to correct one" on an entity's Stats card — had no such
+      // rule and rendered at about 150px tall, which is the "pencil logo bug". 1em is both a sane default and
+      // the right one: an inline icon should be the size of the words around it. CSS still wins where a rule
+      // exists, so nothing that looked right before changes.
+      width="1em"
+      height="1em"
       fill="none"
       stroke="currentColor"
       strokeWidth={1.8}
@@ -294,5 +302,29 @@ export function IconWebsite(props: IconProps) {
       <circle cx="12" cy="12" r="8.5" />
       <path d="M3.5 12h17M12 3.5c2.2 2.4 3.3 5.3 3.3 8.5S14.2 18.1 12 20.5c-2.2-2.4-3.3-5.3-3.3-8.5S9.8 5.9 12 3.5Z" />
     </Icon>
+  );
+}
+
+/**
+ * The GitHub mark — the one icon here that is not a line drawing.
+ *
+ * It is a wordmark, so it is reproduced as the filled glyph it is rather than redrawn in this file's 1.8pt
+ * stroke: a traced outline of the Octocat reads as a mistake, not as a house style. It still inherits
+ * `currentColor` and the font size of whatever it sits in, like every other icon.
+ */
+export function IconGithub(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <path d="M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.52.1.71-.22.71-.44v-1.68c-2.9.63-3.52-1.23-3.52-1.23-.47-1.21-1.16-1.53-1.16-1.53-.95-.65.07-.64.07-.64 1.05.08 1.6 1.08 1.6 1.08.93 1.6 2.44 1.14 3.03.87.1-.68.37-1.15.66-1.41-2.31-.26-4.75-1.16-4.75-5.16 0-1.14.41-2.07 1.08-2.8-.11-.26-.47-1.32.1-2.75 0 0 .87-.28 2.86 1.07a9.96 9.96 0 0 1 5.21 0c1.99-1.35 2.86-1.07 2.86-1.07.57 1.43.21 2.49.1 2.75.67.73 1.08 1.66 1.08 2.8 0 4.01-2.44 4.89-4.76 5.15.38.33.72.97.72 1.95v2.89c0 .22.19.55.72.44A10.5 10.5 0 0 0 12 1.5Z" />
+    </svg>
   );
 }

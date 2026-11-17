@@ -585,6 +585,41 @@ a.tile:hover,
   margin-bottom: 0;
 }
 
+/* ---- "3 MAPS · 29 WEAPONS · 4 TEAMS" -------------------------------------------------
+ * A count per entity type, each a link to it. Narrower cells than a headline stat, since
+ * a count and a type name need less room than a number with a hint under it, and they
+ * read as a set rather than as six separate panels.
+ */
+.count-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+}
+
+.count-stat {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.count-stat .stat-value {
+  font-size: 1.25rem;
+}
+
+.count-stat:hover,
+.count-stat:focus-visible {
+  background: var(--bg-raised);
+  border-color: var(--border-strong);
+}
+
+.count-stat:hover .stat-label,
+.count-stat:focus-visible .stat-label {
+  color: var(--text);
+}
+
+/* a card that needs air under it without the page reaching for an inline style */
+.card.spaced {
+  margin-bottom: var(--space-4);
+}
+
 .stat {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1799,12 +1834,24 @@ a + .dot-label {
 }
 
 /* ---- values that move ---------------------------------------------------------------
- * The up/down arrow beside a stat. The two status colours are reserved for direction and
- * are never a series colour; the arrow glyph and the number beside it carry the same
- * meaning, so nothing here depends on telling green from red.
+ * The green ▲ / red ▼ beside a stat, and the amount it moved by.
+ *
+ * It must not disturb the row it sits in, which is what made it look untidy before. Three
+ * rules do that: the arrow is a fixed-width column of its own, so a ▲ and a ▼ and an
+ * absent arrow all occupy the same space and the numbers down a column stay aligned; the
+ * figures are tabular, so they do not shuffle as they change; and the whole thing is
+ * baseline-aligned against the value rather than centred on it, so a row's text sits on
+ * one line.
+ *
+ * The window it was measured over is in the title attribute, not in the text. Printing it
+ * turned every cell into a sentence; in a table of six stat columns that is unreadable.
+ *
+ * The two status colours are reserved for direction and are never a series colour. The
+ * glyph and the number carry the same meaning, so nothing here depends on telling green
+ * from red.
  */
 .trend {
-  align-items: center;
+  align-items: baseline;
   display: inline-flex;
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -1812,6 +1859,15 @@ a + .dot-label {
   gap: 0.15rem;
   margin-left: 0.4rem;
   white-space: nowrap;
+}
+
+/* the glyph in its own fixed column: ▲, ▼ and nothing are all the same width */
+.trend > [aria-hidden="true"] {
+  display: inline-block;
+  font-size: 0.85em;
+  line-height: 1;
+  text-align: center;
+  width: 0.7em;
 }
 
 .trend.up {
@@ -1822,15 +1878,24 @@ a + .dot-label {
   color: var(--danger);
 }
 
+/* A listing cell: the value, then the arrow. The value takes the slack so the arrows of a
+ * column line up with each other instead of hugging whatever digits precede them. */
 .stat-cell {
   align-items: baseline;
   display: inline-flex;
-  gap: 0.1rem;
+  gap: 0.35rem;
   justify-content: flex-end;
 }
 
 .stat-cell-value {
   font-variant-numeric: tabular-nums;
+}
+
+/* in a stat tile the arrow follows the label, which is uppercase and letter-spaced: the
+ * figure beside it is neither */
+.stat-label .trend {
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* ---- charts --------------------------------------------------------------------------
@@ -2437,4 +2502,123 @@ a + .dot-label {
 
 .medal-tally-note {
   font-size: var(--fs-xs);
+}
+
+/* ---- the site footer -----------------------------------------------------------------
+ * A rule and some quiet text under the last card, so a page ends instead of stopping.
+ *
+ * It is a document footer, not a pinned bar: these pages scroll, and a strip glued to the
+ * viewport would cover a table's last row for no gain. The rule above it is the only
+ * border on the page that spans the full content width, which is what makes it read as
+ * the end of the document rather than as one more card.
+ *
+ * It wraps to a column on narrow screens, where the two halves have no room side by side.
+ */
+.site-foot {
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+}
+
+.site-foot-inner {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.site-foot-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.site-foot-brand .muted {
+  font-size: var(--fs-xs);
+}
+
+.site-foot-links {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.site-foot-version {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.site-foot-version code {
+  color: var(--text);
+}
+
+/* the repository link: an icon and a word, sized like the text around it rather than like a button */
+.site-foot-link {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  gap: 0.4rem;
+  text-decoration: none;
+}
+
+.site-foot-link svg {
+  height: 1.1em;
+  width: 1.1em;
+}
+
+.site-foot-link:hover,
+.site-foot-link:focus-visible {
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .site-foot-inner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* ---- a value row: a stat or an info, in an entity's tables ---------------------------
+ * The name leads, its key sits under it in the muted monospace every key uses, and the
+ * figure is tabular so a column of them lines up. Before this the display name, the key
+ * in brackets and the badges all ran together on one line at the same weight, which is
+ * what made the Stats table hard to scan: nothing in a row was more important than
+ * anything else in it.
+ */
+.value-name {
+  display: block;
+  font-weight: 600;
+}
+
+.value-figure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* the label column of a key/value table (an entity's About, a server's facts) */
+.fact-label {
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* an icon and a few words where a button would be too loud: "✎ Type a new value" */
+.hint-inline {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: 0.4rem;
+}
+
+/* ---- the award log ------------------------------------------------------------------
+ * The award's own name leads the row and its key sits under it, the way a stat row works:
+ * the key is what a rule or a pack file calls it and belongs on the page, but it is not
+ * what somebody reads the row for.
+ */
+.award-log-name {
+  font-weight: 600;
 }

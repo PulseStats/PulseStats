@@ -206,10 +206,17 @@ class Config:
             "sql_migrations": env.get("PULSESTATS_MIGRATIONS", str(_PROJECT_ROOT / "migrations")),
             "log_level": env.get("PULSESTATS_LOG_LEVEL", "INFO"),
         }
+        # Case-insensitive, because Windows is. `PULSESTATS__PulseStats__port=27199` arrives in os.environ as
+        # PULSESTATS__PULSESTATS__PORT there (cmd.exe upper-cases every name it puts in the block), which gave
+        # the key "PULSESTATS.PORT" - a name no setting has, so the override was dropped in silence and the
+        # daemon started on the default port. Matching the parsed name against the known settings fixes it
+        # without changing anything on Linux, where the name already arrives as written.
+        known = {key.lower(): key for key in cls.flat_defaults()}
         overrides: dict[str, Any] = {}
         for name, raw in env.items():                      # PULSESTATS__PulseStats__port=27133
             if name.startswith("PULSESTATS__") and len(name) > len("PULSESTATS__"):
                 key = name[len("PULSESTATS__"):].replace("__", ".")
+                key = known.get(key.lower(), key)          # the spelling the settings use, whatever the shell did
                 try:
                     overrides[key] = json.loads(raw)       # numbers, true/false, lists, "quoted"
                 except ValueError:

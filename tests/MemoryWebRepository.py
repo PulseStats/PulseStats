@@ -213,17 +213,27 @@ class MemoryWebRepository:
                       sort_column: str | None = None, descending: bool = True, limit: int = 50,
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: Any = None,
-                      created_before: Any = None) -> tuple[list[dict], int]:
+                      created_before: Any = None, search_info_ids: Collection[int] = (),
+                      info_id: int | None = None, info_value: str | None = None) -> tuple[list[dict], int]:
         rows = []
+        wanted_search_infos = {int(one) for one in search_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_profiles and profile.get("hide_profile"):
                 continue
-            if search and search.lower() not in name.lower() and search.lower() not in str(
-                    profile.get("current_name", "")).lower():
-                continue
+            if search:
+                haystacks = [name, str(profile.get("current_name", ""))]
+                # like the SQL: a free-text search also looks inside the text infos it was given
+                haystacks += [str(value) for (eid, iid), value in self.repository.info_values.items()
+                              if eid == entity_id and iid in wanted_search_infos]
+                if not any(search.lower() in one.lower() for one in haystacks):
+                    continue
+            if info_id is not None and info_value is not None:
+                stored = self.repository.info_values.get((entity_id, int(info_id)))
+                if stored is None or str(stored) != str(info_value):
+                    continue
             row = {"id": entity_id, "target_name": name, "data": self._data_of(entity_id),
                    "created_at": utcnow(), "updated_at": None,
                    "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
@@ -266,6 +276,16 @@ class MemoryWebRepository:
     def stat_values(self, entity_id: int) -> dict[int, dict]:
         return {stat_id: dict(row, updated_at=None)
                 for (eid, stat_id), row in self.repository.stat_values.items() if eid == int(entity_id)}
+
+    def info_values_for(self, entity_ids: Collection[int],
+                        info_ids: Collection[int]) -> dict[int, dict[int, Any]]:
+        wanted_entities = {int(one) for one in entity_ids}
+        wanted_infos = {int(one) for one in info_ids}
+        values: dict[int, dict[int, Any]] = {}
+        for (entity_id, info_id), value in self.repository.info_values.items():
+            if entity_id in wanted_entities and info_id in wanted_infos:
+                values.setdefault(int(entity_id), {})[int(info_id)] = value
+        return values
 
     def info_values(self, entity_id: int) -> dict[int, Any]:
         return {info_id: value for (eid, info_id), value in self.repository.info_values.items()
@@ -482,19 +502,51 @@ class MemoryWebRepository:
         return values
 
     def stat_trends(self, server_id: int, entity_ids: Collection[int], stat_ids: Collection[int],
-                    since: Any) -> dict[int, dict[int, float]]:
+                    since: Any, kind: str) -> dict[int, dict[int, float]]:
         wanted_entities = {int(entity_id) for entity_id in entity_ids}
         wanted_stats = {int(stat_id) for stat_id in stat_ids}
         trends: dict[int, dict[int, float]] = {}
         for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
             period = self.repository.periods.get(period_id) or {}
             started = period.get("started_at")
-            if period.get("server_id") != int(server_id) or (since is not None and started is not None
-                                                             and started < since):
+            # one kind only, exactly like the SQL: the kinds overlap, so summing them all counts a change twice
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            if since is not None and started is not None and started < since:
                 continue
             if entity_id in wanted_entities and stat_id in wanted_stats:
                 bucket = trends.setdefault(entity_id, {})
                 bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
+        return trends
+
+    def session_stat_trends(self, server_id: int, player_ids: Collection[int], stat_ids: Collection[int],
+                            kind: str) -> dict[int, dict[int, float]]:
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        now = utcnow()
+        # the latest session of each wanted player, by id (the SQL picks MAX(id) for the same reason)
+        latest: dict[int, dict] = {}
+        for session in self.repository.sessions.values():
+            player_id = int(session["player_id"])
+            if session.get("server_id") != int(server_id) or player_id not in {int(pid) for pid in player_ids}:
+                continue
+            if player_id not in latest or int(session["id"]) > int(latest[player_id]["id"]):
+                latest[player_id] = session
+
+        trends: dict[int, dict[int, float]] = {}
+        for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+            session = latest.get(int(entity_id))
+            if session is None or stat_id not in wanted_stats:
+                continue
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            started, ended = period.get("started_at"), period.get("ended_at") or now
+            connected = session.get("connected_at")
+            left = session.get("disconnected_at") or now
+            if started is not None and connected is not None and not (ended >= connected and started <= left):
+                continue
+            bucket = trends.setdefault(int(entity_id), {})
+            bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
         return trends
 
     def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict]:
@@ -594,18 +646,23 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
 
-    def latest_award_podiums(self, server_id: int) -> list[dict]:
+    def latest_award_podiums(self, server_id: int, periods: int = 1) -> list[dict]:
         names = self._entity_ids()
-        latest: dict[str, int] = {}
+        # award_key -> its period ids, newest first: the DENSE_RANK window, by hand
+        by_key: dict[str, list[int]] = {}
         for period_id, key, _entity, _rank, _value in self.repository.awards:
             period = self.repository.periods.get(period_id) or {}
             if period.get("server_id") != int(server_id):
                 continue
-            if key not in latest or period_id > latest[key]:
-                latest[key] = period_id
+            if period_id not in by_key.setdefault(key, []):
+                by_key[key].append(period_id)
+        recency = {key: {period_id: index + 1 for index, period_id in enumerate(sorted(ids, reverse=True))}
+                   for key, ids in by_key.items()}
+
         rows = []
         for period_id, key, entity_id, rank, value in self.repository.awards:
-            if latest.get(key) != period_id:
+            place = recency.get(key, {}).get(period_id)
+            if place is None or place > int(periods):
                 continue
             period = self.repository.periods.get(period_id) or {}
             type_id, target_name = names.get(entity_id, (None, None))
@@ -614,9 +671,21 @@ class MemoryWebRepository:
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
                          "period_id": period_id, "kind": period.get("kind"),
                          "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
-                         "scope_target_name": None})
-        rows.sort(key=lambda row: (row["award_key"], row["rank_position"]))
+                         "scope_target_name": names.get(period.get("scope_entity_id"), (None, None))[1],
+                         "recency": place})
+        rows.sort(key=lambda row: (row["award_key"], row["recency"], row["rank_position"]))
         return rows
+
+    def update_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str,
+                                fields: Any) -> int:
+        changed = 0
+        for row in self.repository.award_defs:
+            if (row.get("server_id") == int(server_id) and row.get("period_kind") == period_kind
+                    and row.get("award_key") == award_key and (row.get("scope_target") or "") == scope_target):
+                row.update({key: value for key, value in fields.items()
+                            if key in ("image", "display_name", "description")})
+                changed += 1
+        return changed
 
     def award_counts(self, server_id: int) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -634,22 +703,53 @@ class MemoryWebRepository:
                 for award in self.repository.awards if award[0] == int(period_id)]
 
     def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
-                    limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+                    limit: int = 50, offset: int = 0, period_kind: str | None = None,
+                    scope: str | None = None, winner: str | None = None, rank: int | None = None,
+                    since: Any = None, until: Any = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
-        for period_id, key, awarded_entity, rank, value in self.repository.awards:
+        for period_id, key, awarded_entity, rank_position, value in self.repository.awards:
             if entity_id is not None and awarded_entity != int(entity_id):
                 continue
             if award_key and key != award_key:
                 continue
+            if rank is not None and int(rank_position) != int(rank):
+                continue
             period = self.repository.periods.get(period_id, {})
-            rows.append({"id": len(rows) + 1, "award_key": key, "rank_position": rank, "value": value,
+            if period_kind and period.get("kind") != period_kind:
+                continue
+            scope_name = names.get(period.get("scope_entity_id"), (0, None))[1]
+            if scope and scope_name != scope:
+                continue
+            ended = period.get("ended_at")
+            if since is not None and ended is not None and ended < since:
+                continue
+            if until is not None and ended is not None and ended > until:
+                continue
+            type_id, target_name = names.get(awarded_entity, (0, ""))
+            current_name = (self.repository.players.get(awarded_entity) or {}).get("current_name")
+            if winner and winner.lower() not in f"{current_name or ''} {target_name or ''}".lower():
+                continue
+            rows.append({"id": len(rows) + 1, "award_key": key, "rank_position": rank_position, "value": value,
                          "entity_id": awarded_entity, "period_id": period_id, "kind": period.get("kind"),
-                         "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
-                         "target_name": names.get(awarded_entity, (0, ""))[1],
-                         "current_name": (self.repository.players.get(awarded_entity) or {}).get("current_name"),
-                         "scope_target_name": None})
+                         "started_at": period.get("started_at"), "ended_at": ended,
+                         "target_name": target_name, "type_id": type_id, "entity_data": {},
+                         "current_name": current_name,
+                         "scope_target_name": scope_name})
         return rows[offset:offset + limit], len(rows)
+
+    def award_scopes(self, server_id: int) -> list[dict]:
+        names = self._entity_ids()
+        counts: dict[str, int] = {}
+        for period_id, _key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id, {})
+            if period.get("server_id") != int(server_id):
+                continue
+            scope_name = names.get(period.get("scope_entity_id"), (0, None))[1]
+            if scope_name:
+                counts[scope_name] = counts.get(scope_name, 0) + 1
+        return [{"target_name": name, "awards": count}
+                for name, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
 
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: Any = None,

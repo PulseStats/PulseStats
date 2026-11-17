@@ -14,7 +14,7 @@ from pulsestats.core.Config import Config
 from pulsestats.utils.common import utcnow
 from tests.MemoryWebRepository import MemoryWebRepository
 from tests.WebClient import WebClient
-from tests.test_integration import A, B, IntegrationBase, death
+from tests.test_integration import A, B, C, IntegrationBase, death
 from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, period_type
 
 ADMIN_PASSWORD = "admin-password-1"
@@ -835,6 +835,78 @@ class SchemaEditorTests(WebBase):
         self.assertTrue(entity_type.auto_create)                 # untouched by a patch that did not mention it
         self.assertFalse(entity_type.keep_in_memory)
 
+    # ---- the stat a type is ranked by ----------------------------------------------------------
+    async def test_any_type_can_be_given_the_stat_it_is_ranked_by(self):
+        """
+        Ranking used to be configurable for players alone (the server's `main_player_stat` column), so a
+        leaderboard of weapons or maps fell back to whichever rankable stat happened to come first.
+        """
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        for key in ("defeats", "escapes"):
+            created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+                "stat_key": key, "display_name": key.title(),
+                "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+            })
+            self.assertEqual(created.status, 201, created.text)
+
+        # with nothing chosen it is the first rankable stat, which is an arbitrary answer
+        default = (await admin.get("/api/servers/test1/entity-types/boss")).json()
+        self.assertEqual(default["main_stat"], "defeats")
+        self.assertIsNone(default["main_stat_choice"])
+
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "escapes"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["main_stat"], "escapes")
+        self.assertEqual(response.json()["main_stat_choice"], "escapes")
+        self.assertEqual(self.type_of("boss").main_stat_key, "escapes")
+        # and that is what the leaderboard opens on
+        board = (await admin.get("/api/servers/test1/entity-types/boss/leaderboard")).json()
+        self.assertEqual(board["stat"]["stat_key"], "escapes")
+
+    async def test_the_ranked_stat_can_be_cleared_back_to_the_default(self):
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "defeats", "display_name": "Defeats",
+            "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "defeats"})
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": ""})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(self.type_of("boss").main_stat_key)
+        self.assertEqual(response.json()["main_stat"], "defeats")     # the fallback, not a choice
+        self.assertIsNone(response.json()["main_stat_choice"])
+
+    async def test_a_ranked_stat_that_cannot_be_ranked_is_refused(self):
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "note", "display_name": "Note",
+            "value_config": {"type": "string", "initial": ""}, "is_leaderboard": False,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        unknown = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "nonsense"})
+        self.assertEqual(unknown.status, 400, unknown.text)
+        not_ranked = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "note"})
+        self.assertEqual(not_ranked.status, 400, not_ranked.text)
+        self.assertIn("leaderboard", not_ranked.json()["detail"])
+
+    async def test_a_pack_may_name_a_stat_that_does_not_exist_yet(self):
+        # a type is created empty and its stats are registered afterwards: "unknown stat" is normal at that
+        # moment, and refusing it would make a pack unloadable
+        payload = await self.add_type("boss", main_stat="wins")
+        self.assertEqual(payload["main_stat_choice"], "wins")
+        self.assertIsNone(payload["main_stat"])                       # nothing to rank by yet, so no ranking
+
+    async def test_the_server_type_is_flagged_as_such(self):
+        listing = (await (await self.as_admin()).get("/api/servers/test1/entity-types")).json()["items"]
+        by_code = {entry["code"]: entry for entry in listing}
+        self.assertTrue(by_code["server"]["is_server"])
+        self.assertFalse(by_code["player"]["is_server"])
+        self.assertFalse(by_code["weapon"]["is_server"])
+
     async def test_the_builtin_types_keep_auto_create(self):
         admin = await self.as_admin()
         response = await admin.patch("/api/servers/test1/entity-types/player", {"auto_create": False})
@@ -1319,6 +1391,10 @@ class ListingStatsTests(WebBase):
 
     The trend is summed from the period counters, so it only exists once a period has recorded a change - which
     is exactly the distinction the panel draws between "no arrow" and "an arrow saying zero".
+
+    A player's window is their last session, not a number of days, so `trend_days` does not apply to them and
+    comes back null; `trend` says which window was used. Only one period kind is ever counted, because the kinds
+    overlap and summing them all multiplied every figure by however many a pack defined.
     """
 
     PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
@@ -1368,7 +1444,39 @@ class ListingStatsTests(WebBase):
         alice = next(row for row in payload["items"] if row["target_name"] == A)
         kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
         self.assertEqual(kills["trend"], 1.0)                            # one kill during that map
+        # a player is measured over their last session: the day window does not apply and says so
+        self.assertEqual(payload["trend"]["basis"], "session")
+        self.assertEqual(payload["trend"]["period_kind"], "map")
+        self.assertIsNone(payload["trend_days"])
+
+    async def test_a_non_player_type_keeps_the_day_window(self):
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/entity-types/weapon/entities", trend_days=30)).json()
+        # a weapon has no sessions: for it "the last 30 days" is the only window there is
+        self.assertEqual(payload["trend"]["basis"], "days")
         self.assertEqual(payload["trend_days"], 30)
+
+    async def test_overlapping_period_kinds_are_not_counted_twice(self):
+        """
+        The bug the panel's arrows were showing: a day period and a map period both record the same kill, so
+        summing every kind said "+2" about one kill. Only the finest kind is counted now.
+        """
+        self.repo.period_types.append(period_type("day", None, None, None, interval_days=1, level=30))
+        for entry in self.repo.period_types:
+            if entry["kind"] == "map":
+                entry["level"] = 10
+        self.server.period_manager.load()
+
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_b"}})
+        await self.game_client.push_events(death(4, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+        await self.server.flush()
+
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(payload["trend"]["period_kind"], "map")         # the finest nested kind
+        self.assertEqual(kills["trend"], 1.0)                            # one kill, counted once
 
     async def test_entities_and_the_leaderboard_carry_the_same_columns(self):
         admin = await self.as_admin()
@@ -1552,6 +1660,12 @@ class AwardShowcaseTests(PeriodBase):
         await self.web.startup()
         self.addAsyncCleanup(self.web.shutdown)
 
+    async def as_admin(self) -> WebClient:
+        """These classes build their own client on PeriodBase, so they need WebBase's helper by hand."""
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        return self.web
+
     async def test_every_defined_award_has_an_entry(self):
         payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
         keys = {entry["award_key"] for entry in payload["items"]}
@@ -1570,6 +1684,206 @@ class AwardShowcaseTests(PeriodBase):
         self.assertEqual(entry["winners"][0]["target_name"], A)        # Alice took two of the three kills
         self.assertEqual(entry["period"]["id"], pid)
         self.assertEqual(entry["times_awarded"], 2)
+
+
+class InfoListingTests(WebBase):
+    """
+    A listing of a type whose content is its **infos**, not its stats.
+
+    Chat messages are the case that proves it: the type has no stats at all, so a ranking of them is meaningless
+    and the two things worth seeing - who said it and what they said - are both infos. Before this the page
+    could only show synthetic ids and a timestamp.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(
+            {"name": "chat_message", "data": {"player": A, "chat": "m1", "text": "hello everyone"}},
+            {"name": "chat_message", "data": {"player": B, "chat": "m2", "text": "rush B"}},
+            {"name": "chat_message", "data": {"player": A, "chat": "m3", "text": "nice shot"}},
+        )
+        await self.server.flush()
+
+    async def listing(self, **query) -> dict:
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", **query)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def test_the_chat_type_has_nothing_to_rank(self):
+        detail = (await (await self.as_admin()).get("/api/servers/test1/entity-types/chat")).json()
+        # which is what tells the panel not to offer a ranking at all
+        self.assertIsNone(detail["main_stat"])
+        self.assertEqual(detail["stats"], [])
+
+    async def test_every_row_carries_the_infos_and_the_columns_are_named(self):
+        payload = await self.listing()
+        self.assertEqual({column["info_key"] for column in payload["infos"]}, {"text", "player"})
+        # the player info says which type it points at, so the panel knows whose page to link to
+        player_column = next(column for column in payload["infos"] if column["info_key"] == "player")
+        self.assertEqual(player_column["entity_type"], "player")
+
+        said = {}
+        for row in payload["items"]:
+            values = {info["info_key"]: info["value"] for info in row["infos"]}
+            said[values["text"]] = values["player"]
+        self.assertEqual(said, {"hello everyone": A, "rush B": B, "nice shot": A})
+
+    async def test_newest_first(self):
+        payload = await self.listing()
+        texts = [next(i["value"] for i in row["infos"] if i["info_key"] == "text") for row in payload["items"]]
+        self.assertEqual(texts[0], "nice shot")            # the last one sent
+
+    async def test_a_message_is_searched_by_its_own_text(self):
+        payload = await self.listing(search="rush")
+        self.assertEqual(payload["total"], 1)
+        values = {info["info_key"]: info["value"] for info in payload["items"][0]["infos"]}
+        self.assertEqual(values["text"], "rush B")
+
+    async def test_a_search_that_matches_nothing_is_empty_rather_than_everything(self):
+        self.assertEqual((await self.listing(search="nothing like this"))["total"], 0)
+
+    async def test_only_the_messages_one_player_sent(self):
+        payload = await self.listing(info="player", info_value=A)
+        self.assertEqual(payload["total"], 2)
+        for row in payload["items"]:
+            values = {info["info_key"]: info["value"] for info in row["infos"]}
+            self.assertEqual(values["player"], A)
+
+    async def test_an_info_value_without_an_info_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", info_value=A)
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_unknown_info_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", info="nonsense",
+                                   info_value="x")
+        self.assertEqual(response.status, 400, response.text)
+
+
+class AwardPresentationTests(AwardShowcaseTests):
+    """An award's picture, name and description — the only part of one the panel may change."""
+
+    async def test_an_award_can_be_given_a_picture(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/awards/map/best_killer",
+                                     {"image": "/img/awards/killer.png", "description": "Most kills that map"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/awards/killer.png")
+        # live: the manager's resolved award carries it, with no restart
+        definition = next(d for d in self.pm.awards["map"] if d.award_key == "best_killer")
+        self.assertEqual(definition.image, "/img/awards/killer.png")
+        # and the wall draws it
+        wall = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        entry = next(item for item in wall["items"] if item["award_key"] == "best_killer")
+        self.assertEqual(entry["image"], "/img/awards/killer.png")
+
+    async def test_an_empty_image_clears_it(self):
+        admin = await self.as_admin()
+        await admin.patch("/api/servers/test1/awards/map/best_killer", {"image": "/img/a.png"})
+        response = await admin.patch("/api/servers/test1/awards/map/best_killer", {"image": ""})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(response.json()["image"])
+        self.assertIsNone(next(d for d in self.pm.awards["map"] if d.award_key == "best_killer").image)
+
+    async def test_an_unknown_award_is_a_404(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/awards/map/nonsense", {"image": "/img/a.png"})
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_changing_an_award_needs_definitions_manage(self):
+        response = await self.web.patch("/api/servers/test1/awards/map/best_killer", {"image": "/img/a.png"})
+        self.assertIn(response.status, (401, 403), response.text)
+
+
+class AwardHistoryTests(AwardShowcaseTests):
+    """
+    The wall shows who holds each award *and* who held it before. "Who holds it" alone says nothing about
+    whether the same name keeps winning, which is what people scroll an award for.
+    """
+
+    async def test_the_wall_can_carry_the_last_few_periods(self):
+        first = await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        second = await self.play_a_map("ze_b", kills=((B, C), (B, C), (A, C)))
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/showcase", history=5)).json()
+        self.assertEqual(payload["history"], 5)
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        # newest first: Bob took the second map, Alice the first
+        self.assertEqual([group["period_id"] for group in entry["history"]], [second, first])
+        self.assertEqual(entry["history"][0]["winners"][0]["target_name"], B)
+        self.assertEqual(entry["history"][1]["winners"][0]["target_name"], A)
+        # and the holder is still the newest period's winner, on its own
+        self.assertEqual(entry["winners"], entry["history"][0]["winners"])
+
+    async def test_without_history_only_the_current_period_comes_back(self):
+        await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.play_a_map("ze_b")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        self.assertEqual(payload["history"], 1)
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        self.assertEqual(len(entry["history"]), 1)        # unchanged for a caller that never asked
+
+    async def test_the_history_is_capped(self):
+        response = await self.web.get("/api/servers/test1/awards/showcase", history=999)
+        self.assertEqual(response.status, 422, response.text)
+
+
+class AwardLogFilterTests(AwardShowcaseTests):
+    """
+    The award log's filters. They are SQL, so `total` and the pager follow them - a page the browser then sieves
+    would report a count that disagrees with what it shows.
+    """
+
+    async def test_the_log_carries_what_there_is_to_filter_by(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        payload = (await self.web.get("/api/servers/test1/awards")).json()
+        self.assertTrue(payload["items"])
+        # the controls the page builds itself from: the awards, the kinds that define one, the maps won on
+        self.assertIn("best_killer", {entry["award_key"] for entry in payload["definitions"]})
+        self.assertIn("map", {entry["kind"] for entry in payload["period_kinds"]})
+        self.assertIn("ze_a", {entry["target_name"] for entry in payload["scopes"]})
+        # not every award is won by a player: the row says whose page to link to
+        self.assertTrue(all("entity_type" in row for row in payload["items"]))
+
+    async def test_each_filter_narrows_the_total_too(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        everything = (await self.web.get("/api/servers/test1/awards")).json()
+
+        first = (await self.web.get("/api/servers/test1/awards", rank=1)).json()
+        self.assertTrue(first["items"])
+        self.assertTrue(all(row["rank"] == 1 for row in first["items"]))
+        self.assertEqual(first["total"], len(first["items"]))
+        self.assertLess(first["total"], everything["total"])            # the runners-up are gone
+
+        on_map = (await self.web.get("/api/servers/test1/awards", scope="ze_a")).json()
+        self.assertEqual(on_map["total"], everything["total"])          # everything was won there
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", scope="ze_nowhere")).json()["total"], 0)
+
+        by_kind = (await self.web.get("/api/servers/test1/awards", period_kind="map")).json()
+        self.assertEqual(by_kind["total"], everything["total"])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", period_kind="week")).json()["total"], 0)
+
+    async def test_a_winner_is_found_by_name_or_steamid(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        by_name = (await self.web.get("/api/servers/test1/awards", winner="Alice")).json()
+        self.assertTrue(by_name["items"])
+        self.assertTrue(all(row["target_name"] == A for row in by_name["items"]))
+        by_id = (await self.web.get("/api/servers/test1/awards", winner=A)).json()
+        self.assertEqual(by_id["total"], by_name["total"])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", winner="nobody")).json()["total"], 0)
 
 
 class WebsiteSettingsTests(WebBase):

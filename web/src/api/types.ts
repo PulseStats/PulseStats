@@ -93,11 +93,17 @@ export interface EntityTypeSummary {
   /** The default image of this type's entities (an entity's own `image` wins). */
   image: string | null;
   is_player: boolean;
+  /** The server's own type. One entity, which is the server being looked at: not something to browse. */
+  is_server: boolean;
   stats_count: number;
   infos_count: number;
   cached_entities: number;
   entities_count: number | null;
+  /** The stat this type's leaderboard actually opens on, resolved the way the daemon resolves it. */
   main_stat: string | null;
+  main_stat_display_name: string | null;
+  /** The key somebody *chose* (`data.main_stat`), or null when the ranking is only a fallback. */
+  main_stat_choice: string | null;
 }
 
 export interface EntityTypeDetail extends EntityTypeSummary {
@@ -202,11 +208,25 @@ export interface PlayerProfile {
 }
 
 /**
+ * How a listing measured the movement beside each of its values.
+ *
+ * The window is not the same for everything, so it is not something the browser may assume. A player is
+ * measured over their **last session** — one sitting, the question a ranking is actually asked — and anything
+ * without sessions (a map, a weapon, a team) over `days`. `period_kind` is the single period kind that was
+ * counted: the kinds of a server overlap, so only one of them can be summed without counting a change twice.
+ */
+export interface TrendMeta {
+  basis: "session" | "days" | "none";
+  period_kind: string | null;
+  days: number | null;
+}
+
+/**
  * One stat of a listing row: its value, and which way it has been going.
  *
- * `trend` is how much the stat moved over the window the listing asked for (`trend_days`), summed from the
- * period counters. `null` is "no period recorded a change", which the panel shows as no arrow at all - very
- * different from a zero, which is "they played and gained nothing".
+ * `trend` is how much the stat moved over the window the payload's `trend` describes, summed from the period
+ * counters. `null` is "no period recorded a change", which the panel shows as no arrow at all - very different
+ * from a zero, which is "they played and gained nothing".
  */
 export interface ListedStat {
   stat_key: string;
@@ -217,6 +237,26 @@ export interface ListedStat {
   is_leaderboard: boolean;
   is_derived: boolean;
   trend: number | null;
+}
+
+/**
+ * One info of a listing row. `entity_type` is set when the info points at another entity (a chat message's
+ * `player` is an `entity_player`), so the panel knows whose page to link the value to.
+ */
+export interface ListedInfo {
+  info_key: string;
+  display_name: string;
+  type: string;
+  entity_type: string | null;
+  value: unknown;
+}
+
+/** The columns a listing's `infos` fill, in the order the pack defined them. */
+export interface InfoColumn {
+  info_key: string;
+  display_name: string;
+  type: string;
+  entity_type: string | null;
 }
 
 /** The columns a listing's `stats` fill, in order: the ranked stat first. */
@@ -260,7 +300,7 @@ export interface LeaderboardRow {
   value: unknown;
   last_seen: string | null;
   online: boolean;
-  /** The ranked stat's own movement over `trend_days`. */
+  /** The ranked stat's own movement over the window the payload's `trend` describes. */
   trend: number | null;
   stats?: ListedStat[];
 }
@@ -271,6 +311,8 @@ export interface EntityRow {
   name: string;
   image: string | null;
   data: Record<string, unknown>;
+  /** The type's infos, when the listing asked for them: a type whose content is its infos needs these. */
+  infos?: ListedInfo[];
   created_at: string | null;
   updated_at: string | null;
   last_seen: string | null;
@@ -384,10 +426,32 @@ export interface Period {
 }
 
 /** One award's current holders: the podium of the last period that gave it (`/awards/showcase`). */
+/** One step of a podium: who placed there and with what. */
+export interface AwardWinner {
+  rank: number;
+  target_name: string | null;
+  name: string | null;
+  image: string | null;
+  value: number;
+  entity_type: string | null;
+}
+
+/** One period that gave an award, with its podium. `GET .../awards/showcase?history=` returns a list of these. */
+export interface AwardPeriodPodium {
+  period_id: number | null;
+  kind: string | null;
+  scope_target_name: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  winners: AwardWinner[];
+}
+
 export interface AwardShowcase {
   award_key: string;
   display_name: string;
   description: string | null;
+  /** The award's own picture — a trophy, a medal (`pulsestats_award_definitions.image`). */
+  image: string | null;
   period_kind: string | null;
   entity_type: string | null;
   top_n: number;
@@ -397,14 +461,10 @@ export interface AwardShowcase {
   defined: boolean;
   times_awarded: number;
   period: { id: number | null; kind: string | null; scope_target_name: string | null; ended_at: string | null } | null;
-  winners: {
-    rank: number;
-    target_name: string | null;
-    name: string | null;
-    image: string | null;
-    value: number;
-    entity_type: string | null;
-  }[];
+  /** The current holder's podium. Always the same as `history[0].winners`. */
+  winners: AwardWinner[];
+  /** The last `?history=` periods that gave it, newest first. One entry unless history was asked for. */
+  history: AwardPeriodPodium[];
 }
 
 export interface PeriodDetail extends Period {
@@ -435,10 +495,32 @@ export interface Award {
   value: number;
   target_name: string | null;
   name: string | null;
+  /** The winner's type code. Not every award is won by a player: a pack can rank maps, teams or bosses. */
+  entity_type: string | null;
+  image: string | null;
   period_id: number | null;
   period_kind: string | null;
+  period_started_at: string | null;
   period_ended_at: string | null;
   period_scope_target_name: string | null;
+}
+
+/** What `GET .../awards` can be narrowed by, and what there is to narrow it by. */
+export interface AwardsPage extends Page<Award> {
+  definitions: AwardDefinitionSummary[];
+  /** Only the kinds that define an award: a filter that can only return nothing is noise. */
+  period_kinds: { kind: string; display_name: string }[];
+  /** The scopes awards have actually been won on — the maps — most first. */
+  scopes: { target_name: string; awards: number }[];
+}
+
+export interface AwardDefinitionSummary {
+  award_key: string;
+  display_name: string;
+  period_kind: string;
+  entity_type: string;
+  top_n: number;
+  scope_target?: string;
 }
 
 export interface EventRow {
@@ -651,4 +733,21 @@ export interface SchemaExport {
     infos: Record<string, unknown>[];
   }[];
   event_types: Record<string, unknown>[];
+}
+
+/**
+ * `GET /api/health` — public, and the only thing the footer needs.
+ *
+ * `version` is the daemon's own version (`pulsestats.__version__`) and `repository` is where that source lives,
+ * so a fork changes one Python line and the footer follows. The rest is the liveness a monitor reads.
+ */
+export interface Health {
+  status: string;
+  version: string;
+  repository: string;
+  protocol: number;
+  servers: number;
+  servers_online: number;
+  players_online: number;
+  authenticated: boolean;
 }

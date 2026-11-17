@@ -5,10 +5,14 @@
  * With `definitions.manage` it is also where a type is added, renamed or removed. A type with entities cannot be
  * deleted and the API says so; the dialog does not pretend otherwise.
  *
- * The player type is left out for everyone who cannot edit the schema. Players have a page of their own, with
- * their ranking, their trends and their profiles; a second door to the same people — labelled "Players" and
- * leading to a bare entity listing — only makes the menu ambiguous. Somebody editing the schema still needs it,
- * since that is where a player's stats and rules are defined, so for them it stays.
+ * Two types are left out for everyone who cannot edit the schema, and both for the same reason: they are a
+ * second, worse door to a page that already exists.
+ *
+ * **Players** have a page of their own, with their ranking, their trends and their profiles; a listing labelled
+ * "Players" that leads to a bare entity table only makes the menu ambiguous. **Server** holds exactly one
+ * entity — the server whose page the reader is already on — and its stats are on that overview, so as a browsable
+ * "type" it is a tile promising a collection and delivering a row. Somebody editing the schema needs both, since
+ * that is where their stats, infos and rules are defined, so for them they stay.
  */
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -24,6 +28,7 @@ import {
   Can,
   Empty,
   ErrorBox,
+  isBrowsableType,
   SearchInput,
   Spinner,
   Thumb,
@@ -48,13 +53,13 @@ export default function EntityTypesPage() {
   // the list is one request and never long: filtering it here is instant and costs no round trip
   const types = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    const items = (data?.items ?? []).filter((type) => schemaEditor || !type.is_player);
+    const items = (data?.items ?? []).filter((type) => isBrowsableType(type, schemaEditor));
     if (!needle) return items;
     return items.filter(
       (type) => type.code.toLowerCase().includes(needle) || type.display_name.toLowerCase().includes(needle),
     );
   }, [data, search, schemaEditor]);
-  const visible = (data?.items ?? []).filter((type) => schemaEditor || !type.is_player).length;
+  const visible = (data?.items ?? []).filter((type) => isBrowsableType(type, schemaEditor)).length;
 
   async function remove(type: EntityTypeSummary) {
     const confirmed = await confirm({

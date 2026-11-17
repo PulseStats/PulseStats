@@ -74,6 +74,8 @@ class Server:
         # pulsestats_servers.main_player_stat: the stat players are ranked by by default (see main_stat)
         self.main_player_stat = main_player_stat or None
         self._main_stat_warned = False
+        # one warning per type.main_stat that cannot be ranked, not one per leaderboard request
+        self._type_main_stat_warned: set[str] = set()
         # paths/URLs the website renders: `image` is the banner, `thumbnail` the small icon
         self.image = image
         self.thumbnail = thumbnail
@@ -250,9 +252,15 @@ class Server:
     def main_stat(self, entity_type: EntityType) -> EntityStatDefinition | None:
         """
         The stat entities of a type are ranked by when nobody names one (`get leaderboard` without stat_key, the plugins'
-        !top, the website's default leaderboard). For players: the server's main_player_stat. Otherwise, or when that
-        stat is not a leaderboard stat of the player type: the first leaderboard stat with is_main, then the first
-        leaderboard stat. None when the type has no leaderboard stat.
+        !top, the website's default leaderboard), in order:
+
+        1. for players, the server's `main_player_stat` column - the per-server override `!top` has always used;
+        2. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
+        3. the first leaderboard stat with is_main, then the first leaderboard stat.
+
+        None when the type has no rankable stat at all. A configured key that names nothing rankable is skipped
+        rather than honoured: a pack is loaded before its stats exist, and a stat can be deleted after somebody
+        chose it, neither of which should leave a type with no ranking.
         """
         rankable = [d for d in entity_type.stats.values() if d.is_leaderboard and not d.is_derived]
         if entity_type.is_player and self.main_player_stat:
@@ -263,6 +271,15 @@ class Server:
                 self._main_stat_warned = True
                 self.logger.warning("[%s] main_player_stat '%s' is not a leaderboard stat of players, using the default",
                                     self.short_name, self.main_player_stat)
+        chosen_key = entity_type.main_stat_key
+        if chosen_key:
+            chosen = entity_type.stats.get(chosen_key)
+            if chosen in rankable:
+                return chosen
+            if chosen_key not in self._type_main_stat_warned:
+                self._type_main_stat_warned.add(chosen_key)
+                self.logger.warning("[%s] %s.main_stat '%s' is not a stat that can be ranked, using the default",
+                                    self.short_name, entity_type.code, chosen_key)
         shown = [d for d in rankable if not d.is_hidden]
         return next((d for d in shown if d.is_main), None) or next(iter(shown), None)
 

@@ -482,7 +482,8 @@ class Repository:
     def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
-            "a.value_expression, a.value_config, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
+            "a.value_expression, a.value_config, a.image, a.sort_order, a.min_value, a.top_n, a.scope_target, "
+            "a.is_active "
             "FROM pulsestats_award_definitions a JOIN pulsestats_entity_types t ON t.id = a.entity_type_id "
             "WHERE a.server_id = %s", (server_id,))
         for row in rows:

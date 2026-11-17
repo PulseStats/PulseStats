@@ -121,6 +121,22 @@ class SettingCreateBody(Body):
     description: str | None = Field(None, max_length=255, description="What it is for, shown in the panel")
 
 
+class AwardPresentationBody(Body):
+    """
+    How an award *looks*: its picture, its name, its description.
+
+    Not what it ranks. That is an expression the period manager compiles against the stat definitions, and a
+    PATCH that changed it would have to re-resolve it and report which stats it can no longer read - a real
+    editor rather than a column write. A pack still owns the ranking; this is the panel being able to put a
+    trophy beside it. `scope_target` picks the per-map variant of an award ("" is the global one).
+    """
+    image: str | None = Field(None, max_length=256, description="A path or a URL; empty clears it")
+    display_name: str | None = Field(None, min_length=1, max_length=128)
+    description: str | None = Field(None, max_length=256)
+    scope_target: str = Field("", max_length=128,
+                              description="The scope this award variant belongs to ('' = the global one)")
+
+
 class WebsiteSettingsBody(Body):
     """What `PUT /api/website` takes. Every field is optional: one sent is one changed."""
     title: str | None = Field(None, max_length=64)
@@ -156,6 +172,8 @@ class EntityTypeCreateBody(Body):
     keep_in_memory: bool = Field(True, description="False for write-once types (chat messages): not cached")
     hidden: bool = Field(False, description="Only visible to a viewer with 'hidden.view'")
     image: str | None = Field(None, max_length=256, description="Default image of the type's entities")
+    main_stat: str | None = Field(None, max_length=64,
+                                  description="Stat this type is ranked by by default ('' clears it)")
     data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
 
 
@@ -165,6 +183,8 @@ class EntityTypeUpdateBody(Body):
     keep_in_memory: bool | None = None
     hidden: bool | None = None
     image: str | None = Field(None, max_length=256)
+    main_stat: str | None = Field(None, max_length=64,
+                                  description="Stat this type is ranked by by default ('' clears it)")
     data: dict[str, Any] | None = None
 
 

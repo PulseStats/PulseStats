@@ -26,6 +26,7 @@ import type {
   StatDefinition,
   ValueConfig,
 } from "../api/types";
+import { useApi } from "../hooks/useApi";
 import ValueConfigEditor from "./RuleBuilder";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
@@ -99,8 +100,19 @@ export function EntityTypeDialog({
   const [keepInMemory, setKeepInMemory] = useState(existing?.keep_in_memory ?? true);
   const [hidden, setHidden] = useState(existing?.hidden ?? false);
   const [image, setImage] = useState(existing?.image ?? "");
+  const [mainStat, setMainStat] = useState(existing?.main_stat_choice ?? "");
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
+
+  // Which stats this type can be ranked by. Only the detail endpoint carries them, and only an existing type
+  // has any — a new one is created empty and its stats are added afterwards — so this is one request while the
+  // dialog is open rather than a field on every listing row.
+  const detail = useApi<EntityTypeDetail>(
+    existing ? serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`) : null,
+  );
+  const rankable = (detail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived);
+  // what the ranking falls back to when nobody chooses: the same answer the daemon gives
+  const fallback = existing?.main_stat ?? null;
 
   const body = {
     code,
@@ -109,6 +121,7 @@ export function EntityTypeDialog({
     keep_in_memory: keepInMemory,
     hidden,
     image: image || null,
+    main_stat: mainStat || null,
   };
 
   function submit(event: React.FormEvent) {
@@ -201,6 +214,35 @@ export function EntityTypeDialog({
                 onChange={(event) => setImage(event.target.value)}
               />
             </Field>
+
+            {existing && (
+              <Field
+                label="Ranked by"
+                htmlFor="type-main-stat"
+                hint={
+                  rankable.length === 0
+                    ? "This type has no leaderboard stat yet. Add one, or turn a stat's leaderboard flag on, and it can be ranked."
+                    : "The stat this type's leaderboard opens on — maps by rounds played, weapons by kills. Leave it on the default and the daemon picks the stat marked as the main one, then the first leaderboard stat."
+                }
+              >
+                <select
+                  id="type-main-stat"
+                  className="input"
+                  value={mainStat}
+                  disabled={rankable.length === 0}
+                  onChange={(event) => setMainStat(event.target.value)}
+                >
+                  <option value="">
+                    {fallback ? `Default (${fallback})` : "Default (the first leaderboard stat)"}
+                  </option>
+                  {rankable.map((stat) => (
+                    <option key={stat.stat_key} value={stat.stat_key}>
+                      {stat.display_name} ({stat.stat_key})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
 
             <div className="stack tight">
               <SwitchRow

@@ -22,6 +22,8 @@ import {
   Card,
   Empty,
   ErrorBox,
+  isBrowsableType,
+  OnlineDot,
   Spinner,
   Stat,
   Table,
@@ -49,6 +51,7 @@ export default function ServerPage() {
   const { can } = useAuth();
   // the online list is a players.view endpoint: without it, do not poll a 403 every ten seconds
   const canSeePlayers = can("players.view");
+  const schemaEditor = can("definitions.manage");
   const online = useApi<OnlinePayload>(canSeePlayers ? serverPath(serverRef, "/players/online") : null, undefined, {
     refreshMs: 10000,
   });
@@ -107,6 +110,22 @@ export default function ServerPage() {
     .filter((stat) => stat.is_main || stat.is_leaderboard)
     .slice(0, 6);
 
+  // The types this server actually tracks, each with how many entities it holds. `server` and `player` come out
+  // for the same reason they come out of the sidebar: one is the row the reader is already looking at, and the
+  // other has its own page. A schema editor keeps both.
+  const trackedTypes = detail.entity_types.filter((type) => isBrowsableType(type, schemaEditor));
+
+  /**
+   * The server as one row, read left to right — the same shape the games page uses for a game's servers,
+   * because it is the same information and people recognise it.
+   *
+   * The columns after the address are the pack's own: what a server is *doing* is an **info** on its entity
+   * (`current_map` and whatever else the pack records), since nothing about a game is hard-coded in the daemon.
+   * They are appended as they come, so a pack that tracks the next map or the gamemode gets those columns here
+   * without the panel knowing they exist.
+   */
+  const serverInfos = (detail.entity?.infos ?? []).filter((info) => info.value !== null && info.value !== "");
+
   return (
     <>
       <ServerHeader server={detail}>
@@ -127,29 +146,89 @@ export default function ServerPage() {
       </ServerHeader>
 
       <div className="stats-row">
-        <Stat label="Players online" value={detail.is_online ? detail.players_online : "—"} />
+        <Stat
+          label="Players online"
+          value={detail.is_online ? detail.players_online : "—"}
+          hint={detail.max_players ? `of ${detail.max_players} slots` : undefined}
+        />
         <Stat label="Total players" value={(totals.players ?? 0).toLocaleString()} hint="people who have played here" />
         <Stat label="Total bots" value={(totals.bots ?? 0).toLocaleString()} hint="bot player entities" />
-        <Stat
-          label="Entities"
-          value={(totals.entities ?? 0).toLocaleString()}
-          hint={`${detail.cached_entities} cached`}
-        />
-        <Stat
-          label="Events logged"
-          value={(totals.events ?? 0).toLocaleString()}
-          hint={`${detail.buffered_events} buffered`}
-        />
-        <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} />
+        <Stat label="Sessions" value={(totals.sessions ?? 0).toLocaleString()} hint="visits, all time" />
+        <Stat label="Events logged" value={(totals.events ?? 0).toLocaleString()} hint="all time" />
       </div>
+
+      {/* One count per type — 3 MAPS, 29 WEAPONS, 4 TEAMS — instead of one "entities" figure. The sum of every
+          type added together is a number with no meaning: nobody wants to know that a server holds 75 "things",
+          they want to know it has three maps and twenty-nine weapons. Each tile is a link to that type. */}
+      <Can permission="definitions.view">
+        {trackedTypes.length > 0 && (
+          <div className="stats-row count-row">
+            {trackedTypes.map((type) => (
+              <Link
+                key={type.id}
+                className="stat count-stat"
+                to={`/servers/${serverRef}/types/${type.code}`}
+                aria-label={`${type.entities_count ?? 0} ${type.display_name}`}
+              >
+                <span className="stat-value">{(type.entities_count ?? 0).toLocaleString()}</span>
+                <span className="stat-label truncate">{type.display_name}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Can>
+
+      <Card bodyClassName="flush" className="spaced">
+        <Table
+          head={["Server", "Status", "Players", "IP", "Port", ...serverInfos.map((info) => info.display_name)]}
+          align={[undefined, undefined, "right", undefined, "right"]}
+        >
+          <tr>
+            <td>
+              <span className="cell-main">
+                <Thumb src={detail.thumbnail ?? detail.image} name={detail.name} size="sm" />
+                <span className="truncate">{detail.name}</span>
+                {detail.disabled && <Badge tone="warn">disabled</Badge>}
+                {detail.hidden && <Badge>hidden</Badge>}
+              </span>
+            </td>
+            <td>
+              <OnlineDot online={detail.is_online} />
+            </td>
+            <td className="numeric">
+              {detail.is_online ? detail.players_online : "—"}
+              {detail.max_players ? <span className="muted">/{detail.max_players}</span> : null}
+            </td>
+            <td className="mono">{detail.ip || "—"}</td>
+            <td className="numeric mono">{detail.port}</td>
+            {serverInfos.map((info) => (
+              <td key={info.info_key} className="muted">
+                {formatValue(info.value)}
+              </td>
+            ))}
+          </tr>
+        </Table>
+      </Card>
 
       {serverStats.length > 0 && (
         <Card
-          title="This server's own stats"
+          title="What this server counts about itself"
           action={
-            <Link className="button ghost small" to={`/servers/${serverRef}/types/server/${encodeURIComponent(detail.entity!.target_name)}`}>
-              All of them
-            </Link>
+            <div className="row">
+              <Can permission="definitions.manage">
+                {/* the server type is not in the menu (see isBrowsableType), so its schema is reachable from
+                    the one page where it is relevant rather than from nowhere at all */}
+                <Link className="button ghost small" to={`/servers/${serverRef}/types/server`}>
+                  Its stats and rules
+                </Link>
+              </Can>
+              <Link
+                className="button ghost small"
+                to={`/servers/${serverRef}/types/server/${encodeURIComponent(detail.entity!.target_name)}`}
+              >
+                All of them
+              </Link>
+            </div>
           }
         >
           <div className="stats-row flush">
@@ -288,29 +367,36 @@ export default function ServerPage() {
             All types
           </Link>
         </div>
-        <div className="grid narrow">
-          {detail.entity_types.filter((type) => can("definitions.manage") || !type.is_player).map((type) => (
-            <Tile key={type.id}>
-              <div className="tile-head">
-                <Thumb src={type.image} name={type.display_name} size="sm" />
-                <div style={{ minWidth: 0 }}>
-                  <div className="tile-title">
-                    <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
+        {trackedTypes.length === 0 ? (
+          <Empty>This server has no entity type yet. The plugin registers them when it connects.</Empty>
+        ) : (
+          <div className="grid narrow">
+            {trackedTypes.map((type) => (
+              <Tile key={type.id}>
+                <div className="tile-head">
+                  <Thumb src={type.image} name={type.display_name} size="sm" />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="tile-title">
+                      <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>
+                    </div>
+                    <code className="muted">{type.code}</code>
                   </div>
-                  <code className="muted">{type.code}</code>
                 </div>
-              </div>
-              <div className="tile-foot">
-                <strong className="big-number">
-                  {(type.entities_count ?? type.cached_entities).toLocaleString()}
-                </strong>
-                <span>
-                  {type.stats_count} stat(s) · {type.infos_count} info(s)
-                </span>
-              </div>
-            </Tile>
-          ))}
-        </div>
+                <div className="tile-foot">
+                  {/* the stored count, which is what "how many weapons are there" means. The cached count was
+                      the old fallback and answered a different question - how many the daemon happens to be
+                      holding in memory right now - which for a type like chat messages is almost always zero. */}
+                  <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
+                  <span className="muted">{type.entities_count === 1 ? "entity" : "entities"}</span>
+                  <span className="spacer" />
+                  <span>
+                    {type.stats_count} stat(s) · {type.infos_count} info(s)
+                  </span>
+                </div>
+              </Tile>
+            ))}
+          </div>
+        )}
       </Can>
 
       <div className="grid wide" style={{ marginTop: "1rem" }}>

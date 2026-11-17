@@ -100,10 +100,14 @@ export default function PlayerPage() {
   const otherStats = data.stats.filter((stat) => !mainStats.includes(stat));
   const series = history.data?.series ?? [];
   const kinds = history.data?.kinds ?? [];
-  // the trend a tile shows is what the stat did across the periods being charted: the same number, drawn
-  const movement = new Map(
-    series.map((entry) => [entry.stat_key, entry.points.reduce((total, point) => total + point.gained, 0)]),
-  );
+  // What a tile's arrow says: the stat's gain in the MOST RECENT period of the kind being charted — their last
+  // map, their last day — not the sum of every point on the chart. The sum was the misleading part: a career
+  // total quietly re-added and presented as movement, so anyone who had ever played wore a green arrow for
+  // ever. One period is a question with an answer, which is what an arrow is for.
+  const lastGain = (statKey: string): number | null => {
+    const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
+    return points.length > 0 ? points[points.length - 1].gained : null;
+  };
   const sparkOf = (statKey: string) => {
     const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
     const values = points.map((point) => (cumulative && point.total !== null ? point.total : point.gained));
@@ -168,7 +172,7 @@ export default function PlayerPage() {
             key={stat.stat_key}
             label={stat.display_name}
             value={formatValue(stat.value)}
-            trend={stat.is_derived ? null : movement.get(stat.stat_key) ?? null}
+            trend={stat.is_derived ? null : lastGain(stat.stat_key)}
             spark={sparkOf(stat.stat_key)}
             hint={stat.is_derived ? "computed" : undefined}
           />
@@ -322,7 +326,7 @@ export default function PlayerPage() {
                 <td className="numeric">
                   <span className="stat-cell">
                     <span className="stat-cell-value">{formatValue(stat.value)}</span>
-                    {!stat.is_derived && <Trend value={movement.get(stat.stat_key) ?? null} />}
+                    {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
                   </span>
                 </td>
                 <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>

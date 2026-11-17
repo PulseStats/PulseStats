@@ -44,6 +44,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
+from pulsestats.Constants import ValueType
 from pulsestats.utils.common import valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
@@ -68,8 +69,12 @@ def _require(viewer: Viewer, permission: str) -> None:
 @router.get("/{server_ref}/entity-types/{code}/entities")
 async def list_entities(
     code: str,
-    search: str | None = Query(None, max_length=128, description="Matches the target name, or a player's name"),
+    search: str | None = Query(None, max_length=128,
+                               description="Matches the target name, a player's name, or any text info "
+                                           "(a chat message's own text)"),
     stat: str | None = Query(None, description="Sort by this stat instead of by newest"),
+    info: str | None = Query(None, description="Only entities whose `info` holds exactly `info_value`"),
+    info_value: str | None = Query(None, max_length=255, description="The value `info` must hold (needs ?info=)"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     min_value: float | None = Query(None, description="Only entities whose `stat` is at least this (needs ?stat=)"),
     max_value: float | None = Query(None, description="Only entities whose `stat` is at most this (needs ?stat=)"),
@@ -77,7 +82,7 @@ async def list_entities(
                              Query(description="Only entities created at or after this moment")] = None,
     created_before: Annotated[datetime | None, NAIVE_UTC,
                               Query(description="Only entities created at or before this moment")] = None,
-    trend_days: int = Query(7, ge=1, le=365, description="Over how many days each stat's trend is measured"),
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -86,18 +91,39 @@ async def list_entities(
 ) -> dict:
     """
     One page of the entities of a type. Everything but `limit`/`offset` is the panel's search: `search` over the
-    name, a stat to sort by, a range on that stat (the weapons with more than 100 kills) and a range on when the
-    entity first appeared. A value range needs `?stat=`: it is that stat's value being compared.
+    name, a stat to sort by, a range on that stat (the weapons with more than 100 kills), a range on when the
+    entity first appeared, and `info`/`info_value` for an exact match on one info. A value range needs `?stat=`:
+    it is that stat's value being compared.
 
-    Every row carries the type's main stats (`stats`, with the trend each one has over the last `trend_days`),
-    so a listing of weapons says how much each one is used without opening it - the same columns a listing of
-    players shows for their skill.
+    Every row carries two sets of columns, because a type's content is not always a number:
+
+    * `stats` - the type's main stats, each with the trend described by `trend`. A listing of weapons says how
+      much each one is used without opening it, the same way a listing of players leads with their skill.
+    * `infos` - the type's infos, in the order the pack defined them. This is what a type whose content *is* its
+      infos needs: a chat message has no stats at all, so who said it and what they said are both here, and a
+      listing of them without this could only show synthetic ids and a timestamp.
+
+    `?search=` covers the text of those infos too, and `?info=player&info_value=<steamid>` is "only the ones
+    this player sent".
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
     if (min_value is not None or max_value is not None) and not stat:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "min_value and max_value narrow the stat being sorted by: send ?stat= too")
+    if info_value is not None and not info:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "info_value needs ?info= to say which info it matches")
+
+    info_definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer))
+    filter_info_id = None
+    if info:
+        chosen_info = entity_type.infos.get(info)
+        if chosen_info is None or (chosen_info.is_hidden and not _hidden_allowed(viewer)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{info}' is not an info of '{code}'")
+        filter_info_id = chosen_info.id
+    # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
+    searchable_infos = [definition.id for definition in info_definitions
+                        if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
 
     sort_stat_id, sort_column = None, None
     if stat:
@@ -111,7 +137,8 @@ async def list_entities(
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
-                                    max_value, created_since, created_before)
+                                    max_value, created_since, created_before, searchable_infos,
+                                    filter_info_id, info_value)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -122,12 +149,16 @@ async def list_entities(
         items.append(item)
 
     definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
-    await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items, trend_days)
+    trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
+                                        trend_days)
+    await listings.attach_infos(context, repository, entity_type, info_definitions, rows, items)
     payload = ser.page(items, total, paging.limit, paging.offset)
-    payload["entity_type"] = ser.entity_type_summary(entity_type, total)
+    payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)
+    payload["infos"] = ser.info_columns(info_definitions)
     payload["sorted_by"] = stat
-    payload["trend_days"] = trend_days
+    payload["trend"] = trend
+    payload["trend_days"] = trend["days"]
     return payload
 
 
@@ -197,7 +228,7 @@ async def create_entity(
 async def leaderboard(
     code: str,
     stat: str | None = Query(None, description="Defaults to the type's main stat (the server's main_player_stat)"),
-    trend_days: int = Query(7, ge=1, le=365, description="Over how many days each stat's trend is measured"),
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -244,8 +275,8 @@ async def leaderboard(
     # the ranked stat leads every row (it is what the ranking is), the rest of the main stats follow it
     others = [other for other in ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
               if other.stat_key != definition.stat_key]
-    await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows, items,
-                                trend_days)
+    trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
+                                        items, trend_days)
     for item in items:
         ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
         item["trend"] = ranked_stat["trend"] if ranked_stat else None
@@ -253,8 +284,9 @@ async def leaderboard(
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stat"] = ser.stat_definition(definition)
     payload["stats"] = listings.stat_columns(others)
-    payload["entity_type"] = ser.entity_type_summary(entity_type, total)
-    payload["trend_days"] = trend_days
+    payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
+    payload["trend"] = trend
+    payload["trend_days"] = trend["days"]
     return payload
 
 

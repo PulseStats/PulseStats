@@ -21,7 +21,7 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 
 import { ApiError } from "../api/client";
-import type { ListedStat } from "../api/types";
+import type { ListedStat, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { IconCheck, IconChevronDown, IconClose, IconCopy, IconFilter, IconSearch } from "./icons";
 
@@ -216,26 +216,54 @@ export function Stat({
   hint,
   trend,
   trendDays,
+  trendBasis,
   spark,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   trend?: number | null;
-  trendDays?: number;
+  trendDays?: number | null;
+  trendBasis?: TrendMeta["basis"];
   spark?: ReactNode;
 }) {
   return (
     <div className="stat">
       <span className="stat-label">
         {label}
-        <Trend value={trend} days={trendDays} />
+        <Trend value={trend} days={trendDays} basis={trendBasis} />
       </span>
       <span className="stat-value">{value}</span>
       {spark}
       {hint && <span className="stat-hint">{hint}</span>}
     </div>
   );
+}
+
+/**
+ * Whether an entity type belongs in a menu of collections to browse — the sidebar, the type listing, the
+ * overview grid. Two types do not, for different reasons.
+ *
+ * **`server` never does, for anybody.** It holds exactly one entity: the server whose page the reader is
+ * already on. A tile in a menu promises a collection and delivers a single row, and an entry called "Servers"
+ * sitting under "Entity types" inside one server reads as a list of servers, which it is not. Its stats are on
+ * the server's own overview, which is where they belong and where a schema editor finds the link to define
+ * them. So this is not permission-dependent: there is no role for which that menu entry is useful.
+ *
+ * **`player` does not either, unless you edit the schema.** Players have a page of their own with the ranking,
+ * the trends and the profiles; a second door labelled "Players" leading to a bare entity table only makes the
+ * menu ambiguous. Somebody editing the schema still needs it, because that is where a player's stats and rules
+ * are defined.
+ *
+ * Both flags come from the API (`is_player`, `is_server`) rather than from a code compared here: the daemon has
+ * no fixed list of types, and the one list it does keep is its own.
+ */
+export function isBrowsableType(
+  type: { is_player?: boolean; is_server?: boolean },
+  schemaEditor: boolean,
+): boolean {
+  if (type.is_server) return false;
+  return schemaEditor || !type.is_player;
 }
 
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "online" | "offline" | "warn" | "info"; children: ReactNode }) {
@@ -264,16 +292,23 @@ export function Table({
   children,
   empty,
   align = [],
+  headHidden = false,
 }: {
   head: ReactNode[];
   children: ReactNode;
   empty?: boolean;
   align?: (Align | undefined)[];
+  /**
+   * Keep the header row for screen readers but not on screen. For a key/value table — a server's address, its
+   * port, its map — the labels are already the first column, so a visible "Field | Value" row is noise. The row
+   * still exists in the markup, because a table with no header is a table a screen reader cannot navigate.
+   */
+  headHidden?: boolean;
 }) {
   return (
     <div className="table-wrap">
       <table>
-        <thead>
+        <thead className={headHidden ? "visually-hidden" : undefined}>
           <tr>
             {head.map((cell, index) => (
               <th key={index} scope="col" className={alignClass(align[index])}>
@@ -888,28 +923,42 @@ export function Banner({ src, children }: { src?: string | null; children: React
  * ==================================================================================== */
 
 /**
- * Which way a stat has been going: an arrow up in green, down in red, and nothing at all when no period
- * recorded a change.
+ * Which way a stat has been going: ▲ in green, ▼ in red, and nothing at all when no period recorded a change.
  *
- * "Nothing at all" is the case that matters. A player who has not played this week has no trend, which is not
- * the same as a trend of zero (they played and gained nothing), and a flat zero for both would say something
- * untrue about everyone who is away.
+ * The arrow is the whole point — it is read at a glance down a column, which is why the window it was measured
+ * over is in the `title` and not in the text. (An earlier version printed "last session" next to every figure.
+ * It was accurate and it was unreadable: a listing of six stat columns turned into six little sentences.)
  *
- * Colour is never the only channel: the arrow carries its amount as text beside it and a title that says over
- * how long, so the column reads the same without it.
+ * What the arrow means is now true, which it previously was not. The number comes from one period kind rather
+ * than from all of them summed, so "▲ 161" is a real gain and not the same gain counted once per period type;
+ * and for a player the window is their last session. See `listings.py` on the daemon side.
+ *
+ * `null` draws nothing: a player who has not played has no trend, which is not the same as a trend of zero. A
+ * zero draws nothing either — the arrow is for movement, and "it did not move" is what the value itself says.
+ *
+ * Colour is never the only channel: the glyph differs, the amount is text beside it, and the title spells it
+ * out for a screen reader.
  */
 export function Trend({
   value,
   days,
+  basis,
   format = (amount: number) => Math.abs(amount).toLocaleString(undefined, { maximumFractionDigits: 2 }),
 }: {
   value: number | null | undefined;
-  days?: number;
+  days?: number | null;
+  /** Only for the tooltip: "session" is a player's last sitting, "days" pairs with `days`. */
+  basis?: TrendMeta["basis"];
   format?: (value: number) => string;
 }) {
   if (value === null || value === undefined || value === 0 || !Number.isFinite(value)) return null;
   const up = value > 0;
-  const window = days ? ` over the last ${days} day${days === 1 ? "" : "s"}` : "";
+  const window =
+    basis === "session"
+      ? " in their last session"
+      : days
+        ? ` over the last ${days} day${days === 1 ? "" : "s"}`
+        : "";
   return (
     <span className={`trend ${up ? "up" : "down"}`} title={`${up ? "Up" : "Down"} ${format(value)}${window}`}>
       <span aria-hidden="true">{up ? "▲" : "▼"}</span>
@@ -920,11 +969,11 @@ export function Trend({
 }
 
 /** A listing cell: the value, with the direction it has been moving beside it. */
-export function StatCell({ stat, days }: { stat: ListedStat; days?: number }) {
+export function StatCell({ stat, trend }: { stat: ListedStat; trend?: TrendMeta }) {
   return (
     <span className="stat-cell">
       <span className="stat-cell-value">{formatValue(stat.value)}</span>
-      <Trend value={stat.trend} days={days} />
+      <Trend value={stat.trend} days={trend?.days} basis={trend?.basis} />
     </span>
   );
 }
@@ -1070,7 +1119,15 @@ export function Chip({ children, onRemove }: { children: ReactNode; onRemove?: (
   );
 }
 
-/** Pretty-printed JSON with a copy button: what the API really answers, for someone writing a game pack. */
+/**
+ * Pretty-printed JSON with a copy button: what the API really answers, for someone writing a game pack.
+ *
+ * It renders nothing without `definitions.manage`. A raw definition is a tool for whoever writes the schema,
+ * and it is the one view that shows hidden keys, internal flags and whatever else a `data` object happens to
+ * carry — none of which a visitor reading a leaderboard asked for, and some of which the surrounding page has
+ * deliberately filtered. Callers hide the tab or the button too, so nobody is offered a view that then refuses;
+ * this check is the backstop that makes "a viewer cannot see the JSON" true of the component itself.
+ */
 export function JsonBlock({
   value,
   title,
@@ -1080,7 +1137,9 @@ export function JsonBlock({
   title?: ReactNode;
   maxHeight?: string;
 }) {
+  const { can } = useAuth();
   const text = useMemo(() => JSON.stringify(value, null, 2), [value]);
+  if (!can("definitions.manage")) return null;
   return (
     <div>
       <div className="json-head">

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { ListedStat, Page, PlayerRow, StatColumn } from "../api/types";
+import type { ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import {
@@ -43,11 +43,12 @@ interface Filters {
 
 const NO_FILTERS: Filters = { online: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
 
-/** The page's `stats` columns, and over how long each trend was measured. */
+/** The page's `stats` columns, and how each trend beside them was measured. */
 interface PlayersPayload extends Page<PlayerRow> {
   stats?: StatColumn[];
   ranked_by?: string | null;
-  trend_days?: number;
+  trend?: TrendMeta;
+  trend_days?: number | null;
 }
 
 type Sort = "stat" | "last_seen" | "first_joined" | "name";
@@ -104,7 +105,7 @@ export default function PlayersPage() {
 
   const sensitive = can("players.view_sensitive");
   const columns = data?.stats ?? [];
-  const trendDays = data?.trend_days;
+  const trend = data?.trend;
   const ranked = data?.ranked_by ?? null;
 
   return (
@@ -247,7 +248,7 @@ export default function PlayersPage() {
                     const stat = statOf(player, column.stat_key);
                     return (
                       <td key={column.stat_key} className="numeric">
-                        {stat ? <StatCell stat={stat} days={trendDays} /> : "—"}
+                        {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
                       </td>
                     );
                   })}

@@ -21,15 +21,15 @@ PERIOD_EVENTS = {
 }
 
 
-def period_type(kind, open_event=None, close_event=None, scope_role=None, interval_days=None):
+def period_type(kind, open_event=None, close_event=None, scope_role=None, interval_days=None, level=None):
     return {"server_id": 1, "kind": kind, "display_name": kind, "open_event": open_event, "close_event": close_event,
-            "scope_role": scope_role, "interval_days": interval_days, "is_active": True}
+            "scope_role": scope_role, "interval_days": interval_days, "is_active": True, "level": level}
 
 
-def award(key, expr, kind="map", top=1, minimum=1):
+def award(key, expr, kind="map", top=1, minimum=1, image=None):
     return {"server_id": 1, "period_kind": kind, "award_key": key, "display_name": key, "description": None,
             "entity_type_code": "player", "value_expression": expr, "sort_order": "desc", "min_value": minimum,
-            "top_n": top, "scope_target": "", "is_active": True}
+            "top_n": top, "scope_target": "", "is_active": True, "image": image}
 
 
 class PeriodBase(IntegrationBase):
