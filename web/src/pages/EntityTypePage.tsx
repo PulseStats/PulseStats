@@ -242,6 +242,42 @@ export default function EntityTypePage() {
   // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
   const infoColumns = entities.data?.infos ?? [];
 
+  /**
+   * Is this type a **log** rather than a collection of things?
+   *
+   * Chat messages are the case: nothing ranks them, and the row *is* the content — when it was said, who said
+   * it, what they said. Treating each one as an entity never made sense. A single message has no stats to show,
+   * no rank to hold and no name of its own; its "profile" would be a page with one line on it, and its target
+   * name is a synthetic id the plugin made up. So a log gets no per-row link into an entity page and no "New
+   * entity" button, because writing a chat message by hand is not a thing anybody wants to do.
+   *
+   * The test is the type's own shape, not its code: no rankable stat, and infos that carry the content. Any
+   * pack whose type looks like that — a kill feed, a ban log, a shop purchase log — reads the same way.
+   */
+  const isLog = !canRank && infoColumns.length > 0 && detail.stats.length === 0;
+
+  /**
+   * What the search box says it searches, built from the type's own definitions.
+   *
+   * It used to read "Name or target name" for every non-player type, which on a page of chat messages is both
+   * wrong and discouraging: the message text *is* searched (the API looks inside the string infos), but a reader
+   * told only names are matched will never try it. Naming the actual columns is the whole fix.
+   */
+  const searchPlaceholder = (() => {
+    if (detail.is_player) return "Name or SteamID";
+    if (!isLog) return "Name or target name";
+    // the content first ("message"), then whoever it belongs to ("player name"): both are really searched, and
+    // the API resolves the names of the entities an info points at before filtering
+    const content = infoColumns
+      .filter((column) => !column.entity_type && column.type === "string")
+      .map((column) => column.display_name.toLowerCase());
+    const who = [...new Set(infoColumns.map((column) => column.entity_type).filter(Boolean))].map(
+      (code) => `${code} name`,
+    );
+    const parts = [...content, ...who];
+    return parts.length > 0 ? `Search ${parts.join(" or ")}` : "Search";
+  })();
+
   // the definitions tab's search, over the name, the key and the description of each definition
   const definitionNeedle = definitionSearch.trim().toLowerCase();
   const matchesNeedle = (...parts: (string | null | undefined)[]) =>
@@ -306,7 +342,7 @@ export default function EntityTypePage() {
           </div>
         </div>
         <div className="row">
-          {!detail.is_player && !detail.is_server && (
+          {!detail.is_player && !detail.is_server && !isLog && (
             <Can permission="entities.manage">
               <button type="button" className="button" onClick={() => setAddingEntity(true)}>
                 <IconPlus /> New entity
@@ -351,7 +387,7 @@ export default function EntityTypePage() {
               setSearch(next);
               setOffset(0);
             }}
-            placeholder={detail.is_player ? "Name or SteamID" : "Name or target name"}
+            placeholder={searchPlaceholder}
           />
         )}
 
@@ -561,12 +597,11 @@ export default function EntityTypePage() {
                     those infos, because that *is* the row. Everything else keeps the name-first listing it had,
                     with its infos as extra columns after its stats. `canRank` is the same test the Ranking tab
                     uses, so the two can never disagree about what kind of type this is. */}
-                {!canRank && infoColumns.length > 0 ? (
+                {isLog ? (
                   <Table
                     columns={[
                       { label: "When", sort: "created" },
                       ...infoColumns.map((column) => ({ label: column.display_name })),
-                      { label: "" },
                     ]}
                     sort={sortState}
                     empty={(entities.data?.items ?? []).length === 0}
@@ -596,11 +631,6 @@ export default function EntityTypePage() {
                             </td>
                           );
                         })}
-                        <td className="shrink">
-                          <Link className="button quiet small" to={entityHref(row.target_name)}>
-                            Open
-                          </Link>
-                        </td>
                       </tr>
                     ))}
                   </Table>
