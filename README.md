@@ -28,6 +28,7 @@ periods are all **definitions** that a plugin registers or that you load from a 
 - [Player sessions](#player-sessions)
 - [Schedules](#schedules)
 - [Game packs and defaults](#game-packs-and-defaults)
+- [Web API and panel](#web-api-and-panel)
 - [Protocol](#protocol)
 - [SourceMod plugins](#sourcemod-plugins)
 - [Development](#development)
@@ -66,7 +67,7 @@ There is no configuration file.
 |---|---|
 | **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
 | **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change. |
-| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. |
+| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. The name is matched case-insensitively, because Windows upper-cases every variable it passes to a process. |
 | **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the defaults a plugin registers. |
 
 Settings (`pulsestats_settings`):
@@ -88,6 +89,16 @@ Settings (`pulsestats_settings`):
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
 | `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
+| `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](#web-api-and-panel)). |
+| `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
+| `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
+| `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. Set `SessionCookieSecure` once the panel is on HTTPS. |
+| `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
+| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and printed once on stderr, never in the log). |
+| `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per IP and per username, and the paging limits of the API. |
+| `WebAPI.TrustedProxies` | `["127.0.0.1"]` | Reverse proxies whose `X-Forwarded-For` is believed; from anyone else the header is ignored. Add your proxy's address when it is not on the same host (Docker network). |
+| `WebAPI.DatabasePoolSize` | `4` | MySQL connections of the panel, in a pool of their own: a busy panel never takes the daemon's connections. |
+| `WebAPI.RootPath` | empty | Path prefix the API is served under by a reverse proxy. |
 
 ## Add a game and a server
 
@@ -103,10 +114,26 @@ VALUES ((SELECT id FROM pulsestats_games WHERE short_name = 'css'), SHA2('the-se
 Then restart the daemon (servers are read at startup), add the game server's IP to `PulseStats.WhitelistedIPs` if it
 is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in the plugin's config.
 
-`pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's players are ranked by when
-nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`. Empty,
-or a stat that is not a leaderboard stat of the player type: the player stat with `is_main`, then the first leaderboard
-stat. Like the rest of the row, it is read at startup.
+The panel does the same thing without SQL and without a restart: `POST /api/games` and `POST /api/servers` generate
+the token, show it once and load the new server into the running daemon ([Web API and panel](#web-api-and-panel)).
+
+`pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's **players** are ranked by
+when nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`.
+Like the rest of the row, it is read at startup.
+
+Every other type chooses its own, with `main_stat` in the entity type's `data` — maps by rounds played, weapons by
+kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat happens to come first", which is an
+arbitrary answer to a question a pack author has an opinion about. The resolution order is:
+
+1. for players, the server's `main_player_stat`;
+2. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
+   as "Ranked by" on the type's editor);
+3. the leaderboard stat with `is_main`, then the first leaderboard stat.
+
+A configured key that names nothing rankable — hidden, derived, not a leaderboard stat, deleted since — is skipped
+with a warning rather than honoured, because a pack is loaded before its stats exist and a stale key must never
+leave a type with no ranking at all. The API refuses one outright once the type *does* have stats, where a typo is
+a typo rather than a loading order.
 
 Bot handling is split per server: `IncludeBotsPlayers` controls whether bots get player entities, while
 `IncludeBotsInvoled` controls whether events involving bots are processed. Existing
@@ -139,6 +166,12 @@ while they are online: a minute after they leave, once their values are written,
 from the database when they come back or an event names them.
 
 ## Rules and expressions
+
+> Everything in this chapter can also be done in the panel: `/servers/<ref>/types/<code>` → Definitions edits a
+> stat's rule as a form (which event, which participant, the operation or an if/elif/else chain, the values it
+> works out first, the messages it sends) with a JSON tab showing the same `value_config` and a **Check** button
+> that compiles it. The form refuses to rewrite what it cannot express — several blocks for one event, a condition
+> nested inside a value — and shows those as JSON instead. Read on for what the JSON means.
 
 A stat says what each event does to it:
 
@@ -463,6 +496,158 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
 
+## Web API and panel
+
+The daemon serves the website's API itself (`pulsestats/api/web/`, FastAPI), as one more background task in its own
+event loop. That is on purpose: a route can read the **live** managers — `game_manager`, `server_manager`,
+`server.entity_manager`, `server.player_manager`, `server.period_manager` — instead of reading a database that is
+always one flush behind. Only history is queried: players, leaderboards, sessions, closed periods, awards, events.
+
+The panel that consumes it lives in [`web/`](web/README.md) (React + TypeScript + Vite) and has its own README.
+
+```bash
+# the API comes up with the daemon, on WebAPI.host:WebAPI.port
+python -m pulsestats
+# -> Web API listening on http://127.0.0.1:5000 (docs at /docs)
+```
+
+`http://127.0.0.1:5000/docs` documents every route, parameter and response. Turn the API off with
+`WebAPI.Enabled = false`; the `WebAPI.*` settings (host, port, CORS origins, session lifetime, page sizes, the
+anonymous role) are rows in `pulsestats_settings` like everything else.
+
+### Users, roles and permissions
+
+Four tables: `pulsestats_web_roles`, `pulsestats_web_users`, `pulsestats_web_sessions`, `pulsestats_web_audit`.
+
+A role owns a list of permissions; a route asks for exactly one (`servers.manage`, `players.view`...). `"*"` is
+everything and `"servers.*"` is a whole group, so a role can say "everything about servers, including what we add
+later". `GET /api/roles/permissions` returns the catalog with a description per permission, which is what the panel's
+role editor renders.
+
+The built-in roles are created on the first start (editable, not deletable):
+
+| Role | What it is for |
+|---|---|
+| **Administrator** | everything, including panel users and settings (it always keeps `*`) |
+| **Manager** | runs the servers: schema, entities, players, schedules, server configuration, hidden servers |
+| **Moderator** | watches the servers and moderates players (privacy flags), sees player IPs and the event log |
+| **Viewer** | read-only, and the role visitors get when they are not signed in (`WebAPI.AnonymousRole`) |
+
+`WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
+is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
+hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
+profiles of players who set `hide_profile`) need `players.view_sensitive`.
+
+On the very first start, when there is no user yet, an administrator is created: username
+`WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
+printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
+Change it after the first sign-in. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
+for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
+game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+
+A few rules keep the permissions honest:
+
+* A role or a user can only be given what the person doing it holds: `users.manage` or `roles.manage` alone cannot
+  create an administrator, and a user can only be edited by someone whose role covers theirs.
+* The `WebAPI.*`, `PulseStats.*` and `Logging.*` settings (who gets in, where the daemon listens and logs, which game
+  servers may connect) can only be written by a role with `*`.
+* A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another
+  site cannot add: that is the CSRF protection on top of the `SameSite=Lax` cookie. A script using
+  `Authorization: Bearer` does not need it.
+* Failed sign-ins are throttled per client IP and per username. The client IP is the TCP peer, or the
+  `X-Forwarded-For` of a proxy listed in `WebAPI.TrustedProxies`; behind nginx use
+  `proxy_set_header X-Forwarded-For $remote_addr;` so the client cannot prepend an address of its choice.
+
+### What the API serves
+
+| | |
+|---|---|
+| `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
+| `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
+| `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent" |
+| `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats on every row; who is online **from the daemon** (state and session seconds included), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot |
+| `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |
+| `.../charts/entities/{code}/{name}`, `/api/overview/charts` | one entity's main stats over the last periods (`gained` during each one, `total` at its end), and both server series for every server in one request, which is what the dashboard draws |
+| `.../periods[/{id}]`, `.../awards` | periods with their counters and awards; an open period answers with its live counters and the awards it *would* give. `?roots=true` lists the periods that are inside no other and `?parent_id=` the ones inside one, which is how the panel walks the nesting (`level`) a level at a time |
+| `.../awards/showcase` | who holds each award right now: one entry per award with the podium of the last period that gave it, including the awards nobody has won yet |
+| `GET .../awards` | the log of every award ever given, narrowed by `award_key`, `period_kind`, `scope` (the map it was won on), `winner` (a name or target name), `rank`, `since`/`until`. The payload also carries what there *is* to filter by — the definitions, the period kinds that define an award, and the scopes that have actually given one — so a page builds its controls without a second round of requests |
+| `GET/PUT /api/website` | what the public site looks like — its name, theme, accent colour and dashboard notice. The one family of settings read on every request instead of at startup, so a change is live; reading is public, writing needs `settings.manage` |
+| `.../events` | the raw event log, filterable by event name and by participant |
+| `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
+| `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
+| `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image, the `main_stat` it is ranked by), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
+| `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
+| `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |
+| `POST .../entity-types/{code}/entities` | add one entity by hand — a weapon a pack forgot, a map, a team — with its starting values. Players are refused: their target name is a SteamID the daemon learns when they connect |
+| `POST/PUT/DELETE .../event-types[/{name}]` | event types: the roles (what rules read as `attacker.stats.kills`) and the payload fields. Built-ins are read-only, and an event with anything in the log cannot be deleted (`is_active: false` stops it from firing without touching its history) |
+| `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |
+| `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
+| `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
+| `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
+| `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
+| `GET /api/health` | liveness for a proxy or a monitor, and the daemon's `version` and `repository`. Public: it is what the website's footer reads, and the footer is the one part of the site a visitor who is not signed in also sees |
+
+**Stats on a listing row.** `.../players`, `.../entities` and `.../leaderboard` each carry `stats`: the columns
+the page fills (the stat the daemon ranks by first, then the type's other main stats) and, per row, each stat's
+value and its `trend` — how much it moved. The trend is summed from `pulsestats_period_stats`, which the daemon
+already writes per period, so there is no history table and no counter anywhere. `trend: null` means no period
+recorded a change, which is deliberately not the same as a trend of zero: the panel draws nothing for the first
+and `±0` for the second, rather than claiming a player who was away stood still.
+
+The payload's `trend` object says how that figure was measured, because it is not the same window for everything:
+
+| field | meaning |
+| --- | --- |
+| `basis` | `session` for players — what they did during their **last session**, one sitting; `days` for everything without sessions (a map, a weapon, a team); `none` when the server defines no period type, so nothing ever recorded a change |
+| `period_kind` | the single period kind that was counted |
+| `days` | the window for `basis: "days"` (`?trend_days=`, 7 by default), and `null` for a player |
+
+`period_kind` matters more than it looks. A server's period kinds **run at the same time**: one kill is a row
+under the round, another under the map, another under the day, another under the week. Summing every kind — which
+is what this used to do — multiplied every trend by however many kinds the pack happened to define, so a player
+who had gained 161 points of skill was shown as "+636". Only one kind is counted now, the finest **nested** one
+(the lowest `level`), whose periods tile the timeline instead of nesting inside each other.
+
+The panel draws this as the green ▲ / red ▼ it always was, with the window in the arrow's tooltip rather than
+beside it: a column of six stats whose every cell spells out "in their last session" is unreadable.
+
+**Charts.** The `charts/*` routes are derived from the same rows: `pulsestats_period_players` is the attendance
+of a period, `pulsestats_players.first_joined` is exactly "new players in the last 24 hours", and
+`pulsestats_period_stats` keeps what a stat gained and what it stood at when each period closed. The period
+kinds a chart can be drawn over come from the server's own period types, so a pack that defines `map`, `day`,
+`week` and `month` offers all four and one that defines only maps offers maps.
+
+Every listing takes the filters its page needs, and they are SQL, not a filter applied to a page after it was
+read — so `total` and the pager follow them. Entities take a value range on the stat being sorted by
+(`?stat=kills&min_value=100`) and a creation-date range; players a `last_seen` range, `online` and
+`min_sessions`; events and periods a date range (periods also `state=open|closed`); the audit log a `target`
+substring and a date range. Every `?since=`/`?until=` is an instant: an offset is converted to UTC and dropped,
+because the daemon and the database are naive UTC throughout.
+
+**Images.** A game, a server and an entity can each carry a picture, and the daemon only ever stores the text:
+there is no upload and no file of its own. `pulsestats_games` and `pulsestats_servers` have `image` (the wide
+artwork or banner) and `thumbnail` (the small square); an entity's is `data.image`, with its entity type's
+`data.image` as the fallback for all of them. Point them at whatever serves your media.
+
+**`Website.*` is the exception to "settings are read at startup".** Those ten rows — the site's name, its
+tagline, its logo, its browser-tab icon, its default theme, its accent colour, the dashboard notice and what the
+dashboard shows — are read by
+`GET /api/website` on every request, so saving one takes effect immediately. Everything else in
+`pulsestats_settings` decides how the daemon *runs* and is read once, on purpose.
+
+Writing a setting changes `pulsestats_settings` and says `restart_required`: settings are read at startup. Writing a
+server's configuration applies to the running server at once, because rules read `config.*` on every event — and a
+key no plugin registered can be added there, which is how a rule gets a knob of its own
+(`config.css_zescape.boss_points`) before any plugin knows about it.
+
+Everything that changes a schema goes through the daemon's own registries — `register_entity_type`,
+`manage_stat_registry`, `manage_info_registry`, `manage_event_registry`, the same path a plugin's `register`
+request takes. So a stat added from the panel is compiled by `ValueResolver`, written, and fires on the very next
+event without a restart; a route that wrote SQL itself would leave the running server with a schema the database
+no longer has.
+
 ## Protocol
 
 TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB). Bytes that are not valid
@@ -488,7 +673,7 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 | Method | Body | Reply `data` |
 |---|---|---|
 | `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
-| `push` | `event`, `player`, `server`, `entity_stat` or `info`, see below | depends on the type |
+| `push` | `event`, `player`, `server`, `entity`, `entity_stat` or `info`, see below | depends on the type |
 | `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names` |
 | | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `entity_type`, `stat_key`, `display_name`, `rows` |
 | | `{"type": "server"}` | the server, its config, `main_player_stat`, the time |
@@ -506,6 +691,8 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "entities": [{"target_name": "ze_boss_mako", "display_name": "Mako"}, {"target_name": "ze_boss_tyrant", "display_name": "Tyrant"}]}}
 {"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
 {"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map", "value": "de_dust2"}}
 ```
@@ -513,6 +700,17 @@ Registering the same definition again is free (nothing is written), so a plugin 
 For the `server` entity type (`push entity_stat`, `push info`, `edit entity`, `get entity`), `target_name` can be left
 out: it is always the server that sends the request, and another name is refused.
 
+- **Entities** (up to 200 per push): "this thing exists, and here is what it is called". A plugin could already
+  push a stat or an info for a boss - which creates a nameless row when the type has `auto_create`, and nothing at
+  all when it does not - but it had no way to say that `ze_boss_mako` should read **Mako**, so a display name could
+  only be set in the panel. `display_name`, `image` and any other `data` key go in with the row, and `stats` /
+  `infos` set starting values through the same path an `edit entity` uses (so the stats' limits hold).
+  `auto_create` is not consulted: that flag stops *events* from inventing rows for every name they mention, which
+  is a guess, where a plugin naming an entity outright is a statement. An entity that already exists keeps its
+  stored `data` unless `overwrite: true` is sent, so re-sending a pack on every connect cannot revert a name
+  somebody fixed in the panel. Players and the server entity are refused (one is created on connect, the other
+  already exists). The reply is `{"created": n, "results": [...]}`, one entry per entity, so one bad name does not
+  lose the good ones.
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
   name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad
@@ -533,9 +731,9 @@ out: it is always the server that sends the request, and another name is refused
   lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
   `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
-  main stat (`main_player_stat` of the server for players, see [Add a game and a server](#add-a-game-and-a-server),
-  else the leaderboard stat with `is_main`, else the first leaderboard stat). `get entity` gives the `display_names` of
-  the stats and infos it returns.
+  main stat (`main_player_stat` of the server for players, then the type's own `data.main_stat`, then the leaderboard
+  stat with `is_main`, then the first leaderboard stat — see [Add a game and a server](#add-a-game-and-a-server)).
+  `get entity` gives the `display_names` of the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
 
@@ -573,6 +771,18 @@ ruff check .                                  # lint (settings in pyproject.toml
 python -m coverage run -m unittest discover -s tests -t . && python -m coverage report    # the same tests, with coverage
 python tools/ci_db_smoke.py                   # the whole flow against a real MySQL (PULSESTATS_DB_* variables)
 ```
+
+The panel has its own checks (see [`web/README.md`](web/README.md)):
+
+```bash
+cd web && npm install
+npm run typecheck                             # tsc --noEmit
+npm run build                                 # type-check and bundle into web/dist/
+```
+
+`tests/test_web_api.py` covers the web API end to end without MySQL and without an HTTP server: the ASGI app is
+driven directly (`tests/WebClient.py`) over the in-memory daemon, with `tests/MemoryWebRepository.py` standing in for
+the panel's tables.
 
 `tests/test_plugin_contract.py` reads the SourceMod plugins' source and checks them against the daemon: the protocol
 version and push limits of `pulsestats_core.sp`, and for each game plugin that its `FALLBACK_SCHEMA` is valid and the

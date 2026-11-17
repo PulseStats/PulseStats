@@ -1,0 +1,117 @@
+/**
+ * How this site presents itself: its name, its theme, its accent colour and the notice on the dashboard.
+ *
+ * `GET /api/website` is public and answers for visitors too, because that is exactly who it is for. It is read
+ * once per page load and again after an edit, and it never blocks: a site whose title has not arrived yet shows
+ * the built-in defaults rather than an empty frame.
+ *
+ * The theme has two layers. The operator picks the default (`system` / `light` / `dark`), which is what a
+ * visitor who has never chosen gets; the sidebar's toggle then stores that visitor's own choice, and a stored
+ * choice always wins. Clearing it hands the visitor back to the operator's default.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { api } from "../api/client";
+import { imageSource } from "../components/ui";
+import type { WebsiteSettings } from "../api/types";
+
+export const DEFAULT_SITE: WebsiteSettings = {
+  title: "PulseStats",
+  tagline: "",
+  logo: "",
+  icon: "",
+  theme: "system",
+  accent: "",
+  message: "",
+  message_tone: "info",
+  show_games: true,
+  show_charts: true,
+};
+
+interface SiteValue {
+  site: WebsiteSettings;
+  loading: boolean;
+  /** Read it again after an edit, so the title and the colours change without a reload. */
+  refresh: () => Promise<void>;
+  /** Replace it locally the moment a save returns, so the page never lags behind the form. */
+  apply: (next: Partial<WebsiteSettings>) => void;
+}
+
+const SiteContext = createContext<SiteValue | null>(null);
+
+/**
+ * Keep only the fields the site actually has.
+ *
+ * `PUT /api/website` answers with the new settings *and* with `success` and `changed`. Merging that answer
+ * straight into the state put those two keys into the form's draft, and the next save sent them back — which
+ * the API refused, field by field, with "Extra inputs are not permitted". Anything that reaches the state goes
+ * through here, so a response can grow a field without the form posting it back.
+ */
+export function onlySiteFields(value: Partial<WebsiteSettings> | null | undefined): WebsiteSettings {
+  const source = value ?? {};
+  const kept = { ...DEFAULT_SITE };
+  for (const key of Object.keys(DEFAULT_SITE) as (keyof WebsiteSettings)[]) {
+    if (source[key] !== undefined) (kept[key] as WebsiteSettings[typeof key]) = source[key]!;
+  }
+  return kept;
+}
+
+export function SiteProvider({ children }: { children: ReactNode }) {
+  const [site, setSite] = useState<WebsiteSettings>(DEFAULT_SITE);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      setSite(onlySiteFields(await api.get<WebsiteSettings>("/api/website")));
+    } catch {
+      // the defaults are a working site: a daemon that is restarting must not blank the page
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // the title is the tab's title too — it is the site's name, not the panel's
+  useEffect(() => {
+    document.title = site.title || DEFAULT_SITE.title;
+  }, [site.title]);
+
+  // the tab's icon: the <link> is created on demand, because index.html ships without one
+  useEffect(() => {
+    const href = imageSource(site.icon);
+    const existing = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!href) {
+      existing?.remove();
+      return;
+    }
+    const link = existing ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+    link.href = href;
+  }, [site.icon]);
+
+  // the accent replaces the token every link, button and chart line reads, so one row recolours the whole site
+  useEffect(() => {
+    const root = document.documentElement;
+    if (site.accent) {
+      root.style.setProperty("--accent", site.accent);
+      root.style.setProperty("--accent-strong", site.accent);
+      root.style.setProperty("--focus", site.accent);
+    } else {
+      root.style.removeProperty("--accent");
+      root.style.removeProperty("--accent-strong");
+      root.style.removeProperty("--focus");
+    }
+  }, [site.accent]);
+
+  const apply = useCallback((next: Partial<WebsiteSettings>) => setSite(onlySiteFields(next)), []);
+  const value = useMemo<SiteValue>(() => ({ site, loading, refresh, apply }), [site, loading, refresh, apply]);
+  return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;
+}
+
+export function useSite(): SiteValue {
+  const value = useContext(SiteContext);
+  if (value === null) throw new Error("useSite must be used inside <SiteProvider>");
+  return value;
+}

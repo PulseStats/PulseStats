@@ -24,10 +24,12 @@ class MemoryRepository:
         self._lock = threading.RLock()     # worker threads call these methods concurrently
         self._next: dict[str, int] = {}
 
-        self.games = [{"id": 1, "name": "Counter-Strike: Source", "short_name": game_short_name, "hidden": 0, "image": None}]
+        self.games = [{"id": 1, "name": "Counter-Strike: Source", "short_name": game_short_name, "hidden": 0,
+                       "image": None, "thumbnail": None}]
         self.servers = [{
             "id": 1, "game_id": 1, "token_hash": hash_token(token), "name": "Test server", "short_name": "test1",
-            "ip": "127.0.0.1", "port": 27015, "hidden": 0, "disabled": 0, "last_event_seq": 0, "main_player_stat": None,
+            "ip": "127.0.0.1", "port": 27015, "hidden": 0, "disabled": 0, "last_event_seq": 0,
+            "main_player_stat": None, "image": None, "thumbnail": None,
         }]
         self.server_runtime: dict[int, dict[str, Any]] = {}
         self.server_config: dict[int, dict[str, Any]] = {}
@@ -38,6 +40,7 @@ class MemoryRepository:
         self.event_types: dict[tuple[int, str], dict] = {}
         self.event_roles: dict[int, list[tuple[str, int]]] = {}
         self.entities: dict[tuple[int, str], int] = {}
+        self.entity_data: dict[int, dict] = {}                                     # entity id -> its `data` column
         self.entity_created_at: dict[int, Any] = {}
         self.entity_updated_at: dict[int, Any] = {}
         self.schedules: dict[int, dict] = {}
@@ -179,6 +182,21 @@ class MemoryRepository:
                 self.entity_created_at[eid] = utcnow()
             return self.entities[key]
 
+    def create_entity_with_data(self, server_id, type_id, target_name, data):
+        with self._lock:
+            key = (type_id, target_name)
+            if key in self.entities:
+                return self.entities[key], False
+            eid = self._id("entities")
+            self.entities[key] = eid
+            self.entity_created_at[eid] = utcnow()
+            self.entity_data[eid] = dict(data or {})
+            return eid, True
+
+    def set_entity_data(self, entity_id, data):
+        with self._lock:
+            self.entity_data[int(entity_id)] = dict(data or {})
+
     def find_entity(self, type_id, target_name):
         with self._lock:
             return self.entities.get((type_id, target_name))
@@ -194,7 +212,7 @@ class MemoryRepository:
     def load_entities(self, server_id, except_type_ids):
         with self._lock:
             types = {row["id"] for (sid, _), row in self.entity_types.items() if sid == server_id} - set(except_type_ids)
-            return [{"id": eid, "type_id": tid, "target_name": name, "data": {}}
+            return [{"id": eid, "type_id": tid, "target_name": name, "data": dict(self.entity_data.get(eid) or {})}
                     for (tid, name), eid in self.entities.items() if tid in types]
 
     def load_server_stat_values(self, server_id, except_type_ids):

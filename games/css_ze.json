@@ -313,6 +313,17 @@
             }
         },
         {
+            "event_name": "boss_start",
+            "event_displayname": "Boss Start",
+            "event_entity_type": "boss",
+            "description": "Fired once a boss fight starts.",
+            "roles": {
+                "boss": "boss",
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
             "event_name": "boss_damage",
             "event_displayname": "Boss damaged",
             "event_entity_type": "boss",
@@ -320,7 +331,8 @@
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
-                "srv": "server"
+                "srv": "server",
+                "map": "map"
             },
             "event_data": {
                 "damage": {
@@ -336,7 +348,8 @@
             "description": "Fired once per boss fight (BossHP_OnBossDead).",
             "roles": {
                 "boss": "boss",
-                "srv": "server"
+                "srv": "server",
+                "map": "map"
             }
         },
         {
@@ -347,7 +360,8 @@
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
-                "srv": "server"
+                "srv": "server",
+                "map": "map"
             }
         }
     ],

@@ -1,0 +1,1024 @@
+/**
+ * One entity type: its ranking, its entities, the definitions behind them, and the JSON a game pack would hold.
+ *
+ * The leaderboard tab without a stat uses the one the daemon itself ranks by (`main_player_stat` for players, the
+ * `is_main` leaderboard stat otherwise) — the same list as `!top` in game.
+ *
+ * The definitions tab is the schema editor: add or replace a stat (with its rules), an info, or an entity. The
+ * two things it refuses to offer are renaming a key and deleting a stat without saying what that destroys — both
+ * because the stored values are found by the key and nothing else.
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { api, serverPath } from "../api/client";
+import type {
+  EntityRow,
+  InfoColumn,
+  EntityTypeDetail,
+  InfoDefinition,
+  LeaderboardRow,
+  ListedStat,
+  Page,
+  StatColumn,
+  StatDefinition,
+  TrendMeta,
+} from "../api/types";
+import { useAuth } from "../auth/AuthContext";
+import { useApi, useDebounced } from "../hooks/useApi";
+import { useRuleReference } from "../components/RuleBuilder";
+import { EntityDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
+import { IconEdit, IconPlus, IconTrash } from "../components/icons";
+import {
+  AdvancedSearch,
+  Badge,
+  Can,
+  Card,
+  Empty,
+  ErrorBox,
+  Field,
+  JsonBlock,
+  OnlineDot,
+  Pager,
+  SearchInput,
+  Spinner,
+  StatCell,
+  Table,
+  Tabs,
+  type SortState,
+  Thumb,
+  Trend,
+  formatAgo,
+  formatDate,
+  formatValue,
+  useConfirm,
+  useToast,
+} from "../components/ui";
+
+/** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
+function statOf(row: { stats?: ListedStat[] }, key: string): ListedStat | undefined {
+  return (row.stats ?? []).find((stat) => stat.stat_key === key);
+}
+
+type Tab = "ranking" | "entities" | "definitions" | "json";
+
+/** The filters of the entities tab. Each one is a query the API narrows, so `total` and the pager follow. */
+interface Filters {
+  minValue: string;
+  maxValue: string;
+  createdSince: string;
+  createdBefore: string;
+  /** An exact match on one info: `infoKey` names it, `infoValue` is what it must hold. */
+  infoKey: string;
+  infoValue: string;
+  order: "desc" | "asc";
+}
+
+const NO_FILTERS: Filters = {
+  minValue: "",
+  maxValue: "",
+  createdSince: "",
+  createdBefore: "",
+  infoKey: "",
+  infoValue: "",
+  order: "desc",
+};
+
+/** A date-time field gives `2026-01-31T18:30`; the API wants an instant, and the daemon stores UTC. */
+function asMoment(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+export default function EntityTypePage() {
+  const { serverRef = "", code = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const { can } = useAuth();
+  // the JSON tab is a schema author's view, not a reader's: see JsonBlock
+  const schemaEditor = can("definitions.manage");
+  // null = whatever this type's default is; it depends on `detail`, which has not loaded yet here
+  const [tabState, setTab] = useState<Tab | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
+  const [definitionSearch, setDefinitionSearch] = useState("");
+  const debounced = useDebounced(search);
+  const stat = params.get("stat") ?? "";
+
+  const [editingStat, setEditingStat] = useState<StatDefinition | null>(null);
+  const [addingStat, setAddingStat] = useState(false);
+  const [editingInfo, setEditingInfo] = useState<InfoDefinition | null>(null);
+  const [addingInfo, setAddingInfo] = useState(false);
+  const [addingEntity, setAddingEntity] = useState(false);
+  const [confirmDialog, confirm] = useConfirm();
+  const toast = useToast();
+
+  const type = useApi<EntityTypeDetail>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`));
+
+  /**
+   * A type with no rankable stat has no ranking — and chat messages are the type that proves it.
+   *
+   * They have no stats at all: what was said and who said it are infos, and the only sensible order for them is
+   * newest first. An empty "Ranking" tab opening by default on a page of chat was asking a question the data
+   * cannot answer. The rule is the type's own, not a code compared here, so any pack whose type carries no
+   * leaderboard stat gets the same treatment.
+   *
+   * It is resolved here rather than next to the markup because the tab decides which requests fire.
+   */
+  const canRank = (type.data?.stats ?? []).some(
+    (definition) => definition.is_leaderboard && !definition.is_derived,
+  );
+  const tab: Tab = tabState ?? (type.data ? (canRank ? "ranking" : "entities") : "ranking");
+
+  // only the definitions tab and the editors need it, and it is one request per server
+  const reference = useRuleReference(serverRef, tab === "definitions");
+
+  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend?: TrendMeta }>(
+    tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
+    { stat: stat || undefined, limit: 50, offset },
+  );
+  const entities = useApi<Page<EntityRow> & { stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }>(
+    tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
+    {
+      search: debounced || undefined,
+      stat: stat || undefined,
+      order: filters.order,
+      min_value: stat ? filters.minValue || undefined : undefined,
+      max_value: stat ? filters.maxValue || undefined : undefined,
+      created_since: asMoment(filters.createdSince),
+      created_before: asMoment(filters.createdBefore),
+      // "only the ones this entity is attached to" — the messages one player sent
+      info: filters.infoKey || undefined,
+      info_value: filters.infoKey ? filters.infoValue || undefined : undefined,
+      limit: 50,
+      offset,
+    },
+  );
+
+  const activeFilters = useMemo(
+    () =>
+      [
+        stat ? filters.minValue : "",
+        stat ? filters.maxValue : "",
+        filters.createdSince,
+        filters.createdBefore,
+        filters.infoKey && filters.infoValue ? filters.infoValue : "",
+        filters.order === "asc" ? "asc" : "",
+      ].filter(Boolean).length,
+    [filters, stat],
+  );
+
+  function setStat(next: string) {
+    const query = new URLSearchParams(params);
+    if (next) query.set("stat", next);
+    else query.delete("stat");
+    setParams(query, { replace: true });
+    setOffset(0);
+  }
+
+  function reloadAll() {
+    type.reload();
+    if (tab === "entities") entities.reload();
+    if (tab === "ranking") ranking.reload();
+  }
+
+  async function deleteStat(definition: StatDefinition) {
+    const confirmed = await confirm({
+      title: `Delete ${definition.display_name}?`,
+      body: (
+        <>
+          <p>
+            Every value of <code>{definition.stat_key}</code> goes with the definition: the entities' current
+            values, the period counters that recorded it, and the awards given for it.
+          </p>
+          <p className="muted">This cannot be undone. To stop it from changing instead, remove its rules.</p>
+        </>
+      ),
+      confirmLabel: "Delete the stat and its values",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.delete(
+        serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/stats/${encodeURIComponent(definition.stat_key)}`),
+      );
+      toast.success(`${definition.display_name} deleted`);
+      type.reload();
+    } catch (caught) {
+      toast.failure(`Could not delete ${definition.display_name}`, caught);
+    }
+  }
+
+  async function deleteInfo(definition: InfoDefinition) {
+    const confirmed = await confirm({
+      title: `Delete ${definition.display_name}?`,
+      body: `Every value of ${definition.info_key} goes with the definition. This cannot be undone.`,
+      confirmLabel: "Delete the info and its values",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.delete(
+        serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/infos/${encodeURIComponent(definition.info_key)}`),
+      );
+      toast.success(`${definition.display_name} deleted`);
+      type.reload();
+    } catch (caught) {
+      toast.failure(`Could not delete ${definition.display_name}`, caught);
+    }
+  }
+
+  if (type.loading && !type.data) return <Spinner />;
+  if (type.error) return <ErrorBox error={type.error} onRetry={type.reload} />;
+  if (!type.data) return <Empty />;
+  const detail = type.data;
+  const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);
+  const sortable = detail.stats.filter((definition) => !definition.is_derived);
+  const entityHref = (targetName: string) =>
+    `/servers/${serverRef}/types/${code}/${encodeURIComponent(targetName)}`;
+
+  // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
+  const infoColumns = entities.data?.infos ?? [];
+
+  /**
+   * Is this type a **log** rather than a collection of things?
+   *
+   * Chat messages are the case: nothing ranks them, and the row *is* the content — when it was said, who said
+   * it, what they said. Treating each one as an entity never made sense. A single message has no stats to show,
+   * no rank to hold and no name of its own; its "profile" would be a page with one line on it, and its target
+   * name is a synthetic id the plugin made up. So a log gets no per-row link into an entity page and no "New
+   * entity" button, because writing a chat message by hand is not a thing anybody wants to do.
+   *
+   * The test is the type's own shape, not its code: no rankable stat, and infos that carry the content. Any
+   * pack whose type looks like that — a kill feed, a ban log, a shop purchase log — reads the same way.
+   */
+  const isLog = !canRank && infoColumns.length > 0 && detail.stats.length === 0;
+
+  /**
+   * What the search box says it searches, built from the type's own definitions.
+   *
+   * It used to read "Name or target name" for every non-player type, which on a page of chat messages is both
+   * wrong and discouraging: the message text *is* searched (the API looks inside the string infos), but a reader
+   * told only names are matched will never try it. Naming the actual columns is the whole fix.
+   */
+  const searchPlaceholder = (() => {
+    if (detail.is_player) return "Name or SteamID";
+    if (!isLog) return "Name or target name";
+    // the content first ("message"), then whoever it belongs to ("player name"): both are really searched, and
+    // the API resolves the names of the entities an info points at before filtering
+    const content = infoColumns
+      .filter((column) => !column.entity_type && column.type === "string")
+      .map((column) => column.display_name.toLowerCase());
+    const who = [...new Set(infoColumns.map((column) => column.entity_type).filter(Boolean))].map(
+      (code) => `${code} name`,
+    );
+    const parts = [...content, ...who];
+    return parts.length > 0 ? `Search ${parts.join(" or ")}` : "Search";
+  })();
+
+  // the definitions tab's search, over the name, the key and the description of each definition
+  const definitionNeedle = definitionSearch.trim().toLowerCase();
+  const matchesNeedle = (...parts: (string | null | undefined)[]) =>
+    !definitionNeedle || parts.some((part) => (part ?? "").toLowerCase().includes(definitionNeedle));
+  const shownDefinitions = {
+    stats: detail.stats.filter((definition) =>
+      matchesNeedle(definition.display_name, definition.stat_key, definition.description),
+    ),
+    infos: detail.infos.filter((definition) =>
+      matchesNeedle(definition.display_name, definition.info_key, definition.description),
+    ),
+  };
+  /**
+   * Clicking a column header orders the listing by it.
+   *
+   * A stat column becomes `?stat=<key>` (the API orders by that stat's stored value); "First seen" clears it
+   * and orders by insertion instead, which is the default a listing of chat messages lives in. Both directions
+   * go through the same `order` the advanced search exposes, so the two controls cannot disagree.
+   */
+  const sortState: SortState = {
+    by: stat || "created",
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      setStat(by && by !== "created" ? by : "");
+      setFilters({ ...filters, order: desc ? "desc" : "asc" });
+      setOffset(0);
+    },
+  };
+
+  // an info that points at another entity can be filtered by it: "only the messages this player sent"
+  const linkInfos = infoColumns.filter((column) => column.entity_type);
+  const filterInfo = linkInfos.find((column) => column.info_key === filters.infoKey) ?? linkInfos[0] ?? null;
+  const infoOf = (row: EntityRow, key: string) => (row.infos ?? []).find((info) => info.info_key === key);
+
+  /** Where an info's value points, when it names another entity (a chat message's `player`). */
+  const infoHref = (column: InfoColumn, value: unknown): string | null => {
+    if (!column.entity_type || typeof value !== "string" || !value) return null;
+    if (column.entity_type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(value)}`;
+    return `/servers/${serverRef}/types/${encodeURIComponent(column.entity_type)}/${encodeURIComponent(value)}`;
+  };
+
+  return (
+    <>
+      <header className="page-head">
+        <div className="row">
+          <Thumb src={detail.image} name={detail.display_name} size="lg" />
+          <div style={{ minWidth: 0 }}>
+            <h1>{detail.display_name}</h1>
+            <p>
+              <Link to={`/servers/${serverRef}/types`}>entity types</Link> · <code>{detail.code}</code> ·{" "}
+              {(detail.entities_count ?? 0).toLocaleString()} entities · {detail.stats_count} stats ·{" "}
+              {detail.infos_count} infos
+            </p>
+            {/* every type is ranked by something now, not only players: say which, and whether somebody chose
+                it or the daemon fell back to it */}
+            {detail.main_stat && (
+              <p className="muted flush">
+                Ranked by <strong>{detail.main_stat_display_name ?? detail.main_stat}</strong>
+                {detail.main_stat_choice ? "" : " (the default — nothing has been chosen)"}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="row">
+          {!detail.is_player && !detail.is_server && !isLog && (
+            <Can permission="entities.manage">
+              <button type="button" className="button" onClick={() => setAddingEntity(true)}>
+                <IconPlus /> New entity
+              </button>
+            </Can>
+          )}
+        </div>
+      </header>
+
+      <div className="toolbar">
+        <Tabs
+          label="View"
+          idPrefix="entity-type-tab"
+          value={tab}
+          onChange={(next) => {
+            setTab(next);
+            setOffset(0);
+          }}
+          options={[
+            // no leaderboard stat, no ranking: see canRank
+            ...(canRank ? [{ value: "ranking" as const, label: "Ranking" }] : []),
+            { value: "entities", label: "Entities", count: detail.entities_count ?? undefined },
+            { value: "definitions", label: "Definitions", count: detail.stats_count + detail.infos_count },
+            // the raw definition is a schema author's tool, and the one view that shows what the page filters:
+            // hidden keys, internal flags, whatever a `data` object happens to carry. Not a reader's tab.
+            ...(schemaEditor ? [{ value: "json" as const, label: "JSON" }] : []),
+          ]}
+        />
+
+        {tab === "definitions" && detail.stats.length + detail.infos.length > 8 && (
+          <SearchInput
+            value={definitionSearch}
+            onChange={setDefinitionSearch}
+            placeholder="Find a stat or an info"
+          />
+        )}
+
+        {tab === "entities" && (
+          <SearchInput
+            value={search}
+            onChange={(next) => {
+              setSearch(next);
+              setOffset(0);
+            }}
+            placeholder={searchPlaceholder}
+          />
+        )}
+
+        {(tab === "ranking" || tab === "entities") && sortable.length > 0 && (
+          <select
+            className="input input-filter"
+            aria-label={tab === "ranking" ? "Rank by which stat" : "Sort by which stat"}
+            value={stat}
+            onChange={(event) => setStat(event.target.value)}
+          >
+            <option value="">
+              {tab === "ranking"
+                ? detail.default_leaderboard_stat
+                  ? `Default (${detail.default_leaderboard_stat})`
+                  : "Default"
+                : "Newest first"}
+            </option>
+            {(tab === "ranking" ? rankable : sortable).map((definition) => (
+              <option key={definition.stat_key} value={definition.stat_key}>
+                {definition.display_name} ({definition.stat_key})
+              </option>
+            ))}
+          </select>
+        )}
+
+        {tab === "entities" && (
+          <AdvancedSearch
+            activeCount={activeFilters}
+            onClear={() => {
+              setFilters(NO_FILTERS);
+              setOffset(0);
+            }}
+          >
+            {/* An info that points at another entity can be matched exactly, which is how "only the messages
+                this player sent" is asked. Offered only when the type has such an info, so a weapon listing
+                does not grow a control with nothing to put in it. */}
+            {filterInfo && (
+              <Field
+                label={`Only where ${filterInfo.display_name.toLowerCase()} is`}
+                hint={
+                  filterInfo.entity_type === "player"
+                    ? "A SteamID. Open a player and copy it from their profile, or follow the link in a row."
+                    : `The ${filterInfo.entity_type} it points at, by target name.`
+                }
+              >
+                <input
+                  className="input mono"
+                  placeholder="76561198000000001"
+                  value={filters.infoValue}
+                  onChange={(event) => {
+                    setFilters({ ...filters, infoKey: filterInfo.info_key, infoValue: event.target.value });
+                    setOffset(0);
+                  }}
+                />
+              </Field>
+            )}
+            <Field
+              label={stat ? `${stat} at least` : "Value at least"}
+              hint={stat ? undefined : "Pick a stat above to filter by its value."}
+            >
+              <input
+                className="input"
+                type="number"
+                disabled={!stat}
+                value={filters.minValue}
+                onChange={(event) => {
+                  setFilters({ ...filters, minValue: event.target.value });
+                  setOffset(0);
+                }}
+              />
+            </Field>
+            <Field label={stat ? `${stat} at most` : "Value at most"}>
+              <input
+                className="input"
+                type="number"
+                disabled={!stat}
+                value={filters.maxValue}
+                onChange={(event) => {
+                  setFilters({ ...filters, maxValue: event.target.value });
+                  setOffset(0);
+                }}
+              />
+            </Field>
+            <Field label="First seen after">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.createdSince}
+                onChange={(event) => {
+                  setFilters({ ...filters, createdSince: event.target.value });
+                  setOffset(0);
+                }}
+              />
+            </Field>
+            <Field label="First seen before">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.createdBefore}
+                onChange={(event) => {
+                  setFilters({ ...filters, createdBefore: event.target.value });
+                  setOffset(0);
+                }}
+              />
+            </Field>
+            <Field label="Order" hint="Applies while a stat is being sorted by.">
+              <select
+                className="input"
+                value={filters.order}
+                onChange={(event) => {
+                  setFilters({ ...filters, order: event.target.value as Filters["order"] });
+                  setOffset(0);
+                }}
+              >
+                <option value="desc">Highest first</option>
+                <option value="asc">Lowest first</option>
+              </select>
+            </Field>
+          </AdvancedSearch>
+        )}
+      </div>
+
+      <div role="tabpanel" aria-labelledby={`entity-type-tab-${tab}`}>
+        {tab === "ranking" && (
+          <Card
+            title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}
+            bodyClassName="flush"
+          >
+            {ranking.error ? (
+              <ErrorBox error={ranking.error} onRetry={ranking.reload} />
+            ) : ranking.loading && !ranking.data ? (
+              <Spinner />
+            ) : (
+              <>
+                <Table
+                  align={[
+                    "right",
+                    undefined,
+                    "right",
+                    ...(ranking.data?.stats ?? []).map(() => "right" as const),
+                  ]}
+                  head={[
+                    "#",
+                    detail.display_name,
+                    ranking.data?.stat.display_name ?? "Value",
+                    ...(ranking.data?.stats ?? []).map((column) => column.display_name),
+                    "Last seen",
+                  ]}
+                  empty={(ranking.data?.items ?? []).length === 0}
+                >
+                  {(ranking.data?.items ?? []).map((row) => (
+                    <tr key={row.target_name}>
+                      <td className="numeric muted">{row.rank}</td>
+                      <td>
+                        <span className="cell-main">
+                          <Thumb
+                            src={row.image ?? detail.image}
+                            name={row.name}
+                            size="xs"
+                            rounded={detail.is_player}
+                          />
+                          <Link to={entityHref(row.target_name)} className="truncate">
+                            {row.name}
+                          </Link>
+                          {detail.is_player && row.online && <OnlineDot online label="" />}
+                        </span>
+                      </td>
+                      <td className="numeric">
+                        <span className="stat-cell">
+                          <span className="stat-cell-value">{formatValue(row.value)}</span>
+                          <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
+                        </span>
+                      </td>
+                      {(ranking.data?.stats ?? []).map((column) => {
+                        const value = statOf(row, column.stat_key);
+                        return (
+                          <td key={column.stat_key} className="numeric">
+                            {value ? <StatCell stat={value} trend={ranking.data?.trend} /> : "—"}
+                          </td>
+                        );
+                      })}
+                      <td className="muted">{row.last_seen ? formatAgo(row.last_seen) : "—"}</td>
+                    </tr>
+                  ))}
+                </Table>
+                <Pager
+                  total={ranking.data?.total ?? 0}
+                  limit={ranking.data?.limit ?? 50}
+                  offset={offset}
+                  onChange={setOffset}
+                />
+              </>
+            )}
+          </Card>
+        )}
+
+        {tab === "entities" && (
+          <Card title="All entities" bodyClassName="flush">
+            {entities.error ? (
+              <ErrorBox error={entities.error} onRetry={entities.reload} />
+            ) : entities.loading && !entities.data ? (
+              <Spinner />
+            ) : (
+              <>
+                {/* Two shapes, one table. A type whose content is its own infos — chat messages, where the
+                    text and the sender are both infos and there is no stat at all — leads with "When" and then
+                    those infos, because that *is* the row. Everything else keeps the name-first listing it had,
+                    with its infos as extra columns after its stats. `canRank` is the same test the Ranking tab
+                    uses, so the two can never disagree about what kind of type this is. */}
+                {isLog ? (
+                  <Table
+                    columns={[
+                      { label: "When", sort: "created" },
+                      ...infoColumns.map((column) => ({ label: column.display_name })),
+                    ]}
+                    sort={sortState}
+                    empty={(entities.data?.items ?? []).length === 0}
+                  >
+                    {(entities.data?.items ?? []).map((row) => (
+                      <tr key={row.id}>
+                        <td className="muted nowrap" title={formatDate(row.created_at)}>
+                          {formatAgo(row.created_at)}
+                        </td>
+                        {infoColumns.map((column) => {
+                          const info = infoOf(row, column.info_key);
+                          const href = infoHref(column, info?.value);
+                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          return (
+                            <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
+                              {blank ? (
+                                <span className="muted">—</span>
+                              ) : href ? (
+                                // the name on screen, the target name in the link and the tooltip: a column of
+                                // SteamIDs is not a chat log anybody can read
+                                <Link to={href} title={String(info!.value)}>
+                                  {info!.display ?? formatValue(info!.value)}
+                                </Link>
+                              ) : (
+                                formatValue(info!.value)
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </Table>
+                ) : (
+                  <Table
+                    columns={[
+                      { label: "Name" },
+                      { label: "Target name" },
+                      ...(entities.data?.stats ?? []).map((column) => ({
+                        label: column.display_name,
+                        align: "right" as const,
+                        // a derived stat is computed from the others: there is no stored column to order by
+                        sort: column.is_derived ? undefined : column.stat_key,
+                      })),
+                      ...infoColumns.map((column) => ({ label: column.display_name })),
+                      { label: stat || "First seen", align: "right" as const, sort: "created" },
+                      { label: "Last change" },
+                      { label: "" },
+                    ]}
+                    sort={sortState}
+                    empty={(entities.data?.items ?? []).length === 0}
+                  >
+                    {(entities.data?.items ?? []).map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <span className="cell-main">
+                            <Thumb
+                              src={row.image ?? detail.image}
+                              name={row.name}
+                              size="xs"
+                              rounded={detail.is_player}
+                            />
+                            <Link to={entityHref(row.target_name)} className="truncate">
+                              {row.name}
+                            </Link>
+                          </span>
+                        </td>
+                        <td className="muted mono">{row.target_name}</td>
+                        {(entities.data?.stats ?? []).map((column) => {
+                          const value = statOf(row, column.stat_key);
+                          return (
+                            <td key={column.stat_key} className="numeric">
+                              {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
+                            </td>
+                          );
+                        })}
+                        {infoColumns.map((column) => {
+                          const info = infoOf(row, column.info_key);
+                          const href = infoHref(column, info?.value);
+                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          return (
+                            <td key={column.info_key} className="muted wrap">
+                              {blank ? (
+                                "—"
+                              ) : href ? (
+                                <Link to={href} title={String(info!.value)}>
+                                  {info!.display ?? formatValue(info!.value)}
+                                </Link>
+                              ) : (
+                                formatValue(info!.value)
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
+                        <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
+                        <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
+                <Pager
+                  total={entities.data?.total ?? 0}
+                  limit={entities.data?.limit ?? 50}
+                  offset={offset}
+                  onChange={setOffset}
+                />
+              </>
+            )}
+          </Card>
+        )}
+
+        {tab === "definitions" && (
+          <>
+            {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
+            <Card
+              title={`Stats (${detail.stats.length})`}
+              action={
+                <Can permission="definitions.manage">
+                  <button type="button" className="button small" onClick={() => setAddingStat(true)}>
+                    <IconPlus /> New stat
+                  </button>
+                </Can>
+              }
+              bodyClassName="flush"
+            >
+              {/* Four columns, not seven. The old table put the key and the display name in separate columns
+                  (the same thing twice), then the type and its starting value in two more columns three
+                  characters wide, then a column of badges — so the one thing worth reading, what the stat
+                  reacts to, was squeezed into a wrapping blob at the end. Identity is now one cell, the type
+                  carries its own starting value, and the rule gets the room. */}
+              <Table
+                columns={[
+                  { label: "Stat" },
+                  { label: "Type" },
+                  { label: "Changed by" },
+                  { label: "" },
+                ]}
+                empty={shownDefinitions.stats.length === 0}
+              >
+                {shownDefinitions.stats.map((definition) => (
+                  <tr key={definition.id}>
+                    <td>
+                      <DefinitionName
+                        name={definition.display_name}
+                        definitionKey={definition.stat_key}
+                        description={definition.description}
+                        badges={
+                          <>
+                            {definition.stat_key === detail.main_stat && <Badge tone="info">ranked by</Badge>}
+                            {definition.is_main && <Badge tone="info">main</Badge>}
+                            {definition.is_leaderboard && <Badge>leaderboard</Badge>}
+                            {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                            {definition.is_derived && <Badge tone="warn">derived</Badge>}
+                          </>
+                        }
+                      />
+                    </td>
+                    <td className="nowrap">
+                      <span className="definition-type">{definition.type}</span>
+                      {!definition.is_derived && (
+                        <span className="muted definition-sub">from {formatValue(definition.initial)}</span>
+                      )}
+                    </td>
+                    <td className="wrap">
+                      <RuleSummary
+                        derived={definition.is_derived}
+                        formula={definition.formula}
+                        events={Object.keys(definition.value_config?.events ?? {})}
+                      />
+                    </td>
+                    <td className="shrink">
+                      <Can permission="definitions.manage">
+                        <div className="row nowrap">
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Edit ${definition.stat_key}`}
+                            onClick={() => setEditingStat(definition)}
+                          >
+                            <IconEdit />
+                          </button>
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Delete ${definition.stat_key}`}
+                            onClick={() => void deleteStat(definition)}
+                          >
+                            <IconTrash />
+                          </button>
+                        </div>
+                      </Can>
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+              {definitionSearch && shownDefinitions.stats.length === 0 && detail.stats.length > 0 && (
+                <Empty>No stat matches “{definitionSearch}”.</Empty>
+              )}
+            </Card>
+
+            <Card
+              title={`Infos (${detail.infos.length})`}
+              action={
+                <Can permission="definitions.manage">
+                  <button type="button" className="button small" onClick={() => setAddingInfo(true)}>
+                    <IconPlus /> New info
+                  </button>
+                </Can>
+              }
+              bodyClassName="flush"
+            >
+              <Table
+                columns={[{ label: "Info" }, { label: "Type" }, { label: "Changed by" }, { label: "" }]}
+                empty={shownDefinitions.infos.length === 0}
+              >
+                {shownDefinitions.infos.map((definition) => (
+                  <tr key={definition.id}>
+                    <td>
+                      <DefinitionName
+                        name={definition.display_name}
+                        definitionKey={definition.info_key}
+                        description={definition.description}
+                        badges={definition.is_hidden ? <Badge tone="warn">hidden</Badge> : null}
+                      />
+                    </td>
+                    <td className="nowrap">
+                      <span className="definition-type">{definition.type}</span>
+                      {definition.default !== null && definition.default !== "" && (
+                        <span className="muted definition-sub">from {formatValue(definition.default)}</span>
+                      )}
+                    </td>
+                    <td className="wrap">
+                      <RuleSummary
+                        derived={false}
+                        formula={null}
+                        events={Object.keys(definition.value_config?.events ?? {})}
+                      />
+                    </td>
+                    <td className="shrink">
+                      <Can permission="definitions.manage">
+                        <div className="row nowrap">
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Edit ${definition.info_key}`}
+                            onClick={() => setEditingInfo(definition)}
+                          >
+                            <IconEdit />
+                          </button>
+                          <button
+                            type="button"
+                            className="button quiet small"
+                            aria-label={`Delete ${definition.info_key}`}
+                            onClick={() => void deleteInfo(definition)}
+                          >
+                            <IconTrash />
+                          </button>
+                        </div>
+                      </Can>
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+              {definitionSearch && shownDefinitions.infos.length === 0 && detail.infos.length > 0 && (
+                <Empty>No info matches “{definitionSearch}”.</Empty>
+              )}
+            </Card>
+          </>
+        )}
+
+        {tab === "json" && schemaEditor && (
+          <Card title="This type, as a game pack would hold it">
+            <p className="field-hint">
+              The same objects the API takes back: a stat's <code>value_config</code> is its whole rule. This is
+              what to copy into <code>games/&lt;game&gt;/</code> to make a type part of a pack.
+            </p>
+            <JsonBlock
+              value={{
+                code: detail.code,
+                display_name: detail.display_name,
+                data: detail.data,
+                stats: detail.stats.map((definition) => ({
+                  stat_key: definition.stat_key,
+                  display_name: definition.display_name,
+                  description: definition.description,
+                  value_config: definition.value_config,
+                  is_main: definition.is_main,
+                  is_leaderboard: definition.is_leaderboard,
+                  is_hidden: definition.is_hidden,
+                })),
+                infos: detail.infos.map((definition) => ({
+                  info_key: definition.info_key,
+                  display_name: definition.display_name,
+                  description: definition.description,
+                  value_config: definition.value_config,
+                  is_hidden: definition.is_hidden,
+                })),
+              }}
+              maxHeight="38rem"
+            />
+          </Card>
+        )}
+      </div>
+
+      {confirmDialog}
+      {(addingStat || editingStat) && (
+        <StatDialog
+          serverRef={serverRef}
+          entityType={detail}
+          existing={editingStat}
+          reference={reference.data}
+          onClose={() => {
+            setAddingStat(false);
+            setEditingStat(null);
+          }}
+          onSaved={() => {
+            setAddingStat(false);
+            setEditingStat(null);
+            type.reload();
+          }}
+        />
+      )}
+      {(addingInfo || editingInfo) && (
+        <InfoDialog
+          serverRef={serverRef}
+          entityType={detail}
+          existing={editingInfo}
+          reference={reference.data}
+          onClose={() => {
+            setAddingInfo(false);
+            setEditingInfo(null);
+          }}
+          onSaved={() => {
+            setAddingInfo(false);
+            setEditingInfo(null);
+            type.reload();
+          }}
+        />
+      )}
+      {addingEntity && (
+        <EntityDialog
+          serverRef={serverRef}
+          entityType={detail}
+          onClose={() => setAddingEntity(false)}
+          onSaved={() => {
+            setAddingEntity(false);
+            setTab("entities");
+            reloadAll();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A definition's identity as one cell: its name, its key, and what it is.
+ *
+ * The old table spent a column on the key and another on the display name, which is the same thing written
+ * twice and left nothing for the part worth reading. Here the name leads, the key sits under it in the muted
+ * monospace every key in the panel uses, the description follows when there is one, and the flags ride along as
+ * badges instead of occupying a column of their own.
+ */
+function DefinitionName({
+  name,
+  definitionKey,
+  description,
+  badges,
+}: {
+  name: string;
+  definitionKey: string;
+  description?: string | null;
+  badges?: ReactNode;
+}) {
+  return (
+    <div className="definition-name">
+      <div className="definition-title">
+        <strong>{name}</strong>
+        {badges}
+      </div>
+      <code className="muted">{definitionKey}</code>
+      {description && <div className="muted definition-note wrap">{description}</div>}
+    </div>
+  );
+}
+
+/**
+ * What changes a definition: the events it reacts to, or the formula it is computed from.
+ *
+ * Events are chips rather than a run-together list of `<code>` tags, because the question being asked is "does
+ * this react to player_death" and a chip is what makes that answerable at a glance. A stat nothing changes says
+ * so plainly — that is usually a mistake somebody is looking for, not a blank to skip over.
+ */
+function RuleSummary({
+  derived,
+  formula,
+  events,
+}: {
+  derived: boolean;
+  formula?: string | null;
+  events: string[];
+}) {
+  if (derived) {
+    return (
+      <span className="definition-formula">
+        <code>{formula || "a formula"}</code>
+      </span>
+    );
+  }
+  if (events.length === 0) return <span className="muted">nothing yet</span>;
+  return (
+    <span className="definition-events">
+      {events.map((name) => (
+        <code key={name} className="event-chip">
+          {name}
+        </code>
+      ))}
+    </span>
+  );
+}

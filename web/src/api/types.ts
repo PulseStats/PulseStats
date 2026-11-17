@@ -1,0 +1,775 @@
+/**
+ * The shapes the web API answers with (pulsestats/api/web/serializers.py).
+ *
+ * Only what the panel actually reads is typed: the API adds fields over time and an unknown one must never break
+ * a page, so these are deliberately not exhaustive.
+ */
+
+export interface Me {
+  authenticated: boolean;
+  id: number | null;
+  username: string;
+  display_name: string;
+  email: string | null;
+  steam_id: string | null;
+  role: string;
+  granted: string[];
+  permissions: string[];
+}
+
+export interface ServerSummary {
+  id: number;
+  game_id: number;
+  game_short_name: string;
+  name: string;
+  short_name: string;
+  ip: string;
+  port: number;
+  address: string;
+  hidden: boolean;
+  disabled: boolean;
+  is_online: boolean;
+  players_online: number;
+  max_players: number;
+  main_player_stat: string | null;
+  current_map: string | null;
+  /** A path or a URL the panel renders: `image` is the banner, `thumbnail` the small icon. */
+  image: string | null;
+  thumbnail: string | null;
+}
+
+export interface Game {
+  id: number;
+  name: string;
+  short_name: string;
+  hidden: boolean;
+  image: string | null;
+  thumbnail: string | null;
+  servers_count: number;
+  servers_online: number;
+  players_online: number;
+  /** short_name of the only visible server: the panel links straight to it instead of listing one server. */
+  single_server: string | null;
+  servers?: ServerSummary[];
+}
+
+export interface StatDefinition {
+  id: number;
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  type: "int" | "float" | "string" | "bool";
+  initial: unknown;
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_hidden: boolean;
+  is_derived: boolean;
+  formula: string | null;
+  /** The whole rule. What the editor edits and a PUT sends back. */
+  value_config: ValueConfig;
+}
+
+export interface InfoDefinition {
+  id: number;
+  info_key: string;
+  display_name: string;
+  description: string | null;
+  type: string;
+  entity_type_code: string | null;
+  default: unknown;
+  is_hidden: boolean;
+  value_config: ValueConfig;
+}
+
+export interface EntityTypeSummary {
+  id: number;
+  code: string;
+  display_name: string;
+  /** The raw `data` object. The flags below are the named view of it; an editor sends both. */
+  data: Record<string, unknown>;
+  auto_create: boolean;
+  keep_in_memory: boolean;
+  hidden: boolean;
+  /** The default image of this type's entities (an entity's own `image` wins). */
+  image: string | null;
+  is_player: boolean;
+  /** The server's own type. One entity, which is the server being looked at: not something to browse. */
+  is_server: boolean;
+  stats_count: number;
+  infos_count: number;
+  cached_entities: number;
+  entities_count: number | null;
+  /** The stat this type's leaderboard actually opens on, resolved the way the daemon resolves it. */
+  main_stat: string | null;
+  main_stat_display_name: string | null;
+  /** The key somebody *chose* (`data.main_stat`), or null when the ranking is only a fallback. */
+  main_stat_choice: string | null;
+}
+
+export interface EntityTypeDetail extends EntityTypeSummary {
+  stats: StatDefinition[];
+  infos: InfoDefinition[];
+  default_leaderboard_stat: string | null;
+}
+
+export interface EventType {
+  id: number;
+  event_name: string;
+  display_name: string;
+  description: string | null;
+  is_active: boolean;
+  builtin: boolean;
+  override_name: string | null;
+  overridden: boolean;
+  scope_entity_type?: string | null;
+  roles: Record<string, string>;
+  fields: Record<string, unknown>;
+  /** Exactly what `PUT /event-types/{name}` takes: the panel's JSON view shows it and edits round-trip it. */
+  definition: {
+    event_name: string;
+    event_displayname: string;
+    event_entity_type: string | null;
+    event_data: Record<string, unknown>;
+    event_override_name: string | null;
+    description: string | null;
+    is_active: boolean;
+    roles: Record<string, string>;
+  };
+}
+
+export interface OpenPeriod {
+  id: number;
+  kind: string;
+  display_name: string;
+  started_at: string;
+  scope_type: string | null;
+  scope_target_name: string | null;
+  players_count: number;
+  counters_count: number;
+  is_open: boolean;
+}
+
+export interface ServerDetail extends ServerSummary {
+  /** The server's own entity — a server is an entity with stats like anything else, when the pack defines one. */
+  entity?: EntityDetail;
+  last_seq: number;
+  buffered_events: number;
+  cached_entities: number;
+  entity_types: EntityTypeSummary[];
+  open_periods: OpenPeriod[];
+  period_types: { kind: string; display_name: string; is_open: boolean; is_active: boolean; level: number | null }[];
+  event_types: EventType[];
+  totals: Record<string, number>;
+}
+
+export interface StatValue {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  value: unknown;
+  is_leaderboard: boolean;
+  is_main: boolean;
+  is_derived: boolean;
+  updated_at: string | null;
+}
+
+export interface EntityDetail {
+  id: number;
+  type: string;
+  type_display_name: string;
+  target_name: string;
+  name: string;
+  /** Its own `data.image`, or the one its type sets for all of them. */
+  image: string | null;
+  data: Record<string, unknown>;
+  cached: boolean;
+  online: boolean;
+  stats: StatValue[];
+  infos: { info_key: string; display_name: string; type: string; value: unknown }[];
+  rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
+  profile?: PlayerProfile;
+  playtime?: Record<string, number>;
+  names?: { changed_value: string; times_used: number; last_seen: string }[];
+  ips?: { changed_value: string; times_used: number; last_seen: string }[];
+  sessions?: { connected_at: string; disconnected_at: string | null; state: string; seconds: Record<string, number> }[];
+  awards?: Award[];
+  awards_total?: number;
+  server?: { id: number; short_name: string; name: string };
+}
+
+/** The same Steam account in the spellings people paste elsewhere. Null for a bot, which has no SteamID. */
+export interface SteamIds {
+  steam64: string;
+  /** `STEAM_1:Y:Z` — what a SourceMod config wants. */
+  steam32: string;
+  /** `[U:1:N]` — what most plugins and APIs want. */
+  steam3: string;
+  account_id: string;
+}
+
+export interface PlayerProfile {
+  target_name: string;
+  name: string;
+  steam_ids?: SteamIds | null;
+  first_joined: string | null;
+  last_seen: string | null;
+  hide_rank: boolean;
+  hide_profile: boolean;
+  ip: string | null;
+}
+
+/**
+ * How a listing measured the movement beside each of its values.
+ *
+ * The window is not the same for everything, so it is not something the browser may assume. A player is
+ * measured over their **last session** — one sitting, the question a ranking is actually asked — and anything
+ * without sessions (a map, a weapon, a team) over `days`. `period_kind` is the single period kind that was
+ * counted: the kinds of a server overlap, so only one of them can be summed without counting a change twice.
+ */
+export interface TrendMeta {
+  basis: "session" | "days" | "none";
+  period_kind: string | null;
+  days: number | null;
+}
+
+/**
+ * One stat of a listing row: its value, and which way it has been going.
+ *
+ * `trend` is how much the stat moved over the window the payload's `trend` describes, summed from the period
+ * counters. `null` is "no period recorded a change", which the panel shows as no arrow at all - very different
+ * from a zero, which is "they played and gained nothing".
+ */
+export interface ListedStat {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  value: unknown;
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+  trend: number | null;
+}
+
+/**
+ * One info of a listing row. `entity_type` is set when the info points at another entity (a chat message's
+ * `player` is an `entity_player`), so the panel knows whose page to link the value to.
+ */
+export interface ListedInfo {
+  info_key: string;
+  display_name: string;
+  type: string;
+  entity_type: string | null;
+  /** The stored value — a target name for an entity info, which for a player is their SteamID. */
+  value: unknown;
+  /**
+   * The name to *print* for an entity info: the player's current name, resolved by the API. Null for a plain
+   * value, where `value` is already the thing to show. The split matters because a chat log needs the name on
+   * screen and the SteamID in the link.
+   */
+  display: string | null;
+}
+
+/** The columns a listing's `infos` fill, in the order the pack defined them. */
+export interface InfoColumn {
+  info_key: string;
+  display_name: string;
+  type: string;
+  entity_type: string | null;
+}
+
+/** The columns a listing's `stats` fill, in order: the ranked stat first. */
+export interface StatColumn {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  is_main: boolean;
+  is_derived: boolean;
+}
+
+export interface PlayerRow {
+  id: number;
+  target_name: string;
+  name: string;
+  first_joined: string | null;
+  last_seen: string | null;
+  hide_rank: boolean;
+  hide_profile: boolean;
+  sessions_count: number;
+  is_online: boolean;
+  ip?: string;
+  stats?: ListedStat[];
+}
+
+export interface OnlinePlayer {
+  target_name: string;
+  name: string;
+  state: string;
+  seconds?: Record<string, number>;
+  connected_at?: string;
+  is_bot?: boolean;
+  ip?: string;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  target_name: string;
+  name: string;
+  image: string | null;
+  value: unknown;
+  last_seen: string | null;
+  online: boolean;
+  /** The ranked stat's own movement over the window the payload's `trend` describes. */
+  trend: number | null;
+  stats?: ListedStat[];
+}
+
+export interface EntityRow {
+  id: number;
+  target_name: string;
+  name: string;
+  image: string | null;
+  data: Record<string, unknown>;
+  /** The type's infos, when the listing asked for them: a type whose content is its infos needs these. */
+  infos?: ListedInfo[];
+  created_at: string | null;
+  updated_at: string | null;
+  last_seen: string | null;
+  cached: boolean;
+  value?: unknown;
+  stats?: ListedStat[];
+}
+
+/* ======================================================================================
+ * Charts (pulsestats/api/web/routes/charts.py)
+ * ==================================================================================== */
+
+/** A period kind a chart can be drawn over, finest first: a map, then a day, then a week. */
+export interface PeriodKind {
+  kind: string;
+  display_name: string;
+  level: number | null;
+  is_active: boolean;
+}
+
+/** One period of a server: how many players were in it. */
+export interface PeriodPoint {
+  period_id: number;
+  label: string;
+  started_at: string | null;
+  ended_at: string | null;
+  is_open: boolean;
+  players: number;
+  duration_seconds?: number | null;
+}
+
+export interface PlayersChart {
+  server: { short_name: string; name: string };
+  kind: string;
+  kinds: PeriodKind[];
+  points: PeriodPoint[];
+}
+
+/** One hour of the new-players series. Every hour of the window is present, including the empty ones. */
+export interface HourPoint {
+  hour: string;
+  players: number;
+}
+
+export interface NewPlayersChart {
+  server?: { short_name: string; name: string };
+  hours: number;
+  total: number;
+  points: HourPoint[];
+}
+
+/** One period of an entity's history: what the stat gained, and what it stood at when the period closed. */
+export interface HistoryPoint {
+  period_id: number;
+  label: string;
+  started_at: string | null;
+  ended_at: string | null;
+  gained: number;
+  total: number | null;
+}
+
+export interface EntityHistory {
+  entity: { type: string; target_name: string };
+  kind: string;
+  /** Every kind the server defines, each with how many rows THIS entity has under it. */
+  kinds: (PeriodKind & { rows?: number })[];
+  /** The kinds that would actually draw something for this entity, finest first. */
+  available_kinds?: string[];
+  series: {
+    stat_key: string;
+    display_name: string;
+    type: string;
+    is_main: boolean;
+    points: HistoryPoint[];
+  }[];
+}
+
+/** The dashboard's graphs: every server's attendance and its new players, in one request. */
+export interface OverviewCharts {
+  kind: string | null;
+  hours: number;
+  servers: {
+    short_name: string;
+    name: string;
+    is_online: boolean;
+    players_online: number;
+    thumbnail: string | null;
+    image: string | null;
+    kind: string | null;
+    kinds: PeriodKind[];
+    points: PeriodPoint[];
+    new_players: NewPlayersChart;
+  }[];
+}
+
+export interface Period {
+  id: number;
+  kind: string;
+  display_name: string;
+  parent_id?: number | null;
+  scope_target_name: string | null;
+  started_at: string;
+  ended_at: string | null;
+  is_open: boolean;
+  duration_seconds: number | null;
+  players_count: number;
+  awards_count: number;
+  aborted: boolean;
+  /** How many sub-periods it has: what tells the page there is something to expand. */
+  children_count?: number;
+}
+
+/** One award's current holders: the podium of the last period that gave it (`/awards/showcase`). */
+/** One step of a podium: who placed there and with what. */
+export interface AwardWinner {
+  rank: number;
+  target_name: string | null;
+  name: string | null;
+  image: string | null;
+  value: number;
+  entity_type: string | null;
+}
+
+/** One period that gave an award, with its podium. `GET .../awards/showcase?history=` returns a list of these. */
+export interface AwardPeriodPodium {
+  period_id: number | null;
+  kind: string | null;
+  scope_target_name: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  winners: AwardWinner[];
+}
+
+export interface AwardShowcase {
+  award_key: string;
+  display_name: string;
+  description: string | null;
+  /** The award's own picture — a trophy, a medal (`pulsestats_award_definitions.image`). */
+  image: string | null;
+  period_kind: string | null;
+  entity_type: string | null;
+  top_n: number;
+  scope_target: string | null;
+  is_active: boolean;
+  /** False when the definition is gone but its winners are still history. */
+  defined: boolean;
+  times_awarded: number;
+  period: { id: number | null; kind: string | null; scope_target_name: string | null; ended_at: string | null } | null;
+  /** The current holder's podium. Always the same as `history[0].winners`. */
+  winners: AwardWinner[];
+  /** The last `?history=` periods that gave it, newest first. One entry unless history was asked for. */
+  history: AwardPeriodPodium[];
+}
+
+export interface PeriodDetail extends Period {
+  counters: {
+    entity_id: number;
+    entity_type: string | null;
+    target_name: string | null;
+    name: string | null;
+    stat_key: string | null;
+    value: number;
+  }[];
+  awards: Award[];
+  pending_awards?: {
+    award_key: string;
+    display_name?: string;
+    entity_type?: string | null;
+    rank: number;
+    value: number;
+    target_name: string | null;
+    name?: string | null;
+  }[];
+}
+
+export interface Award {
+  award_key: string;
+  display_name: string;
+  rank: number;
+  value: number;
+  target_name: string | null;
+  name: string | null;
+  description: string | null;
+  /** The winner's type code. Not every award is won by a player: a pack can rank maps, teams or bosses. */
+  entity_type: string | null;
+  /** The **winner's** picture (a player's avatar, a map's screenshot). */
+  image: string | null;
+  /** The **award's** own picture — a trophy, a medal. A profile wants this one; a wall wants `image`. */
+  award_image: string | null;
+  period_id: number | null;
+  period_kind: string | null;
+  period_started_at: string | null;
+  period_ended_at: string | null;
+  period_scope_target_name: string | null;
+}
+
+/** What `GET .../awards` can be narrowed by, and what there is to narrow it by. */
+export interface AwardsPage extends Page<Award> {
+  definitions: AwardDefinitionSummary[];
+  /** Only the kinds that define an award: a filter that can only return nothing is noise. */
+  period_kinds: { kind: string; display_name: string }[];
+  /** The scopes awards have actually been won on — the maps — most first. */
+  scopes: { target_name: string; awards: number }[];
+}
+
+export interface AwardDefinitionSummary {
+  award_key: string;
+  display_name: string;
+  period_kind: string;
+  entity_type: string;
+  top_n: number;
+  scope_target?: string;
+}
+
+export interface EventRow {
+  id: number;
+  event_name: string;
+  display_name: string;
+  server_seq: number | null;
+  data: Record<string, unknown>;
+  participants: Record<string, { target_name: string; name: string }>;
+  occurred_at: string;
+}
+
+export interface Schedule {
+  id: number;
+  name: string;
+  entity_type: string;
+  action: "delete_entities" | "reset_stats";
+  target_name: string | null;
+  stat_keys: string[] | null;
+  older_than_days: number;
+  interval_hours: number;
+  is_active: boolean;
+  last_run_at: string | null;
+}
+
+export interface Setting {
+  key: string;
+  value: unknown;
+  effective_value: unknown;
+  default: unknown;
+  description: string | null;
+  updated_at: string | null;
+  from_environment: boolean;
+  restart_required: boolean;
+}
+
+/** `GET /api/website`: what the site calls itself and how it looks. Public, so a visitor gets it too. */
+export interface WebsiteSettings {
+  title: string;
+  tagline: string;
+  /** The logo beside the name; empty falls back to the first letter of the title. */
+  logo: string;
+  /** The browser tab's icon; empty keeps the built-in one. */
+  icon: string;
+  theme: "system" | "light" | "dark";
+  /** A hex colour that replaces the built-in accent; empty keeps it. */
+  accent: string;
+  message: string;
+  message_tone: "info" | "warn" | "danger";
+  show_games: boolean;
+  show_charts: boolean;
+}
+
+export interface ConfigRow {
+  key: string;
+  value: unknown;
+  source: "override" | "default" | "plugin";
+  override: unknown;
+  default: unknown;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  display_name: string;
+  email: string | null;
+  steam_id: string | null;
+  is_active: boolean;
+  role: string;
+  role_id: number;
+  last_login_at: string | null;
+  created_at: string | null;
+}
+
+export interface Role {
+  id: number;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  effective_permissions: string[];
+  is_system: boolean;
+  users_count: number | null;
+}
+
+export interface PermissionCatalog {
+  groups: Record<string, { label: string; permissions: Record<string, string> }>;
+  all: string[];
+  wildcard?: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  username: string;
+  action: string;
+  target: string;
+  detail: unknown;
+  ip: string;
+  created_at: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface Overview {
+  games: Game[];
+  servers: ServerSummary[];
+  totals: Record<string, number>;
+  daemon: Record<string, unknown>;
+}
+
+/* ======================================================================================
+ * The schema editor
+ * ==================================================================================== */
+
+/**
+ * A stat's or an info's `value_config`: the whole rule, exactly as the daemon stores and validates it.
+ *
+ * It is typed loosely on purpose. `ValueResolver` is the only definition of what a rule may say, and a stricter
+ * type here would be a second one that lags behind it — the editor would start refusing shapes the daemon
+ * accepts. `events` is what the form edits; anything else in the object is carried through untouched.
+ */
+export interface ValueConfig {
+  type: string;
+  initial: unknown;
+  /** Clamps, for an int/float stat. A number or an expression (`config.css_zescape.points_max`). */
+  min?: unknown;
+  max?: unknown;
+  /** A derived stat: computed from the others on every read, and then it may not have `events`. */
+  formula?: string;
+  /** event name -> one rule block, or a list of them. */
+  events?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** One `if` / `elif` / `else` branch of an operation. Exactly one of the three keys is set. */
+export interface ConditionRow {
+  if?: string | boolean;
+  elif?: string | boolean;
+  elseif?: string | boolean;
+  else?: unknown;
+  then?: unknown;
+}
+
+/** One rule block: what a stat does for one event. */
+export interface EventRule {
+  role?: string;
+  variables?: Record<string, unknown>;
+  notification?: Record<string, unknown>;
+  increment?: unknown;
+  decrement?: unknown;
+  absolute?: unknown;
+  [key: string]: unknown;
+}
+
+/** `GET /api/servers/{ref}/rule-reference`: everything a rule on this server may name. */
+export interface RuleReference {
+  operations: string[];
+  stat_types: string[];
+  info_types: string[];
+  functions: string[];
+  color_tags: string[];
+  trusted_prefixes: string[];
+  reserved_names: string[];
+  context: { name: string; description: string }[];
+  change_variables: { name: string; description: string }[];
+  events: {
+    event_name: string;
+    display_name: string;
+    builtin: boolean;
+    is_active: boolean;
+    overridden: boolean;
+    roles: Record<string, string>;
+    player_roles: string[];
+    fields: Record<string, { type?: string; required?: boolean; default?: unknown }>;
+  }[];
+  entity_types: {
+    code: string;
+    display_name: string;
+    is_player: boolean;
+    stats: { stat_key: string; display_name: string; type: string; is_derived: boolean }[];
+    infos: { info_key: string; display_name: string; type: string }[];
+  }[];
+  config_keys: string[];
+  notification_recipients: Record<string, string>;
+}
+
+/** `POST /api/servers/{ref}/rule-check`: the real validator's answer, without saving anything. */
+export interface RuleCheck {
+  valid: boolean;
+  error?: string;
+  events?: string[];
+  /** Events the rule names that this server does not have — a warning, not an error. */
+  unknown_events?: string[];
+  is_derived?: boolean;
+}
+
+/** `GET /api/servers/{ref}/schema`: the whole schema, in the shape of a game pack file. */
+export interface SchemaExport {
+  server: { short_name: string; name: string; game: string };
+  entity_types: {
+    code: string;
+    display_name: string;
+    data: Record<string, unknown>;
+    stats: Record<string, unknown>[];
+    infos: Record<string, unknown>[];
+  }[];
+  event_types: Record<string, unknown>[];
+}
+
+/**
+ * `GET /api/health` — public, and the only thing the footer needs.
+ *
+ * `version` is the daemon's own version (`pulsestats.__version__`) and `repository` is where that source lives,
+ * so a fork changes one Python line and the footer follows. The rest is the liveness a monitor reads.
+ */
+export interface Health {
+  status: string;
+  version: string;
+  repository: string;
+  protocol: number;
+  servers: number;
+  servers_online: number;
+  players_online: number;
+  authenticated: boolean;
+}

@@ -29,10 +29,17 @@ def _check_identifier(name: str) -> str:
 
 
 class DatabaseHandler:
-    def __init__(self, config: Config, auto_connect: bool = True):
+    def __init__(self, config: Config, auto_connect: bool = True, pool_name: str = "pulsestats",
+                 pool_size: int | None = None):
+        """
+        `pool_name`/`pool_size` let the web API open its own, smaller pool next to the daemon's: mysql-connector's
+        pool does not wait for a free connection (it raises "pool exhausted"), so the panel must not share it.
+        """
         self.logger = logging.getLogger(self.__class__.__name__)
         self.config = config
         self._pool: Any = None
+        self._pool_name = pool_name
+        self._pool_size = pool_size
         if auto_connect:
             self.connect()
 
@@ -47,9 +54,11 @@ class DatabaseHandler:
 
         settings = dict(self.config["Database"])
         pool_size = int(settings.pop("pool_size", 5))
+        if self._pool_size is not None:
+            pool_size = self._pool_size
         try:
             self._pool = pooling.MySQLConnectionPool(
-                pool_name="pulsestats",
+                pool_name=self._pool_name,
                 pool_size=max(1, min(pool_size, 32)),
                 charset="utf8mb4",
                 time_zone="+00:00",
@@ -58,7 +67,8 @@ class DatabaseHandler:
             )
         except Exception as e:
             raise DatabaseError(f"Could not connect to the database: {e}") from e
-        self.logger.info("Database pool ready (%s@%s/%s)", settings.get("user"), settings.get("host"), settings.get("database"))
+        self.logger.info("Database pool '%s' ready (%s@%s/%s)", self._pool_name, settings.get("user"),
+                         settings.get("host"), settings.get("database"))
 
     @contextmanager
     def connection(self) -> Generator[Any]:

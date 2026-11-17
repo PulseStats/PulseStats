@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseStats</title>
+    <script>
+      // Apply the stored theme before the first paint (no flash of the wrong palette). No stored choice, or
+      // storage refused (private window): leave data-theme unset and the CSS follows prefers-color-scheme.
+      (function () {
+        try {
+          var theme = JSON.parse(localStorage.getItem("pulsestats.theme") || "null");
+          if (theme === "light" || theme === "dark") document.documentElement.setAttribute("data-theme", theme);
+        } catch (error) {
+          /* nothing stored, or storage is not available */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

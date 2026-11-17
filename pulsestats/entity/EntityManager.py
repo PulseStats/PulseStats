@@ -166,6 +166,19 @@ class EntityManager:
         )
         return self._apply_entity_type(type_id, code, display_name, new_data)
 
+    def remove_entity_type(self, entity_type: EntityType) -> None:
+        """
+        Forget a type the panel deleted. Its row and its definitions are already gone; what is left is this
+        manager's two indexes and the event indexes, which still hold the definitions' rules.
+        """
+        self.entity_types.pop(entity_type.id, None)
+        if self._types_by_code.get(entity_type.code) is entity_type:
+            del self._types_by_code[entity_type.code]
+        entity_type.stats.clear()
+        entity_type.infos.clear()
+        self.stat_manager.rebuild_index()
+        self.info_manager.rebuild_index()
+
     async def manage_entity_type_registry(self, data: Mapping[str, Any]) -> int:
         validate_data(EntityType.FIELDS, data)
         entity_type = await self.register_entity_type(
@@ -235,6 +248,62 @@ class EntityManager:
 
     def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
         return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+
+    async def declare_entity(self, entity_type: EntityType, target_name: Any,
+                             data: dict[str, Any] | None = None, overwrite: bool = False) -> tuple[Entity, bool]:
+        """
+        "This thing exists, and here is what it is called." Returns `(entity, created)`.
+
+        The gap this fills: a plugin could push a stat or an info for an entity, which creates a nameless row
+        when the type has `auto_create`, and it could do nothing at all when the type does not. Neither way
+        could it say *what the entity is* - a boss's display name, a shop item's icon - so a pack that knows
+        "ze_boss_mako" should read "Mako" had no way to tell us, and the panel was the only place a name could
+        be set. `push entity` is that missing request, and this is what it calls.
+
+        Unlike `get_or_create_entity` it does not consult `auto_create`: that flag exists to stop *events* from
+        creating rows for every unknown name they mention, which is a guess. A plugin naming an entity outright
+        is a statement, and it is already authenticated.
+
+        `overwrite` decides what happens to an entity that already exists: by default the stored `data` wins, so
+        a plugin re-sending its pack on every connect cannot undo a display name somebody edited in the panel.
+        """
+        if entity_type.code == SERVER_ENTITY_TYPE:
+            raise ValueError("the server entity already exists: use 'push info' or 'edit entity' to change it")
+        name = self._valid_target_name(target_name)
+        if name is None:
+            raise ValueError("Invalid or unknown target_name")
+        if entity_type.is_player:
+            raise ValueError("players are created when they connect, not declared: use 'push player'")
+
+        fields = {key: value for key, value in (data or {}).items() if value not in (None, "")}
+        cached = entity_type.get_entity_by_targetname(name)
+        if cached is None:
+            entity_id, created = await asyncio.to_thread(
+                self.repository.create_entity_with_data, self.server.id, entity_type.id, name, fields)
+            if created:
+                entity = entity_type.create_entity(entity_id, name, dict(fields))
+                self.stat_manager.populate_entity(entity, [])
+                self.info_manager.populate_entity(entity, [])
+                return entity, True
+            # it was in the database but not in memory (an uncached type, or a restart): load it properly, then
+            # fall through to the merge below so `overwrite` still decides
+            loaded = await self.get_or_create_entity(entity_type, name)
+            if loaded is None:
+                raise ValueError("Invalid or unknown target_name")
+            cached = loaded
+
+        if fields:
+            merged = dict(cached.data)
+            changed = False
+            for key, value in fields.items():
+                if overwrite or key not in merged:
+                    if merged.get(key) != value:
+                        merged[key] = value
+                        changed = True
+            if changed:
+                cached.data = merged
+                await asyncio.to_thread(self.repository.set_entity_data, cached.id, merged)
+        return cached, False
 
     async def get_target_entity(self, entity_type: EntityType, target_name: Any) -> Entity:
         """

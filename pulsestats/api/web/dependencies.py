@@ -1,0 +1,148 @@
+"""
+api/web/dependencies.py
+
+The FastAPI dependencies every route uses:
+
+    context: WebContext         = Depends(get_context)        the daemon + the panel's SQL
+    viewer: Viewer              = Depends(get_viewer)          who is asking (signed in, or the anonymous role)
+    _: None                     = Depends(require("x.manage")) 403 unless the viewer's role grants it
+    server: Server              = Depends(get_server)          the {server_ref} of the path (id or short_name)
+    paging: Paging              = Depends(get_paging)          ?limit= / ?offset=, clamped by the settings
+
+A session token arrives either in the cookie (`WebAPI.SessionCookieName`, what the panel uses) or as
+`Authorization: Bearer <token>` (what a script uses). Both are the same opaque token; only its SHA-256 is stored.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from fastapi import Depends, HTTPException, Path, Query, Request, status
+from pydantic import AfterValidator
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.utils.common import hash_token
+
+
+def to_naive_utc(moment: datetime | None) -> datetime | None:
+    """
+    Every datetime in the daemon and in the database is naive UTC (utils.common.utcnow, MySQL DATETIME). A query
+    string can say anything - `2026-01-31T00:00:00Z`, `+02:00`, or no offset at all - so an offset is converted
+    to UTC and dropped here, at the edge. Without it a tz-aware value would reach a comparison against a naive
+    column: python raises, and MySQL would silently compare the wrong instant.
+    """
+    if moment is None or moment.tzinfo is None:
+        return moment
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+# What every `?since=` / `?until=` filter is declared with:
+#
+#     since: Annotated[datetime | None, NAIVE_UTC, Query(description="...")] = None
+#
+# The Query() has to be inside the Annotated next to it. With `since: Moment = Query(None, ...)` FastAPI keeps
+# the default as the parameter's only metadata and the validator never runs, which is exactly the silent failure
+# this guards against.
+NAIVE_UTC = AfterValidator(to_naive_utc)
+
+
+def get_context(request: Request) -> WebContext:
+    context: WebContext | None = getattr(request.app.state, "context", None)
+    if context is None:                      # the app was built without a daemon: nothing can be served
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The web API is not attached to a running daemon")
+    return context
+
+
+def session_token(request: Request, context: WebContext) -> str | None:
+    cookie = request.cookies.get(context.cookie_name)
+    if cookie:
+        return cookie
+    header = request.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        return header[7:].strip() or None
+    return None
+
+
+async def get_viewer(request: Request, context: WebContext = Depends(get_context)) -> Viewer:
+    """
+    The viewer of this request. An unknown or expired token is NOT an error: the request continues as the
+    anonymous visitor, and the permission check decides. That is what lets the public pages work with the same
+    routes as the panel.
+    """
+    token = session_token(request, context)
+    if token:
+        viewer = await context.viewer_for_token(hash_token(token))
+        if viewer is not None:
+            return viewer
+    return await context.anonymous()
+
+
+def require(permission: str) -> Callable[..., Any]:
+    """`Depends(require("servers.manage"))`: 401 when nobody is signed in, 403 when the role does not grant it."""
+
+    async def dependency(viewer: Viewer = Depends(get_viewer)) -> Viewer:
+        if viewer.can(permission):
+            return viewer
+        if not viewer.is_authenticated:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in to use this ({permission})")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({viewer.role_name}) is missing '{permission}'")
+
+    return dependency
+
+
+def client_ip(request: Request) -> str:
+    """
+    The client address. Behind a reverse proxy listed in WebAPI.TrustedProxies, uvicorn has already replaced it
+    with the one from X-Forwarded-For; the header itself is never read here, since the client controls it.
+    """
+    return (request.client.host if request.client else "")[:45]
+
+
+@dataclass
+class Paging:
+    limit: int
+    offset: int
+
+
+# Deep OFFSETs make MySQL read and throw away every row before them: past this, use a filter or a search instead.
+MAX_OFFSET = 10_000
+
+
+def get_paging(context: WebContext = Depends(get_context), limit: int | None = Query(None, ge=1),
+               offset: int = Query(0, ge=0, le=MAX_OFFSET)) -> Paging:
+    return Paging(limit=context.clamp_limit(limit), offset=max(0, int(offset)))
+
+
+async def get_server(
+    server_ref: str = Path(..., description="Server id or short_name"),
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_VIEW)),
+) -> Any:
+    """
+    The Server object of `{server_ref}`. A hidden server is a 404 (not a 403) without `hidden.view`: a visitor
+    cannot tell whether it exists.
+    """
+    server = context.find_server(server_ref)
+    if server is None or (server.hidden and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{server_ref}'")
+    return server
+
+
+def get_entity_type(server: Any, code: str, viewer: Viewer | None = None) -> Any:
+    """
+    The entity type `code` of `server`. Given the viewer, a hidden type is a 404 without `hidden.view`, like a
+    hidden server: the listing leaves it out (serializers.sorted_types), and its URLs must not serve it either.
+    """
+    entity_type = server.entity_manager.get_entity_type(code=code)
+    if entity_type is None or (viewer is not None and (entity_type.data or {}).get("hidden")
+                               and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
+    return entity_type
+
+
+def web_repository(context: WebContext = Depends(get_context)) -> Any:
+    if context.web_repository is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The panel has no database connection")
+    return context.web_repository

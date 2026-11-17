@@ -1,0 +1,167 @@
+"""
+api/web/listings.py
+
+The one thing a listing does that a serializer cannot: read the values of a whole page in one go.
+
+A page of players or of entities shows the type's main stats as columns, each with the direction it has been
+moving. Both of those are queries - `stat_values_for` and the trend query - and both are per page, never per
+row, which is the whole reason this lives in its own function instead of inside the loop that builds the rows.
+
+**The trend.** Two decisions live here, and both of them used to be wrong.
+
+* *Which periods count.* A server's period kinds overlap: one kill is a row under the round, another under the
+  map, another under the day, another under the week. Summing them all multiplied every trend by however many
+  kinds the pack defined. `trend_kind` picks exactly one - the finest nested one, whose periods tile the
+  timeline instead of nesting - and the query counts only that.
+* *Over what window.* For a player, the honest window is their **last session**: one sitting, ended when they
+  left. "Up 1,284 over the last 7 days" is true of everyone who plays here and says nothing. Everything that is
+  not a player (a map, a weapon, a team) has no sessions, so those keep a day window.
+
+`trend_meta` is what the route puts in its payload, so the browser can label the arrow instead of guessing.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any, Sequence
+
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.utils.common import utcnow
+
+
+def trend_kind(server: Any) -> str | None:
+    """
+    The one period kind a trend is counted over: the finest **nested** kind the server defines.
+
+    `level` is the nesting a pack gave its period types (map 10 < day 30 < week 40). The lowest one is the
+    finest, and periods of a single kind do not overlap, so summing them cannot count the same change twice.
+    A kind with no level is not nested and there may be several of them (a round and something else); those are
+    only used when the server defines nothing else, where there is nothing to double-count against anyway.
+
+    `None` means the server has no period type at all: nothing ever recorded a change, so there is no trend.
+    """
+    types = [period_type for period_type in server.period_manager.types.values() if period_type.is_active]
+    if not types:
+        types = list(server.period_manager.types.values())
+    if not types:
+        return None
+    nested = [period_type for period_type in types if period_type.level is not None]
+    if nested:
+        return min(nested, key=lambda period_type: (period_type.level, period_type.kind)).kind
+    return min(types, key=lambda period_type: period_type.kind).kind
+
+
+async def attach_stats(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
+                        definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]],
+                        trend_days: int) -> dict[str, Any]:
+    """
+    Fill `stats` on every row of a listing, in two queries for the whole page: the stored values, and how much
+    each stat moved over the window this kind of entity is measured over.
+
+    A cached entity answers from memory instead of from the page's query, which is why the cached object is
+    looked up per row. When one of the columns is a derived stat, the page reads every stored stat of the type
+    rather than only the columns: a formula is computed from the others, so the ones it names have to be there.
+
+    Returns the trend's description (`trend_meta`), which the route copies into its payload.
+    """
+    if not definitions:
+        for item in items:
+            item["stats"] = []
+        return trend_meta(None, entity_type, trend_days)
+    derived = any(definition.is_derived for definition in definitions)
+    wanted = entity_type.stats.values() if derived else definitions
+    stat_ids = [definition.id for definition in wanted if not definition.is_derived]
+    entity_ids = [int(row["id"]) for row in rows]
+    stat_rows = await context.run(repository.stat_values_for, entity_ids, stat_ids)
+
+    kind = trend_kind(server)
+    trend_stat_ids = [definition.id for definition in definitions if not definition.is_derived]
+    trends: dict[int, dict[int, float]] = {}
+    if kind is not None and trend_stat_ids and entity_ids:
+        if entity_type.is_player:
+            trends = await context.run(repository.session_stat_trends, server.id, entity_ids, trend_stat_ids, kind)
+        else:
+            trends = await context.run(repository.stat_trends, server.id, entity_ids, trend_stat_ids,
+                                       utcnow() - timedelta(days=trend_days), kind)
+
+    for row, item in zip(rows, items, strict=False):
+        entity_id = int(row["id"])
+        entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
+        if entity is None and derived:
+            entity = ser.detached_entity(entity_type, entity_id, row["target_name"], row.get("data"),
+                                         stat_rows.get(entity_id) or {})
+        item["stats"] = ser.listed_stats(definitions, entity_id, stat_rows, trends, entity)
+    return trend_meta(kind, entity_type, trend_days)
+
+
+def trend_meta(kind: str | None, entity_type: Any, trend_days: int) -> dict[str, Any]:
+    """
+    What the arrow next to a value means, in the payload rather than in the browser's head.
+
+    `basis` is "session" or "days"; `period_kind` is the kind that was counted, so somebody reading the API can
+    tell that a figure is "per map" rather than "every period row there is"; `days` is only set for a window.
+    """
+    if kind is None:
+        return {"basis": "none", "period_kind": None, "days": None}
+    if entity_type.is_player:
+        return {"basis": "session", "period_kind": kind, "days": None}
+    return {"basis": "days", "period_kind": kind, "days": trend_days}
+
+
+async def attach_infos(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
+                       definitions: Sequence[Any], rows: Sequence[Any], items: Sequence[dict[str, Any]]) -> None:
+    """
+    Fill `infos` on every row of a listing, in at most two queries for the whole page.
+
+    The same shape `attach_stats` has, for the types whose interesting content is not a number. A chat message
+    has no stats at all - what was said and who said it are both infos - so without this a listing of them can
+    only show synthetic ids and a timestamp, which is what made that page useless.
+
+    The second query resolves names. An `entity_<code>` info stores a target name, which for a player is their
+    SteamID; a "Sent by" column full of SteamIDs is not a chat log anybody can read, so every target name the
+    page references is looked up once and each value carries the name to print beside the id to link to.
+    """
+    if not definitions:
+        for item in items:
+            item["infos"] = []
+        return
+    info_rows = await context.run(repository.info_values_for, [int(row["id"]) for row in rows],
+                                  [definition.id for definition in definitions])
+
+    # every (type, target name) the page's entity infos point at, gathered before anything is serialized so the
+    # lookup is one query rather than one per row
+    linked = {definition.id: definition.value_entity_type
+              for definition in definitions if definition.value_entity_type_code}
+    wanted: set[tuple[int, str]] = set()
+    cached_names: dict[str, dict[str, str]] = {}
+    for row in rows:
+        stored = info_rows.get(int(row["id"])) or {}
+        for definition_id, target_type in linked.items():
+            value = stored.get(definition_id)
+            if isinstance(value, str) and value and target_type is not None:
+                # an entity the daemon already holds needs no query: its display name is in memory
+                in_memory = target_type.get_entity_by_targetname(value)
+                if in_memory is not None:
+                    cached_names.setdefault(target_type.code, {})[value] = in_memory.display_name
+                else:
+                    wanted.add((target_type.id, value))
+    names = cached_names
+    if wanted:
+        by_id = {entity_type_object.id: entity_type_object.code
+                 for entity_type_object in server.entity_manager.entity_types.values()}
+        for (type_id, target_name), name in (await context.run(repository.entity_names_for, wanted)).items():
+            code = by_id.get(type_id)
+            if code is not None:
+                names.setdefault(code, {})[target_name] = name
+
+    for row, item in zip(rows, items, strict=False):
+        entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
+        item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names)
+
+
+def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:
+    """What the listing's `stats` columns are, so the page can render a header without guessing."""
+    return [{"stat_key": definition.stat_key, "display_name": definition.display_name,
+             "type": definition.stat_type.value, "is_main": definition.is_main,
+             "is_derived": definition.is_derived} for definition in definitions]

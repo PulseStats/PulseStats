@@ -1,0 +1,2971 @@
+/*
+ * One stylesheet, driven by CSS variables. No framework: the panel is cards, tables and forms, and a framework
+ * would be more bytes than the whole app.
+ *
+ * THEME. Dark is the default (`:root`), light is the same tokens redefined in two places that must stay in sync:
+ * `:root[data-theme="light"]` (the sidebar's toggle pinned it) and `@media (prefers-color-scheme: light)` for
+ * `:root:not([data-theme])` (nothing stored, so follow the system). Nothing else in the file branches on the
+ * theme - a component that needs a colour asks for a token.
+ *
+ * SURFACES, from the back forwards: --bg (the page) < --bg-elevated (cards, the sidebar) < --bg-raised (a row
+ * inside a card, a chip) and --bg-input (fields and code, deliberately darker than the card in dark and white in
+ * light, so a field reads as a hole rather than a tile).
+ *
+ * CONTRAST (WCAG 2.x, computed against the surface each one is used on, not eyeballed):
+ *   dark   --text 13.3-15.9:1 · --text-muted 6.2-7.5:1 · --accent 5.1-6.0:1 · --danger 4.8-5.8:1
+ *          --online 6.4-7.6:1 · --focus 6.7-8.0:1 · --offline-text 5.3-6.3:1
+ *          white on --accent-strong 4.71:1, on --danger-strong 5.07:1
+ *   light  --text 16.8-18.3:1 · --text-muted 5.6-6.1:1 · --accent 4.3-4.6:1 · --danger 4.9-5.4:1
+ *          --online 4.7-5.1:1 · --offline-text 4.8-5.3:1
+ *          white on --accent-strong 4.63:1, on --danger-strong 5.36:1
+ * Hovered filled buttons get darker (brightness < 1), which only raises those ratios. --warn is used for borders,
+ * badges and tinted notices (where it sits on --bg-input / --bg-elevated: 4.9-7.0:1), never as body text on --bg.
+ */
+
+:root {
+  /* surfaces */
+  --bg: #0b0e14;
+  --bg-elevated: #141821;
+  --bg-raised: #1b212c;
+  --bg-input: #0e1218;
+  --border: #232936;
+  --border-strong: #323a4b;
+
+  /* text */
+  --text: #e6e9f0;
+  --text-muted: #99a1b3;
+
+  /* accents and states */
+  --accent: #4c8dff;
+  --accent-strong: #2f6fdf;
+  --accent-text: #ffffff;
+  --online: #3fb950;
+  --offline: #6e7681;
+  --offline-text: #8b949e;
+  --warn: #d29922;
+  --danger: #f85149;
+  --danger-strong: #c93a35;
+  --focus: #6ea8ff;
+
+  /* shape */
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-xs: 7px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --fs-sm: 0.85rem;
+  --fs-xs: 0.75rem;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  /* depth */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow: 0 2px 4px rgb(0 0 0 / 30%), 0 8px 24px -12px rgb(0 0 0 / 60%);
+  --shadow-lg: 0 24px 64px -24px rgb(0 0 0 / 80%);
+  --overlay: rgb(4 6 10 / 68%);
+  --ring: 0 0 0 1px var(--border);
+
+  color-scheme: dark;
+}
+
+/* The light palette. Mirrored into the prefers-color-scheme block below: edit both. */
+:root[data-theme="light"] {
+  --bg: #f3f5f9;
+  --bg-elevated: #ffffff;
+  --bg-raised: #f8fafc;
+  --bg-input: #ffffff;
+  --border: #e2e6ee;
+  --border-strong: #cbd2de;
+  --text: #11151c;
+  --text-muted: #596273;
+  --accent: #1f6feb;
+  --accent-strong: #1f6feb;
+  --online: #1a7f37;
+  --offline: #8c959f;
+  --offline-text: #656d76;
+  --warn: #9a6700;
+  --danger: #cf222e;
+  --danger-strong: #cf222e;
+  --focus: #1f6feb;
+  --shadow-sm: 0 1px 2px rgb(16 22 38 / 8%);
+  --shadow: 0 1px 2px rgb(16 22 38 / 6%), 0 8px 24px -16px rgb(16 22 38 / 24%);
+  --shadow-lg: 0 24px 64px -24px rgb(16 22 38 / 28%);
+  --overlay: rgb(16 22 38 / 36%);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #f3f5f9;
+    --bg-elevated: #ffffff;
+    --bg-raised: #f8fafc;
+    --bg-input: #ffffff;
+    --border: #e2e6ee;
+    --border-strong: #cbd2de;
+    --text: #11151c;
+    --text-muted: #596273;
+    --accent: #1f6feb;
+    --accent-strong: #1f6feb;
+    --online: #1a7f37;
+    --offline: #8c959f;
+    --offline-text: #656d76;
+    --warn: #9a6700;
+    --danger: #cf222e;
+    --danger-strong: #cf222e;
+    --focus: #1f6feb;
+    --shadow-sm: 0 1px 2px rgb(16 22 38 / 8%);
+    --shadow: 0 1px 2px rgb(16 22 38 / 6%), 0 8px 24px -16px rgb(16 22 38 / 24%);
+    --shadow-lg: 0 24px 64px -24px rgb(16 22 38 / 28%);
+    --overlay: rgb(16 22 38 / 36%);
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+h1 {
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin: 0 0 var(--space-1);
+}
+
+h2 {
+  font-size: 0.95rem;
+  font-weight: 620;
+  letter-spacing: -0.005em;
+  margin: 0;
+}
+
+h3 {
+  font-size: 0.9rem;
+  font-weight: 620;
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+h4 {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  margin: 0 0 var(--space-2);
+  text-transform: uppercase;
+}
+
+code,
+kbd {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.05em 0.35em;
+}
+
+pre {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  margin: 0;
+  overflow-x: auto;
+  padding: var(--space-3);
+  tab-size: 2;
+}
+
+/* keyboard focus is always visible; the mouse does not get the ring */
+a:focus-visible,
+button:focus-visible,
+.button:focus-visible,
+.nav-item:focus-visible,
+.input:focus-visible,
+.tab:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="dialog"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* ---- shell ------------------------------------------------------------------------- */
+.shell {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  min-height: 100%;
+}
+
+.splash {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+}
+
+.topbar {
+  display: none;
+}
+
+.sidebar {
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-3);
+  position: sticky;
+  scrollbar-width: thin;
+  top: 0;
+}
+
+.sidebar-overlay {
+  display: none;
+}
+
+.brand {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0 var(--space-2);
+}
+
+.brand a {
+  align-items: center;
+  color: var(--text);
+  display: flex;
+  font-size: 1.05rem;
+  font-weight: 680;
+  gap: 0.55rem;
+  letter-spacing: -0.02em;
+}
+
+.brand a:hover {
+  text-decoration: none;
+}
+
+/* the mark: a pulse, drawn with CSS so there is no asset to ship */
+.mark {
+  align-items: center;
+  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #a855f7));
+  border-radius: 9px;
+  color: #fff;
+  display: inline-flex;
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 800;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
+}
+
+/* a logo in the brand's place: the same 26px box, contained so a wide one is not cropped to its middle */
+.mark-image {
+  block-size: 26px;
+  border-radius: 7px;
+  flex: none;
+  inline-size: 26px;
+  max-inline-size: 26px;
+  min-inline-size: 26px;
+  object-fit: contain;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.nav-item {
+  align-items: center;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  display: flex;
+  gap: 0.6rem;
+  font-weight: 500;
+  padding: 0.44rem 0.6rem;
+  position: relative;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nav-item:hover {
+  background: var(--bg-raised);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav-item.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+
+.nav-item.active::before {
+  background: var(--accent);
+  border-radius: 0 2px 2px 0;
+  content: "";
+  height: 1.1rem;
+  left: calc(-1 * var(--space-3));
+  position: absolute;
+  width: 3px;
+}
+
+/* the glyph in front of a nav item: inline SVG, sized by the item */
+.nav-item svg {
+  color: currentcolor;
+  flex: none;
+  height: 16px;
+  opacity: 0.85;
+  width: 16px;
+}
+
+.nav-item.active svg {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.nav-count {
+  background: var(--bg-raised);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+}
+
+.side-label {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  padding: 0 0.6rem;
+  text-transform: uppercase;
+}
+
+.sidebar-foot {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+}
+
+.who {
+  align-items: center;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+}
+
+.who-name {
+  min-width: 0;
+}
+
+.who-name strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content {
+  margin-inline: auto;
+  max-width: 1480px;
+  min-width: 0;          /* lets a wide table scroll inside .table-wrap instead of widening the page */
+  padding: var(--space-5) var(--space-6) var(--space-6);
+  width: 100%;
+}
+
+.page-head {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+
+.page-head p {
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.page-head .row {
+  flex: none;
+}
+
+/* a line of filters/pickers next to a title or above a table */
+.toolbar {
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+}
+
+.toolbar.plain {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.toolbar .grow {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* ---- cards and grids ---------------------------------------------------------------- */
+.card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: var(--space-4);
+  min-width: 0;
+  overflow: hidden;         /* a sticky table header cannot spill over the rounded corner */
+}
+
+.card-head {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.card-head h2 {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.card-body {
+  padding: var(--space-4);
+}
+
+/* a card whose body is only a table: the table draws its own padding */
+.card-body.flush {
+  padding: 0;
+}
+
+.grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+}
+
+.grid.wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+}
+
+.grid.narrow {
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+}
+
+.grid > * {
+  min-width: 0;
+}
+
+/* a card that is a link to somewhere (an entity type, a game) */
+.tile {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+a.tile:hover,
+.tile:has(a:hover) {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+
+.tile-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.tile-title {
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-foot {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  gap: var(--space-2) var(--space-3);
+  margin-top: auto;
+}
+
+.stats-row {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  margin-bottom: var(--space-4);
+}
+
+/* a row of tiles already inside a card draws no bottom margin of its own */
+.stats-row.flush {
+  margin-bottom: 0;
+}
+
+/* ---- "3 MAPS · 29 WEAPONS · 4 TEAMS" -------------------------------------------------
+ * A count per entity type, each a link to it. Narrower cells than a headline stat, since
+ * a count and a type name need less room than a number with a hint under it, and they
+ * read as a set rather than as six separate panels.
+ */
+.count-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+}
+
+.count-stat {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.count-stat .stat-value {
+  font-size: 1.25rem;
+}
+
+.count-stat:hover,
+.count-stat:focus-visible {
+  background: var(--bg-raised);
+  border-color: var(--border-strong);
+}
+
+.count-stat:hover .stat-label,
+.count-stat:focus-visible .stat-label {
+  color: var(--text);
+}
+
+/* a card that needs air under it without the page reaching for an inline style */
+.card.spaced {
+  margin-bottom: var(--space-4);
+}
+
+.stat {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.stat-label {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.stat-value {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.stat-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.big-number {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+/* ---- images (a game's artwork, a server's banner, an entity's icon) ----------------- */
+/*
+ * A picture of a fixed size, whatever the file behind it is. Every dimension is pinned (width AND min/max-width,
+ * the same for the height): a flex or a grid child with only `width` set can still be stretched by its
+ * container, and a 4000px-wide logo in a table row used to take the row with it.
+ */
+.thumb {
+  align-items: center;
+  aspect-ratio: 1;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.thumb img {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+/* a logo is letterboxed, never cropped: a wide one has to stay recognisable at 22px */
+.thumb.fit-contain img {
+  object-fit: contain;
+}
+
+.thumb.fit-cover img {
+  object-fit: cover;
+}
+
+/* no image: the initials, on a tint derived from the name (set by the component) */
+.thumb-fallback {
+  color: var(--text-muted);
+  font-size: 0.75em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.thumb.xs {
+  block-size: 22px;
+  inline-size: 22px;
+  max-inline-size: 22px;
+  min-inline-size: 22px;
+}
+
+.thumb.sm {
+  block-size: 30px;
+  inline-size: 30px;
+  max-inline-size: 30px;
+  min-inline-size: 30px;
+}
+
+.thumb.md {
+  block-size: 46px;
+  border-radius: var(--radius-sm);
+  inline-size: 46px;
+  max-inline-size: 46px;
+  min-inline-size: 46px;
+}
+
+.thumb.lg {
+  block-size: 76px;
+  border-radius: var(--radius-sm);
+  font-size: 1.4rem;
+  inline-size: 76px;
+  max-inline-size: 76px;
+  min-inline-size: 76px;
+}
+
+/* a wide image across the top of a page (a server's or a game's banner) */
+.banner {
+  align-items: flex-end;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  /* the header is as tall as its own content, between these two: the artwork never decides it */
+  max-height: 240px;
+  margin-bottom: var(--space-4);
+  min-height: 132px;
+  overflow: hidden;
+  position: relative;
+}
+
+/* out of flow on purpose: however big the file is, it is a background and nothing it does changes the layout */
+.banner img {
+  block-size: 100%;
+  inline-size: 100%;
+  inset: 0;
+  object-fit: cover;
+  object-position: center;
+  position: absolute;
+}
+
+.banner-shade {
+  background: linear-gradient(to top, rgb(4 6 10 / 88%), rgb(4 6 10 / 35%) 60%, rgb(4 6 10 / 10%));
+  inset: 0;
+  position: absolute;
+}
+
+.banner-body {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  position: relative;
+  width: 100%;
+}
+
+/* with an image behind it the text is always light, whatever the theme */
+.banner.has-image,
+.banner.has-image a,
+.banner.has-image .muted {
+  color: #f3f5f9;
+}
+
+.banner.has-image .muted {
+  opacity: 0.85;
+}
+
+/* ---- tables ------------------------------------------------------------------------- */
+.table-wrap {
+  max-height: 72vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th,
+td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+th {
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* the header stays visible while a long table scrolls inside its .table-wrap */
+.table-wrap thead th {
+  box-shadow: inset 0 -1px 0 var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* a sortable header is a button that fills its cell */
+th .sort {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.3rem;
+  letter-spacing: inherit;
+  padding: 0;
+  text-transform: inherit;
+}
+
+th .sort:hover {
+  color: var(--text);
+}
+
+th .sort[aria-sort="ascending"],
+th .sort[aria-sort="descending"] {
+  color: var(--text);
+}
+
+/* only rows that act as a link light up: a hover that does nothing is noise */
+tbody tr.clickable {
+  cursor: pointer;
+}
+
+tbody tr:hover > td {
+  background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
+}
+
+td.wrap,
+th.wrap {
+  white-space: normal;
+  /* long stat labels ("Damage with Kalashnikov AK-47 (damage_weapon_ak47)") pushed the value column out of a
+     half-width card: let the label wrap, even inside a key without spaces */
+  overflow-wrap: anywhere;
+  min-width: 8rem;
+}
+
+td.shrink {
+  width: 1%;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cell-main {
+  align-items: center;
+  display: flex;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.pager {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* ---- controls ----------------------------------------------------------------------- */
+.row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.row.gap-lg {
+  gap: var(--space-4);
+}
+
+.row.nowrap {
+  flex-wrap: nowrap;
+}
+
+.row.spaced {
+  margin-bottom: var(--space-2);
+}
+
+.row.end {
+  justify-content: flex-end;
+}
+
+.row.between {
+  justify-content: space-between;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stack.tight {
+  gap: var(--space-2);
+}
+
+.flush {
+  margin: 0;
+}
+
+.flush-bottom {
+  margin-bottom: 0;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.button {
+  align-items: center;
+  background: var(--accent-strong);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--accent-text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 560;
+  gap: 0.4rem;
+  justify-content: center;
+  line-height: 1.3;
+  padding: 0.44rem 0.85rem;
+  text-align: center;
+  transition: filter 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  white-space: nowrap;
+}
+
+a.button:hover {
+  text-decoration: none;
+}
+
+.button:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.button.small {
+  font-size: var(--fs-sm);
+  padding: 0.3rem 0.6rem;
+}
+
+.button.ghost {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.button.ghost:hover:not(:disabled) {
+  background: var(--bg-raised);
+  filter: none;
+}
+
+.button.ghost[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.button.quiet:hover:not(:disabled) {
+  background: var(--bg-raised);
+  color: var(--text);
+  filter: none;
+}
+
+.button.danger {
+  background: var(--danger-strong);
+}
+
+.button.danger.ghost {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+.button.danger.ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.button svg {
+  height: 15px;
+  width: 15px;
+}
+
+/* a segmented control: the tabs of a page, a two-way switch */
+.tabs {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 3px;
+  scrollbar-width: none;
+}
+
+.tab {
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 560;
+  padding: 0.32rem 0.7rem;
+  transition: background 0.12s ease, color 0.12s ease;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"],
+.tab[aria-pressed="true"] {
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+.input,
+select.input,
+textarea.input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  font: inherit;
+  padding: 0.42rem 0.6rem;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  width: 100%;
+}
+
+textarea.input {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.input:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-strong));
+}
+
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
+}
+
+.input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.input[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.input.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.input.input-narrow {
+  max-width: min(11rem, 100%);
+}
+
+.input.input-filter {
+  max-width: min(17rem, 100%);
+}
+
+.input.input-value {
+  max-width: min(14rem, 100%);
+  min-width: 8rem;
+}
+
+/* a search box with its icon inside */
+.search {
+  align-items: center;
+  display: flex;
+  flex: 1 1 15rem;
+  max-width: min(22rem, 100%);
+  position: relative;
+}
+
+.search svg {
+  color: var(--text-muted);
+  height: 15px;
+  left: 0.6rem;
+  pointer-events: none;
+  position: absolute;
+  width: 15px;
+}
+
+.search .input {
+  padding-left: 2rem;
+}
+
+.search .clear {
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+  padding: 0.25rem;
+  position: absolute;
+  right: 0.35rem;
+}
+
+.search .clear:hover {
+  color: var(--text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: var(--space-3);
+  min-width: 0;
+}
+
+.field > label,
+.field-label {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 560;
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.field-error {
+  color: var(--danger);
+  display: block;
+  font-size: var(--fs-xs);
+  white-space: normal;
+}
+
+.field-row {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+
+.inline-field {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.checkbox {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 0.45rem;
+  line-height: 1.3;
+}
+
+.checkbox.inline {
+  display: inline-flex;
+  font-weight: 400;
+}
+
+.checkbox input {
+  accent-color: var(--accent);
+  flex: none;
+  height: 15px;
+  margin: 0;
+  width: 15px;
+}
+
+/* a checkbox that reads as a setting: the label and its explanation in a bordered row */
+.switch-row {
+  align-items: flex-start;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  display: flex;
+  gap: 0.6rem;
+  padding: var(--space-3);
+}
+
+.switch-row input {
+  accent-color: var(--accent);
+  flex: none;
+  height: 16px;
+  margin-top: 0.1rem;
+  width: 16px;
+}
+
+.switch-row .field-hint {
+  display: block;
+}
+
+/* a bordered block inside a card: one rule, one condition, one notification */
+.panel {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.panel-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.panel.sunken {
+  background: var(--bg-input);
+}
+
+/* ---- states and badges ------------------------------------------------------------- */
+.state {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-4);
+}
+
+.state.center-block {
+  flex-direction: column;
+  text-align: center;
+}
+
+.state.error {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius);
+  color: var(--text);
+}
+
+.state.error strong {
+  color: var(--danger);
+}
+
+.spinner {
+  animation: spin 0.8s linear infinite;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  border-top-color: var(--accent);
+  display: inline-block;
+  height: 14px;
+  width: 14px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* a placeholder shaped like the thing that is loading */
+.skeleton {
+  animation: pulse 1.4s ease-in-out infinite;
+  background: var(--bg-raised);
+  border-radius: var(--radius-xs);
+  height: 1rem;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-color: var(--accent);
+    border-top-color: var(--border);
+  }
+
+  .skeleton {
+    animation: none;
+  }
+
+  .tile,
+  .button,
+  .input,
+  .nav-item {
+    transition: none;
+  }
+}
+
+.badge {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: var(--fs-xs);
+  font-weight: 560;
+  gap: 0.25rem;
+  padding: 0.08rem 0.45rem;
+  white-space: nowrap;
+}
+
+/* a badge or a bare dot right after a name (no .row around them) keeps its distance */
+* + .badge,
+a + .dot-label {
+  margin-left: 0.35rem;
+}
+
+.row > .badge,
+.cell-main > .badge {
+  margin-left: 0;
+}
+
+/* Tinted badges: the text is pulled 25% toward --text, because the 12% tint under it dropped the plain colour
+   below AA (3.6:1 for info on a white card). With the mix every badge is >= 5.2:1 in both themes
+   (computed 2026-11-16 against --bg, --bg-raised and --bg-elevated). */
+.badge.online {
+  background: color-mix(in srgb, var(--online) 12%, transparent);
+  border-color: color-mix(in srgb, var(--online) 45%, transparent);
+  color: color-mix(in srgb, var(--online) 75%, var(--text));
+}
+
+.badge.offline {
+  color: var(--offline-text);
+}
+
+.badge.warn {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  color: color-mix(in srgb, var(--warn) 75%, var(--text));
+}
+
+.badge.info {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: color-mix(in srgb, var(--accent) 75%, var(--text));
+}
+
+.badge.danger {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: color-mix(in srgb, var(--danger) 75%, var(--text));
+}
+
+/* a removable token: a chosen filter, a permission on a role */
+.chip {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: 0.35rem;
+  padding: 0.12rem 0.3rem 0.12rem 0.6rem;
+}
+
+.chip button {
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  height: 18px;
+  line-height: 1;
+  padding: 0;
+  width: 18px;
+}
+
+.chip button:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.dot {
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  height: 8px;
+  width: 8px;
+}
+
+.dot-label {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.dot-label.online .dot {
+  background: var(--online);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 22%, transparent);
+}
+
+.dot-label.offline .dot {
+  background: var(--offline);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.center {
+  text-align: center;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice {
+  align-items: center;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.notice.warn {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+}
+
+.notice.danger {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.notice.success {
+  background: color-mix(in srgb, var(--online) 12%, transparent);
+  border-color: color-mix(in srgb, var(--online) 38%, transparent);
+}
+
+/* ---- toasts ------------------------------------------------------------------------- */
+.toast-host {
+  bottom: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(26rem, calc(100vw - 2rem));
+  pointer-events: none;
+  position: fixed;
+  right: var(--space-4);
+  z-index: 60;
+}
+
+.toast {
+  align-items: flex-start;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  pointer-events: auto;
+}
+
+.toast.success {
+  border-left-color: var(--online);
+}
+
+.toast.error {
+  border-left-color: var(--danger);
+}
+
+.toast-body {
+  min-width: 0;
+}
+
+.toast-body strong {
+  display: block;
+}
+
+.toast-body span {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+/* ---- dialogs ------------------------------------------------------------------------ */
+.modal-backdrop {
+  align-items: center;
+  backdrop-filter: blur(2px);
+  background: var(--overlay);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: var(--space-4);
+  position: fixed;
+  z-index: 50;
+}
+
+.modal {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2rem);
+  width: min(34rem, 100%);
+}
+
+.modal.wide {
+  width: min(58rem, 100%);
+}
+
+.modal-title {
+  border-bottom: 1px solid var(--border);
+  font-size: 1.02rem;
+  font-weight: 640;
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.modal-body {
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.modal-body > p:first-child {
+  margin-top: 0;
+}
+
+.modal-foot {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* ---- JSON and code views ------------------------------------------------------------ */
+.json-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.json-editor {
+  min-height: 14rem;
+}
+
+.json-editor.tall {
+  min-height: 22rem;
+}
+
+/* the chips of things an expression may name, under a rule field */
+.token-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.token {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  padding: 0.08rem 0.45rem;
+}
+
+.token:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* a swatch for a colour tag in a notification template */
+.swatch {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: inline-block;
+  height: 11px;
+  width: 11px;
+}
+
+/* ---- login -------------------------------------------------------------------------- */
+.login {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-4);
+}
+
+.login-box {
+  width: min(380px, 100%);
+}
+
+.login .card {
+  margin: 0;
+}
+
+.login-brand {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+  justify-content: center;
+  margin-bottom: var(--space-4);
+}
+
+/* ---- small screens: a top bar with a menu button, the sidebar as an off-canvas drawer ---- */
+@media (max-width: 960px) {
+  /* the drawer and its overlay are fixed, out of the grid: the rows are the top bar and the page */
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .topbar {
+    align-items: center;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  .topbar-brand {
+    align-items: center;
+    color: var(--text);
+    display: flex;
+    font-weight: 650;
+    gap: 0.5rem;
+  }
+
+  .icon-button {
+    align-items: center;
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+    cursor: pointer;
+    display: inline-flex;
+    height: 34px;
+    justify-content: center;
+    padding: 0;
+    width: 34px;
+  }
+
+  .icon-button svg {
+    height: 18px;
+    width: 18px;
+  }
+
+  .sidebar {
+    border-right: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    height: 100vh;
+    left: 0;
+    position: fixed;
+    top: 0;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease, visibility 0.22s;
+    visibility: hidden;          /* closed: out of the tab order too */
+    width: min(290px, 86vw);
+    z-index: 40;
+  }
+
+  .sidebar.open {
+    transform: none;
+    visibility: visible;
+  }
+
+  .sidebar-overlay {
+    background: var(--overlay);
+    display: block;
+    inset: 0;
+    position: fixed;
+    z-index: 35;
+  }
+
+  .content {
+    padding: var(--space-4) var(--space-3) var(--space-6);
+  }
+
+  .table-wrap {
+    max-height: none;
+  }
+}
+
+@media (max-width: 960px) and (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
+/* phones: the page header stacks, and a toolbar's controls each take a full row */
+@media (max-width: 640px) {
+  h1 {
+    font-size: 1.25rem;
+  }
+
+  .page-head {
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+
+  .page-head .row {
+    flex: 1 1 100%;
+  }
+
+  .stat-value {
+    font-size: 1.3rem;
+  }
+
+  .search,
+  .toolbar .input,
+  .toolbar .grow {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .modal-backdrop {
+    padding: 0;
+  }
+
+  /* a dialog on a phone is a sheet: full width, anchored to the bottom, with room for the home bar */
+  .modal {
+    border-radius: var(--radius) var(--radius) 0 0;
+    margin-top: auto;
+    max-height: 92vh;
+    width: 100%;
+  }
+
+  .modal-foot {
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+
+  .modal-foot .button {
+    flex: 1 1 8rem;
+  }
+
+  .toast-host {
+    bottom: var(--space-3);
+    left: var(--space-3);
+    max-width: none;
+    right: var(--space-3);
+  }
+
+  .banner {
+    min-height: 108px;
+  }
+
+  th,
+  td {
+    padding: 0.5rem 0.6rem;
+  }
+}
+
+/* ---- values that move ---------------------------------------------------------------
+ * The green ▲ / red ▼ beside a stat, and the amount it moved by.
+ *
+ * It must not disturb the row it sits in, which is what made it look untidy before. Three
+ * rules do that: the arrow is a fixed-width column of its own, so a ▲ and a ▼ and an
+ * absent arrow all occupy the same space and the numbers down a column stay aligned; the
+ * figures are tabular, so they do not shuffle as they change; and the whole thing is
+ * baseline-aligned against the value rather than centred on it, so a row's text sits on
+ * one line.
+ *
+ * The window it was measured over is in the title attribute, not in the text. Printing it
+ * turned every cell into a sentence; in a table of six stat columns that is unreadable.
+ *
+ * The two status colours are reserved for direction and are never a series colour. The
+ * glyph and the number carry the same meaning, so nothing here depends on telling green
+ * from red.
+ */
+.trend {
+  align-items: baseline;
+  display: inline-flex;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  gap: 0.15rem;
+  margin-left: 0.4rem;
+  white-space: nowrap;
+}
+
+/* the glyph in its own fixed column: ▲, ▼ and nothing are all the same width */
+.trend > [aria-hidden="true"] {
+  display: inline-block;
+  font-size: 0.85em;
+  line-height: 1;
+  text-align: center;
+  width: 0.7em;
+}
+
+.trend.up {
+  color: var(--online);
+}
+
+.trend.down {
+  color: var(--danger);
+}
+
+/* A listing cell: the value, then the arrow. The value takes the slack so the arrows of a
+ * column line up with each other instead of hugging whatever digits precede them. */
+.stat-cell {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
+.stat-cell-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* in a stat tile the arrow follows the label, which is uppercase and letter-spaced: the
+ * figure beside it is neither */
+.stat-label .trend {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---- charts --------------------------------------------------------------------------
+ * One series, one hue. The line is the accent, the wash under it is the same hue at 10%,
+ * and the grid is one step off the surface so it never competes with the data.
+ */
+.chart {
+  --chart-ink: var(--accent);
+  min-width: 0;
+  width: 100%;
+}
+
+.chart-plot {
+  position: relative;
+}
+
+.chart svg {
+  display: block;
+  max-width: 100%;
+  touch-action: pan-y;
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--chart-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.chart-area {
+  fill: var(--chart-ink);
+  opacity: 0.1;
+  stroke: none;
+}
+
+/* the 2px ring in the surface colour is what keeps a marker legible where it crosses the line */
+.chart-end {
+  fill: var(--chart-ink);
+  stroke: var(--bg-elevated);
+  stroke-width: 2;
+}
+
+.chart-bar {
+  fill: var(--chart-ink);
+}
+
+.chart-bar.hovered {
+  fill: var(--accent-strong);
+}
+
+.chart-crosshair {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--text-muted);
+  font-family: var(--font);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-xs);
+  gap: 0.1rem;
+  max-width: 15rem;
+  padding: 0.35rem 0.5rem;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.chart-tooltip-label {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-empty {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--fs-sm);
+  justify-content: center;
+  min-height: 120px;
+  text-align: center;
+}
+
+.chart-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chart-table {
+  margin-top: var(--space-2);
+  max-height: 260px;
+  overflow: auto;
+}
+
+.chart-table caption {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  padding-bottom: 0.3rem;
+  text-align: left;
+}
+
+.sparkline {
+  display: block;
+  margin-top: 0.3rem;
+  opacity: 0.85;
+}
+
+/* a row of charts, one per server: small multiples rather than many series on one axis */
+.chart-grid-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+}
+
+.chart-grid-layout > * {
+  min-width: 0;
+}
+
+/* ---- a profile's own navigation -------------------------------------------------------- */
+.profile-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.profile-identity {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+}
+
+.profile-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.profile-fact-label {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.profile-fact-value {
+  overflow-wrap: anywhere;
+}
+
+/* ---- settings and configuration tables -------------------------------------------------
+ * `th, td` are `white-space: nowrap` everywhere, which is right for a table of names and
+ * numbers and wrong for one whose cells hold a dotted key, a JSON value and a description.
+ * These two opt out and take a width of their own, so the table fits the page instead of
+ * scrolling sideways past three columns that usually say the same thing.
+ */
+.cell-wide {
+  max-width: 26rem;
+  min-width: 12rem;
+  white-space: normal;
+}
+
+.cell-value {
+  max-width: 22rem;
+  min-width: 9rem;
+  white-space: normal;
+}
+
+.cell-value code,
+.cell-wide code {
+  overflow-wrap: anywhere;
+}
+
+.cell-value > .muted,
+.cell-wide > .muted {
+  font-size: var(--fs-xs);
+  margin-top: 0.15rem;
+}
+
+/* ---- the trophy wall -------------------------------------------------------------------
+ * One card per award. The medal colours are the only place in the panel where colour means
+ * a rank, and they never carry it alone: each medal has its own glyph and a visually hidden
+ * "1st" / "2nd" / "3rd" beside it.
+ */
+.award-wall {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+.award-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.award-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.award-card.vacant {
+  opacity: 0.72;
+}
+
+.award-card-head {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.award-card-head h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+/* the podium: the holder sits on their own surface, with the ranked number at the end of the row */
+.award-winner {
+  align-items: center;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  /* the one place a rank is carried by an edge as well as a medal */
+  border-left: 3px solid #eda100;
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.award-winner-name {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.award-winner-label {
+  font-size: var(--fs-xs);
+}
+
+.award-winner-value {
+  flex: none;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.award-runner-value {
+  color: var(--text-muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.award-runners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.award-runners li {
+  align-items: center;
+  display: flex;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.award-vacant {
+  margin: 0;
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.award-card-foot {
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/*
+ * A medallion: the shape says "a rank", the glyph inside says WHICH rank (a crown for the winner, the digit for
+ * the runners-up), and the metal colour is the third channel on top of those two — never the only one. Past
+ * third there is no medal at all, only a muted number: a fourth colour nobody can name is not a medal.
+ */
+.medal {
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  display: inline-flex;
+  flex: none;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  height: 1.5rem;
+  justify-content: center;
+  line-height: 1;
+  width: 1.5rem;
+}
+
+.medal.gold {
+  background: color-mix(in srgb, #eda100 16%, var(--bg-elevated));
+  color: #eda100;
+  font-size: 0.95rem;
+}
+
+.medal.silver {
+  background: color-mix(in srgb, #9aa4b2 16%, var(--bg-elevated));
+  color: #9aa4b2;
+}
+
+.medal.bronze {
+  background: color-mix(in srgb, #c2702f 16%, var(--bg-elevated));
+  color: #c2702f;
+}
+
+.rank-plain {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- nested rows (the period tree) ------------------------------------------------------ */
+.tree-cell {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.nested-row > td {
+  background: var(--bg-raised);
+}
+
+.twisty,
+.twisty-spacer {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.twisty {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease;
+}
+
+.twisty:hover {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.twisty svg {
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+.twisty.open svg {
+  transform: rotate(0deg);
+}
+
+/* ---- the website form ------------------------------------------------------------------- */
+.input.input-colour {
+  block-size: 2.25rem;
+  cursor: pointer;
+  inline-size: 3rem;
+  padding: 0.15rem;
+}
+
+.swatch {
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  height: 22px;
+  padding: 0;
+  width: 22px;
+}
+
+.swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 0 0 4px var(--text-muted);
+}
+
+/* ---- scrollbars -------------------------------------------------------------------------
+ * The default scrollbar is a light-grey slab that reads as a seam across a dark card. These
+ * are the same tokens everything else uses, so a scrollbar belongs to the surface it sits on
+ * in both themes, and the thumb only takes its full weight when the pointer is over it.
+ *
+ * `scrollbar-width`/`scrollbar-color` cover Firefox; the ::-webkit rules cover the rest.
+ * Both are set, never one of them.
+ */
+* {
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* a scrollable area says so when it is scrolled to neither end */
+.table-wrap,
+.chart-table,
+.modal-body {
+  overscroll-behavior: contain;
+}
+
+/* one point is a figure, not a chart (see components/Chart.tsx) */
+.chart-single {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  justify-content: center;
+  min-height: 140px;
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.chart-single-value {
+  font-size: 2.4rem;
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.chart-single-label {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.chart-single-hint {
+  font-size: var(--fs-xs);
+}
+
+.chart-single-note {
+  font-size: var(--fs-xs);
+  margin: var(--space-3) 0 0;
+}
+
+/* ---- the sidebar's nested navigation ----------------------------------------------------
+ * "Entity types" lists the server's own types under it: a pack's types ARE the menu of the
+ * site (maps, weapons, teams, bosses), so they belong in the sidebar rather than one click
+ * away behind a label. The indent comes from a rule on the left, not from padding alone, so
+ * the nesting survives a long type name wrapping.
+ */
+.nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-count {
+  background: var(--bg-raised);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+}
+
+.nav-children {
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  margin: 0.1rem 0 0.25rem 0.95rem;
+  padding-left: 0.35rem;
+}
+
+.nav-item.nav-child {
+  font-size: var(--fs-sm);
+  font-weight: 450;
+  gap: 0.45rem;
+  padding: 0.3rem 0.5rem;
+}
+
+/* ---- a player's own trophies -------------------------------------------------------------
+ * The trophy wall's cards answer "who holds this award"; a profile already knows who, so its
+ * awards are tiles: the medal, what it is, the value it was won with. The rank is carried by
+ * the medallion and by a left edge in the same metal, so a gold row reads as gold at a glance
+ * without the colour being the only thing saying so.
+ */
+.award-grid {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+
+.award-tile {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+}
+
+.award-tile.rank-1 {
+  border-left-color: #eda100;
+}
+
+.award-tile.rank-2 {
+  border-left-color: #9aa4b2;
+}
+
+.award-tile.rank-3 {
+  border-left-color: #c2702f;
+}
+
+.award-tile-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+
+.award-tile-name {
+  font-weight: 600;
+}
+
+.award-tile-meta {
+  font-size: var(--fs-xs);
+}
+
+.award-tile-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+/* three numbers that say more than thirty rows */
+.medal-tally {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.medal-tally-entry {
+  align-items: center;
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  gap: 0.35rem;
+}
+
+.medal-tally-note {
+  font-size: var(--fs-xs);
+}
+
+/* ---- the site footer -----------------------------------------------------------------
+ * A rule and some quiet text under the last card, so a page ends instead of stopping.
+ *
+ * It is a document footer, not a pinned bar: these pages scroll, and a strip glued to the
+ * viewport would cover a table's last row for no gain. The rule above it is the only
+ * border on the page that spans the full content width, which is what makes it read as
+ * the end of the document rather than as one more card.
+ *
+ * It wraps to a column on narrow screens, where the two halves have no room side by side.
+ */
+.site-foot {
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+}
+
+.site-foot-inner {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.site-foot-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.site-foot-brand .muted {
+  font-size: var(--fs-xs);
+}
+
+.site-foot-links {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.site-foot-version {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.site-foot-version code {
+  color: var(--text);
+}
+
+/* the repository link: an icon and a word, sized like the text around it rather than like a button */
+.site-foot-link {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  gap: 0.4rem;
+  text-decoration: none;
+}
+
+.site-foot-link svg {
+  height: 1.1em;
+  width: 1.1em;
+}
+
+.site-foot-link:hover,
+.site-foot-link:focus-visible {
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .site-foot-inner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* ---- a value row: a stat or an info, in an entity's tables ---------------------------
+ * The name leads, its key sits under it in the muted monospace every key uses, and the
+ * figure is tabular so a column of them lines up. Before this the display name, the key
+ * in brackets and the badges all ran together on one line at the same weight, which is
+ * what made the Stats table hard to scan: nothing in a row was more important than
+ * anything else in it.
+ */
+.value-name {
+  display: block;
+  font-weight: 600;
+}
+
+.value-figure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* the label column of a key/value table (an entity's About, a server's facts) */
+.fact-label {
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* an icon and a few words where a button would be too loud: "✎ Type a new value" */
+.hint-inline {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--fs-sm);
+  gap: 0.4rem;
+}
+
+/* ---- the award log ------------------------------------------------------------------
+ * The award's own name leads the row and its key sits under it, the way a stat row works:
+ * the key is what a rule or a pack file calls it and belongs on the page, but it is not
+ * what somebody reads the row for.
+ */
+.award-log-name {
+  font-weight: 600;
+}
+
+/* ---- an award's own picture ------------------------------------------------------------
+ * A trophy, a medal, a weapon icon — whatever an installation points `image` at. Most
+ * awards will never have one, so "no picture" has to look deliberate rather than broken:
+ * the fallback is a trophy glyph, the same reasoning as `Thumb`'s initials and the
+ * sidebar's lettermark. A picture that fails to load falls back to it too.
+ */
+.award-mark {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.award-mark img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.award-mark-glyph {
+  line-height: 1;
+}
+
+.award-mark.sm {
+  font-size: 1rem;
+  height: 30px;
+  width: 30px;
+}
+
+.award-mark.md {
+  font-size: 1.3rem;
+  height: 42px;
+  width: 42px;
+}
+
+.award-mark.lg {
+  font-size: 2rem;
+  height: 68px;
+  width: 68px;
+}
+
+/* the rank and the figure at the end of a profile's trophy tile */
+.award-tile-end {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.award-tile-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+/* ---- "before that": the periods under the current holder -------------------------------
+ * The point of the wall is not the snapshot, it is the pattern. One line per past period —
+ * the map it was on, then its podium — says whether the same name keeps winning, which is
+ * what anyone reads an award for. Quieter than the holder's own block on purpose: it is
+ * context, and it must not compete with the answer above it.
+ */
+.award-history {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+
+.award-past-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+}
+
+.award-past {
+  align-items: center;
+  display: flex;
+  font-size: var(--fs-xs);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.award-past-when {
+  flex: 0 0 7.5rem;
+  max-width: 7.5rem;
+}
+
+.award-past-winners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  min-width: 0;
+}
+
+.award-past-winner {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.3rem;
+  max-width: 11rem;
+  min-width: 0;
+}
+
+/* the past lines use a smaller medallion: they are context, not the headline */
+.award-past .medal {
+  font-size: 0.62rem;
+  height: 1.05rem;
+  min-width: 1.05rem;
+}
+
+/* ---- a profile's awards, grouped by award ----------------------------------------------
+ * A flat list newest-first answers "what did they win lately". Grouped by award it answers
+ * "what are they good at", which is what a profile is actually read for: three firsts of
+ * the same award look identical to three different awards until you read all six lines.
+ * The medal strip on the right is that player's record of this one award, newest first.
+ */
+.award-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.award-kind {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+}
+
+.award-kind-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.award-kind-name {
+  font-weight: 650;
+}
+
+.award-kind-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  gap: 0.3rem;
+}
+
+.award-kind-medals {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  justify-content: flex-end;
+  list-style: none;
+  margin: 0;
+  max-width: 11rem;
+  padding: 0;
+}
+
+.award-kind-medals li {
+  display: inline-flex;
+}
+
+.award-kind-more {
+  align-self: center;
+  font-size: var(--fs-xs);
+}
+
+/* ---- sortable column headers ----------------------------------------------------------
+ * The whole header is the hit area, and the arrow is always drawn — a glyph that only
+ * appears on the sorted column leaves the others looking inert, so an unsorted sortable
+ * column shows a faint ⇅ and says "you can click me" without being asked.
+ *
+ * The arrow sits in a fixed-width slot so switching between ⇅, ▴ and ▾ never reflows the
+ * header, and the header never becomes narrower than its own label.
+ */
+th.sortable {
+  padding: 0;
+}
+
+.th-sort {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.3rem;
+  letter-spacing: inherit;
+  padding: var(--space-2) var(--space-3);
+  text-transform: inherit;
+  white-space: nowrap;
+  width: 100%;
+}
+
+/* a right-aligned (numeric) column keeps its label on the right */
+th.numeric .th-sort {
+  justify-content: flex-end;
+}
+
+th.center .th-sort {
+  justify-content: center;
+}
+
+.th-sort:hover,
+.th-sort:focus-visible {
+  color: var(--text);
+}
+
+.th-sort .th-arrow {
+  color: var(--text-muted);
+  display: inline-block;
+  flex: none;
+  font-size: 0.8em;
+  opacity: 0.45;
+  text-align: center;
+  width: 0.8em;
+}
+
+.th-sort:hover .th-arrow {
+  opacity: 0.8;
+}
+
+.th-sort.active {
+  color: var(--text);
+}
+
+.th-sort.active .th-arrow {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* ---- a value that exists to be copied -------------------------------------------------
+ * A player's four SteamID spellings are rows of text whose only purpose is to end up in
+ * somebody's clipboard. A copy button per row would be four pieces of furniture, so the
+ * value itself is the hit area and the icon only appears on hover or focus — until it is
+ * the check mark, which stays visible long enough to be seen.
+ */
+.copy-value {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.4rem;
+  margin: -0.15rem -0.3rem;
+  padding: 0.15rem 0.3rem;
+  text-align: left;
+}
+
+.copy-value:hover,
+.copy-value:focus-visible {
+  background: var(--bg-raised);
+}
+
+.copy-value-icon {
+  color: var(--text-muted);
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.copy-value:hover .copy-value-icon,
+.copy-value:focus-visible .copy-value-icon,
+.copy-value.done .copy-value-icon {
+  opacity: 1;
+}
+
+.copy-value.done .copy-value-icon {
+  color: var(--online);
+}
+
+/* ---- stat and info definitions ---------------------------------------------------------
+ * The schema editor's two tables. They used to spend one column on a definition's key and
+ * another on its display name — the same thing twice — then two more columns three
+ * characters wide on the type and its starting value, and one on badges; which left the
+ * part worth reading, what the definition reacts to, as a wrapping blob at the end.
+ *
+ * Identity is one cell now: name, key, description, flags. The type carries its own
+ * starting value under it. The rule gets the room it needs.
+ */
+.definition-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.definition-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.definition-note {
+  font-size: var(--fs-xs);
+  max-width: 34rem;
+}
+
+.definition-type {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.definition-sub {
+  display: block;
+  font-size: var(--fs-xs);
+}
+
+/* the events a definition reacts to, as chips: "does this react to player_death" is a
+ * question a reader should be able to answer without parsing a sentence */
+.definition-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.event-chip {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+  padding: 0.1rem 0.35rem;
+  white-space: nowrap;
+}
+
+.definition-formula code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}

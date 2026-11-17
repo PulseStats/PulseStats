@@ -1,0 +1,682 @@
+"""
+api/web/serializers.py
+
+Daemon objects -> JSON. These functions are the only place that knows what the website sees of a Game, a Server,
+an EntityType, a definition, an Entity or a Period, so a field is renamed in one place.
+
+Two rules:
+
+* **Live values come from the object, not the database.** `server.is_online`, `server.current_players_count`,
+  `server.config.merged()`, `server.entity_manager`'s types and definitions and `server.period_manager.open` are
+  the truth while the daemon runs; the database is a flush behind.
+* **`include_hidden` is a permission, not an option.** The routes pass `viewer.can(PERM_HIDDEN_VIEW)`: hidden
+  games, servers, stats and infos are simply absent for everyone else, so the public pages cannot leak them.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime
+from typing import Any, Iterable, Mapping, Sequence
+
+from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
+from pulsestats.entity.Entity import Entity
+from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity.info.info import EntityInfoDefinition
+from pulsestats.entity.stat.stat import EntityStatDefinition
+from pulsestats.game.Game import Game
+from pulsestats.server.Server import Server
+from pulsestats.utils.common import json_loads_maybe
+
+
+def iso(moment: Any) -> str | None:
+    """Datetimes are naive UTC everywhere in the daemon (utils.common.utcnow), so say so to the browser."""
+    if isinstance(moment, datetime):
+        return moment.isoformat() + ("" if moment.tzinfo else "Z")
+    return None if moment is None else str(moment)
+
+
+def with_iso(row: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """A copy of a raw SQL row with its datetime columns in iso() form (FastAPI alone would drop the 'Z')."""
+    return {**row, **{key: iso(row.get(key)) for key in keys if key in row}}
+
+
+# ======================================================================================
+# Games and servers
+# ======================================================================================
+def game(game_object: Game, include_hidden: bool = False, with_servers: bool = True) -> dict[str, Any]:
+    """
+    One game. `servers` is the list the UI shows, and `single_server` is the short_name when the game has exactly
+    one visible server: the panel then links straight to that server instead of showing a list of one.
+    """
+    servers = [server for server in game_object.servers.values() if include_hidden or not server.hidden]
+    servers.sort(key=lambda s: (not s.is_online, s.name.lower()))
+    payload: dict[str, Any] = {
+        "id": game_object.id,
+        "name": game_object.name,
+        "short_name": game_object.short_name,
+        "hidden": game_object.hidden,
+        "image": game_object.image,
+        "thumbnail": game_object.thumbnail,
+        "servers_count": len(servers),
+        "players_online": sum(server.current_players_count for server in servers if server.is_online),
+        "servers_online": sum(1 for server in servers if server.is_online),
+        "single_server": servers[0].short_name if len(servers) == 1 else None,
+    }
+    if with_servers:
+        payload["servers"] = [server_summary(server) for server in servers]
+    return payload
+
+
+def server_summary(server: Server) -> dict[str, Any]:
+    """What a list of servers shows. Everything here is in memory: no query."""
+    return {
+        "id": server.id,
+        "game_id": server.game.id,
+        "game_short_name": server.game.short_name,
+        "name": server.name,
+        "short_name": server.short_name,
+        "ip": server.ip,
+        "port": server.port,
+        "address": f"{server.ip}:{server.port}",
+        "hidden": server.hidden,
+        "disabled": server.disabled,
+        "is_online": server.is_online,
+        "players_online": server.current_players_count if server.is_online else 0,
+        "max_players": server.max_players_count,
+        "main_player_stat": server.main_player_stat,
+        "image": server.image,
+        "thumbnail": server.thumbnail,
+        "current_map": current_map(server),
+    }
+
+
+def current_map(server: Server) -> str | None:
+    """The server entity's `current_map` info, when the game pack defines one (CS:S does)."""
+    if server.entity is None:
+        return None
+    value = server.entity.get_info_value("current_map")
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any]:
+    payload = server_summary(server)
+    payload.update({
+        "last_seq": server.last_seq,
+        "flushed_seq": server.flushed_seq,
+        "buffered_events": len(server.event_buffer),
+        "cached_entities": server.entity_manager.cached_entity_count,
+        "entity_types": [entity_type_summary(entity_type, server=server)
+                         for entity_type in sorted_types(server, include_hidden)],
+        "open_periods": [open_period(server, period) for period in server.period_manager.open.values()],
+        "period_types": [
+            {
+                "kind": period_type.kind,
+                "display_name": period_type.display_name,
+                "open_event": period_type.open_event,
+                "close_event": period_type.close_event,
+                "scope_role": period_type.scope_role,
+                "interval_days": period_type.interval_days,
+                "level": period_type.level,
+                "is_active": period_type.is_active,
+                "is_open": period_type.kind in server.period_manager.open,
+            }
+            for period_type in server.period_manager.types.values()
+        ],
+        "event_types": [event_type(event) for event in server.event_manager.events.values()],
+    })
+    if server.entity is not None:
+        payload["entity"] = entity(server.entity, include_hidden=include_hidden)
+    return payload
+
+
+def sorted_types(server: Server, include_hidden: bool = False) -> list[EntityType]:
+    """The entity types of a server: player first, then the server itself, then the rest alphabetically."""
+    types = list(server.entity_manager.entity_types.values())
+    if not include_hidden:
+        types = [entity_type for entity_type in types if not entity_type.data.get("hidden")]
+
+    def key(entity_type: EntityType) -> tuple:
+        rank = 0 if entity_type.is_player else (1 if entity_type.code == SERVER_ENTITY_TYPE else 2)
+        return rank, entity_type.display_name.lower()
+
+    return sorted(types, key=key)
+
+
+# ======================================================================================
+# Entity types and definitions
+# ======================================================================================
+def entity_type_summary(entity_type: EntityType, entities_count: int | None = None,
+                        server: Server | None = None) -> dict[str, Any]:
+    """
+    One entity type as a listing row.
+
+    `main_stat` is the stat this type is actually ranked by — what its leaderboard opens on. With `server` it is
+    resolved the way the daemon resolves it (`Server.main_stat`: the configured choice, then the type's is_main
+    stat, then the first rankable one), which is the only answer that cannot disagree with the ranking the page
+    then shows. Without a server it falls back to the type's own is_main stat, as it always did.
+
+    `main_stat_choice` is the *configured* key (`data.main_stat`) or null: the difference matters to an editor,
+    because "ranked by kills because somebody chose it" and "ranked by kills because it happened to be first"
+    are the same word and not the same fact.
+    """
+    resolved = server.main_stat(entity_type) if server is not None else None
+    main = resolved or next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
+    return {
+        "id": entity_type.id,
+        "code": entity_type.code,
+        "display_name": entity_type.display_name,
+        "data": entity_type.data,
+        "auto_create": entity_type.auto_create,
+        "keep_in_memory": entity_type.keep_in_memory,
+        "is_player": entity_type.is_player,
+        # The server's own type is infrastructure, not a thing a visitor browses: one entity, which is the
+        # server whose page they are already on. The panel needs to be able to tell, so it is a flag here
+        # rather than a hardcoded "server" string in the browser.
+        "is_server": entity_type.code == SERVER_ENTITY_TYPE,
+        "hidden": bool(entity_type.data.get("hidden")),
+        # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
+        "image": entity_type.data.get("image") or None,
+        "stats_count": len(entity_type.stats),
+        "infos_count": len(entity_type.infos),
+        "cached_entities": len(entity_type.entities),
+        "entities_count": entities_count,
+        "main_stat": main.stat_key if main else None,
+        "main_stat_display_name": main.display_name if main else None,
+        "main_stat_choice": entity_type.main_stat_key,
+    }
+
+
+def entity_type_detail(entity_type: EntityType, entities_count: int | None = None,
+                       include_hidden: bool = False, server: Server | None = None) -> dict[str, Any]:
+    payload = entity_type_summary(entity_type, entities_count, server)
+    payload["stats"] = [stat_definition(d) for d in entity_type.stats.values() if include_hidden or not d.is_hidden]
+    payload["infos"] = [info_definition(d) for d in entity_type.infos.values() if include_hidden or not d.is_hidden]
+    return payload
+
+
+def stat_definition(definition: EntityStatDefinition) -> dict[str, Any]:
+    return {
+        "id": definition.id,
+        "stat_key": definition.stat_key,
+        "display_name": definition.display_name,
+        "description": definition.description,
+        "type": definition.stat_type.value,
+        "initial": definition.initial_value,
+        "is_main": definition.is_main,
+        "is_leaderboard": definition.is_leaderboard,
+        "is_hidden": definition.is_hidden,
+        "is_derived": definition.is_derived,
+        "formula": definition.formula,
+        "value_config": definition.value_config,
+    }
+
+
+def info_definition(definition: EntityInfoDefinition) -> dict[str, Any]:
+    return {
+        "id": definition.id,
+        "info_key": definition.info_key,
+        "display_name": definition.display_name,
+        "description": definition.description,
+        "type": definition.value_type_str,
+        "entity_type_code": definition.value_entity_type_code,
+        "default": definition.default_value,
+        "is_hidden": definition.is_hidden,
+        "value_config": definition.value_config,
+    }
+
+
+def event_type(event: Any) -> dict[str, Any]:
+    """An Event of event/Event.py (its roles and payload fields are what the panel shows)."""
+    return {
+        "id": event.id,
+        "event_name": event.event_name,
+        "display_name": event.event_displayname,
+        "description": event.description,
+        "is_active": bool(event.is_active),
+        "builtin": bool(event.builtin),
+        "override_name": event.event_override_name,
+        "overridden": event.overridden_by is not None,
+        "scope_entity_type": event.event_entity_type.code if event.event_entity_type else None,
+        "roles": {key: role.entity_type.code for key, role in event.roles.items() if role.entity_type is not None},
+        "fields": event.event_data,
+        # exactly what a PUT of this event takes back: the panel's JSON view shows it, developers read it to learn
+        # the shape, and "edit as JSON" round-trips it without the panel having to rebuild it
+        "definition": {"event_name": event.event_name, **event.persisted_fields()},
+    }
+
+
+# ======================================================================================
+# Entities
+# ======================================================================================
+def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType) -> str | None:
+    """
+    The picture the website shows for an entity: its own `data.image` (a weapon icon, a map screenshot), or the
+    one its type sets for all of them. Only ever a path or URL the panel was given - the daemon stores no files.
+    """
+    own = (data or {}).get("image")
+    if isinstance(own, str) and own:
+        return own
+    fallback = entity_type.data.get("image")
+    return fallback if isinstance(fallback, str) and fallback else None
+
+
+def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mapping[int, Any] | None = None,
+           info_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
+    """
+    One entity with every stat and info of its type. Values come from the object when it is cached; `stat_rows` /
+    `info_rows` (from the database, keyed by definition id) fill in for an entity that is not in memory.
+
+    Derived stats (`formula`) are computed here, the same way a `get` request computes them, so the website shows
+    the same number as the game server.
+    """
+    context = entity_object.to_context()
+    stats = []
+    for definition in entity_object.type.stats.values():
+        if definition.is_hidden and not include_hidden:
+            continue
+        stats.append(stat_value(entity_object, definition, context, stat_rows))
+    infos = []
+    for definition in entity_object.type.infos.values():
+        if definition.is_hidden and not include_hidden:
+            continue
+        value = entity_object.get_info_value(definition.info_key)
+        if info_rows is not None and definition.id in info_rows:
+            value = info_rows[definition.id]
+        infos.append({
+            "info_key": definition.info_key,
+            "display_name": definition.display_name,
+            "type": definition.value_type_str,
+            "value": value,
+        })
+    payload: dict[str, Any] = {
+        "id": entity_object.id,
+        "type": entity_object.type.code,
+        "type_display_name": entity_object.type.display_name,
+        "target_name": entity_object.target_name,
+        "name": entity_object.display_name,
+        "data": entity_object.data,
+        "image": entity_image(entity_object.data, entity_object.type),
+        "cached": True,
+        "stats": stats,
+        "infos": infos,
+    }
+    return payload
+
+
+def stat_value(entity_object: Entity, definition: EntityStatDefinition, context: Mapping[str, Any] | None = None,
+               stat_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "stat_key": definition.stat_key,
+        "display_name": definition.display_name,
+        "type": definition.stat_type.value,
+        "is_leaderboard": definition.is_leaderboard,
+        "is_main": definition.is_main,
+        "is_derived": definition.is_derived,
+        "updated_at": None,
+    }
+    if definition.is_derived:
+        try:
+            payload["value"] = definition.compute_formula(context or entity_object.to_context())
+        except Exception:
+            payload["value"] = None            # a formula that cannot be computed must not break the page
+        return payload
+
+    if stat_rows is not None and definition.id in stat_rows:
+        row = stat_rows[definition.id]
+        payload["value"] = value_from_row(definition.stat_type, row)
+        payload["updated_at"] = iso(row.get("updated_at")) if isinstance(row, Mapping) else None
+        return payload
+
+    stat = entity_object.stats.get(definition.stat_key)
+    payload["value"] = stat.value if stat is not None else definition.initial_value
+    payload["updated_at"] = iso(stat.modified_at) if stat is not None else None
+    return payload
+
+
+def value_from_row(value_type: ValueType, row: Any) -> Any:
+    """A pulsestats_stat_values row -> the python value of that type (bools are stored as 0/1)."""
+    if not isinstance(row, Mapping):
+        return row
+    raw = row.get(value_type.column)
+    if raw is None:
+        return None
+    if value_type is ValueType.BOOL:
+        return bool(raw)
+    if value_type is ValueType.INT:
+        return int(raw)
+    if value_type is ValueType.FLOAT:
+        return float(raw)
+    return raw
+
+
+def json_data(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A row's `data` column as a dict, whether the driver handed it back parsed or as text."""
+    data = json_loads_maybe(row.get("data"), {})
+    return dict(data) if isinstance(data, Mapping) else {}
+
+
+def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any]:
+    """A database row of an entity that is not in memory (the listings use it)."""
+    return {
+        "id": int(row["id"]),
+        "type": entity_type.code,
+        "target_name": row["target_name"],
+        "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
+        "data": row.get("data") or {},
+        "image": entity_image(row.get("data"), entity_type),
+        "created_at": iso(row.get("created_at")),
+        "updated_at": iso(row.get("updated_at")),
+        "last_seen": iso(row.get("last_seen")),
+        "cached": entity_type.get_entity_by_targetname(str(row["target_name"])) is not None,
+    }
+
+
+def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
+                 info_rows: Mapping[int, Mapping[int, Any]],
+                 entity: Entity | None = None,
+                 names: Mapping[str, Mapping[str, str]] | None = None) -> list[dict[str, Any]]:
+    """
+    One listing row's info values, the way `listed_stats` does its stats.
+
+    A cached entity answers from memory, because that is the value the game server is working with right now;
+    everything else comes from the page's single `info_values_for` query.
+
+    An `entity_<code>` info stores another entity's **target name**, which for a player is their SteamID - and
+    a SteamID is not what a reader of a chat log wants to see in the "Sent by" column. `names` is the resolved
+    display name per target name (one query for the whole page, `entity_names_for`), so each value carries both:
+    `value` stays the target name, because that is the identity and what a link needs, and `display` is the name
+    to actually print. `entity_type` says whose page to link to.
+    """
+    values = []
+    for definition in definitions:
+        if entity is not None:
+            value = entity.get_info_value(definition.info_key)
+        else:
+            stored = (info_rows.get(entity_id) or {})
+            value = stored.get(definition.id, definition.default_value)
+        entry = {
+            "info_key": definition.info_key,
+            "display_name": definition.display_name,
+            "type": definition.value_type_str,
+            "entity_type": definition.value_entity_type_code,
+            "value": value,
+            "display": None,
+        }
+        if definition.value_entity_type_code and isinstance(value, str) and value:
+            resolved = (names or {}).get(definition.value_entity_type_code, {}).get(value)
+            # the target name itself is the last resort, not the first: an entity the page could not resolve
+            # (deleted since, or never created) is better shown as its raw name than as nothing
+            entry["display"] = resolved or value
+        values.append(entry)
+    return values
+
+
+def listed_info_definitions(entity_type: EntityType, include_hidden: bool = False,
+                            limit: int = 6) -> list[EntityInfoDefinition]:
+    """
+    The infos a listing of this type shows as its own columns, in the order the pack defined them.
+
+    Capped, because a column per info of a type that has twenty is a table nobody can read. Six is enough for
+    the case this exists for - a type whose content *is* its infos, like a chat message (who said it, what they
+    said) - without turning a weapon listing into a spreadsheet.
+
+    **Who comes before what.** An `entity_<code>` info names the subject of the row, so those lead and the rest
+    follow in pack order: a chat log reads "Alice / hello everyone", never "hello everyone / Alice". The pack's
+    own order is kept inside each group, so nothing else is reshuffled.
+    """
+    shown = [definition for definition in entity_type.infos.values()
+             if include_hidden or not definition.is_hidden]
+    shown.sort(key=lambda definition: 0 if definition.value_entity_type_code else 1)
+    return shown[:limit]
+
+
+def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, Any]]:
+    """What the listing's `infos` columns are, so a page can render a header without guessing."""
+    return [{"info_key": definition.info_key, "display_name": definition.display_name,
+             "type": definition.value_type_str, "entity_type": definition.value_entity_type_code}
+            for definition in definitions]
+
+
+# ======================================================================================
+# The stats a listing shows
+# ======================================================================================
+def main_stat_definitions(entity_type: EntityType, server: Server | None = None,
+                          include_hidden: bool = False, limit: int = 4) -> list[EntityStatDefinition]:
+    """
+    The stats a listing of this type shows as its own columns.
+
+    The ranked stat comes first - the one the daemon itself ranks by (`Server.main_stat`: a player's skill), so a
+    listing of players leads with their skill - then the type's other `is_main` stats, then its remaining
+    leaderboard stats, until `limit`. Derived stats are included: a listing computes them like any other read.
+    A listing with no main stat at all falls back to nothing, and the page shows only its columns.
+    """
+    visible = [definition for definition in entity_type.stats.values()
+               if include_hidden or not definition.is_hidden]
+    ranked = server.main_stat(entity_type) if server is not None else None
+    ordered: list[EntityStatDefinition] = [ranked] if ranked is not None and ranked in visible else []
+    for group in (lambda d: d.is_main, lambda d: d.is_leaderboard):
+        for definition in visible:
+            if definition not in ordered and group(definition):
+                ordered.append(definition)
+    return ordered[:limit]
+
+
+def listed_stats(definitions: Sequence[EntityStatDefinition], entity_id: int,
+                 stat_rows: Mapping[int, Mapping[int, Any]],
+                 trends: Mapping[int, Mapping[int, float]] | None = None,
+                 entity: Entity | None = None) -> list[dict[str, Any]]:
+    """
+    One listing row's values for `definitions`: the value, and which way it has been going.
+
+    The value comes from `entity` when there is one - the cached object the game server is working with right
+    now, which can be a flush newer than the database, or a detached one filled with the stored values - and
+    from the page's single stat-values query otherwise. Derived stats are computed the same way a profile
+    computes them, so a listing and a profile never disagree.
+
+    `trend` is the stat's movement over the window the route asked `stat_trends` for: positive is up, negative
+    is down, and `None` means no period recorded a change, which the panel shows as no arrow rather than as a
+    zero. A derived stat has no trend of its own: nothing increments it.
+    """
+    context = entity.to_context() if entity is not None else None
+    values = []
+    for definition in definitions:
+        trend = None
+        if definition.is_derived:
+            try:
+                value = definition.compute_formula(context) if context is not None else None
+            except Exception:
+                value = None                      # a formula that cannot be computed must not break the listing
+        elif entity is not None:
+            value = entity.get_stat_value(definition.stat_key)
+            trend = (trends or {}).get(entity_id, {}).get(definition.id)
+        else:
+            row = (stat_rows.get(entity_id) or {}).get(definition.id)
+            value = value_from_row(definition.stat_type, row) if row is not None else definition.initial_value
+            trend = (trends or {}).get(entity_id, {}).get(definition.id)
+        values.append({
+            "stat_key": definition.stat_key,
+            "display_name": definition.display_name,
+            "type": definition.stat_type.value,
+            "value": value,
+            "is_main": definition.is_main,
+            "is_leaderboard": definition.is_leaderboard,
+            "is_derived": definition.is_derived,
+            "trend": trend,
+        })
+    return values
+
+
+def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, data: Any,
+                    stat_rows: Mapping[int, Any]) -> Entity:
+    """
+    A throw-away entity of a type, filled with the stored values of one row: the shape a listing needs when the
+    daemon has nothing cached for it, and the only way a derived stat can be computed for an offline player.
+    """
+    detached = entity_type.entity_class(id=int(entity_id), type=entity_type, target_name=str(target_name),
+                                        data=data or {})
+    for definition in entity_type.stats.values():
+        if definition.is_derived:
+            continue
+        stored = stat_rows.get(definition.id)
+        if stored is not None:
+            detached.set_stat_value(definition.stat_key, value_from_row(definition.stat_type, stored),
+                                    mark_dirty=False)
+    return detached
+
+
+# ======================================================================================
+# Players
+# ======================================================================================
+def online_player(session: Any, include_sensitive: bool = False) -> dict[str, Any]:
+    """
+    A PlayerSession of player/PlayerManager.py: who is on the server right now, straight from memory. `connected_at`
+    is a monotonic clock, so the browser gets the seconds of the session instead of a wall-clock time.
+    """
+    now = time.monotonic()
+    payload: dict[str, Any] = {
+        "target_name": session.unique_id,
+        "name": session.player.display_name if session.player is not None else session.name,
+        "userid": session.userid,
+        "state": session.state,
+        "seconds": session.totals(now),
+        "is_bot": bool(session.is_bot),
+        "entity_id": session.player.id if session.player is not None else None,
+    }
+    if include_sensitive:
+        payload["ip"] = session.ip
+    return payload
+
+
+def player_row(row: Mapping[str, Any], include_sensitive: bool = False) -> dict[str, Any]:
+    payload = {
+        "id": int(row["id"]),
+        "target_name": row["target_name"],
+        "name": row.get("current_name") or row["target_name"],
+        "first_joined": iso(row.get("first_joined")),
+        "last_seen": iso(row.get("last_seen")),
+        "hide_rank": bool(row.get("hide_rank")),
+        "hide_profile": bool(row.get("hide_profile")),
+        "sessions_count": int(row.get("sessions_count") or 0),
+        "is_online": bool(row.get("is_online")),
+    }
+    if include_sensitive:
+        payload["ip"] = row.get("current_ip") or ""
+    return payload
+
+
+# ======================================================================================
+# Periods, awards and schedules
+# ======================================================================================
+def open_period(server: Server, period: Any) -> dict[str, Any]:
+    """An in-memory Period (period/PeriodManager.py) that is running right now."""
+    period_type = server.period_manager.types.get(period.kind)
+    return {
+        "id": period.id,
+        "kind": period.kind,
+        "display_name": period_type.display_name if period_type else period.kind,
+        "started_at": iso(period.started_at),
+        "ended_at": None,
+        "scope_type": period.scope_type,
+        "scope_target_name": period.scope_target,
+        "parent_id": period.parent_id,
+        "parent_kind": period.parent_kind,
+        "players_count": len(period.players),
+        "counters_count": len(period.counters),
+        "is_open": True,
+    }
+
+
+def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[str, Any]:
+    data = row.get("data") or {}
+    return {
+        "id": int(row["id"]),
+        "kind": row["kind"],
+        "display_name": display_name or row["kind"],
+        "parent_id": row.get("parent_id"),
+        "scope_target_name": row.get("scope_target_name"),
+        "started_at": iso(row.get("started_at")),
+        "ended_at": iso(row.get("ended_at")),
+        "is_open": row.get("ended_at") is None,
+        "duration_seconds": data.get("duration_seconds"),
+        "players_count": int(row.get("players_count") or data.get("players") or 0),
+        "awards_count": int(row.get("awards_count") or 0),
+        # how many sub-periods it has (the maps of a day, the days of a week): the panel only fetches them when
+        # one is expanded, so this is what tells it there is anything to expand
+        "children_count": int(row.get("children_count") or 0),
+        "aborted": bool(data.get("aborted")),
+        "data": data,
+    }
+
+
+def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = None,
+              types_by_id: Mapping[int, EntityType] | None = None) -> dict[str, Any]:
+    """
+    One row of the award log.
+
+    `entity_type` and `image` are here because not every award is won by a player - a pack can rank maps, teams
+    or bosses - and the panel linked every winner to a player profile regardless, which 404s for all of them.
+    With the type code it can link to the right page, and with the image it can show the winner's face.
+
+    Two different pictures live on one row and they are not interchangeable: `image` is the **winner's** (a
+    player's avatar, a map's screenshot) and `award_image` is the **award's** (a trophy, a medal). A profile
+    showing what somebody won wants the trophy; a wall showing who holds it wants the face.
+    """
+    definition = (definitions or {}).get(row["award_key"])
+    entity_type = (types_by_id or {}).get(int(row["type_id"])) if row.get("type_id") else None
+    data = json_loads_maybe(row.get("entity_data"), {}) or {}
+    return {
+        "award_key": row["award_key"],
+        "display_name": getattr(definition, "display_name", None) or row["award_key"],
+        "description": getattr(definition, "description", None),
+        "award_image": getattr(definition, "image", None),
+        "rank": int(row["rank_position"]),
+        "value": row["value"],
+        "entity_id": int(row["entity_id"]) if row.get("entity_id") is not None else None,
+        "entity_type": entity_type.code if entity_type is not None else None,
+        "target_name": row.get("target_name"),
+        "name": row.get("current_name") or data.get("display_name") or row.get("target_name"),
+        "image": entity_image(data, entity_type) if entity_type is not None else None,
+        "period_id": int(row["period_id"]) if row.get("period_id") is not None else None,
+        "period_kind": row.get("kind"),
+        "period_started_at": iso(row.get("started_at")),
+        "period_ended_at": iso(row.get("ended_at")),
+        "period_scope_target_name": row.get("scope_target_name"),
+    }
+
+
+def schedule_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "entity_type": row["entity_type"],
+        "action": row["action"],
+        "target_name": row.get("target_name"),
+        "stat_keys": row.get("stat_keys"),
+        "older_than_days": row.get("older_than_days"),
+        "interval_hours": row.get("interval_hours"),
+        "is_active": bool(row.get("is_active")),
+        "last_run_at": iso(row.get("last_run_at")),
+        "created_at": iso(row.get("created_at")),
+    }
+
+
+def event_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "event_name": row.get("event_name"),
+        "display_name": row.get("event_displayname") or row.get("event_name"),
+        "server_seq": row.get("server_seq"),
+        "data": row.get("event_data") or {},
+        "participants": row.get("participants") or {},
+        "occurred_at": iso(row.get("occurred_at")),
+        "received_at": iso(row.get("received_at")),
+    }
+
+
+def page(items: Iterable[Any], total: int, limit: int, offset: int) -> dict[str, Any]:
+    """The shape every paged endpoint answers with."""
+    items = list(items)
+    return {"items": items, "total": int(total), "limit": int(limit), "offset": int(offset),
+            "has_more": offset + len(items) < int(total)}

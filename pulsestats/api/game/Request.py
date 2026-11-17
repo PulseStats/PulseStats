@@ -3,7 +3,7 @@ api/game/Request.py
 
 The requests a game server can send. Wire format: {"method": ..., "<method>": {...}, "request_id": n}.
     register   entity_type / info / stat / event / config / bundle (one object or a list)
-    push       event / player / server / entity_stat / info
+    push       event / player / server / entity / entity_stat / info
     get        entity / leaderboard / server
     trigger    process one event now and return the stat changes
     ping       heartbeat
@@ -16,7 +16,13 @@ import time
 from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import MAX_EVENTS_PER_PUSH, PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE, Operation
+from pulsestats.Constants import (
+    MAX_ENTITIES_PER_PUSH,
+    MAX_EVENTS_PER_PUSH,
+    PLAYER_ENTITY_TYPE,
+    SERVER_ENTITY_TYPE,
+    Operation,
+)
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix
 
@@ -134,6 +140,7 @@ class PushRequest(Request):
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
       {"method":"push","push":{"type":"server","server":{"max_players":64}}}
+      {"method":"push","push":{"type":"entity","entity_type":"boss","target_name":"ze_boss_mako","display_name":"Mako"}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
       {"method":"push","push":{"type":"info","entity_type":"server","info_key":"current_map","value":"de_dust2"}}
     For the `server` type, target_name is this server's own entity (it can be left out, another name is refused).
@@ -149,6 +156,7 @@ class PushRequest(Request):
             "event": self._push_events,
             "player": self._push_players,
             "server": self._push_server,
+            "entity": self._push_entity,
             "entity_stat": self._push_entity_stat,
             "info": self._push_entity_info,
         }
@@ -278,6 +286,61 @@ class PushRequest(Request):
                 and not self.server.config.get("IncludeBotsPlayers", False))
 
     # ---- direct stat change (the plugin computed it itself) ------------------------------------------
+    # ---- "this thing exists, and here is what it is called" -----------------------------------------
+    async def _push_entity(self, push: dict[str, Any]) -> Response:
+        """
+        {"method":"push","push":{"type":"entity","entity_type":"boss","target_name":"ze_boss_mako",
+                                 "display_name":"Mako","image":"/img/bosses/mako.png",
+                                 "stats":{"wins":0},"infos":{"difficulty":"hard"},"overwrite":false}}
+
+        `entities` takes a list of the same objects, which is how a pack declares its bosses in one request on
+        connect. One bad entry does not lose the good ones: each is reported in `results`.
+        """
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=push.get("entity_type"))
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{push.get('entity_type')}'")
+
+        items = push.get("entities")
+        if not isinstance(items, list):
+            # a single entity may be sent inline, so the simple case needs no wrapper list
+            items = [push.get("entity") if isinstance(push.get("entity"), dict) else push]
+        if not items:
+            raise RequestError("'entity' or 'entities' must describe at least one entity")
+        if len(items) > MAX_ENTITIES_PER_PUSH:
+            raise RequestError(f"At most {MAX_ENTITIES_PER_PUSH} entities per push")
+
+        overwrite = bool(push.get("overwrite", False))
+        results, created_count = [], 0
+        for item in items:
+            if not isinstance(item, dict):
+                results.append({"error": "each entity must be an object"})
+                continue
+            data = dict(item.get("data") or {})
+            for field in ("display_name", "image"):
+                if item.get(field) is not None:
+                    data[field] = item[field]
+            try:
+                entity, created = await em.declare_entity(entity_type, item.get("target_name"), data,
+                                                           bool(item.get("overwrite", overwrite)))
+            except ValueError as e:
+                results.append({"target_name": item.get("target_name"), "error": str(e)})
+                continue
+            created_count += int(created)
+            # the starting values are applied the same way an `edit entity` applies them, so the stats' limits
+            # hold and nothing here is a path around them
+            stats, infos = item.get("stats") or {}, item.get("infos") or {}
+            if isinstance(stats, dict) and isinstance(infos, dict) and (stats or infos):
+                try:
+                    await em.edit_values(entity_type.code, entity.target_name, stats, infos,
+                                         self.server.config.to_context())
+                except ValueError as e:
+                    results.append({"target_name": entity.target_name, "created": created, "error": str(e)})
+                    continue
+            results.append({"target_name": entity.target_name, "name": entity.display_name,
+                            "created": created, "entity_id": entity.id})
+        return self.ok({"entity_type": entity_type.code, "created": created_count, "results": results})
+
     async def _push_entity_stat(self, push: dict[str, Any]) -> Response:
         em = self.server.entity_manager
         entity_type = em.get_entity_type(code=push.get("entity_type"))

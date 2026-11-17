@@ -319,7 +319,7 @@ for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
         table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, is_active INT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
         table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, level INT, is_active INT", f"{owner}, kind"),
-        table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, value_config TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
+        table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, value_config TEXT, image TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
         f"CREATE TABLE pulsestats_servers_config{suffix} ({owner} INT, config_key TEXT, config_value TEXT, PRIMARY KEY ({owner}, config_key))",
     ]
     if suffix == "_defaults":
@@ -386,7 +386,7 @@ class SqliteStore:
         return self._upsert("pulsestats_award_definitions_defaults", ["game_id", "period_kind", "award_key", "scope_target"],
                             [game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")],
                             {"display_name": d["display_name"], "description": d.get("description"), "entity_type_id": type_id, "value_expression": d["value_expression"],
-                             "value_config": json.dumps(d["value_config"]),
+                             "value_config": json.dumps(d["value_config"]), "image": d.get("image") or None,
                              "sort_order": d.get("sort_order", "desc"), "min_value": d.get("min_value", 1), "top_n": d.get("top_n", 1), "is_active": int(d.get("is_active", True))})
 
     def upsert_server_config(self, game_id, key, value):

@@ -1,0 +1,946 @@
+"""
+tests/MemoryWebRepository.py
+
+An in-memory stand-in for `pulsestats/api/web/repository.py` (WebRepository), the way tests/MemoryRepository.py
+stands in for the daemon's repository: same method names, same return shapes, no MySQL.
+
+The panel's own tables (roles, users, sessions, audit) are dicts here. Everything else is derived from the
+MemoryRepository the daemon is using in the same test, so a stat the fake game server pushed really does show up
+in `/api/servers/.../leaderboard`.
+
+Like MemoryRepository it is deliberately dumb: it does not validate SQL, only behaviour.
+"""
+from __future__ import annotations
+
+from typing import Any, Collection, Sequence
+
+from pulsestats.utils.common import utcnow
+
+
+class MemoryWebRepository:
+    def __init__(self, repository: Any):
+        self.repository = repository                 # the MemoryRepository of the same test
+        self.roles: dict[int, dict] = {}
+        self.users: dict[int, dict] = {}
+        self.sessions: dict[int, dict] = {}
+        self.audit: list[dict] = []
+        self.server_config_overrides: dict[tuple[int, str], Any] = {}
+        self.deleted_entities: list[int] = []
+        self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0}
+
+    def _id(self, table: str) -> int:
+        self._next[table] = self._next.get(table, 0) + 1
+        return self._next[table]
+
+    # ---- roles ----------------------------------------------------------------------------
+    def seed_roles(self, roles: Sequence[tuple[str, str, Sequence[str]]]) -> int:
+        created = 0
+        for name, description, permissions in roles:
+            if self.get_role_by_name(name) is None:
+                role_id = self._id("roles")
+                self.roles[role_id] = {"id": role_id, "name": name, "description": description,
+                                       "permissions": list(permissions), "is_system": 1,
+                                       "created_at": utcnow(), "updated_at": utcnow()}
+                created += 1
+        return created
+
+    def list_roles(self) -> list[dict]:
+        return [dict(role, users_count=self.count_users_with_role(role["id"]))
+                for role in sorted(self.roles.values(), key=lambda r: (-r["is_system"], r["name"]))]
+
+    def get_role(self, role_id: int) -> dict | None:
+        role = self.roles.get(int(role_id))
+        return dict(role) if role else None
+
+    def get_role_by_name(self, name: str) -> dict | None:
+        return next((dict(role) for role in self.roles.values() if role["name"] == name), None)
+
+    def create_role(self, name: str, description: str | None, permissions: Sequence[str]) -> int:
+        role_id = self._id("roles")
+        self.roles[role_id] = {"id": role_id, "name": name, "description": description,
+                               "permissions": list(permissions), "is_system": 0,
+                               "created_at": utcnow(), "updated_at": utcnow()}
+        return role_id
+
+    def update_role(self, role_id: int, **fields: Any) -> None:
+        role = self.roles.get(int(role_id))
+        if role is None:
+            return
+        for key in ("name", "description"):
+            if key in fields:
+                role[key] = fields[key]
+        if "permissions" in fields:
+            role["permissions"] = list(fields["permissions"])
+        role["updated_at"] = utcnow()
+
+    def delete_role(self, role_id: int) -> int:
+        role = self.roles.get(int(role_id))
+        if role is None or role["is_system"]:
+            return 0
+        del self.roles[int(role_id)]
+        return 1
+
+    # ---- users ----------------------------------------------------------------------------
+    def count_users(self) -> int:
+        return len(self.users)
+
+    def list_users(self) -> list[dict]:
+        return [self._with_role(user) for user in sorted(self.users.values(), key=lambda u: u["username"])]
+
+    def _with_role(self, user: dict) -> dict:
+        role = self.roles.get(user["role_id"], {})
+        return dict(user, role_name=role.get("name"), role_permissions=list(role.get("permissions", [])))
+
+    def get_user(self, user_id: int) -> dict | None:
+        user = self.users.get(int(user_id))
+        return self._with_role(user) if user else None
+
+    def get_user_by_username(self, username: str) -> dict | None:
+        user = next((u for u in self.users.values() if u["username"] == username), None)
+        return self._with_role(user) if user else None
+
+    def create_user(self, username: str, password_hash: str, role_id: int, display_name: str = "",
+                    email: str | None = None, steam_id: str | None = None, is_active: bool = True) -> int:
+        user_id = self._id("users")
+        self.users[user_id] = {"id": user_id, "username": username, "display_name": display_name or username,
+                               "email": email, "password_hash": password_hash, "role_id": int(role_id),
+                               "steam_id": steam_id, "is_active": bool(is_active), "last_login_at": None,
+                               "created_at": utcnow()}
+        return user_id
+
+    def update_user(self, user_id: int, **fields: Any) -> None:
+        user = self.users.get(int(user_id))
+        if user is not None:
+            user.update({k: v for k, v in fields.items() if k != "password"})
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        if int(user_id) in self.users:
+            self.users[int(user_id)]["password_hash"] = password_hash
+
+    def delete_user(self, user_id: int) -> int:
+        self.sessions = {sid: s for sid, s in self.sessions.items() if s["user_id"] != int(user_id)}
+        return 1 if self.users.pop(int(user_id), None) else 0
+
+    def count_users_with_role(self, role_id: int, only_active: bool = False) -> int:
+        return sum(1 for user in self.users.values() if user["role_id"] == int(role_id)
+                   and (not only_active or user["is_active"]))
+
+    def touch_login(self, user_id: int, when: Any = None) -> None:
+        if int(user_id) in self.users:
+            self.users[int(user_id)]["last_login_at"] = when or utcnow()
+
+    # ---- sessions -------------------------------------------------------------------------
+    def create_session(self, user_id: int, token_hash: str, expires_at: Any, ip: str = "",
+                       user_agent: str = "") -> int:
+        session_id = self._id("sessions")
+        self.sessions[session_id] = {"id": session_id, "user_id": int(user_id), "token_hash": token_hash,
+                                     "ip": ip, "user_agent": user_agent, "created_at": utcnow(),
+                                     "last_seen": utcnow(), "expires_at": expires_at}
+        return session_id
+
+    def get_session_user(self, token_hash: str) -> dict | None:
+        session = next((s for s in self.sessions.values()
+                        if s["token_hash"] == token_hash and s["expires_at"] > utcnow()), None)
+        if session is None:
+            return None
+        user = self.get_user(session["user_id"])
+        if user is None:
+            return None
+        return {**user, "session_id": session["id"], "expires_at": session["expires_at"],
+                "session_created_at": session["created_at"]}
+
+    def touch_session(self, session_id: int, when: Any = None) -> None:
+        if int(session_id) in self.sessions:
+            self.sessions[int(session_id)]["last_seen"] = when or utcnow()
+
+    def list_sessions(self, user_id: int) -> list[dict]:
+        return [dict(s) for s in self.sessions.values() if s["user_id"] == int(user_id)]
+
+    def delete_session(self, token_hash: str) -> int:
+        for session_id, session in list(self.sessions.items()):
+            if session["token_hash"] == token_hash:
+                del self.sessions[session_id]
+                return 1
+        return 0
+
+    def delete_session_by_id(self, session_id: int, user_id: int | None = None) -> int:
+        session = self.sessions.get(int(session_id))
+        if session is None or (user_id is not None and session["user_id"] != int(user_id)):
+            return 0
+        del self.sessions[int(session_id)]
+        return 1
+
+    def delete_user_sessions(self, user_id: int, except_session_id: int | None = None) -> int:
+        before = len(self.sessions)
+        self.sessions = {sid: s for sid, s in self.sessions.items()
+                         if s["user_id"] != int(user_id) or sid == except_session_id}
+        return before - len(self.sessions)
+
+    def delete_expired_sessions(self) -> int:
+        before = len(self.sessions)
+        self.sessions = {sid: s for sid, s in self.sessions.items() if s["expires_at"] > utcnow()}
+        return before - len(self.sessions)
+
+    # ---- audit ----------------------------------------------------------------------------
+    def add_audit(self, user_id: int | None, username: str, action: str, target: str = "", detail: Any = None,
+                  ip: str = "") -> None:
+        self.audit.append({"id": self._id("audit"), "user_id": user_id, "username": username, "action": action,
+                           "target": target, "detail": detail, "ip": ip, "created_at": utcnow()})
+
+    def list_audit(self, limit: int = 50, offset: int = 0, action: str | None = None,
+                   username: str | None = None, target: str | None = None, since: Any = None,
+                   until: Any = None) -> tuple[list[dict], int]:
+        rows = [row for row in reversed(self.audit)
+                if (action is None or row["action"].startswith(action))
+                and (username is None or row["username"] == username)
+                and (target is None or target in (row.get("target") or ""))
+                and (since is None or row["created_at"] >= since)
+                and (until is None or row["created_at"] <= until)]
+        return rows[offset:offset + limit], len(rows)
+
+    # ---- entities -------------------------------------------------------------------------
+    def _entity_ids(self) -> dict[int, tuple[int, str]]:
+        return {entity_id: (type_id, name) for (type_id, name), entity_id in self.repository.entities.items()}
+
+    def count_entities_by_type(self, type_ids: Collection[int]) -> dict[int, int]:
+        counts: dict[int, int] = {int(type_id): 0 for type_id in type_ids}
+        for (type_id, _name) in self.repository.entities:
+            if type_id in counts:
+                counts[type_id] += 1
+        return counts
+
+    def list_entities(self, type_id: int, search: str | None = None, sort_stat_id: int | None = None,
+                      sort_column: str | None = None, descending: bool = True, limit: int = 50,
+                      offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
+                      max_value: Any = None, created_since: Any = None,
+                      created_before: Any = None, search_info_ids: Collection[int] = (),
+                      info_id: int | None = None, info_value: str | None = None,
+                      search_info_targets: Any = None) -> tuple[list[dict], int]:
+        rows = []
+        wanted_search_infos = {int(one) for one in search_info_ids}
+        for (entity_type_id, name), entity_id in self.repository.entities.items():
+            if entity_type_id != int(type_id):
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            if exclude_hidden_profiles and profile.get("hide_profile"):
+                continue
+            if search:
+                haystacks = [name, str(profile.get("current_name", ""))]
+                # like the SQL: a free-text search also looks inside the text infos it was given
+                haystacks += [str(value) for (eid, iid), value in self.repository.info_values.items()
+                              if eid == entity_id and iid in wanted_search_infos]
+                matched = any(search.lower() in one.lower() for one in haystacks)
+                # ...and matches an entity info against the target names whose NAME matched (the SQL's
+                # search_info_targets): a chat row holds a SteamID, so "Alice" can only match this way
+                for iid, targets in (search_info_targets or {}).items():
+                    stored = self.repository.info_values.get((entity_id, int(iid)))
+                    if stored is not None and str(stored) in {str(one) for one in targets}:
+                        matched = True
+                if not matched:
+                    continue
+            if info_id is not None and info_value is not None:
+                stored = self.repository.info_values.get((entity_id, int(info_id)))
+                if stored is None or str(stored) != str(info_value):
+                    continue
+            row = {"id": entity_id, "target_name": name, "data": self._data_of(entity_id),
+                   "created_at": utcnow(), "updated_at": None,
+                   "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
+            if sort_stat_id is not None and sort_column:
+                value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
+                row[sort_column] = value
+                # like the SQL: a value range filters on the joined column, so an entity without a row drops out
+                if min_value is not None and (value is None or value < min_value):
+                    continue
+                if max_value is not None and (value is None or value > max_value):
+                    continue
+            created = row["created_at"]
+            if created_since is not None and created is not None and created < created_since:
+                continue
+            if created_before is not None and created is not None and created > created_before:
+                continue
+            rows.append(row)
+        if sort_stat_id is not None and sort_column:
+            # "<column> IS NULL, <column> DESC|ASC, e.id" in SQL: an entity with no row for that stat comes last
+            # in BOTH directions
+            valued = sorted((r for r in rows if r.get(sort_column) is not None), key=lambda r: r["id"])
+            valued.sort(key=lambda r: r[sort_column], reverse=descending)
+            rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
+        else:
+            rows.sort(key=lambda r: r["id"], reverse=descending)
+        return rows[offset:offset + limit], len(rows)
+
+    def _data_of(self, entity_id: int) -> dict:
+        return dict(self.repository.entity_data.get(int(entity_id)) or {})
+
+    def get_entity_row(self, type_id: int, target_name: str) -> dict | None:
+        entity_id = self.repository.entities.get((int(type_id), target_name))
+        if entity_id is None:
+            return None
+        return {"id": entity_id, "server_id": 1, "type_id": int(type_id), "target_name": target_name,
+                "data": self._data_of(entity_id),
+                "created_at": self.repository.entity_created_at.get(entity_id),
+                "updated_at": self.repository.entity_updated_at.get(entity_id)}
+
+    def stat_values(self, entity_id: int) -> dict[int, dict]:
+        return {stat_id: dict(row, updated_at=None)
+                for (eid, stat_id), row in self.repository.stat_values.items() if eid == int(entity_id)}
+
+    def entity_names_for(self, wanted: Collection[Any]) -> dict[Any, str]:
+        names = self._entity_ids()
+        by_pair = {(type_id, target): entity_id for entity_id, (type_id, target) in names.items()}
+        resolved: dict[Any, str] = {}
+        for type_id, target_name in wanted:
+            entity_id = by_pair.get((int(type_id), str(target_name)))
+            if entity_id is None:
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            data = self._data_of(entity_id)
+            resolved[(int(type_id), str(target_name))] = str(
+                profile.get("current_name") or data.get("display_name") or target_name
+            )
+        return resolved
+
+    def entity_ids_named(self, type_id: int, search: str) -> list[str]:
+        found = []
+        for (entity_type_id, target_name), entity_id in self.repository.entities.items():
+            if entity_type_id != int(type_id):
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            data = self._data_of(entity_id)
+            haystack = f"{target_name} {profile.get('current_name') or ''} {data.get('display_name') or ''}"
+            if search.lower() in haystack.lower():
+                found.append(str(target_name))
+        return found
+
+    def info_values_for(self, entity_ids: Collection[int],
+                        info_ids: Collection[int]) -> dict[int, dict[int, Any]]:
+        wanted_entities = {int(one) for one in entity_ids}
+        wanted_infos = {int(one) for one in info_ids}
+        values: dict[int, dict[int, Any]] = {}
+        for (entity_id, info_id), value in self.repository.info_values.items():
+            if entity_id in wanted_entities and info_id in wanted_infos:
+                values.setdefault(int(entity_id), {})[int(info_id)] = value
+        return values
+
+    def info_values(self, entity_id: int) -> dict[int, Any]:
+        return {info_id: value for (eid, info_id), value in self.repository.info_values.items()
+                if eid == int(entity_id)}
+
+    def stat_rank(self, stat_id: int, column: str, value: Any, entity_id: int | None = None,
+                  exclude_hidden_players: bool = True) -> int | None:
+        if value is None:
+            return None
+        above = 0
+        for (eid, sid), row in self.repository.stat_values.items():
+            if sid != int(stat_id) or row.get(column) is None:
+                continue
+            profile = self.repository.players.get(eid) or {}
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                continue
+            if row[column] > value or (entity_id is not None and row[column] == value and eid < int(entity_id)):
+                above += 1
+        return above + 1
+
+    def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
+                    exclude_hidden_players: bool = True) -> tuple[list[dict], int]:
+        names = self._entity_ids()
+        rows = []
+        for (entity_id, sid), row in self.repository.stat_values.items():
+            if sid != int(stat_id) or row.get(column) is None:
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                continue
+            rows.append({"id": entity_id, "target_name": names[entity_id][1], "data": {},
+                         "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
+                         "value": row[column], "updated_at": None})
+        rows.sort(key=lambda r: (r["value"], -r["id"]), reverse=True)
+        return rows[offset:offset + limit], len(rows)
+
+    def create_entity(self, server_id: int, type_id: int, target_name: str, data: Any = None) -> int:
+        key = (int(type_id), target_name)
+        if key in self.repository.entities:
+            raise ValueError(f"Duplicate entry for uq_entity: {key}")
+        entity_id = self.repository.get_or_create_entity(int(server_id), int(type_id), target_name)
+        self.repository.entity_data[entity_id] = dict(data or {})
+        return entity_id
+
+    def set_entity_data(self, entity_id: int, data: Any) -> int:
+        self.repository.entity_data[int(entity_id)] = dict(data)
+        return 1
+
+    def count_entities_of_type(self, type_id: int) -> int:
+        return sum(1 for (tid, _name) in self.repository.entities if tid == int(type_id))
+
+    def delete_entity_type(self, type_id: int) -> int:
+        repository = self.repository
+        for key, row in list(repository.stat_defs.items()):
+            if row["entity_type_id"] == int(type_id):
+                self.delete_stat_definition(row["id"])
+                repository.stat_defs.pop(key, None)
+        for key, row in list(repository.info_defs.items()):
+            if row["entity_type_id"] == int(type_id):
+                self.delete_info_definition(row["id"])
+                repository.info_defs.pop(key, None)
+        removed = 0
+        for key, row in list(repository.entity_types.items()):
+            if row["id"] == int(type_id):
+                del repository.entity_types[key]
+                removed += 1
+        return removed
+
+    def delete_stat_definition(self, definition_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.stat_defs.items()):
+            if row["id"] == int(definition_id):
+                del repository.stat_defs[key]
+                removed += 1
+        # ON DELETE CASCADE: the values and the period rows of that stat
+        repository.stat_values = {key: value for key, value in repository.stat_values.items()
+                                  if key[1] != int(definition_id)}
+        repository.period_stats = {key: value for key, value in repository.period_stats.items()
+                                   if key[2] != int(definition_id)}
+        repository.period_values = {key: value for key, value in repository.period_values.items()
+                                    if key[2] != int(definition_id)}
+        return removed
+
+    def delete_info_definition(self, definition_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.info_defs.items()):
+            if row["id"] == int(definition_id):
+                del repository.info_defs[key]
+                removed += 1
+        repository.info_values = {key: value for key, value in repository.info_values.items()
+                                  if key[1] != int(definition_id)}
+        repository.period_infos = {key: value for key, value in repository.period_infos.items()
+                                   if key[2] != int(definition_id)}
+        return removed
+
+    def count_events_of_type(self, event_type_id: int) -> int:
+        return 1 if any(event["event_type_id"] == int(event_type_id) for event in self.repository.events) else 0
+
+    def delete_event_type(self, event_type_id: int) -> int:
+        repository = self.repository
+        removed = 0
+        for key, row in list(repository.event_types.items()):
+            if row["id"] == int(event_type_id):
+                del repository.event_types[key]
+                removed += 1
+        repository.event_roles.pop(int(event_type_id), None)
+        return removed
+
+    def delete_entity(self, entity_id: int) -> int:
+        self.deleted_entities.append(int(entity_id))
+        return self.repository.delete_entities_by_id([int(entity_id)])
+
+    # ---- players --------------------------------------------------------------------------
+    def list_players(self, server_id: int, player_type_id: int, search: str | None = None, sort: str = "last_seen",
+                     descending: bool = True, limit: int = 50, offset: int = 0,
+                     include_hidden: bool = False, seen_since: Any = None, seen_before: Any = None,
+                     online: bool | None = None, min_sessions: int | None = None,
+                     sort_stat_id: int | None = None, sort_column: str | None = None) -> tuple[list[dict], int]:
+        rows = []
+        for (type_id, name), entity_id in self.repository.entities.items():
+            if type_id != int(player_type_id):
+                continue
+            profile = self.repository.players.get(entity_id)
+            if profile is None:
+                continue
+            if not include_hidden and profile.get("hide_profile"):
+                continue
+            if search and search.lower() not in name.lower() and search.lower() not in str(
+                    profile.get("current_name", "")).lower():
+                continue
+            rows.append({"id": entity_id, "target_name": name, "created_at": utcnow(), "updated_at": None,
+                         "current_name": profile.get("current_name"), "current_ip": profile.get("current_ip", ""),
+                         "first_joined": profile.get("first_joined"), "last_seen": profile.get("last_seen"),
+                         "hide_rank": profile.get("hide_rank", False),
+                         "hide_profile": profile.get("hide_profile", False),
+                         "sessions_count": sum(1 for s in self.repository.sessions.values()
+                                               if s["player_id"] == entity_id),
+                         "is_online": any(s["player_id"] == entity_id and s.get("disconnected_at") is None
+                                          for s in self.repository.sessions.values())})
+            last = rows[-1]
+            drop = ((seen_since is not None and (last["last_seen"] or seen_since) < seen_since)
+                    or (seen_before is not None and (last["last_seen"] or seen_before) > seen_before)
+                    or (online is not None and bool(last["is_online"]) is not online)
+                    or (min_sessions is not None and last["sessions_count"] < int(min_sessions)))
+            if drop:
+                rows.pop()
+        rows.sort(key=lambda r: r["id"])
+        if sort_stat_id is not None and sort_column:
+            def ranked(row: dict) -> tuple:
+                value = (self.repository.stat_values.get((row["id"], int(sort_stat_id))) or {}).get(sort_column)
+                return (value is None, value if value is not None else 0)
+            rows.sort(key=ranked, reverse=descending)
+            rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
+                sort_column) is None)
+        else:
+            column = {"last_seen": "last_seen", "first_joined": "first_joined",
+                      "name": "current_name"}.get(sort, "last_seen")
+            rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
+        return rows[offset:offset + limit], len(rows)
+
+    def get_player(self, entity_id: int) -> dict | None:
+        profile = self.repository.players.get(int(entity_id))
+        if profile is None:
+            return None
+        names = self._entity_ids()
+        return {"id": int(entity_id), "target_name": names.get(int(entity_id), (0, ""))[1], "server_id": 1,
+                "created_at": utcnow(), "updated_at": None,
+                "current_name": profile.get("current_name"), "current_ip": profile.get("current_ip", ""),
+                "first_joined": profile.get("first_joined"), "last_seen": profile.get("last_seen"),
+                "hide_rank": profile.get("hide_rank", False), "hide_profile": profile.get("hide_profile", False)}
+
+    def player_sessions(self, player_id: int, limit: int = 20) -> list[dict]:
+        rows = [dict(session, session_seconds=session.get("session_seconds") or {})
+                for session in self.repository.sessions.values() if session["player_id"] == int(player_id)]
+        return rows[:limit]
+
+    def player_changes(self, player_id: int, key: str | None = None, limit: int = 50) -> list[dict]:
+        return [{"changed_key": changed_key, "changed_value": value, "first_seen": utcnow(),
+                 "last_seen": utcnow(), "times_used": times}
+                for (entity_id, changed_key, value), times in self.repository.changes.items()
+                if entity_id == int(player_id) and (key is None or changed_key == key)][:limit]
+
+    def player_playtime_seconds(self, player_id: int) -> dict[str, int]:
+        totals: dict[str, int] = {}
+        for session in self.repository.sessions.values():
+            if session["player_id"] != int(player_id):
+                continue
+            for key, value in (session.get("session_seconds") or {}).items():
+                totals[key] = totals.get(key, 0) + int(value)
+        return totals
+
+    def online_players(self, server_id: int) -> list[dict]:
+        names = self._entity_ids()
+        return [{"target_name": names.get(session["player_id"], (0, ""))[1],
+                 "current_name": (self.repository.players.get(session["player_id"]) or {}).get("current_name"),
+                 "connected_at": session["connected_at"], "state": session.get("state", "active"),
+                 "last_seen": session.get("last_seen")}
+                for session in self.repository.sessions.values()
+                if session["server_id"] == int(server_id) and session.get("disconnected_at") is None]
+
+    def activity(self, server_id: int, days: int = 14) -> list[dict]:
+        return []
+
+    # ---- listing values, trends and charts ---------------------------------------------------
+    def stat_values_for(self, entity_ids: Collection[int], stat_ids: Collection[int]) -> dict[int, dict[int, dict]]:
+        wanted_entities = {int(entity_id) for entity_id in entity_ids}
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        values: dict[int, dict[int, dict]] = {}
+        for (entity_id, stat_id), row in self.repository.stat_values.items():
+            if entity_id in wanted_entities and stat_id in wanted_stats:
+                values.setdefault(entity_id, {})[stat_id] = dict(row, updated_at=None)
+        return values
+
+    def stat_trends(self, server_id: int, entity_ids: Collection[int], stat_ids: Collection[int],
+                    since: Any, kind: str) -> dict[int, dict[int, float]]:
+        wanted_entities = {int(entity_id) for entity_id in entity_ids}
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        trends: dict[int, dict[int, float]] = {}
+        for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+            period = self.repository.periods.get(period_id) or {}
+            started = period.get("started_at")
+            # one kind only, exactly like the SQL: the kinds overlap, so summing them all counts a change twice
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            if since is not None and started is not None and started < since:
+                continue
+            if entity_id in wanted_entities and stat_id in wanted_stats:
+                bucket = trends.setdefault(entity_id, {})
+                bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
+        return trends
+
+    def session_stat_trends(self, server_id: int, player_ids: Collection[int], stat_ids: Collection[int],
+                            kind: str) -> dict[int, dict[int, float]]:
+        wanted_stats = {int(stat_id) for stat_id in stat_ids}
+        now = utcnow()
+        # the latest session of each wanted player, by id (the SQL picks MAX(id) for the same reason)
+        latest: dict[int, dict] = {}
+        for session in self.repository.sessions.values():
+            player_id = int(session["player_id"])
+            if session.get("server_id") != int(server_id) or player_id not in {int(pid) for pid in player_ids}:
+                continue
+            if player_id not in latest or int(session["id"]) > int(latest[player_id]["id"]):
+                latest[player_id] = session
+
+        trends: dict[int, dict[int, float]] = {}
+        for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+            session = latest.get(int(entity_id))
+            if session is None or stat_id not in wanted_stats:
+                continue
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            started, ended = period.get("started_at"), period.get("ended_at") or now
+            connected = session.get("connected_at")
+            left = session.get("disconnected_at") or now
+            if started is not None and connected is not None and not (ended >= connected and started <= left):
+                continue
+            bucket = trends.setdefault(int(entity_id), {})
+            bucket[stat_id] = bucket.get(stat_id, 0.0) + float(value)
+        return trends
+
+    def period_player_counts(self, server_id: int, kind: str, limit: int = 30) -> list[dict]:
+        rows = []
+        for period in self.repository.periods.values():
+            if period.get("server_id") != int(server_id) or period.get("kind") != kind:
+                continue
+            rows.append({**period, "scope_target_name": None, "data": period.get("data") or {},
+                         "players": sum(1 for (pid, _) in self.repository.period_players if pid == period["id"])})
+        rows.sort(key=lambda row: row["id"])
+        return rows[-int(limit):]
+
+    def new_players_per_hour(self, server_id: int, hours: int = 24) -> list[dict]:
+        counts: dict[str, int] = {}
+        for profile in self.repository.players.values():
+            joined = profile.get("first_joined")
+            if joined is None:
+                continue
+            key = joined.strftime("%Y-%m-%dT%H:00:00")
+            counts[key] = counts.get(key, 0) + 1
+        return [{"hour": hour, "players": players} for hour, players in sorted(counts.items())]
+
+    def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
+        wanted = {int(stat_id) for stat_id in stat_ids}
+        counts: dict[str, int] = {}
+        for (period_id, row_entity, stat_id), _value in self.repository.period_stats.items():
+            if row_entity != int(entity_id) or stat_id not in wanted:
+                continue
+            kind = (self.repository.periods.get(period_id) or {}).get("kind")
+            if kind:
+                counts[kind] = counts.get(kind, 0) + 1
+        return counts
+
+    def entity_stat_history(self, entity_id: int, stat_ids: Collection[int], kind: str,
+                            limit: int = 30) -> list[dict]:
+        wanted = {int(stat_id) for stat_id in stat_ids}
+        rows = []
+        for (period_id, row_entity, stat_id), value in self.repository.period_stats.items():
+            period = self.repository.periods.get(period_id) or {}
+            if row_entity != int(entity_id) or stat_id not in wanted or period.get("kind") != kind:
+                continue
+            rows.append({"stat_id": stat_id, "value": value, "start_value": None, "end_value": None,
+                         "period_id": period_id, "started_at": period.get("started_at"),
+                         "ended_at": period.get("ended_at"), "scope_target_name": None})
+        rows.sort(key=lambda row: row["period_id"])
+        return rows[-int(limit) * max(1, len(wanted)):]
+
+    # ---- periods, awards, events ------------------------------------------------------------
+    def list_periods(self, server_id: int, kind: str | None = None, only_closed: bool = False, limit: int = 50,
+                     offset: int = 0, only_open: bool = False, since: Any = None, until: Any = None,
+                     parent_id: int | None = None, roots_only: bool = False) -> tuple[list[dict], int]:
+        rows = []
+        for period in self.repository.periods.values():
+            if period.get("server_id") != int(server_id) or (kind and period["kind"] != kind):
+                continue
+            if parent_id is not None and period.get("parent_id") != int(parent_id):
+                continue
+            if parent_id is None and roots_only and period.get("parent_id") is not None:
+                continue
+            if only_closed and period.get("ended_at") is None:
+                continue
+            if only_open and period.get("ended_at") is not None:
+                continue
+            started = period.get("started_at")
+            if since is not None and started is not None and started < since:
+                continue
+            if until is not None and started is not None and started > until:
+                continue
+            rows.append({**period, "scope_target_name": None, "players_count": 0, "awards_count": 0,
+                         "children_count": sum(1 for other in self.repository.periods.values()
+                                               if other.get("parent_id") == period["id"]),
+                         "data": period.get("data") or {}})
+        rows.sort(key=lambda row: row["id"], reverse=True)
+        return rows[offset:offset + limit], len(rows)
+
+    def get_period(self, period_id: int) -> dict | None:
+        period = self.repository.periods.get(int(period_id))
+        if period is None:
+            return None
+        return {**period, "server_id": period.get("server_id", 1), "scope_target_name": None,
+                "data": period.get("data") or {}}
+
+    def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
+                     type_id: int | None = None) -> list[dict]:
+        names = self._entity_ids()
+        rows = []
+        for (pid, entity_id, sid), value in self.repository.period_stats.items():
+            if pid != int(period_id) or (stat_ids and sid not in {int(i) for i in stat_ids}):
+                continue
+            row_type_id, target_name = names.get(entity_id, (None, None))
+            if type_id is not None and row_type_id != int(type_id):
+                continue
+            type_id_value = row_type_id
+            rows.append({"entity_id": entity_id, "stat_id": sid, "value": value, "start_value": None,
+                         "end_value": None, "target_name": target_name, "type_id": type_id_value,
+                         "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
+        rows.sort(key=lambda row: row["value"], reverse=True)
+        return rows[:limit]
+
+    def latest_award_podiums(self, server_id: int, periods: int = 1) -> list[dict]:
+        names = self._entity_ids()
+        # award_key -> its period ids, newest first: the DENSE_RANK window, by hand
+        by_key: dict[str, list[int]] = {}
+        for period_id, key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") != int(server_id):
+                continue
+            if period_id not in by_key.setdefault(key, []):
+                by_key[key].append(period_id)
+        recency = {key: {period_id: index + 1 for index, period_id in enumerate(sorted(ids, reverse=True))}
+                   for key, ids in by_key.items()}
+
+        rows = []
+        for period_id, key, entity_id, rank, value in self.repository.awards:
+            place = recency.get(key, {}).get(period_id)
+            if place is None or place > int(periods):
+                continue
+            period = self.repository.periods.get(period_id) or {}
+            type_id, target_name = names.get(entity_id, (None, None))
+            rows.append({"award_key": key, "rank_position": rank, "value": value, "entity_id": entity_id,
+                         "target_name": target_name, "type_id": type_id, "data": {},
+                         "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
+                         "period_id": period_id, "kind": period.get("kind"),
+                         "started_at": period.get("started_at"), "ended_at": period.get("ended_at"),
+                         "scope_target_name": names.get(period.get("scope_entity_id"), (None, None))[1],
+                         "recency": place})
+        rows.sort(key=lambda row: (row["award_key"], row["recency"], row["rank_position"]))
+        return rows
+
+    def update_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str,
+                                fields: Any) -> int:
+        changed = 0
+        for row in self.repository.award_defs:
+            if (row.get("server_id") == int(server_id) and row.get("period_kind") == period_kind
+                    and row.get("award_key") == award_key and (row.get("scope_target") or "") == scope_target):
+                row.update({key: value for key, value in fields.items()
+                            if key in ("image", "display_name", "description")})
+                changed += 1
+        return changed
+
+    def award_counts(self, server_id: int) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for period_id, key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id) or {}
+            if period.get("server_id") == int(server_id):
+                counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def period_awards(self, period_id: int) -> list[dict]:
+        names = self._entity_ids()
+        return [{"award_key": award[1], "rank_position": award[3], "value": award[4], "entity_id": award[2],
+                 "target_name": names.get(award[2], (0, ""))[1], "type_id": names.get(award[2], (0, ""))[0],
+                 "current_name": (self.repository.players.get(award[2]) or {}).get("current_name")}
+                for award in self.repository.awards if award[0] == int(period_id)]
+
+    def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
+                    limit: int = 50, offset: int = 0, period_kind: str | None = None,
+                    scope: str | None = None, winner: str | None = None, rank: int | None = None,
+                    since: Any = None, until: Any = None) -> tuple[list[dict], int]:
+        names = self._entity_ids()
+        rows = []
+        for period_id, key, awarded_entity, rank_position, value in self.repository.awards:
+            if entity_id is not None and awarded_entity != int(entity_id):
+                continue
+            if award_key and key != award_key:
+                continue
+            if rank is not None and int(rank_position) != int(rank):
+                continue
+            period = self.repository.periods.get(period_id, {})
+            if period_kind and period.get("kind") != period_kind:
+                continue
+            scope_name = names.get(period.get("scope_entity_id"), (0, None))[1]
+            if scope and scope_name != scope:
+                continue
+            ended = period.get("ended_at")
+            if since is not None and ended is not None and ended < since:
+                continue
+            if until is not None and ended is not None and ended > until:
+                continue
+            type_id, target_name = names.get(awarded_entity, (0, ""))
+            current_name = (self.repository.players.get(awarded_entity) or {}).get("current_name")
+            if winner and winner.lower() not in f"{current_name or ''} {target_name or ''}".lower():
+                continue
+            rows.append({"id": len(rows) + 1, "award_key": key, "rank_position": rank_position, "value": value,
+                         "entity_id": awarded_entity, "period_id": period_id, "kind": period.get("kind"),
+                         "started_at": period.get("started_at"), "ended_at": ended,
+                         "target_name": target_name, "type_id": type_id, "entity_data": {},
+                         "current_name": current_name,
+                         "scope_target_name": scope_name})
+        return rows[offset:offset + limit], len(rows)
+
+    def award_scopes(self, server_id: int) -> list[dict]:
+        names = self._entity_ids()
+        counts: dict[str, int] = {}
+        for period_id, _key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id, {})
+            if period.get("server_id") != int(server_id):
+                continue
+            scope_name = names.get(period.get("scope_entity_id"), (0, None))[1]
+            if scope_name:
+                counts[scope_name] = counts.get(scope_name, 0) + 1
+        return [{"target_name": name, "awards": count}
+                for name, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+
+    def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
+                    limit: int = 50, offset: int = 0, since: Any = None,
+                    until: Any = None) -> tuple[list[dict], int]:
+        rows = []
+        involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
+                    if entity_id is not None else None)
+        for index, event in enumerate(reversed(self.repository.events), start=1):
+            if event.get("server_id", server_id) != int(server_id):
+                continue
+            if event_type_id is not None and event["event_type_id"] != int(event_type_id):
+                continue
+            if involved is not None and event.get("id") not in involved:
+                continue
+            occurred = event.get("occurred_at")
+            if since is not None and occurred is not None and occurred < since:
+                continue
+            if until is not None and occurred is not None and occurred > until:
+                continue
+            rows.append({"id": event.get("id", index), "event_type_id": event["event_type_id"],
+                         "server_seq": event.get("server_seq"), "event_data": event.get("event_data") or {},
+                         "occurred_at": event.get("occurred_at"), "received_at": event.get("occurred_at"),
+                         "event_name": "", "event_displayname": "", "participants": {}})
+        participants = self.event_participants([row["id"] for row in rows])
+        for row in rows:
+            row["participants"] = participants.get(row["id"], {})
+        return rows[offset:offset + limit], len(rows)
+
+    def event_participants(self, event_ids: Collection[int]) -> dict[int, dict]:
+        names = self._entity_ids()
+        wanted = {int(event_id) for event_id in event_ids}
+        result: dict[int, dict] = {}
+        for event_id, role, entity_id in self.repository.participants:
+            if event_id in wanted:
+                _type_id, target_name = names.get(entity_id, (None, None))
+                current_name = (self.repository.players.get(entity_id) or {}).get("current_name")
+                result.setdefault(event_id, {})[role] = {
+                    "entity_id": entity_id, "target_name": target_name, "name": current_name or target_name}
+        return result
+
+    # ---- settings, config, schedules ---------------------------------------------------------
+    def list_settings(self) -> list[dict]:
+        return [{"setting_key": key, "setting_value": value, "description": None, "updated_at": utcnow()}
+                for key, value in sorted(self.repository.settings.items())]
+
+    def create_setting(self, key: str, value: Any, description: str | None = None) -> int:
+        if key in self.repository.settings:
+            return 0
+        self.repository.settings[key] = value
+        return 1
+
+    def update_setting(self, key: str, value: Any) -> int:
+        if key not in self.repository.settings:
+            return 0
+        self.repository.settings[key] = value
+        return 1
+
+    def server_config_rows(self, server_id: int) -> list[dict]:
+        return [{"config_key": key, "config_value": value}
+                for key, value in sorted(self.repository.server_config.get(int(server_id), {}).items())]
+
+    def set_server_config(self, server_id: int, key: str, value: Any) -> None:
+        self.repository.server_config.setdefault(int(server_id), {})[key] = value
+
+    def delete_server_config(self, server_id: int, key: str) -> int:
+        return 1 if self.repository.server_config.get(int(server_id), {}).pop(key, None) is not None else 0
+
+    def list_schedules(self, server_id: int) -> list[dict]:
+        return [dict(row) for row in self.repository.schedules.values() if row["server_id"] == int(server_id)]
+
+    def get_schedule(self, schedule_id: int, server_id: int | None = None) -> dict | None:
+        row = self.repository.schedules.get(int(schedule_id))
+        if row is None or (server_id is not None and row["server_id"] != int(server_id)):
+            return None
+        return dict(row)
+
+    def create_schedule(self, server_id: int, **fields: Any) -> int:
+        self._check_schedule_name(server_id, fields.get("name", ""))
+        schedule_id = self._id("schedules")
+        row = {"id": schedule_id, "server_id": int(server_id), "target_name": None, "stat_keys": None,
+               "older_than_days": 28, "interval_hours": 24, "is_active": 1, "last_run_at": None,
+               "created_at": utcnow(), **fields}
+        self.repository.schedules[schedule_id] = row
+        return schedule_id
+
+    def update_schedule(self, schedule_id: int, **fields: Any) -> None:
+        # like MySQL: these columns are NOT NULL, and (server_id, name) is unique
+        nulls = [key for key in ("name", "entity_type", "action", "older_than_days", "interval_hours", "is_active")
+                 if key in fields and fields[key] is None]
+        if nulls:
+            raise ValueError(f"Column cannot be null: {nulls}")
+        row = self.repository.schedules.get(int(schedule_id))
+        if row is not None:
+            self._check_schedule_name(row["server_id"], fields.get("name", row["name"]), int(schedule_id))
+            row.update(fields)
+
+    def _check_schedule_name(self, server_id: int, name: str, schedule_id: int | None = None) -> None:
+        if any(other["server_id"] == int(server_id) and other["name"] == name and other["id"] != schedule_id
+               for other in self.repository.schedules.values()):
+            raise ValueError(f"Duplicate entry for uq_schedule_name: {name}")
+
+    def delete_schedule(self, schedule_id: int) -> int:
+        return 1 if self.repository.schedules.pop(int(schedule_id), None) else 0
+
+    # ---- games and servers -------------------------------------------------------------------
+    def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,
+                    thumbnail: str | None = None) -> int:
+        game_id = max((game["id"] for game in self.repository.games), default=0) + 1
+        self.repository.games.append({"id": game_id, "name": name, "short_name": short_name,
+                                      "hidden": int(hidden), "image": image, "thumbnail": thumbnail})
+        return game_id
+
+    def update_game(self, game_id: int, **fields: Any) -> None:
+        for game in self.repository.games:
+            if game["id"] == int(game_id):
+                game.update(fields)
+
+    def delete_game(self, game_id: int) -> int:
+        before = len(self.repository.games)
+        self.repository.games = [game for game in self.repository.games if game["id"] != int(game_id)]
+        return before - len(self.repository.games)
+
+    def create_server(self, game_id: int, token_hash: str, name: str, short_name: str, ip: str, port: int,
+                      hidden: bool = False, disabled: bool = False, main_player_stat: str | None = None,
+                      image: str | None = None, thumbnail: str | None = None) -> int:
+        server_id = max((server["id"] for server in self.repository.servers), default=0) + 1
+        self.repository.servers.append({"id": server_id, "game_id": int(game_id), "token_hash": token_hash,
+                                        "name": name, "short_name": short_name, "ip": ip, "port": int(port),
+                                        "hidden": int(hidden), "disabled": int(disabled), "last_event_seq": 0,
+                                        "main_player_stat": main_player_stat, "image": image,
+                                        "thumbnail": thumbnail})
+        return server_id
+
+    def update_server(self, server_id: int, **fields: Any) -> None:
+        for server in self.repository.servers:
+            if server["id"] == int(server_id):
+                server.update(fields)
+
+    def set_server_token(self, server_id: int, token_hash: str) -> None:
+        self.update_server(server_id, token_hash=token_hash)
+
+    def delete_server(self, server_id: int) -> int:
+        before = len(self.repository.servers)
+        self.repository.servers = [s for s in self.repository.servers if s["id"] != int(server_id)]
+        return before - len(self.repository.servers)
+
+    def server_row(self, server_id: int) -> dict | None:
+        return next((dict(s) for s in self.repository.servers if s["id"] == int(server_id)), None)
+
+    def server_totals(self, server_id: int, player_type_id: int | None = None) -> dict[str, int]:
+        totals = {"entities": len(self.repository.entities), "events": len(self.repository.events),
+                  "periods": len(self.repository.periods), "sessions": len(self.repository.sessions)}
+        if player_type_id is not None:
+            names = [name for (type_id, name) in self.repository.entities if type_id == int(player_type_id)]
+            bots = [name for name in names if str(name).upper().startswith("BOT")]
+            totals["players"] = len(names) - len(bots)
+            totals["bots"] = len(bots)
+            totals["player_entities"] = len(names)
+        return totals
