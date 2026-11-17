@@ -68,6 +68,22 @@ jobs:
             python -m coverage report --format=markdown
           } >> "$GITHUB_STEP_SUMMARY"
 
+  panel:
+    name: Panel (type-check and build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Type-check and bundle (web/dist)
+        run: npm run build
+        working-directory: web
+
   mysql-integration:
     name: Real MySQL (schema, repository, defaults, full flow)
     runs-on: ubuntu-latest
@@ -104,7 +120,7 @@ jobs:
 
   docker:
     name: Docker image
-    needs: [lint, test, mysql-integration]
+    needs: [lint, test, panel, mysql-integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read

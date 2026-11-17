@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_games (
     name        VARCHAR(64) NOT NULL,
     short_name  VARCHAR(16) COLLATE utf8mb4_bin NOT NULL UNIQUE,
     hidden      TINYINT(1) NOT NULL DEFAULT 0,
-    image       VARCHAR(128) DEFAULT NULL
+    -- paths/URLs the website renders; the daemon only stores them (`image` is the artwork, `thumbnail` the logo)
+    image       VARCHAR(128) DEFAULT NULL,
+    thumbnail   VARCHAR(128) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
@@ -58,6 +60,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers (
     current_players_count INT NOT NULL DEFAULT 0,
     max_players_count     INT NOT NULL DEFAULT 0,
     main_player_stat      VARCHAR(64) COLLATE utf8mb4_bin NULL DEFAULT NULL,
+    -- like a game's: `image` is the banner, `thumbnail` the small icon (the website renders them, the daemon stores them)
+    image                 VARCHAR(128) DEFAULT NULL,
+    thumbnail             VARCHAR(128) DEFAULT NULL,
     last_connected        DATETIME NULL,
     -- highest event sequence number that is safely stored. The plugin resends everything after it
     -- when it reconnects (at-least-once delivery) and the daemon drops duplicates.
@@ -94,6 +99,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_entities (
     server_id     INT NOT NULL,
     type_id     INT NOT NULL,
     target_name VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+    -- free-form: {"display_name": "AK-47", "image": "/images/weapons/ak47.png"} (the panel writes both)
     data        JSON NOT NULL,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- last time one of its stat/info values changed (Repository.write_batch); NULL = never, only created_at
@@ -392,6 +398,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions (
     -- (an entity no branch applies to is not ranked). value_expression is the older plain form ({"value": ...}).
     value_expression VARCHAR(512) NULL,
     value_config     JSON NULL,
+    -- a picture for the award: a trophy, a medal, a weapon icon. A path or a URL the website renders; the daemon
+    -- stores the text and never a file, exactly like a game's or an entity's image.
+    image            VARCHAR(256) NULL DEFAULT NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',     -- 'desc' (highest wins) or 'asc'
     min_value        DOUBLE NOT NULL DEFAULT 1,              -- needs at least this value to be awarded
     top_n            INT NOT NULL DEFAULT 1,                 -- how many ranks are awarded
@@ -518,6 +527,77 @@ CREATE TABLE IF NOT EXISTS pulsestats_schema_migrations (
     version    VARCHAR(64) PRIMARY KEY,
     applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ============================================================================
+-- Website panel: users, roles, sessions and the audit log (pulsestats/api/web/).
+--
+-- A role owns a list of permissions (JSON array of strings, see api/web/permissions.py): "*" is everything,
+-- "servers.*" is every permission of the servers group, "players.view" is one. The built-in roles
+-- (Administrator, Manager, Moderator, Viewer) are seeded on the first start with is_system = 1; they can be
+-- edited but not deleted, and Administrator keeps "*".
+--
+-- Passwords are stored as PBKDF2-SHA256 ("pbkdf2_sha256$<iterations>$<salt hex>$<hash hex>"), never reversible.
+-- A login creates a row in pulsestats_web_sessions and returns the token ONCE (cookie or bearer); only its
+-- SHA-256 is stored, the same way a game server's token is.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pulsestats_web_roles (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    name        VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
+    description VARCHAR(256) NULL,
+    permissions JSON NOT NULL,                              -- ["*"] / ["servers.*", "players.view"]
+    is_system   TINYINT(1) NOT NULL DEFAULT 0,              -- built-in: editable, not deletable
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_web_users (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    username      VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
+    display_name  VARCHAR(128) NOT NULL DEFAULT '',
+    email         VARCHAR(190) NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role_id       INT NOT NULL,
+    steam_id      VARCHAR(32) COLLATE utf8mb4_bin NULL,     -- optional: links a panel user to their player entities
+    is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    last_login_at DATETIME NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    INDEX idx_web_users_role (role_id),
+    FOREIGN KEY (role_id) REFERENCES pulsestats_web_roles(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_web_sessions (
+    id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NOT NULL,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    ip         VARCHAR(45) NOT NULL DEFAULT '',
+    user_agent VARCHAR(255) NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+
+    INDEX idx_web_sessions_user (user_id, expires_at),
+    FOREIGN KEY (user_id) REFERENCES pulsestats_web_users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who changed what in the panel. The username is copied in so a deleted user does not erase their history.
+CREATE TABLE IF NOT EXISTS pulsestats_web_audit (
+    id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NULL,
+    username   VARCHAR(64) NOT NULL DEFAULT '',
+    action     VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,    -- 'server.update', 'user.create', 'settings.update'...
+    target     VARCHAR(190) NOT NULL DEFAULT '',            -- what it applied to ('server:css1', 'user:bob')
+    detail     JSON NULL,
+    ip         VARCHAR(45) NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    INDEX idx_web_audit_created (created_at),
+    INDEX idx_web_audit_user (user_id, created_at),
+    FOREIGN KEY (user_id) REFERENCES pulsestats_web_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 
 -- ============================================================================
 -- *_defaults tables: the templates a NEW server is cloned from (one set per GAME).
@@ -660,6 +740,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_award_definitions_defaults (
     entity_type_id   INT NOT NULL,
     value_expression VARCHAR(512) NULL,
     value_config     JSON NULL,
+    image            VARCHAR(256) NULL DEFAULT NULL,
     sort_order       VARCHAR(4) NOT NULL DEFAULT 'desc',
     min_value        DOUBLE NOT NULL DEFAULT 1,
     top_n            INT NOT NULL DEFAULT 1,

@@ -114,6 +114,16 @@ class EventManager:
         self.events[event.id] = event
         self._events_by_name[event.event_name] = event
 
+    def remove_event(self, event: Event) -> None:
+        """
+        Forget an event type the panel deleted (its row and its roles are already gone). The overrides are
+        resolved again: an event that only existed to replace this one has nothing to replace any more.
+        """
+        self.events.pop(event.id, None)
+        if self._events_by_name.get(event.event_name) is event:
+            del self._events_by_name[event.event_name]
+        self._resolve_overrides()
+
     def get_event_by_name(self, event_name: str) -> Event | None:
         return self._events_by_name.get(event_name)
 

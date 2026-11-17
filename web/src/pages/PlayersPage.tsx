@@ -1,0 +1,294 @@
+/**
+ * The players of a server, ranked by what they are actually ranked by.
+ *
+ * This page used to be a directory — who connected most recently, and how many times. That is not what anybody
+ * opens a stats site for: they open it to see who is good. So the default order is the server's own ranking
+ * stat (`Server.main_stat`, the same one `!top` uses in game), every row carries the type's main stats, and each
+ * one shows which way it has been moving over the last week — green up, red down, nothing at all for a player
+ * no period recorded a change for. "Recently seen" is still one option in the sort, not the premise of the page.
+ *
+ * Every filter is a query the API narrows, never a filter applied to the page after it arrived: otherwise the
+ * pager would still offer pages the filter removed, and anything past the first page would be invisible to it.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import { serverPath } from "../api/client";
+import type { ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
+import { useApi, useDebounced } from "../hooks/useApi";
+import {
+  AdvancedSearch,
+  Badge,
+  Card,
+  ErrorBox,
+  Field,
+  OnlineDot,
+  Pager,
+  SearchInput,
+  Spinner,
+  StatCell,
+  Table,
+  type SortState,
+  Thumb,
+  formatAgo,
+} from "../components/ui";
+
+interface Filters {
+  online: "" | "true" | "false";
+  minSessions: string;
+  seenSince: string;
+  seenBefore: string;
+  order: "desc" | "asc";
+}
+
+const NO_FILTERS: Filters = { online: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
+
+/** The page's `stats` columns, and how each trend beside them was measured. */
+interface PlayersPayload extends Page<PlayerRow> {
+  stats?: StatColumn[];
+  ranked_by?: string | null;
+  trend?: TrendMeta;
+  trend_days?: number | null;
+}
+
+type Sort = "stat" | "last_seen" | "first_joined" | "name";
+
+function asMoment(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function statOf(player: PlayerRow, key: string): ListedStat | undefined {
+  return (player.stats ?? []).find((stat) => stat.stat_key === key);
+}
+
+export default function PlayersPage() {
+  const { serverRef = "" } = useParams();
+  const { can } = useAuth();
+  const [search, setSearch] = useState("");
+  // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
+  const [sort, setSort] = useState<Sort>("stat");
+  // which stat `sort=stat` ranks by. Empty = the server's own main stat, which is what the page opens on.
+  const [statKey, setStatKey] = useState("");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [offset, setOffset] = useState(0);
+  const debounced = useDebounced(search);
+
+  const { data, error, loading, reload } = useApi<PlayersPayload>(serverPath(serverRef, "/players"), {
+    search: debounced || undefined,
+    sort,
+    stat: sort === "stat" ? statKey || undefined : undefined,
+    order: filters.order,
+    online: filters.online || undefined,
+    min_sessions: filters.minSessions || undefined,
+    seen_since: asMoment(filters.seenSince),
+    seen_before: asMoment(filters.seenBefore),
+    limit: 50,
+    offset,
+  });
+
+  const activeFilters = useMemo(
+    () =>
+      [filters.online, filters.minSessions, filters.seenSince, filters.seenBefore, filters.order === "asc" ? "asc" : ""]
+        .filter(Boolean).length,
+    [filters],
+  );
+
+  function change<K extends keyof Filters>(key: K, value: Filters[K]) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setOffset(0);
+  }
+
+  // a server whose players have no rankable stat cannot be ranked: the API says so, and the page falls back to
+  // the listing it used to be instead of showing the visitor an error about a sort they never chose
+  useEffect(() => {
+    if (sort === "stat" && error?.status === 400) setSort("last_seen");
+  }, [sort, error]);
+
+  const sensitive = can("players.view_sensitive");
+  const columns = data?.stats ?? [];
+  const trend = data?.trend;
+  const ranked = data?.ranked_by ?? null;
+
+  /**
+   * Clicking a column header orders the listing by it.
+   *
+   * The API has two ways of saying "order by": `sort=last_seen|first_joined|name` for the columns that are
+   * properties of a player, and `sort=stat&stat=<key>` for the ranked ones. A reader clicking "Kills" does not
+   * know or care which kind it is, so one handler decides from the key itself — a stat column's key is in
+   * `columns`, everything else is a plain sort.
+   */
+  const statKeys = new Set(columns.map((column) => column.stat_key));
+  const sortState: SortState = {
+    by: sort === "stat" ? statKey || ranked : sort,
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      if (by && statKeys.has(by)) {
+        setSort("stat");
+        setStatKey(by);
+      } else if (by) {
+        setSort(by as Sort);
+      }
+      setFilters((current) => ({ ...current, order: desc ? "desc" : "asc" }));
+      setOffset(0);
+    },
+  };
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1>Players</h1>
+          <p>
+            {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
+            {serverRef}
+            {sort === "stat" && ranked && columns.length > 0 && (
+              <>
+                {" · ranked by "}
+                <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
+              </>
+            )}
+          </p>
+        </div>
+      </header>
+
+      <div className="toolbar">
+        <SearchInput
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setOffset(0);
+          }}
+          placeholder="Name or SteamID"
+        />
+        <select
+          className="input input-narrow"
+          aria-label="Sort by"
+          value={sort}
+          onChange={(event) => {
+            setSort(event.target.value as Sort);
+            setOffset(0);
+          }}
+        >
+          <option value="stat">Ranking</option>
+          <option value="last_seen">Last seen</option>
+          <option value="first_joined">First joined</option>
+          <option value="name">Name</option>
+        </select>
+        <AdvancedSearch
+          activeCount={activeFilters}
+          onClear={() => {
+            setFilters(NO_FILTERS);
+            setOffset(0);
+          }}
+        >
+          <Field label="Playing right now">
+            <select className="input" value={filters.online} onChange={(event) => change("online", event.target.value as Filters["online"])}>
+              <option value="">Anyone</option>
+              <option value="true">Only who is online</option>
+              <option value="false">Only who is not</option>
+            </select>
+          </Field>
+          <Field label="At least this many sessions" hint="Who actually plays here, rather than who connected once.">
+            <input
+              className="input"
+              type="number"
+              min={1}
+              value={filters.minSessions}
+              onChange={(event) => change("minSessions", event.target.value)}
+            />
+          </Field>
+          <Field label="Last seen after">
+            <input
+              className="input"
+              type="datetime-local"
+              value={filters.seenSince}
+              onChange={(event) => change("seenSince", event.target.value)}
+            />
+          </Field>
+          <Field label="Last seen before">
+            <input
+              className="input"
+              type="datetime-local"
+              value={filters.seenBefore}
+              onChange={(event) => change("seenBefore", event.target.value)}
+            />
+          </Field>
+          <Field label="Order">
+            <select className="input" value={filters.order} onChange={(event) => change("order", event.target.value as Filters["order"])}>
+              <option value="desc">Highest / newest first</option>
+              <option value="asc">Lowest / oldest first</option>
+            </select>
+          </Field>
+        </AdvancedSearch>
+        <span className="spacer" />
+        <button type="button" className="button ghost small" onClick={reload}>
+          Refresh
+        </button>
+      </div>
+
+      <Card bodyClassName="flush">
+        {error ? (
+          <ErrorBox error={error} onRetry={reload} />
+        ) : loading && !data ? (
+          <Spinner />
+        ) : (
+          <>
+            <Table
+              columns={[
+                ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
+                { label: "Player", sort: "name", numeric: false },
+                ...columns.map((column) => ({
+                  label: column.display_name,
+                  align: "right" as const,
+                  // a derived stat is computed, so there is no column to order by in SQL
+                  sort: column.is_derived ? undefined : column.stat_key,
+                })),
+                { label: "Last seen", sort: "last_seen" },
+                { label: "Sessions", align: "right" as const },
+                ...(sensitive ? [{ label: "IP" }] : []),
+              ]}
+              sort={sortState}
+              empty={(data?.items ?? []).length === 0}
+            >
+              {(data?.items ?? []).map((player, index) => (
+                <tr key={player.id}>
+                  {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
+                  <td>
+                    <span className="cell-main">
+                      <Thumb src={null} name={player.name} size="xs" rounded />
+                      <Link
+                        to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+                        className="truncate"
+                        title={player.target_name}
+                      >
+                        {player.name}
+                      </Link>
+                      {player.is_online && <OnlineDot online label="" />}
+                      {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
+                      {player.hide_rank && <Badge>unranked</Badge>}
+                    </span>
+                  </td>
+                  {columns.map((column) => {
+                    const stat = statOf(player, column.stat_key);
+                    return (
+                      <td key={column.stat_key} className="numeric">
+                        {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
+                      </td>
+                    );
+                  })}
+                  <td className="muted">{formatAgo(player.last_seen)}</td>
+                  <td className="numeric">{player.sessions_count}</td>
+                  {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
+                </tr>
+              ))}
+            </Table>
+            <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
+          </>
+        )}
+      </Card>
+    </>
+  );
+}

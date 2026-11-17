@@ -76,12 +76,12 @@ class Repository:
     # Games / servers
     # ======================================================================================
     def load_games(self) -> list[dict[str, Any]]:
-        return self.db.fetch_all("SELECT id, name, short_name, hidden, image FROM pulsestats_games")
+        return self.db.fetch_all("SELECT id, name, short_name, hidden, image, thumbnail FROM pulsestats_games")
 
     def load_servers(self) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, main_player_stat "
-            "FROM pulsestats_servers"
+            "SELECT id, game_id, token_hash, name, short_name, ip, port, hidden, disabled, last_event_seq, "
+            "main_player_stat, image, thumbnail FROM pulsestats_servers"
         )
 
     def load_server_config(self, server_id: int) -> dict[str, Any]:
@@ -250,6 +250,38 @@ class Repository:
                 (server_id, type_id, target_name),
             )
             return int(cur.lastrowid)
+
+    def create_entity_with_data(self, server_id: int, type_id: int, target_name: str,
+                                data: dict[str, Any]) -> tuple[int, bool]:
+        """
+        Create an entity with its `data` already set, or return the existing one. `(entity_id, created)`.
+
+        The plain `get_or_create_entity` always writes `'{}'`, because the entities it makes are the ones events
+        discover by name and nothing is known about them yet. A `push entity` request is the opposite case: the
+        plugin is telling us about something it already knows - a boss, a map, a shop item - and its display name
+        is part of what it is telling us. Writing it in the same INSERT means the entity is never briefly nameless.
+
+        `created` is what lets the caller tell "I made this" from "it was already here", which decides whether a
+        display name that was sent should overwrite one somebody has since edited in the panel.
+        """
+        with self.db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO pulsestats_entities (server_id, type_id, target_name, data) VALUES (%s, %s, %s, %s) "
+                "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
+                (server_id, type_id, target_name, json.dumps(data or {})),
+            )
+            # mysql-connector reports 1 affected row for an insert and 0 (or 2) for the duplicate branch
+            return int(cur.lastrowid), cur.rowcount == 1
+
+    def set_entity_data(self, entity_id: int, data: dict[str, Any]) -> None:
+        """
+        Replace an entity's `data` column - its display name, its image, whatever a pack put there.
+
+        No flush ever writes this column (it is not a stat or an info), so this is a plain UPDATE and not a
+        change that something else will overwrite a few seconds later.
+        """
+        self.db.execute("UPDATE pulsestats_entities SET data = %s WHERE id = %s",
+                        (json.dumps(data or {}), int(entity_id)))
 
     def find_entity(self, type_id: int, target_name: str) -> int | None:
         row = self.db.fetch_one(
@@ -482,7 +514,8 @@ class Repository:
     def load_award_definitions(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT a.period_kind, a.award_key, a.display_name, a.description, t.code AS entity_type_code, "
-            "a.value_expression, a.value_config, a.sort_order, a.min_value, a.top_n, a.scope_target, a.is_active "
+            "a.value_expression, a.value_config, a.image, a.sort_order, a.min_value, a.top_n, a.scope_target, "
+            "a.is_active "
             "FROM pulsestats_award_definitions a JOIN pulsestats_entity_types t ON t.id = a.entity_type_id "
             "WHERE a.server_id = %s", (server_id,))
         for row in rows:

@@ -1,0 +1,493 @@
+"""
+api/web/routes/entities.py
+
+Browsing and editing the entities of a type: players, maps, weapons, teams, countries, bosses, the server
+entity — whatever the game pack defines. One set of routes covers all of them, because the daemon treats them all
+as entities with stats and infos.
+
+    GET  /api/servers/{ref}/entity-types/{code}/entities      paged, searchable, sortable by any stat
+    POST /api/servers/{ref}/entity-types/{code}/entities      add one by hand (a weapon, a map, a team...)
+    GET  /api/servers/{ref}/entity-types/{code}/leaderboard   the type's main stat unless ?stat= says otherwise
+    GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
+    PATCH/DELETE on that last one for the panel's corrections
+
+Reading one entity prefers the cached object (`entity_type.get_entity_by_targetname`): that is the value the game
+server is working with right now, which can be a flush newer than the database. An entity that is not cached is
+read from the database and its values are merged into the type's definitions, so the shape is identical.
+
+Writing goes through `entity_manager.edit_values(...)`, never through SQL: the next flush would otherwise
+overwrite a direct UPDATE with the value still held in memory.
+"""
+from __future__ import annotations
+
+import asyncio
+
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import listings, serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import (
+    NAIVE_UTC,
+    Paging,
+    client_ip,
+    get_context,
+    get_entity_type,
+    get_paging,
+    get_server,
+    get_viewer,
+    require,
+    web_repository,
+)
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
+from pulsestats.Constants import ValueType
+from pulsestats.utils.common import valid_target_name
+
+router = APIRouter(prefix="/api/servers", tags=["entities"])
+
+
+def _hidden_allowed(viewer: Viewer) -> bool:
+    return viewer.can(perms.PERM_HIDDEN_VIEW)
+
+
+def _read_permission(entity_type: Any) -> str:
+    """Players have their own permission: a role may browse players without seeing the rest of the schema."""
+    return perms.PERM_PLAYERS_VIEW if entity_type.is_player else perms.PERM_ENTITIES_VIEW
+
+
+def _require(viewer: Viewer, permission: str) -> None:
+    if not viewer.can(permission):
+        if not viewer.is_authenticated:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in to use this ({permission})")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({viewer.role_name}) is missing '{permission}'")
+
+
+@router.get("/{server_ref}/entity-types/{code}/entities")
+async def list_entities(
+    code: str,
+    search: str | None = Query(None, max_length=128,
+                               description="Matches the target name, a player's name, or any text info "
+                                           "(a chat message's own text)"),
+    stat: str | None = Query(None, description="Sort by this stat instead of by newest"),
+    info: str | None = Query(None, description="Only entities whose `info` holds exactly `info_value`"),
+    info_value: str | None = Query(None, max_length=255, description="The value `info` must hold (needs ?info=)"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    min_value: float | None = Query(None, description="Only entities whose `stat` is at least this (needs ?stat=)"),
+    max_value: float | None = Query(None, description="Only entities whose `stat` is at most this (needs ?stat=)"),
+    created_since: Annotated[datetime | None, NAIVE_UTC,
+                             Query(description="Only entities created at or after this moment")] = None,
+    created_before: Annotated[datetime | None, NAIVE_UTC,
+                              Query(description="Only entities created at or before this moment")] = None,
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    One page of the entities of a type. Everything but `limit`/`offset` is the panel's search: `search` over the
+    name, a stat to sort by, a range on that stat (the weapons with more than 100 kills), a range on when the
+    entity first appeared, and `info`/`info_value` for an exact match on one info. A value range needs `?stat=`:
+    it is that stat's value being compared.
+
+    Every row carries two sets of columns, because a type's content is not always a number:
+
+    * `stats` - the type's main stats, each with the trend described by `trend`. A listing of weapons says how
+      much each one is used without opening it, the same way a listing of players leads with their skill.
+    * `infos` - the type's infos, in the order the pack defined them. This is what a type whose content *is* its
+      infos needs: a chat message has no stats at all, so who said it and what they said are both here, and a
+      listing of them without this could only show synthetic ids and a timestamp.
+
+    `?search=` covers the text of those infos too, and `?info=player&info_value=<steamid>` is "only the ones
+    this player sent".
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    if (min_value is not None or max_value is not None) and not stat:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "min_value and max_value narrow the stat being sorted by: send ?stat= too")
+    if info_value is not None and not info:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "info_value needs ?info= to say which info it matches")
+
+    info_definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer))
+    filter_info_id = None
+    if info:
+        chosen_info = entity_type.infos.get(info)
+        if chosen_info is None or (chosen_info.is_hidden and not _hidden_allowed(viewer)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{info}' is not an info of '{code}'")
+        filter_info_id = chosen_info.id
+    # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
+    searchable_infos = [definition.id for definition in info_definitions
+                        if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
+
+    # "search the chat for Alice". A message row holds the sender's SteamID and not their name, so the senders
+    # whose name matches are resolved first and their target names become the filter - without this, searching a
+    # type whose subject is another entity could only ever match somebody who typed a full SteamID.
+    search_info_targets: dict[int, list[str]] = {}
+    if search:
+        for definition in info_definitions:
+            target_type = definition.value_entity_type
+            if target_type is None:
+                continue
+            matches = await context.run(repository.entity_ids_named, target_type.id, search)
+            if matches:
+                search_info_targets[definition.id] = matches
+
+    sort_stat_id, sort_column = None, None
+    if stat:
+        definition = entity_type.stats.get(stat)
+        if definition is None or definition.is_derived:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{stat}' is not a stored stat of '{code}'")
+        if definition.is_hidden and not _hidden_allowed(viewer):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of '{code}'")
+        sort_stat_id, sort_column = definition.id, definition.stat_type.column
+
+    hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
+                                    order == "desc", paging.limit, paging.offset, hide_private, min_value,
+                                    max_value, created_since, created_before, searchable_infos,
+                                    filter_info_id, info_value, search_info_targets)
+    items = []
+    for row in rows:
+        item = ser.entity_row(row, entity_type)
+        if sort_stat_id is not None:
+            cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
+            item["value"] = (cached.get_stat_value(stat) if cached is not None
+                             else ser.value_from_row(entity_type.stats[stat].stat_type, row))
+        items.append(item)
+
+    definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
+    trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
+                                        trend_days)
+    await listings.attach_infos(context, repository, server, entity_type, info_definitions, rows, items)
+    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
+    payload["stats"] = listings.stat_columns(definitions)
+    payload["infos"] = ser.info_columns(info_definitions)
+    payload["sorted_by"] = stat
+    payload["trend"] = trend
+    payload["trend_days"] = trend["days"]
+    return payload
+
+
+@router.post("/{server_ref}/entity-types/{code}/entities", status_code=status.HTTP_201_CREATED)
+async def create_entity(
+    code: str,
+    body: EntityCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add one entity of a type the game server does not create itself: a weapon the pack forgot, a map that is not
+    in rotation yet, a team, a boss. Types with `auto_create` get theirs from the events; this is the way in for
+    the ones that do not (which is the default since entity types stopped auto-creating).
+
+    Players are refused on purpose: a player entity's target name is their SteamID and the daemon creates it when
+    they connect, with their session and their profile. Adding one by hand would make a row no login matches.
+
+    The row is inserted here (so a duplicate is a 409 instead of a silent no-op), then the entity is loaded
+    through the entity manager, so the object the game server works with from now on is the one that was just
+    created - and the starting values go through `edit_values`, which applies the stats' limits.
+    """
+    entity_type = get_entity_type(server, code)
+    if entity_type.is_player:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Players are created by the game server when someone connects, not here")
+    if entity_type.code == "server":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{server.short_name}' already has its server entity")
+
+    target_name = valid_target_name(body.target_name)
+    if target_name is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "target_name must be 1-128 characters without leading or trailing spaces")
+    if (entity_type.get_entity_by_targetname(target_name) is not None
+            or await context.run(repository.get_entity_row, entity_type.id, target_name) is not None):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{code} '{target_name}' already exists on {server.short_name}")
+
+    data = dict(body.data or {})
+    if body.display_name:
+        data["display_name"] = body.display_name
+    if body.image:
+        data["image"] = body.image
+    entity_id = await context.run(repository.create_entity, server.id, entity_type.id, target_name, data)
+
+    entity = entity_type.create_entity(entity_id, target_name, data)
+    if body.stats or body.infos:
+        try:
+            await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
+                                                    server.config.to_context())
+        except ValueError as error:
+            # the row stays: it was created, and the panel shows the entity with the values that did apply
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+    await context.audit(viewer, "entity.create", f"server:{server.short_name}/{code}:{target_name}",
+                        {"entity_id": entity_id, "data": data, "stats": body.stats, "infos": body.infos},
+                        client_ip(request))
+    payload = ser.entity(entity, _hidden_allowed(viewer))
+    payload["entity_id"] = entity_id
+    return payload
+
+
+@router.get("/{server_ref}/entity-types/{code}/leaderboard")
+async def leaderboard(
+    code: str,
+    stat: str | None = Query(None, description="Defaults to the type's main stat (the server's main_player_stat)"),
+    trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    The ranking of a type by one stat. Without `?stat=` it is the stat the daemon itself ranks by
+    (`Server.main_stat`), which is what `!top` in game and the website's default leaderboard show.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+
+    if stat:
+        definition = entity_type.stats.get(stat)
+    else:
+        definition = server.main_stat(entity_type)
+    if definition is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"'{code}' has no leaderboard stat" if not stat else f"'{stat}' is not a stat of '{code}'")
+    if definition.is_derived:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{definition.stat_key}' is computed from other stats, it cannot be ranked")
+    if definition.is_hidden and not _hidden_allowed(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
+
+    hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
+                                    paging.limit, paging.offset, hide_privately)
+    items = []
+    for index, row in enumerate(rows):
+        cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
+        value = cached.get_stat_value(definition.stat_key) if cached is not None else row["value"]
+        items.append({
+            "rank": paging.offset + index + 1,
+            "target_name": row["target_name"],
+            "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
+            "image": ser.entity_image(row.get("data"), entity_type),
+            "value": value,
+            "last_seen": ser.iso(row.get("last_seen")),
+            "online": entity_type.is_player and server.player_manager.is_online(str(row["target_name"])),
+        })
+
+    # the ranked stat leads every row (it is what the ranking is), the rest of the main stats follow it
+    others = [other for other in ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
+              if other.stat_key != definition.stat_key]
+    trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
+                                        items, trend_days)
+    for item in items:
+        ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
+        item["trend"] = ranked_stat["trend"] if ranked_stat else None
+        item["stats"] = [value for value in item["stats"] if value["stat_key"] != definition.stat_key]
+    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload["stat"] = ser.stat_definition(definition)
+    payload["stats"] = listings.stat_columns(others)
+    payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
+    payload["trend"] = trend
+    payload["trend_days"] = trend["days"]
+    return payload
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}")
+async def get_entity(
+    code: str,
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """One entity with every stat (derived ones computed) and info of its type, plus its rank for the main stat."""
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    include_hidden = _hidden_allowed(viewer)
+
+    cached = entity_type.get_entity_by_targetname(target_name)
+    row = None if cached is not None else await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    # the same privacy as /players/{target}: a hidden profile is a 404, a hidden rank shows no position
+    profile = None
+    if entity_type.is_player:
+        profile = await context.run(repository.get_player, int(cached.id if cached is not None else row["id"]))
+        if profile and profile.get("hide_profile") and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    if cached is not None:
+        payload = ser.entity(cached, include_hidden)
+        entity_id = cached.id
+    else:
+        # a throw-away object of the right type, filled with the stored values: the serializer then behaves
+        # exactly as it does for a cached entity (derived stats included)
+        detached = entity_type.entity_class(id=int(row["id"]), type=entity_type, target_name=row["target_name"],
+                                            data=row["data"])
+        if profile and hasattr(detached, "apply_profile"):
+            detached.apply_profile(profile)         # an offline player is named by its nickname, not its SteamID
+        stat_rows = await context.run(repository.stat_values, int(row["id"]))
+        info_rows = await context.run(repository.info_values, int(row["id"]))
+        for definition in entity_type.stats.values():
+            if definition.is_derived:
+                continue
+            stored = stat_rows.get(definition.id)
+            if stored is not None:
+                detached.set_stat_value(definition.stat_key,
+                                        ser.value_from_row(definition.stat_type, stored), mark_dirty=False)
+        for definition in entity_type.infos.values():
+            if definition.id in info_rows:
+                detached.set_info_value(definition.info_key, info_rows[definition.id], mark_dirty=False)
+        payload = ser.entity(detached, include_hidden, stat_rows, info_rows)
+        payload["cached"] = False
+        payload["created_at"] = ser.iso(row.get("created_at"))
+        payload["updated_at"] = ser.iso(row.get("updated_at"))
+        entity_id = int(row["id"])
+
+    main = server.main_stat(entity_type)
+    rank_hidden = bool(profile and (profile.get("hide_rank") or profile.get("hide_profile")))
+    if main is not None and not main.is_derived:
+        value = next((s["value"] for s in payload["stats"] if s["stat_key"] == main.stat_key), None)
+        payload["rank"] = {
+            "stat_key": main.stat_key,
+            "display_name": main.display_name,
+            "position": None if rank_hidden else await context.run(
+                repository.stat_rank, main.id, main.stat_type.column, value, int(entity_id)),
+            "value": value,
+        }
+    payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
+    payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
+    payload["entity_id"] = entity_id
+    return payload
+
+
+@router.patch("/{server_ref}/entities/{code}/{target_name}")
+async def edit_entity_values(
+    code: str,
+    target_name: str,
+    body: EntityValuesBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Correct an entity's stat/info values. This is the panel's version of the plugin's `edit` request: it goes
+    through the daemon, so limits are applied, the value is what the game server sees from now on, and the change
+    is written by the next flush. Nothing is logged as an event and no period counter moves (it is a correction).
+    """
+    sent = body.model_dump(exclude_unset=True)
+    media = [field for field in ("display_name", "image") if field in sent]
+    if not body.stats and not body.infos and not media:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
+    entity_type = get_entity_type(server, code)
+    # a correction, never a creation: edit_values() would create an unknown name of an auto-create type, so a typo
+    # in the panel would insert a junk entity
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if entity_type.get_entity_by_targetname(target_name) is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    entity = entity_type.get_entity_by_targetname(target_name)
+    if body.stats or body.infos:
+        try:
+            entity = await server.entity_manager.edit_values(code, target_name, body.stats, body.infos,
+                                                             server.config.to_context())
+        except ValueError as error:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+    if media:
+        # `data` is the one column a flush never writes (it only writes stat and info values), so this UPDATE
+        # cannot be overwritten by one; the cached object is changed too, so the next page load agrees with it
+        data = dict(entity.data if entity is not None else (row or {}).get("data") or {})
+        for field in media:
+            value = (sent[field] or "").strip()
+            if value:
+                data[field] = value
+            else:
+                data.pop(field, None)       # an empty value removes it instead of storing ""
+        entity_id = int(entity.id) if entity is not None else int(row["id"])
+        await context.run(repository.set_entity_data, entity_id, data)
+        if entity is not None:
+            entity.data = data
+
+    await context.audit(viewer, "entity.edit", f"server:{server.short_name}/{code}:{target_name}",
+                        {"stats": body.stats, "infos": body.infos,
+                         **{field: sent[field] for field in media}, "reason": body.reason}, client_ip(request))
+    if entity is not None:
+        return ser.entity(entity, _hidden_allowed(viewer))
+    # not cached (a type with keep_in_memory = false): answer with what is stored, like GET does
+    return await get_entity(code, target_name, context, server, viewer, repository)
+
+
+@router.delete("/{server_ref}/entities/{code}/{target_name}")
+async def delete_entity(
+    code: str,
+    target_name: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Delete an entity and everything that belongs to it (values, sessions, period rows, awards: ON DELETE CASCADE).
+
+    It runs under the server's flush lock, so no flush can start in between, and in this order: what the entity
+    already changed is written, the cached object and its counters in the open periods are forgotten, the row is
+    deleted, then a copy that a game event re-loaded meanwhile (from the row not yet deleted) is forgotten too.
+    Otherwise the next flush or period close would write rows for an id that no longer exists, and keep failing.
+    """
+    entity_type = get_entity_type(server, code)
+    if entity_type.code == "server":
+        raise HTTPException(status.HTTP_409_CONFLICT, "The server entity cannot be deleted")
+
+    cached = entity_type.get_entity_by_targetname(target_name)
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    if entity_type.is_player and server.player_manager.is_online(target_name):
+        raise HTTPException(status.HTTP_409_CONFLICT, "That player is online right now")
+    entity_id = int(row["id"]) if row else int(cached.id)
+    scoped = server.period_manager.scopes_entity(entity_id)
+    if scoped is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"The open '{scoped.kind}' period is scoped to it: delete it after that period closes")
+
+    await server.flush()                               # write what it already changed (takes the lock itself)
+    async with server._flush_lock:
+        _forget_entity(server, entity_type, target_name, entity_id)
+        deleted = await context.run(repository.delete_entity, entity_id)
+        await _settle_loading(server, entity_type, target_name)
+        _forget_entity(server, entity_type, target_name, entity_id)
+    await context.audit(viewer, "entity.delete", f"server:{server.short_name}/{code}:{target_name}",
+                        {"entity_id": entity_id}, client_ip(request))
+    return {"success": bool(deleted), "entity_id": entity_id}
+
+
+def _forget_entity(server: Any, entity_type: Any, target_name: str, entity_id: int) -> None:
+    """Drop the cached object of `entity_id` (if it is the one cached) and its state in the open periods."""
+    cached = entity_type.get_entity_by_targetname(target_name)
+    if cached is not None and int(cached.id) == entity_id:
+        server.entity_manager.dirty_entities.discard(cached)
+        entity_type.remove_entity(cached)
+    server.period_manager.forget_entity(entity_id)
+
+
+async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> None:
+    """Wait for a load of this entity that a game event started while the row was being deleted."""
+    loading = server.entity_manager._loading
+    tasks = [task for (type_id, name, _create), task in list(loading.items())
+             if type_id == entity_type.id and name == target_name]
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)

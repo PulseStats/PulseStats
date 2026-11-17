@@ -596,13 +596,13 @@ class MysqlStore:
     def upsert_award(self, game_id, type_id, d):
         self.cur.execute(
             "INSERT INTO pulsestats_award_definitions_defaults (game_id, period_kind, award_key, display_name, description, entity_type_id, "
-            "value_expression, value_config, sort_order, min_value, top_n, scope_target, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "value_expression, value_config, image, sort_order, min_value, top_n, scope_target, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), entity_type_id = VALUES(entity_type_id), "
-            "value_expression = VALUES(value_expression), value_config = VALUES(value_config), sort_order = VALUES(sort_order), "
+            "value_expression = VALUES(value_expression), value_config = VALUES(value_config), image = VALUES(image), sort_order = VALUES(sort_order), "
             "min_value = VALUES(min_value), top_n = VALUES(top_n), is_active = VALUES(is_active)",
             (game_id, d["period_kind"], d["award_key"], d["display_name"], d.get("description"), type_id, d["value_expression"],
-             json.dumps(d["value_config"]),
+             json.dumps(d["value_config"]), d.get("image") or None,
              d.get("sort_order", "desc"), d.get("min_value", 1), d.get("top_n", 1), d.get("scope_target", ""), int(d.get("is_active", True))))
 
     def upsert_server_config(self, game_id, key, value):

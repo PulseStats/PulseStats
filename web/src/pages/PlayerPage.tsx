@@ -1,0 +1,536 @@
+/**
+ * A player's profile.
+ *
+ * The page answers "how good are they" first and everything else second. The header carries who they are and
+ * where they rank; under it a row of tiles shows the stats the server ranks by, each with the direction it has
+ * been moving and the shape of the last few sessions; under that, a graph of those stats over time.
+ *
+ * The rest — every stat, their sessions, their awards, the names and IPs they used — lives behind the profile's
+ * own navigation rather than stacked down one very long page. Each section is a real URL (`?tab=sessions`), so
+ * a link to somebody's session history is a link to their session history.
+ *
+ * The identity block below the tiles is the "who is this" part: where they are from, when they first joined,
+ * how long they have played, and whatever infos the game pack gives players (a country, a clan, a rank) — which
+ * is why it is built from the infos the API sends rather than from a fixed list of fields.
+ */
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { api, serverPath } from "../api/client";
+import type { EntityDetail, EntityHistory } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
+import { useApi } from "../hooks/useApi";
+import { AwardGrid, AwardsByKind, MedalTally } from "../components/Awards";
+import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
+import { EntityMediaDialog } from "../components/SchemaForms";
+import { IconImage } from "../components/icons";
+import {
+  Badge,
+  Can,
+  Card,
+  CopyValue,
+  Empty,
+  ErrorBox,
+  OnlineDot,
+  Spinner,
+  Stat,
+  Table,
+  Tabs,
+  Thumb,
+  Trend,
+  errorText,
+  formatAgo,
+  formatDate,
+  formatDuration,
+  formatValue,
+} from "../components/ui";
+
+type Tab = "overview" | "stats" | "sessions" | "awards" | "about";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "overview", label: "Overview" },
+  { value: "stats", label: "Stats" },
+  { value: "sessions", label: "Sessions" },
+  { value: "awards", label: "Awards" },
+  { value: "about", label: "About" },
+];
+
+/** Two-letter country codes become a flag; anything else is shown as it came. */
+function flagOf(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[A-Za-z]{2}$/.test(value)) return null;
+  return String.fromCodePoint(...[...value.toUpperCase()].map((letter) => 0x1f1a5 + letter.charCodeAt(0)));
+}
+
+/** The infos that read as "where/who", shown first in the identity block. */
+const IDENTITY_FIRST = ["country", "region", "city", "clan", "team", "rank", "language"];
+
+export default function PlayerPage() {
+  const { serverRef = "", targetName = "" } = useParams();
+  const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tab = (TABS.find((entry) => entry.value === params.get("tab"))?.value ?? "overview") as Tab;
+  const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}`);
+  const { data, error, loading, reload } = useApi<EntityDetail>(path, { sessions: 25 });
+  const [message, setMessage] = useState<string | null>(null);
+
+  // the history is only for the overview: nothing else on the page draws it
+  const [kind, setKind] = useState<string>("");
+  const history = useApi<EntityHistory>(
+    tab === "overview" ? serverPath(serverRef, `/charts/entities/player/${encodeURIComponent(targetName)}`) : null,
+    { kind: kind || undefined, limit: 30 },
+  );
+  const [cumulative, setCumulative] = useState(true);
+  const [editingImage, setEditingImage] = useState(false);
+  // grouped by award by default: see the Awards tab for why
+  const [awardView, setAwardView] = useState<"kind" | "recent">("kind");
+
+  async function setPrivacy(field: "hide_rank" | "hide_profile", value: boolean) {
+    try {
+      await api.patch(serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/privacy`), { [field]: value });
+      setMessage("Privacy updated.");
+      reload();
+    } catch (caught) {
+      setMessage(errorText(caught));
+    }
+  }
+
+  if (loading && !data) return <Spinner />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Empty />;
+
+  const profile = data.profile;
+  const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
+  const otherStats = data.stats.filter((stat) => !mainStats.includes(stat));
+  const series = history.data?.series ?? [];
+  const kinds = history.data?.kinds ?? [];
+  // What a tile's arrow says: the stat's gain in the MOST RECENT period of the kind being charted — their last
+  // map, their last day — not the sum of every point on the chart. The sum was the misleading part: a career
+  // total quietly re-added and presented as movement, so anyone who had ever played wore a green arrow for
+  // ever. One period is a question with an answer, which is what an arrow is for.
+  const lastGain = (statKey: string): number | null => {
+    const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
+    return points.length > 0 ? points[points.length - 1].gained : null;
+  };
+  const sparkOf = (statKey: string) => {
+    const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
+    const values = points.map((point) => (cumulative && point.total !== null ? point.total : point.gained));
+    return values.length >= 2 ? <Sparkline values={values.slice(-12)} /> : null;
+  };
+
+  const infos = data.infos ?? [];
+  // the "where/who" infos lead; everything the pack defines follows, in the order it defined it
+  const rankOf = (key: string) => (IDENTITY_FIRST.includes(key) ? IDENTITY_FIRST.indexOf(key) : IDENTITY_FIRST.length);
+  const identityInfos = [...infos].sort((left, right) => rankOf(left.info_key) - rankOf(right.info_key));
+  const featured = identityInfos.filter((info) => IDENTITY_FIRST.includes(info.info_key) && info.value !== null);
+
+  return (
+    <>
+      <header className="page-head">
+        <div className="profile-head">
+          <Thumb src={data.image} name={profile?.name ?? data.name} size="lg" rounded />
+          <div style={{ minWidth: 0 }}>
+            <h1 className="truncate">{profile?.name ?? data.name}</h1>
+            <p className="muted">
+              <Link to={`/servers/${serverRef}/players`}>players</Link> · <code>{data.target_name}</code> ·{" "}
+              <OnlineDot online={data.online} />
+              {featured.map((info) => {
+                const flag = flagOf(info.value);
+                return (
+                  <span key={info.info_key}>
+                    {" · "}
+                    {flag && <span aria-hidden="true">{flag} </span>}
+                    {formatValue(info.value)}
+                  </span>
+                );
+              })}
+            </p>
+          </div>
+        </div>
+        <div className="row">
+          {data.rank?.position && (
+            <Badge tone="info">
+              #{data.rank.position} by {data.rank.display_name}
+            </Badge>
+          )}
+          {can("events.view") && (
+            <Link className="button ghost small" to={`/servers/${serverRef}/events?target=${encodeURIComponent(targetName)}`}>
+              Their events
+            </Link>
+          )}
+          <button type="button" className="button ghost small" onClick={reload}>
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      {message && (
+        <div className="notice" role="status">
+          {message}
+        </div>
+      )}
+
+      <div className="stats-row">
+        {mainStats.map((stat) => (
+          <Stat
+            key={stat.stat_key}
+            label={stat.display_name}
+            value={formatValue(stat.value)}
+            trend={stat.is_derived ? null : lastGain(stat.stat_key)}
+            spark={sparkOf(stat.stat_key)}
+            hint={stat.is_derived ? "computed" : undefined}
+          />
+        ))}
+        <Stat
+          label="Playtime"
+          value={formatDuration(data.playtime?.total)}
+          hint={`active ${formatDuration(data.playtime?.active)}`}
+        />
+        <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />
+      </div>
+
+      <div className="toolbar">
+        <Tabs
+          value={tab}
+          onChange={(next) => setParams(next === "overview" ? {} : { tab: next }, { replace: true })}
+          options={TABS}
+          label="Profile sections"
+          idPrefix="profile"
+        />
+      </div>
+
+      {tab === "overview" && (
+        <>
+          <Card
+            title="How they are doing"
+            action={
+              <div className="row">
+                <select
+                  className="input input-narrow"
+                  aria-label="Chart over"
+                  value={kind || history.data?.kind || ""}
+                  onChange={(event) => setKind(event.target.value)}
+                >
+                  {kinds.map((entry) => (
+                    <option key={entry.kind} value={entry.kind} disabled={entry.rows === 0}>
+                      per {entry.display_name.toLowerCase()}
+                      {entry.rows === 0 ? " (nothing recorded)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <Tabs
+                  value={cumulative ? "total" : "gained"}
+                  onChange={(next) => setCumulative(next === "total")}
+                  options={[
+                    { value: "total", label: "Total" },
+                    { value: "gained", label: "Gained" },
+                  ]}
+                  label="What the chart plots"
+                  asSwitch
+                />
+              </div>
+            }
+          >
+            {history.error ? (
+              <ErrorBox error={history.error} onRetry={history.reload} />
+            ) : history.loading && !history.data ? (
+              <Spinner />
+            ) : series.length === 0 ? (
+              <Empty>No period has recorded a change to their stats yet.</Empty>
+            ) : (
+              <div className="chart-grid-layout">
+                {series.map((entry) => {
+                  const points: ChartPoint[] = entry.points.map((point) => ({
+                    key: point.period_id,
+                    label: point.label,
+                    value: cumulative && point.total !== null ? point.total : point.gained,
+                    hint: point.started_at ? formatDate(point.started_at) : undefined,
+                  }));
+                  return (
+                    <Card key={entry.stat_key} title={entry.display_name}>
+                      <Chart
+                        points={points}
+                        valueLabel={entry.display_name}
+                        axisLabel={history.data?.kind ?? "Period"}
+                        caption={`${entry.display_name}, ${cumulative ? "total" : "gained"} per ${history.data?.kind}`}
+                        empty={`Nothing recorded for ${entry.display_name} yet.`}
+                      />
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          <div className="grid wide">
+            <Card title="Recent sessions" action={<span className="muted">{(data.sessions ?? []).length} shown</span>}>
+              <Table
+                align={[undefined, "right", "right"]}
+                head={["Connected", "Duration", "Active", "State"]}
+                empty={(data.sessions ?? []).length === 0}
+              >
+                {(data.sessions ?? []).slice(0, 8).map((session, index) => (
+                  <tr key={index}>
+                    <td className="muted">{formatDate(session.connected_at)}</td>
+                    <td className="numeric">{formatDuration(session.seconds?.total)}</td>
+                    <td className="numeric">{formatDuration(session.seconds?.active)}</td>
+                    <td>
+                      {session.disconnected_at === null ? (
+                        <Badge tone="online">open</Badge>
+                      ) : (
+                        <span className="muted">{session.state}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            </Card>
+
+            <Card
+              title={`Awards (${data.awards_total ?? 0})`}
+              action={
+                (data.awards ?? []).length > 6 && (
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    onClick={() => setParams({ tab: "awards" }, { replace: true })}
+                  >
+                    All of them
+                  </button>
+                )
+              }
+            >
+              {(data.awards ?? []).length === 0 ? (
+                <Empty>They have not won anything yet.</Empty>
+              ) : (
+                <>
+                  <MedalTally awards={data.awards ?? []} total={data.awards_total} />
+                  <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={4} />
+                </>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+
+      {tab === "stats" && (
+        <Card title="Every stat" bodyClassName="flush">
+          <Table
+            align={[undefined, "right"]}
+            head={["Stat", "Value", "Changed"]}
+            empty={data.stats.length === 0}
+          >
+            {[...mainStats, ...otherStats].map((stat) => (
+              <tr key={stat.stat_key}>
+                <td className="wrap">
+                  {stat.display_name} <span className="muted">({stat.stat_key})</span>
+                  {stat.is_main && <Badge tone="info">main</Badge>}
+                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                </td>
+                <td className="numeric">
+                  <span className="stat-cell">
+                    <span className="stat-cell-value">{formatValue(stat.value)}</span>
+                    {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
+                  </span>
+                </td>
+                <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+
+      {tab === "sessions" && (
+        <Card title="Sessions" bodyClassName="flush">
+          <Table
+            align={[undefined, undefined, "right", "right"]}
+            head={["Connected", "Disconnected", "Duration", "Active", "State"]}
+            empty={(data.sessions ?? []).length === 0}
+          >
+            {(data.sessions ?? []).map((session, index) => (
+              <tr key={index}>
+                <td className="muted">{formatDate(session.connected_at)}</td>
+                <td className="muted">
+                  {session.disconnected_at === null ? <Badge tone="online">open</Badge> : formatDate(session.disconnected_at)}
+                </td>
+                <td className="numeric">{formatDuration(session.seconds?.total)}</td>
+                <td className="numeric">{formatDuration(session.seconds?.active)}</td>
+                <td className="muted">{session.state}</td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+
+      {tab === "awards" && (
+        <Card
+          title={`Awards (${data.awards_total ?? 0})`}
+          action={
+            <Tabs
+              value={awardView}
+              onChange={setAwardView}
+              options={[
+                { value: "kind", label: "By award" },
+                { value: "recent", label: "Newest first" },
+              ]}
+              label="How to group their awards"
+              asSwitch
+            />
+          }
+        >
+          {(data.awards ?? []).length === 0 ? (
+            <Empty>They have not won anything yet.</Empty>
+          ) : (
+            <>
+              <MedalTally awards={data.awards ?? []} total={data.awards_total} />
+              {/* "By award" is the default because it answers the question a profile is read for. A flat list
+                  newest-first says what they won lately; grouped by award it says what they are good at —
+                  three best-infector firsts look identical to three different awards until you read all six
+                  lines. The flat list is still a click away for "what happened recently". */}
+              {awardView === "kind" ? (
+                <AwardsByKind awards={data.awards ?? []} serverRef={serverRef} />
+              ) : (
+                <AwardGrid awards={data.awards ?? []} serverRef={serverRef} />
+              )}
+            </>
+          )}
+        </Card>
+      )}
+
+      {tab === "about" && (
+        <>
+          {editingImage && (
+            <EntityMediaDialog
+              path={serverPath(serverRef, `/entities/player/${encodeURIComponent(targetName)}`)}
+              name={profile?.name ?? data.name}
+              currentName={data.name}
+              currentImage={typeof data.data?.image === "string" ? data.data.image : ""}
+              imageOnly
+              onClose={() => setEditingImage(false)}
+              onSaved={() => {
+                setEditingImage(false);
+                reload();
+              }}
+            />
+          )}
+
+          <Card
+            title="Who they are"
+            action={
+              <Can permission="entities.manage">
+                <button type="button" className="button ghost small" onClick={() => setEditingImage(true)}>
+                  <IconImage /> Picture
+                </button>
+              </Can>
+            }
+          >
+            <div className="row" style={{ marginBottom: "var(--space-4)" }}>
+              <Thumb src={data.image} name={profile?.name ?? data.name} size="lg" rounded />
+              <div style={{ minWidth: 0 }}>
+                <div className="profile-fact-value">
+                  <strong>{profile?.name ?? data.name}</strong>
+                </div>
+                <div className="muted">
+                  {data.image ? "Their own picture." : "No picture: the initials come from their name."}
+                </div>
+              </div>
+            </div>
+            <div className="profile-identity">
+              {/* One account, four spellings. The SteamID64 is the identity the daemon stores; the others are
+                  what people actually have to paste somewhere — a SourceMod config wants STEAM_1:…, a plugin
+                  or an API wants [U:1:…] — and converting between them by hand is error-prone busywork. Each
+                  one is copyable on its own. A bot has no SteamID, so it gets the plain row and nothing else. */}
+              <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
+              {profile?.steam_ids && (
+                <>
+                  <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
+                  <Fact label="SteamID3" value={<CopyValue value={profile.steam_ids.steam3} />} />
+                  <Fact label="Account ID" value={<CopyValue value={profile.steam_ids.account_id} />} />
+                </>
+              )}
+              <Fact label="Name" value={profile?.name ?? data.name} />
+              <Fact label="First joined" value={formatDate(profile?.first_joined)} />
+              <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />
+              <Fact label="Playtime" value={formatDuration(data.playtime?.total)} />
+              <Fact label="Sessions recorded" value={(data.sessions ?? []).length.toLocaleString()} />
+              {identityInfos.map((info) => {
+                const flag = flagOf(info.value);
+                return (
+                  <Fact
+                    key={info.info_key}
+                    label={info.display_name}
+                    value={
+                      <>
+                        {flag && <span aria-hidden="true">{flag} </span>}
+                        {formatValue(info.value)}
+                      </>
+                    }
+                  />
+                );
+              })}
+            </div>
+          </Card>
+
+          <div className="grid wide">
+            <Card title="Names used" bodyClassName="flush">
+              <Table align={[undefined, "right"]} head={["Name", "Times", "Last seen"]} empty={(data.names ?? []).length === 0}>
+                {(data.names ?? []).map((entry) => (
+                  <tr key={entry.changed_value}>
+                    <td className="wrap">{entry.changed_value}</td>
+                    <td className="numeric">{entry.times_used}</td>
+                    <td className="muted">{formatAgo(entry.last_seen)}</td>
+                  </tr>
+                ))}
+              </Table>
+            </Card>
+
+            {can("players.view_sensitive") && (
+              <Card title="IP addresses" bodyClassName="flush">
+                <Table align={[undefined, "right"]} head={["IP", "Times", "Last seen"]} empty={(data.ips ?? []).length === 0}>
+                  {(data.ips ?? []).map((entry) => (
+                    <tr key={entry.changed_value}>
+                      <td className="muted mono">{entry.changed_value}</td>
+                      <td className="numeric">{entry.times_used}</td>
+                      <td className="muted">{formatAgo(entry.last_seen)}</td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )}
+          </div>
+
+          <Can permission="players.manage">
+            <Card title="Privacy">
+              <div className="row gap-lg">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(profile?.hide_rank)}
+                    onChange={(event) => setPrivacy("hide_rank", event.target.checked)}
+                  />
+                  Keep out of the leaderboards (<code>hide_rank</code>)
+                </label>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(profile?.hide_profile)}
+                    onChange={(event) => setPrivacy("hide_profile", event.target.checked)}
+                  />
+                  Hide the profile entirely (<code>hide_profile</code>)
+                </label>
+              </div>
+            </Card>
+          </Can>
+        </>
+      )}
+    </>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="profile-fact">
+      <span className="profile-fact-label">{label}</span>
+      <span className="profile-fact-value">{value}</span>
+    </div>
+  );
+}

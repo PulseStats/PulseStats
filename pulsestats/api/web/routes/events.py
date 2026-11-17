@@ -1,0 +1,62 @@
+"""
+api/web/routes/events.py
+
+The raw event log of a server (`pulsestats_events` + its participants): what actually happened, which is how you
+check why a stat moved. Append-only and the biggest table of the database, so these routes are always paged and
+always ordered by id DESC (newest first), never by a column without an index.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, get_context, get_paging, get_server, require, web_repository
+from pulsestats.api.web.repository import WebRepository
+
+router = APIRouter(prefix="/api/servers", tags=["events"])
+
+
+@router.get("/{server_ref}/events")
+async def list_events(
+    event: str | None = Query(None, description="Only this event name (player_death, round_end...)"),
+    target_name: str | None = Query(None, description="Only events this entity took part in"),
+    entity_type: str | None = Query(None, description="The type of `target_name` (default: player)"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only events that happened at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only events that happened at or before this moment")] = None,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_EVENTS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    event_type_id = None
+    if event:
+        event_object = server.event_manager.get_event_by_name(event)
+        if event_object is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no event '{event}'")
+        event_type_id = event_object.id
+
+    entity_id = None
+    if target_name:
+        code = entity_type or "player"
+        type_object = server.entity_manager.get_entity_type(code=code)
+        if type_object is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
+        row = await context.run(repository.get_entity_row, type_object.id, target_name)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+        entity_id = int(row["id"])
+
+    rows, total = await context.run(repository.list_events, server.id, event_type_id, entity_id,
+                                    paging.limit, paging.offset, since, until)
+    payload = ser.page([ser.event_row(row) for row in rows], total, paging.limit, paging.offset)
+    payload["event_names"] = sorted(e.event_name for e in server.event_manager.events.values())
+    payload["buffered"] = len(server.event_buffer)       # events not written yet (the next flush takes them)
+    return payload

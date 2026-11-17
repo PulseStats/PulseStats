@@ -4,8 +4,8 @@
 target-version = "py311"
 line-length = 140
 extend-exclude = [
-    "pulsestats/api/web",   # the web API is being written; it gets linted once it is done
     "pulsestats_images",    # assets for the web panel, not part of the daemon
+    "/web",                 # the panel's React sources at the repository root (linted by its own tooling)
 ]
 
 [tool.ruff.lint]
@@ -23,6 +23,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E702", "E731"]   # compact fixtures: `a = 1; b = 2`, small lambdas
+# FastAPI declares dependencies as default values (`viewer: Viewer = Depends(...)`): that IS the framework's API
+"pulsestats/api/web/**" = ["B008"]
 "tools/**" = ["E731"]
 "pulsestats_test_client.py" = ["E731"]
 
@@ -30,7 +32,6 @@ ignore = [
 [tool.coverage.run]
 source = ["pulsestats", "tools"]
 omit = [
-    "pulsestats/api/web/*",   # the web API is being written, like for ruff
     "tools/ci_db_smoke.py",   # runs against MySQL in the mysql-integration job, not in the unit tests
 ]
 branch = true

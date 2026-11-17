@@ -50,6 +50,28 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(config.get("Logging.level"), "DEBUG")
         config.validate()
 
+    def test_an_upper_cased_name_still_finds_its_setting(self):
+        """
+        Windows upper-cases every name it puts in a process's environment block, so the documented
+        `PULSESTATS__PulseStats__port` arrives as `PULSESTATS__PULSESTATS__PORT` and used to produce the key
+        "PULSESTATS.PORT" - a setting that does not exist. The override was dropped without a word and the
+        daemon came up on the default port. A name is matched against the known settings, case-insensitively.
+        """
+        config = Config.from_env({
+            "PULSESTATS__PULSESTATS__PORT": "27200",
+            "PULSESTATS__WEBAPI__PORT": "5055",
+            "PULSESTATS__LOGGING__LEVEL": "DEBUG",
+        })
+        self.assertEqual(config.get("PulseStats.port"), 27200)
+        self.assertEqual(config.get("WebAPI.port"), 5055)
+        self.assertEqual(config.get("Logging.level"), "DEBUG")
+        config.validate()
+
+    def test_an_unknown_override_keeps_the_name_it_was_given(self):
+        # nothing to match it against, so it is left alone rather than guessed at
+        config = Config.from_env({"PULSESTATS__Nonsense__key": "1"})
+        self.assertEqual(config.overrides, {"Nonsense.key": 1})
+
     def test_other_variables_are_ignored(self):
         config = Config.from_env({"PULSESTATS__": "x", "PULSESTATS_PORT": "1", "PATH": "/bin"})
         self.assertEqual(config.overrides, {})

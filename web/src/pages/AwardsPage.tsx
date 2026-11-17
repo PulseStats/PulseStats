@@ -1,0 +1,655 @@
+/**
+ * The trophy wall, and a searchable log of every award ever given.
+ *
+ * Two questions, two tabs, because they are genuinely different. "Who holds what" is the one people ask, and a
+ * feed answers it badly — one busy award fills the page and the rest become invisible — so each award gets its
+ * own card with the podium of the last period that gave it. "Has this player ever won the knife award on
+ * ze_mako" is the other, and a card wall cannot answer it at all: that needs filters.
+ *
+ * The log's filters are the substance of this page. They are query parameters on `GET .../awards`, i.e. SQL —
+ * so the count and the pager agree with what is shown — and every one of them is driven by what the server
+ * actually has: the awards it defines, the period kinds that define one, and the maps an award has really been
+ * won on. A select offering three hundred maps of which four ever gave an award is a worse control than one
+ * offering the four.
+ *
+ * Filters live in the URL. An award log is something people link to each other ("look, you were second"), and
+ * a filtered view that cannot be linked is a view nobody shares.
+ */
+import { useMemo, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { api, serverPath } from "../api/client";
+import type { AwardShowcase, AwardsPage as AwardsPayload } from "../api/types";
+import { AwardMark, AwardPastLine, Medal } from "../components/Awards";
+import { useApi } from "../hooks/useApi";
+import { IconAwards, IconImage } from "../components/icons";
+import {
+  AdvancedSearch,
+  Badge,
+  Can,
+  Card,
+  Empty,
+  ErrorBox,
+  Field,
+  Modal,
+  Pager,
+  SearchInput,
+  Spinner,
+  Table,
+  Tabs,
+  Thumb,
+  errorText,
+  formatAgo,
+  formatDate,
+  formatValue,
+  useToast,
+} from "../components/ui";
+
+type Tab = "wall" | "log";
+
+/** The filters the log takes, each mirrored in the URL under the same name the API uses. */
+const FILTER_KEYS = ["award_key", "period_kind", "scope", "winner", "rank", "since", "until"] as const;
+type FilterKey = (typeof FILTER_KEYS)[number];
+
+/** A datetime-local value as the instant the API wants, or nothing while it is still half-typed. */
+function asMoment(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+export default function AwardsPage() {
+  const { serverRef = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+
+  const tab: Tab = params.get("tab") === "log" ? "log" : "wall";
+  const offset = Number(params.get("offset") ?? 0) || 0;
+  const search = params.get("q") ?? "";
+  const filters = useMemo(
+    () => Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""])) as Record<FilterKey, string>,
+    [params],
+  );
+  const activeFilters = FILTER_KEYS.filter((key) => filters[key]).length;
+
+  /** Write the URL, which is this page's only state. Anything that changes the result resets the pager. */
+  function update(changes: Record<string, string | undefined>, keepOffset = false) {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    if (!keepOffset) next.delete("offset");
+    setParams(next, { replace: true });
+  }
+
+  const clearFilters = () => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, undefined])));
+  const [editing, setEditing] = useState<AwardShowcase | null>(null);
+
+  // How many past periods each card shows. A wall of current holders says nothing about whether the same name
+  // keeps winning, which is the thing anyone reads an award for; the default of three is a glance, and the
+  // choice is in the URL so a link carries it.
+  const historyChoice = Number(params.get("history") ?? 3) || 3;
+  const wall = useApi<{ items: AwardShowcase[]; history: number }>(
+    tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
+    { history: historyChoice },
+  );
+  const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
+    award_key: filters.award_key || undefined,
+    period_kind: filters.period_kind || undefined,
+    scope: filters.scope || undefined,
+    winner: filters.winner || undefined,
+    rank: filters.rank || undefined,
+    since: asMoment(filters.since),
+    until: asMoment(filters.until),
+    limit: 50,
+    offset,
+  });
+
+  // the wall is one request and never long, so its search is instant and costs no round trip; the log's is SQL
+  const needle = search.trim().toLowerCase();
+  const cards = (wall.data?.items ?? []).filter(
+    (entry) =>
+      !needle ||
+      entry.display_name.toLowerCase().includes(needle) ||
+      entry.award_key.toLowerCase().includes(needle) ||
+      entry.winners.some((winner) => (winner.name ?? "").toLowerCase().includes(needle)),
+  );
+  const held = (wall.data?.items ?? []).filter((entry) => entry.winners.length > 0).length;
+
+  // one entry per award key: the same award can be defined once per scope, and the filter wants it once
+  const awardOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const definition of log.data?.definitions ?? []) {
+      if (!seen.has(definition.award_key)) seen.set(definition.award_key, definition.display_name);
+    }
+    return [...seen.entries()].sort((left, right) => left[1].localeCompare(right[1]));
+  }, [log.data]);
+
+  /** Where a winner's page is. An award is not always won by a player — a pack can rank maps or bosses. */
+  const winnerHref = (target: string | null, type: string | null): string | null => {
+    if (!target) return null;
+    if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
+    return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
+  };
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1>Awards</h1>
+          <p>
+            {tab === "wall"
+              ? `${held} of ${(wall.data?.items ?? []).length} award(s) currently held on ${serverRef}`
+              : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
+                  activeFilters ? "match" : "ever given"
+                } on ${serverRef}`}
+          </p>
+        </div>
+      </header>
+
+      <div className="toolbar">
+        <Tabs
+          value={tab}
+          onChange={(next) => update({ tab: next === "log" ? "log" : undefined })}
+          options={[
+            { value: "wall", label: "Who holds what" },
+            { value: "log", label: "Search every award" },
+          ]}
+          label="How to show the awards"
+          idPrefix="awards"
+        />
+
+        {tab === "wall" ? (
+          <>
+            <SearchInput value={search} onChange={(next) => update({ q: next })} placeholder="An award or a winner" />
+            <select
+              className="input input-narrow"
+              aria-label="How many past periods to show on each card"
+              value={String(historyChoice)}
+              onChange={(event) => update({ history: event.target.value === "3" ? undefined : event.target.value })}
+            >
+              <option value="1">Holder only</option>
+              <option value="3">Last 3</option>
+              <option value="5">Last 5</option>
+              <option value="10">Last 10</option>
+            </select>
+          </>
+        ) : (
+          <>
+            <SearchInput
+              value={filters.winner}
+              onChange={(next) => update({ winner: next })}
+              placeholder="Who won it — a name or a SteamID"
+            />
+            <select
+              className="input input-filter"
+              aria-label="Award"
+              value={filters.award_key}
+              onChange={(event) => update({ award_key: event.target.value })}
+            >
+              <option value="">Every award</option>
+              {awardOptions.map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <AdvancedSearch activeCount={activeFilters} onClear={clearFilters} label="More filters">
+              <Field label="Period" hint="Which kind of period gave it — a map, a day, a week.">
+                <select
+                  className="input"
+                  value={filters.period_kind}
+                  onChange={(event) => update({ period_kind: event.target.value })}
+                >
+                  <option value="">Any period</option>
+                  {(log.data?.period_kinds ?? []).map((entry) => (
+                    <option key={entry.kind} value={entry.kind}>
+                      {entry.display_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Won on" hint="The map — or whatever a period is scoped to — it was won on.">
+                <select
+                  className="input"
+                  value={filters.scope}
+                  onChange={(event) => update({ scope: event.target.value })}
+                >
+                  <option value="">Anywhere</option>
+                  {(log.data?.scopes ?? []).map((entry) => (
+                    <option key={entry.target_name} value={entry.target_name}>
+                      {entry.target_name} ({entry.awards.toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Placing" hint="First place only, or a particular step of the podium.">
+                <select
+                  className="input"
+                  value={filters.rank}
+                  onChange={(event) => update({ rank: event.target.value })}
+                >
+                  <option value="">Any placing</option>
+                  <option value="1">1st only</option>
+                  <option value="2">2nd only</option>
+                  <option value="3">3rd only</option>
+                </select>
+              </Field>
+              <Field label="Given after">
+                <input
+                  className="input"
+                  type="datetime-local"
+                  value={filters.since}
+                  onChange={(event) => update({ since: event.target.value })}
+                />
+              </Field>
+              <Field label="Given before">
+                <input
+                  className="input"
+                  type="datetime-local"
+                  value={filters.until}
+                  onChange={(event) => update({ until: event.target.value })}
+                />
+              </Field>
+            </AdvancedSearch>
+          </>
+        )}
+
+        <span className="spacer" />
+        <button
+          type="button"
+          className="button ghost small"
+          onClick={() => (tab === "wall" ? wall.reload() : log.reload())}
+        >
+          Refresh
+        </button>
+      </div>
+
+      {tab === "wall" &&
+        (wall.error ? (
+          <ErrorBox error={wall.error} onRetry={wall.reload} />
+        ) : wall.loading && !wall.data ? (
+          <Spinner />
+        ) : cards.length === 0 ? (
+          <Empty>{needle ? `Nothing matches “${search}”.` : "This server defines no awards yet."}</Empty>
+        ) : (
+          <div className="award-wall">
+            {cards.map((entry) => (
+              <AwardCard
+                key={entry.award_key}
+                entry={entry}
+                serverRef={serverRef}
+                onEdit={() => setEditing(entry)}
+              />
+            ))}
+          </div>
+        ))}
+
+      {tab === "log" && (
+        <Card bodyClassName="flush">
+          {log.error ? (
+            <ErrorBox error={log.error} onRetry={log.reload} />
+          ) : log.loading && !log.data ? (
+            <Spinner />
+          ) : (log.data?.items ?? []).length === 0 ? (
+            <Empty>
+              {activeFilters ? (
+                <>
+                  No award matches these filters.{" "}
+                  <button type="button" className="button quiet small" onClick={clearFilters}>
+                    Clear them
+                  </button>
+                </>
+              ) : (
+                "No award has been given on this server yet."
+              )}
+            </Empty>
+          ) : (
+            <>
+              <Table
+                align={[undefined, undefined, undefined, "right", undefined, undefined]}
+                head={["", "Award", "Winner", "Value", "Period", "When"]}
+              >
+                {(log.data?.items ?? []).map((award) => {
+                  const href = winnerHref(award.target_name, award.entity_type);
+                  return (
+                    <tr key={`${award.award_key}-${award.period_id}-${award.rank}-${award.target_name}`}>
+                      <td className="shrink">
+                        <Medal rank={award.rank} />
+                      </td>
+                      <td className="wrap">
+                        <div className="award-log-name">{award.display_name}</div>
+                        <code className="muted">{award.award_key}</code>
+                      </td>
+                      <td>
+                        <span className="cell-main">
+                          <Thumb
+                            src={award.image}
+                            name={award.name ?? award.target_name ?? "?"}
+                            size="xs"
+                            rounded={award.entity_type === "player"}
+                          />
+                          {href ? (
+                            <Link to={href} className="truncate">
+                              {award.name ?? award.target_name}
+                            </Link>
+                          ) : (
+                            <span className="truncate">{award.name ?? "—"}</span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="numeric">{formatValue(award.value)}</td>
+                      <td className="muted">
+                        {award.period_id ? (
+                          <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
+                            {award.period_scope_target_name ?? award.period_kind}
+                          </Link>
+                        ) : (
+                          (award.period_kind ?? "—")
+                        )}
+                        {award.period_scope_target_name && award.period_kind && ` · ${award.period_kind}`}
+                      </td>
+                      <td className="muted" title={formatDate(award.period_ended_at)}>
+                        {formatAgo(award.period_ended_at)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Table>
+              <Pager
+                total={log.data?.total ?? 0}
+                limit={log.data?.limit ?? 50}
+                offset={offset}
+                onChange={(next) => update({ offset: next ? String(next) : undefined }, true)}
+              />
+            </>
+          )}
+        </Card>
+      )}
+
+      {editing && (
+        <AwardPresentationDialog
+          serverRef={serverRef}
+          award={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            wall.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * One award's card: its picture, who holds it, the runners-up, and the periods before this one.
+ *
+ * The past periods are the point of the redesign. A wall of current holders is a snapshot that answers a
+ * question nobody asked twice; "LowParty, then Jerry, then Mr. Dolly" in three short lines is the thing people
+ * actually scroll an award for, and it costs no extra request — the showcase carries it.
+ */
+function AwardCard({
+  entry,
+  serverRef,
+  onEdit,
+}: {
+  entry: AwardShowcase;
+  serverRef: string;
+  onEdit: () => void;
+}) {
+  const [winner, ...runnersUp] = entry.winners;
+  const href = (target: string | null, type: string | null): string | null => {
+    const code = type ?? entry.entity_type;
+    if (target === null) return null;
+    if (code === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
+    // without a type there is no page to link to: the name alone beats a link that 404s
+    return code ? `/servers/${serverRef}/types/${encodeURIComponent(code)}/${encodeURIComponent(target)}` : null;
+  };
+  // the current period is already drawn above as the holder: the strip is what came *before* it
+  const past = entry.history.slice(1);
+
+  return (
+    <article className={`award-card${winner ? "" : " vacant"}`}>
+      <header className="award-card-head">
+        <AwardMark src={entry.image} name={entry.display_name} size="md" />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 className="truncate" title={entry.description ?? entry.display_name}>
+            {entry.display_name}
+          </h3>
+          <p className="muted flush">
+            {entry.period_kind ?? "—"}
+            {entry.scope_target ? ` · ${entry.scope_target}` : ""}
+            {entry.times_awarded > 0 && ` · given ${entry.times_awarded.toLocaleString()}×`}
+          </p>
+        </div>
+        <div className="row nowrap" style={{ alignItems: "flex-start" }}>
+          {!entry.defined && <Badge tone="warn">retired</Badge>}
+          {entry.defined && !entry.is_active && <Badge>inactive</Badge>}
+          {entry.defined && (
+            <Can permission="definitions.manage">
+              <button
+                type="button"
+                className="button quiet small"
+                aria-label={`Change the picture of ${entry.display_name}`}
+                onClick={onEdit}
+              >
+                <IconImage />
+              </button>
+            </Can>
+          )}
+        </div>
+      </header>
+
+      {winner ? (
+        <>
+          <div className="award-winner">
+            <Medal rank={winner.rank} />
+            <Thumb
+              src={winner.image}
+              name={winner.name ?? winner.target_name ?? "?"}
+              size="md"
+              rounded={(winner.entity_type ?? entry.entity_type) === "player"}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="award-winner-name truncate">
+                {href(winner.target_name, winner.entity_type) ? (
+                  <Link to={href(winner.target_name, winner.entity_type)!}>{winner.name ?? winner.target_name}</Link>
+                ) : (
+                  (winner.name ?? "—")
+                )}
+              </div>
+              <div className="award-winner-label muted">holds it</div>
+            </div>
+            <div className="award-winner-value">{formatValue(winner.value)}</div>
+          </div>
+
+          {runnersUp.length > 0 && (
+            <ul className="award-runners">
+              {runnersUp.map((runner) => (
+                <li key={runner.rank}>
+                  <Medal rank={runner.rank} />
+                  <span className="truncate" style={{ flex: 1 }}>
+                    {href(runner.target_name, runner.entity_type) ? (
+                      <Link to={href(runner.target_name, runner.entity_type)!}>
+                        {runner.name ?? runner.target_name}
+                      </Link>
+                    ) : (
+                      (runner.name ?? "—")
+                    )}
+                  </span>
+                  <span className="award-runner-value">{formatValue(runner.value)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {past.length > 0 && (
+            <div className="award-history">
+              <span className="side-label">Before that</span>
+              <ul className="award-past-list">
+                {past.map((group) => (
+                  <AwardPastLine
+                    key={group.period_id ?? group.ended_at}
+                    scope={group.scope_target_name}
+                    endedAt={group.ended_at}
+                    winners={group.winners}
+                    periodId={group.period_id}
+                    serverRef={serverRef}
+                    href={(entrant) => href(entrant.target_name, entrant.entity_type)}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="muted award-vacant">
+          <IconAwards /> Nobody has won this yet.
+        </p>
+      )}
+
+      <footer className="award-card-foot muted">
+        {entry.period?.id ? (
+          <Link to={`/servers/${serverRef}/periods/${entry.period.id}`}>
+            {entry.period.scope_target_name ?? entry.period.kind} · {formatAgo(entry.period.ended_at)}
+          </Link>
+        ) : (
+          "—"
+        )}
+      </footer>
+    </article>
+  );
+}
+
+/**
+ * The picture, name and description of one award.
+ *
+ * Not what it ranks: that is an expression the daemon compiles against the stat definitions, and changing it
+ * would mean re-resolving it and reporting which stats it can no longer read. A pack still owns the ranking —
+ * this is the panel finally being able to put a trophy beside it, which until now needed hand-written SQL.
+ */
+function AwardPresentationDialog({
+  serverRef,
+  award,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  award: AwardShowcase;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [image, setImage] = useState(award.image ?? "");
+  const [displayName, setDisplayName] = useState(award.display_name);
+  const [description, setDescription] = useState(award.description ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch(
+        serverPath(
+          serverRef,
+          `/awards/${encodeURIComponent(award.period_kind ?? "")}/${encodeURIComponent(award.award_key)}`,
+        ),
+        {
+          image,
+          display_name: displayName,
+          description,
+          scope_target: award.scope_target ?? "",
+        },
+      );
+      toast.success(`${displayName} saved`);
+      onSaved();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${award.display_name}`}
+      footer={
+        <div className="row end">
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="award-form" className="button" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      }
+    >
+      <form id="award-form" onSubmit={submit} className="stack">
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="row" style={{ alignItems: "center", gap: "1rem" }}>
+          <AwardMark src={image || null} name={displayName} size="lg" />
+          <p className="field-hint flush">
+            What the trophy wall and a player&rsquo;s profile draw for this award. Without one it falls back to a
+            trophy glyph, which is a deliberate look rather than a gap.
+          </p>
+        </div>
+
+        <Field
+          label="Picture"
+          htmlFor="award-image"
+          hint="A path or a URL. The daemon only ever stores the text — there is no upload and no file of its own."
+        >
+          <input
+            id="award-image"
+            className="input"
+            maxLength={256}
+            placeholder="/images/awards/best-infector.png"
+            value={image}
+            onChange={(event) => setImage(event.target.value)}
+          />
+        </Field>
+
+        <Field label="Name" htmlFor="award-name">
+          <input
+            id="award-name"
+            className="input"
+            required
+            maxLength={128}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          label="Description"
+          htmlFor="award-description"
+          hint="Shown as the card's tooltip. What somebody has to do to win it."
+        >
+          <input
+            id="award-description"
+            className="input"
+            maxLength={256}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+
+        <p className="field-hint flush">
+          What this award <strong>ranks</strong> is not here: it is an expression the daemon compiles against the
+          stat definitions, and it belongs to the game pack (<code>value_config</code>).
+        </p>
+      </form>
+    </Modal>
+  );
+}
+

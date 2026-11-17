@@ -1,0 +1,2032 @@
+"""
+The web API (pulsestats/api/web): the auth flow, the permission checks, the users/roles guards and the read
+routes, against the same in-memory daemon the other tests use (tests/MemoryRepository.py) plus
+tests/MemoryWebRepository.py for the panel's own tables. No MySQL, no HTTP server: the ASGI app is driven
+directly (tests/WebClient.py).
+"""
+from __future__ import annotations
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web.API import create_app
+from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
+from pulsestats.core.Config import Config
+from pulsestats.utils.common import utcnow
+from tests.MemoryWebRepository import MemoryWebRepository
+from tests.WebClient import WebClient
+from tests.test_integration import A, B, C, IntegrationBase, death
+from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, period_type
+
+ADMIN_PASSWORD = "admin-password-1"
+
+
+class WebBase(IntegrationBase):
+    """A running daemon (one server, the css pack) plus the web API app in front of it."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        # a real daemon seeds pulsestats_settings on its first start; Config.from_dict (the tests) does not
+        self.repo.settings.update(Config.flat_defaults())
+        self.web_repo = MemoryWebRepository(self.repo)
+        self.app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        # the real create_app builds its WebRepository from a DatabaseHandler; the tests inject the memory one
+        self.app.state.context = WebContext(self.handler, self.web_repo)
+        self.web = WebClient(self.app)          # the panel's HTTP client (self.client() is the fake game server)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+
+    @property
+    def context(self) -> WebContext:
+        return self.app.state.context
+
+    async def as_admin(self) -> WebClient:
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        return self.web
+
+    async def as_role(self, role_name: str, username: str = "tester", password: str = "tester-password") -> WebClient:
+        """A fresh client signed in as a user of `role_name`."""
+        role = self.web_repo.get_role_by_name(role_name)
+        self.assertIsNotNone(role, f"no role {role_name}")
+        self.web_repo.create_user(username, hash_password(password), int(role["id"]), username)
+        client = WebClient(self.app)
+        response = await client.login(username, password)
+        self.assertEqual(response.status, 200, response.text)
+        return client
+
+
+class SecurityTests(IntegrationBase):
+    async def test_password_hashing_roundtrip(self):
+        stored = hash_password("a-good-password")
+        self.assertTrue(verify_password("a-good-password", stored))
+        self.assertFalse(verify_password("a-good-passwore", stored))
+        self.assertFalse(needs_rehash(stored))
+        self.assertNotIn("a-good-password", stored)          # the password itself is never stored
+
+    async def test_short_passwords_are_refused(self):
+        with self.assertRaises(ValueError):
+            hash_password("short")
+
+    async def test_old_hashes_are_marked_for_rehash(self):
+        stored = hash_password("a-good-password", iterations=1000)
+        self.assertTrue(verify_password("a-good-password", stored))
+        self.assertTrue(needs_rehash(stored))
+
+    async def test_permission_wildcards(self):
+        self.assertTrue(perms.has_permission(["*"], perms.PERM_USERS_MANAGE))
+        self.assertTrue(perms.has_permission(["servers.*"], perms.PERM_SERVERS_MANAGE))
+        self.assertFalse(perms.has_permission(["servers.*"], perms.PERM_USERS_MANAGE))
+        self.assertFalse(perms.has_permission([], perms.PERM_GAMES_VIEW))
+        self.assertEqual(perms.unknown_permissions(["servers.view", "nonsense.view"]), ["nonsense.view"])
+        self.assertIn(perms.PERM_SERVERS_MANAGE, perms.expand(["*"]))
+
+    async def test_every_builtin_role_is_valid(self):
+        for name, _description, granted in perms.DEFAULT_ROLES:
+            self.assertEqual(perms.unknown_permissions(granted), [], name)
+        viewer = dict((name, granted) for name, _d, granted in perms.DEFAULT_ROLES)[perms.VIEWER_ROLE]
+        self.assertTrue(perms.has_permission(viewer, perms.PERM_PLAYERS_VIEW))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_PLAYERS_MANAGE))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_HIDDEN_VIEW))
+        self.assertFalse(perms.has_permission(viewer, perms.PERM_USERS_VIEW))
+
+
+class BootstrapTests(WebBase):
+    async def test_roles_and_administrator_are_created(self):
+        self.assertEqual({role["name"] for role in self.web_repo.list_roles()},
+                         {name for name, _d, _p in perms.DEFAULT_ROLES})
+        self.assertEqual(self.web_repo.count_users(), 1)
+        admin = self.web_repo.get_user_by_username("admin")
+        self.assertEqual(admin["role_name"], perms.ADMINISTRATOR_ROLE)
+        self.assertTrue(verify_password(ADMIN_PASSWORD, admin["password_hash"]))
+
+    async def test_bootstrap_does_not_create_a_second_administrator(self):
+        await self.context.bootstrap(ADMIN_PASSWORD)
+        self.assertEqual(self.web_repo.count_users(), 1)
+
+
+class AuthTests(WebBase):
+    async def test_anonymous_viewer_gets_the_configured_role(self):
+        response = await self.web.get("/api/auth/me")
+        self.assertEqual(response.status, 200)
+        me = response.json()
+        self.assertFalse(me["authenticated"])
+        self.assertEqual(me["role"], perms.VIEWER_ROLE)
+        self.assertIn(perms.PERM_PLAYERS_VIEW, me["permissions"])
+        self.assertNotIn(perms.PERM_SETTINGS_MANAGE, me["permissions"])
+
+    async def test_login_and_logout(self):
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        self.assertTrue(response.json()["token"])
+        self.assertEqual(response.json()["user"]["role"], perms.ADMINISTRATOR_ROLE)
+
+        me = (await self.web.get("/api/auth/me")).json()
+        self.assertTrue(me["authenticated"])
+        self.assertEqual(me["username"], "admin")
+
+        self.assertEqual((await self.web.post("/api/auth/logout")).status, 200)
+        self.assertFalse((await self.web.get("/api/auth/me")).json()["authenticated"])
+
+    async def test_wrong_password_is_401_and_says_nothing_about_the_user(self):
+        wrong = await self.web.login("admin", "not-the-password")
+        unknown = await self.web.login("nobody", "not-the-password")
+        self.assertEqual((wrong.status, unknown.status), (401, 401))
+        self.assertEqual(wrong.json()["detail"], unknown.json()["detail"])
+
+    async def test_bearer_token_works_without_the_cookie(self):
+        token = (await self.web.login("admin", ADMIN_PASSWORD)).json()["token"]
+        other = WebClient(self.app)
+        response = await other.request("GET", "/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        self.assertTrue(response.json()["authenticated"])
+
+    async def test_login_is_throttled_per_ip(self):
+        self.context.throttle.max_attempts = 3
+        for _ in range(3):
+            await self.web.login("admin", "wrong")
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 429, response.text)
+
+    async def test_disabled_user_cannot_sign_in(self):
+        admin = self.web_repo.get_user_by_username("admin")
+        self.web_repo.update_user(admin["id"], is_active=False)
+        self.assertEqual((await self.web.login("admin", ADMIN_PASSWORD)).status, 403)
+
+    async def test_change_password_signs_other_sessions_out(self):
+        client = await self.as_role(perms.ADMINISTRATOR_ROLE, "second", "second-password")
+        other = WebClient(self.app)
+        await other.login("second", "second-password")
+
+        response = await client.post("/api/auth/password",
+                                     {"current_password": "second-password", "new_password": "a-new-password"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertFalse((await other.get("/api/auth/me")).json()["authenticated"])   # the other session is gone
+        self.assertTrue((await client.get("/api/auth/me")).json()["authenticated"])   # this one still works
+
+    async def test_change_password_needs_the_current_one(self):
+        client = await self.as_admin()
+        response = await client.post("/api/auth/password",
+                                     {"current_password": "wrong", "new_password": "a-new-password"})
+        self.assertEqual(response.status, 403)
+
+    async def test_sessions_can_be_listed_and_revoked(self):
+        client = await self.as_admin()
+        sessions = (await client.get("/api/auth/sessions")).json()["items"]
+        self.assertEqual(len(sessions), 1)
+        self.assertTrue(sessions[0]["current"])
+        self.assertEqual((await client.delete(f"/api/auth/sessions/{sessions[0]['id']}")).status, 200)
+        self.assertFalse((await client.get("/api/auth/me")).json()["authenticated"])
+
+
+class PermissionTests(WebBase):
+    async def test_anonymous_cannot_reach_a_manage_route(self):
+        response = await self.web.put("/api/settings", {"values": {"CleanupTimeDays": 7}})
+        self.assertEqual(response.status, 401)
+
+    async def test_a_role_without_the_permission_gets_403_that_names_it(self):
+        client = await self.as_role(perms.VIEWER_ROLE)
+        response = await client.put("/api/settings", {"values": {"CleanupTimeDays": 7}})
+        self.assertEqual(response.status, 403)
+        self.assertIn(perms.PERM_SETTINGS_MANAGE, response.json()["detail"])
+
+    async def test_manager_may_configure_a_server_but_not_touch_users(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        config = await client.put("/api/servers/test1/config", {"values": {"MinPlayers": 2}})
+        self.assertEqual(config.status, 200, config.text)
+        self.assertEqual((await client.get("/api/users")).status, 403)
+
+    async def test_moderator_may_moderate_players_only(self):
+        client = await self.as_role("Moderator", "mod", "moderator-password")
+        game_client = await self.client_with_player()
+        privacy = await client.patch(f"/api/servers/test1/players/{A}/privacy", {"hide_rank": True})
+        self.assertEqual(privacy.status, 200, privacy.text)
+        self.assertEqual((await client.put("/api/settings", {"values": {"CleanupTimeDays": 7}})).status, 403)
+        await game_client.close()
+
+    async def test_hidden_servers_are_invisible_without_hidden_view(self):
+        self.server.hidden = True
+        self.assertEqual((await self.web.get("/api/servers/test1")).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
+
+    async def client_with_player(self):
+        """A fake game server with one connected player, so the player routes have something to show."""
+        client = await self.client()
+        await client.connect_player(A, "Alice", 1)
+        await client.push_events(death(1, A, B))
+        await self.server.flush()
+        return client
+
+
+class UsersTests(WebBase):
+    async def test_create_update_and_delete_a_user(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1", "role": "Moderator"})
+        self.assertEqual(created.status, 201, created.text)
+        user_id = created.json()["id"]
+        self.assertEqual(created.json()["role"], "Moderator")
+
+        updated = await admin.patch(f"/api/users/{user_id}", {"role": perms.VIEWER_ROLE, "display_name": "Bob"})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertEqual(updated.json()["role"], perms.VIEWER_ROLE)
+        self.assertEqual(updated.json()["display_name"], "Bob")
+
+        self.assertEqual((await admin.delete(f"/api/users/{user_id}")).status, 200)
+        self.assertIsNone(self.web_repo.get_user_by_username("bob"))
+
+    async def test_duplicate_username_is_refused(self):
+        admin = await self.as_admin()
+        body = {"username": "bob", "password": "bob-password-1", "role": perms.VIEWER_ROLE}
+        self.assertEqual((await admin.post("/api/users", body)).status, 201)
+        self.assertEqual((await admin.post("/api/users", body)).status, 409)
+
+    async def test_unknown_role_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1", "role": "Nope"})
+        self.assertEqual(response.status, 400)
+
+    async def test_the_last_administrator_cannot_be_removed_or_demoted(self):
+        admin = await self.as_admin()
+        me = (await admin.get("/api/auth/me")).json()
+        self.assertEqual((await admin.delete(f"/api/users/{me['id']}")).status, 409)       # also: it is themselves
+
+        other = await admin.post("/api/users", {"username": "bob", "password": "bob-password-1",
+                                                "role": perms.ADMINISTRATOR_ROLE})
+        self.assertEqual(other.status, 201)
+        # now there are two: demoting one is allowed, demoting the second is not
+        self.assertEqual((await admin.patch(f"/api/users/{other.json()['id']}",
+                                            {"role": perms.VIEWER_ROLE})).status, 200)
+        self.assertEqual((await admin.patch(f"/api/users/{me['id']}", {"role": perms.VIEWER_ROLE})).status, 409)
+
+    async def test_disabling_a_user_kills_their_sessions(self):
+        admin = await self.as_admin()
+        victim = await self.as_role("Moderator", "mod", "moderator-password")
+        user_id = self.web_repo.get_user_by_username("mod")["id"]
+        self.assertEqual((await admin.patch(f"/api/users/{user_id}", {"is_active": False})).status, 200)
+        self.assertFalse((await victim.get("/api/auth/me")).json()["authenticated"])
+
+
+class RolesTests(WebBase):
+    async def test_create_a_role_and_use_it(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/roles", {
+            "name": "Mapper", "description": "Only maps",
+            "permissions": [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW, "entities.*"],
+        })
+        self.assertEqual(created.status, 201, created.text)
+        self.assertIn(perms.PERM_ENTITIES_MANAGE, created.json()["effective_permissions"])
+
+        client = await self.as_role("Mapper", "mapper", "mapper-password")
+        self.assertEqual((await client.get("/api/servers/test1/entity-types")).status, 403)   # no definitions.view
+        self.assertEqual((await client.get("/api/servers/test1")).status, 200)
+
+    async def test_unknown_permission_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/roles", {"name": "Broken", "permissions": ["servers.destroy"]})
+        self.assertEqual(response.status, 400)
+        self.assertIn("servers.destroy", response.json()["detail"])
+
+    async def test_builtin_roles_are_protected(self):
+        admin = await self.as_admin()
+        administrator = self.web_repo.get_role_by_name(perms.ADMINISTRATOR_ROLE)
+        viewer = self.web_repo.get_role_by_name(perms.VIEWER_ROLE)
+        self.assertEqual((await admin.delete(f"/api/roles/{viewer['id']}")).status, 409)
+        self.assertEqual((await admin.patch(f"/api/roles/{administrator['id']}",
+                                            {"permissions": [perms.PERM_PANEL_VIEW]})).status, 409)
+        self.assertEqual((await admin.patch(f"/api/roles/{viewer['id']}", {"name": "Guests"})).status, 409)
+
+    async def test_editing_the_anonymous_role_changes_what_visitors_may_do(self):
+        admin = await self.as_admin()
+        viewer = self.web_repo.get_role_by_name(perms.VIEWER_ROLE)
+        response = await admin.patch(f"/api/roles/{viewer['id']}", {"permissions": [perms.PERM_PANEL_VIEW]})
+        self.assertEqual(response.status, 200, response.text)
+        anonymous = WebClient(self.app)
+        # a visitor without games.view is asked to sign in (401), not told they lack a permission (403)
+        self.assertEqual((await anonymous.get("/api/games")).status, 401)
+
+    async def test_a_role_with_users_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        await admin.post("/api/roles", {"name": "Temp", "permissions": [perms.PERM_PANEL_VIEW]})
+        await self.as_role("Temp", "temp", "temp-password")
+        role = self.web_repo.get_role_by_name("Temp")
+        self.assertEqual((await admin.delete(f"/api/roles/{role['id']}")).status, 409)
+
+
+class ReadRoutesTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+    async def test_games_show_the_single_server_directly(self):
+        response = await self.web.get("/api/games")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["single_game"], "css")
+        game = payload["items"][0]
+        self.assertEqual(game["single_server"], "test1")        # one server: the UI goes straight to it
+        self.assertEqual(game["servers_count"], 1)
+        self.assertEqual(game["servers_online"], 1)
+        self.assertEqual(game["players_online"], 2)
+        self.assertEqual(game["servers"][0]["short_name"], "test1")
+
+    async def test_server_detail_comes_from_the_daemon(self):
+        payload = (await self.web.get("/api/servers/test1")).json()
+        self.assertTrue(payload["is_online"])
+        self.assertEqual(payload["players_online"], 2)
+        codes = {entity_type["code"] for entity_type in payload["entity_types"]}
+        self.assertIn("player", codes)
+        self.assertIn("server", codes)
+        self.assertIn("weapon", codes)                           # from games/css.json
+        self.assertEqual(payload["short_name"], "test1")
+        # the same server by id
+        self.assertEqual((await self.web.get(f"/api/servers/{self.server.id}")).json()["short_name"], "test1")
+
+    async def test_entity_types_carry_their_definitions(self):
+        listing = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
+        player = next(item for item in listing if item["code"] == "player")
+        self.assertTrue(player["is_player"])
+        self.assertGreater(player["stats_count"], 0)
+        self.assertEqual(player["entities_count"], 2)
+
+        detail = (await self.web.get("/api/servers/test1/entity-types/player")).json()
+        stat_keys = {stat["stat_key"] for stat in detail["stats"]}
+        self.assertIn("kills", stat_keys)
+        self.assertTrue(detail["default_leaderboard_stat"])
+
+    async def test_hidden_stats_are_only_served_with_hidden_view(self):
+        definition = self.server.entity_manager.player_entity_type.stats["kills"]
+        definition.is_hidden = True
+        try:
+            public = (await self.web.get("/api/servers/test1/entity-types/player")).json()
+            self.assertNotIn("kills", {stat["stat_key"] for stat in public["stats"]})
+            admin = await self.as_admin()
+            private = (await admin.get("/api/servers/test1/entity-types/player")).json()
+            self.assertIn("kills", {stat["stat_key"] for stat in private["stats"]})
+        finally:
+            definition.is_hidden = False
+
+    async def test_entities_listing_and_sorting_by_a_stat(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="kills")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(payload["items"][0]["target_name"], A)          # Alice has the kills
+        self.assertEqual(payload["items"][0]["value"], 2)
+
+    async def test_entities_listing_refuses_an_unknown_stat(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="nonsense")
+        self.assertEqual(response.status, 400)
+
+    async def test_leaderboard_uses_the_main_stat_by_default(self):
+        response = await self.web.get("/api/servers/test1/entity-types/player/leaderboard")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertTrue(payload["stat"]["stat_key"])
+        self.assertEqual(payload["items"][0]["rank"], 1)
+        self.assertTrue(payload["items"][0]["online"])
+
+    async def test_leaderboard_by_an_explicit_stat(self):
+        payload = (await self.web.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        self.assertEqual(payload["stat"]["stat_key"], "kills")
+        self.assertEqual([item["target_name"] for item in payload["items"]], [A])
+        self.assertEqual(payload["items"][0]["value"], 2)
+
+    async def test_entity_detail_of_a_cached_player(self):
+        payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()
+        self.assertTrue(payload["cached"])
+        self.assertTrue(payload["online"])
+        kills = next(stat for stat in payload["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["value"], 2)
+        self.assertEqual(payload["rank"]["position"], 1)
+
+    async def test_entity_detail_of_an_entity_that_is_not_a_player(self):
+        payload = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
+        self.assertEqual(payload["target_name"], "ak47")
+        self.assertIn("stats", payload)
+
+    async def test_unknown_entity_and_unknown_type_are_404(self):
+        self.assertEqual((await self.web.get("/api/servers/test1/entities/player/404")).status, 404)
+        self.assertEqual((await self.web.get("/api/servers/test1/entity-types/nope")).status, 404)
+        self.assertEqual((await self.web.get("/api/servers/nope")).status, 404)
+
+    async def test_players_listing_and_profile(self):
+        listing = (await self.web.get("/api/servers/test1/players")).json()
+        self.assertEqual(listing["total"], 2)
+        self.assertTrue(all(player["is_online"] for player in listing["items"]))
+        self.assertNotIn("ip", listing["items"][0])                      # not without players.view_sensitive
+
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["profile"]["name"], "Alice")
+        self.assertTrue(profile["online"])
+        self.assertIn("names", profile)
+        self.assertIsNone(profile["profile"]["ip"])
+
+    async def test_sensitive_player_data_needs_the_permission(self):
+        admin = await self.as_admin()
+        listing = (await admin.get("/api/servers/test1/players")).json()
+        self.assertIn("ip", listing["items"][0])
+        profile = (await admin.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(profile["profile"]["ip"], "1.2.3.4")
+
+    async def test_a_hidden_profile_is_404_for_the_public(self):
+        await self.game_client.set_player_privacy(A, False, True)
+        self.assertEqual((await self.web.get(f"/api/servers/test1/players/{A}")).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get(f"/api/servers/test1/players/{A}")).status, 200)
+
+    async def test_online_players_come_from_the_player_manager(self):
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["source"], "daemon")
+        self.assertEqual(payload["players_online"], 2)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
+        self.assertIn("seconds", payload["items"][0])
+
+    async def test_periods_list_includes_the_open_ones(self):
+        # period types are rows, not part of a pack bundle: install one and the events that open/close it
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.repo.period_types.append(period_type("map", "map_start", "map_end", "map"))
+        self.server.period_manager.load()
+        await self.game_client.push_events({"name": "map_start", "seq": 50, "data": {"map": "ze_test"}})
+
+        payload = (await self.web.get("/api/servers/test1/periods")).json()
+        self.assertTrue(any(period["kind"] == "map" for period in payload["open"]), payload)
+        self.assertEqual(payload["open"][0]["scope_target_name"], "ze_test")
+        self.assertIn("map", [kind["kind"] for kind in payload["kinds"]])
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{payload['open'][0]['id']}")).json()
+        self.assertTrue(detail["is_open"])
+        self.assertIn("counters", detail)
+
+    async def test_events_can_be_filtered_by_name(self):
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/events", event="player_death")).json()
+        self.assertEqual(payload["total"], 2)
+        self.assertIn("player_death", payload["event_names"])
+        self.assertEqual((await admin.get("/api/servers/test1/events", event="nope")).status, 404)
+
+    async def test_events_need_the_permission(self):
+        # the raw event log is not public: a visitor is asked to sign in, a signed-in Viewer is refused
+        self.assertEqual((await self.web.get("/api/servers/test1/events")).status, 401)
+        viewer = await self.as_role(perms.VIEWER_ROLE)
+        self.assertEqual((await viewer.get("/api/servers/test1/events")).status, 403)
+
+    async def test_health_is_public(self):
+        payload = (await self.web.get("/api/health")).json()
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["servers_online"], 1)
+        self.assertEqual(payload["players_online"], 2)
+
+
+class WriteRoutesTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+
+    async def test_editing_a_stat_goes_through_the_daemon(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}",
+                                     {"stats": {"kills": 40}, "reason": "corrected after a reset"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.stat("player", A, "kills"), 40)            # the value the game server now sees
+        self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
+
+    async def test_editing_an_unknown_stat_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"stats": {"nonsense": 1}})
+        self.assertEqual(response.status, 400)
+
+    async def test_an_online_player_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete(f"/api/servers/test1/entities/player/{A}")
+        self.assertEqual(response.status, 409)
+
+    async def test_an_offline_entity_can_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(len(self.web_repo.deleted_entities), 1)
+
+    async def test_the_server_entity_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entities/server/test1")
+        self.assertEqual(response.status, 409)
+
+    async def test_settings_are_validated_before_being_written(self):
+        admin = await self.as_admin()
+        bad = await admin.put("/api/settings", {"values": {"PulseStats.port": 99999}})
+        self.assertEqual(bad.status, 400, bad.text)
+        unknown = await admin.put("/api/settings", {"values": {"Nope": 1}})
+        self.assertEqual(unknown.status, 400)
+
+        good = await admin.put("/api/settings", {"values": {"CleanupTimeDays": 14}})
+        self.assertEqual(good.status, 200, good.text)
+        self.assertEqual(self.repo.settings["CleanupTimeDays"], 14)
+
+    async def test_server_config_override_applies_immediately(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 5}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 5)
+
+        removed = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": None}})
+        self.assertEqual(removed.status, 200, removed.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 0)        # back to ServerConfig_Default
+
+    async def test_invalid_config_key_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"not a key": 1}})
+        self.assertEqual(response.status, 400)
+
+    async def test_rotating_the_token_invalidates_the_old_one(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/token")
+        self.assertEqual(response.status, 200, response.text)
+        token = response.json()["token"]
+        self.assertIsNone(self.handler.server_manager.authenticate("secret-token"))
+        self.assertIs(self.handler.server_manager.authenticate(token), self.server)
+
+    async def test_schedules_crud(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly reset", "entity_type": "player", "action": "reset_stats",
+            "stat_keys": ["kills"], "interval_hours": 168,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        schedule_id = created.json()["id"]
+
+        listing = (await admin.get("/api/servers/test1/schedules")).json()
+        self.assertEqual(len(listing["items"]), 1)
+
+        updated = await admin.patch(f"/api/servers/test1/schedules/{schedule_id}", {"is_active": False})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertFalse(updated.json()["is_active"])
+
+        self.assertEqual((await admin.delete(f"/api/servers/test1/schedules/{schedule_id}")).status, 200)
+        self.assertEqual((await admin.get("/api/servers/test1/schedules")).json()["items"], [])
+
+    async def test_schedule_for_an_unknown_entity_type_is_404(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/schedules", {
+            "name": "nope", "entity_type": "dragon", "action": "delete_entities"})
+        self.assertEqual(response.status, 404)
+
+    async def test_player_privacy_is_applied_in_memory_too(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/players/{A}/privacy",
+                                     {"hide_rank": True, "hide_profile": False})
+        self.assertEqual(response.status, 200, response.text)
+        player = self.server.player_manager.get_player(A)
+        self.assertTrue(player.hide_rank)
+        visitor = WebClient(self.app)          # self.web is signed in as the administrator, who sees hidden ranks
+        leaderboard = (await visitor.get("/api/servers/test1/entity-types/player/leaderboard",
+                                         stat="kills")).json()
+        self.assertNotIn(A, [item["target_name"] for item in leaderboard["items"]])
+
+    async def test_creating_a_game_and_a_server_returns_the_token_once(self):
+        admin = await self.as_admin()
+        game = await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2"})
+        self.assertEqual(game.status, 201, game.text)
+
+        server = await admin.post("/api/servers", {"game": "tf2", "name": "TF2 #1", "short_name": "tf1",
+                                                   "ip": "203.0.113.10", "port": 27015})
+        self.assertEqual(server.status, 201, server.text)
+        self.assertTrue(server.json()["token"])
+        created = self.handler.server_manager.servers[server.json()["id"]]
+        self.assertEqual(created.short_name, "tf1")
+        self.assertIs(self.handler.server_manager.authenticate(server.json()["token"]), created)
+        # the existing server was not rebuilt by the reload
+        self.assertIs(self.handler.server_manager.servers[1], self.server)
+
+    async def test_duplicate_server_address_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers", {"game": "css", "name": "dup", "short_name": "dup",
+                                                     "ip": self.server.ip, "port": self.server.port})
+        self.assertEqual(response.status, 409)
+
+    async def test_a_game_with_servers_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.delete("/api/games/css")).status, 409)
+
+    async def test_audit_log_records_who_did_what(self):
+        admin = await self.as_admin()
+        await admin.put("/api/settings", {"values": {"CleanupTimeDays": 21}})
+        payload = (await admin.get("/api/audit")).json()
+        actions = [entry["action"] for entry in payload["items"]]
+        self.assertIn("settings.update", actions)
+        self.assertIn("auth.login", actions)
+        self.assertEqual(payload["items"][0]["username"], "admin")
+
+    async def test_audit_needs_the_permission(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await client.get("/api/audit")).status, 403)
+
+
+class ReviewFixesTests(WebBase):
+    """Regressions found in the review of the panel (PR #93)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+
+    async def custom_role(self, name: str, permissions: list[str], username: str) -> WebClient:
+        admin = await self.as_admin()
+        created = await admin.post("/api/roles", {"name": name, "permissions": permissions})
+        self.assertEqual(created.status, 201, created.text)
+        return await self.as_role(name, username, f"{username}-password")
+
+    # ---- daemon state ------------------------------------------------------------------------
+    async def test_creating_a_game_keeps_the_servers_of_the_other_games(self):
+        game = self.server.game
+        admin = await self.as_admin()
+        self.assertEqual((await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2"})).status,
+                         201)
+        # the same Game object, still holding its server: flush_all() walks game.servers
+        self.assertIs(self.handler.game_manager.get_game_by_id(game.id), game)
+        self.assertIs(game.servers.get(self.server.id), self.server)
+
+    async def test_deleting_an_entity_forgets_it_in_the_open_periods(self):
+        from pulsestats.period.PeriodManager import Period
+        from pulsestats.utils.common import utcnow
+
+        admin = await self.as_admin()
+        weapon = (await admin.get("/api/servers/test1/entities/weapon/ak47")).json()
+        weapon_id, other_id = int(weapon["entity_id"]), 999_999
+        period = Period(id=4242, kind="review", started_at=utcnow())
+        period.counters = {(weapon_id, 1): 3.0, (other_id, 1): 1.0}
+        period.dirty = {(weapon_id, 1), (other_id, 1)}
+        period.meta = {weapon_id: ("weapon", "ak47"), other_id: ("weapon", "deagle")}
+        self.server.period_manager.open["review"] = period
+        try:
+            response = await admin.delete("/api/servers/test1/entities/weapon/ak47")
+            self.assertEqual(response.status, 200, response.text)
+            self.assertEqual(list(period.counters), [(other_id, 1)])
+            self.assertFalse(any(key[0] == weapon_id for key in period.dirty))
+            self.assertNotIn(weapon_id, period.meta)
+        finally:
+            self.server.period_manager.open.pop("review", None)
+
+    async def test_editing_an_unknown_entity_is_404_and_creates_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entities/weapon/typo-gun", {"stats": {"kills": 1}})
+        self.assertEqual(response.status, 404, response.text)
+        self.assertIsNone(self.web_repo.get_entity_row(
+            self.server.entity_manager.get_entity_type(code="weapon").id, "typo-gun"))
+
+    # ---- schedules and config ------------------------------------------------------------------
+    async def test_schedule_inputs_that_mysql_would_refuse_are_4xx(self):
+        admin = await self.as_admin()
+        everything = await admin.post("/api/servers/test1/schedules", {
+            "name": "wipe", "entity_type": "player", "action": "delete_entities", "older_than_days": 0})
+        self.assertEqual(everything.status, 422, everything.text)
+        created = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly", "entity_type": "player", "action": "reset_stats", "interval_hours": 168})
+        self.assertEqual(created.status, 201, created.text)
+        duplicate = await admin.post("/api/servers/test1/schedules", {
+            "name": "weekly", "entity_type": "player", "action": "reset_stats"})
+        self.assertEqual(duplicate.status, 409, duplicate.text)
+        nulled = await admin.patch(f"/api/servers/test1/schedules/{created.json()['id']}", {"name": None})
+        self.assertEqual(nulled.status, 400, nulled.text)
+
+    async def test_a_config_value_of_the_wrong_kind_writes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 3, "IncludeBotsPlayers": "false"}})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
+
+    # ---- exposure ------------------------------------------------------------------------------
+    async def test_visitors_cannot_read_settings_schedules_or_server_config(self):
+        visitor = WebClient(self.app)
+        for path in ("/api/settings", "/api/servers/test1/schedules", "/api/servers/test1/config"):
+            self.assertEqual((await visitor.get(path)).status, 401, path)
+
+    async def test_a_hidden_profile_is_hidden_from_the_entity_routes_too(self):
+        await self.game_client.set_player_privacy(A, False, True)
+        visitor = WebClient(self.app)
+        self.assertEqual((await visitor.get(f"/api/servers/test1/entities/player/{A}")).status, 404)
+        listing = (await visitor.get("/api/servers/test1/entity-types/player/entities")).json()
+        self.assertNotIn(A, [item["target_name"] for item in listing["items"]])
+        leaderboard = (await visitor.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        self.assertNotIn(A, [item["target_name"] for item in leaderboard["items"]])
+
+    async def test_a_hidden_entity_type_is_404_without_hidden_view(self):
+        weapon_type = self.server.entity_manager.get_entity_type(code="weapon")
+        weapon_type.data["hidden"] = True
+        try:
+            visitor = WebClient(self.app)
+            self.assertEqual((await visitor.get("/api/servers/test1/entity-types/weapon/entities")).status, 404)
+            self.assertEqual((await visitor.get("/api/servers/test1/entities/weapon/ak47")).status, 404)
+            admin = await self.as_admin()
+            self.assertEqual((await admin.get("/api/servers/test1/entities/weapon/ak47")).status, 200)
+        finally:
+            weapon_type.data.pop("hidden", None)
+
+    # ---- privilege escalation --------------------------------------------------------------------
+    async def test_users_manage_cannot_make_anyone_administrator(self):
+        client = await self.custom_role("User admins", ["panel.view", "users.view", "users.manage"], "useradmin")
+        me = (await client.get("/api/auth/me")).json()
+        users = {user["username"]: user for user in (await client.get("/api/users")).json()["items"]}
+        promote = await client.patch(f"/api/users/{users['useradmin']['id']}", {"role": perms.ADMINISTRATOR_ROLE})
+        self.assertEqual(promote.status, 403, promote.text)
+        reset_admin = await client.patch(f"/api/users/{users['admin']['id']}", {"password": "taken-over-1"})
+        self.assertEqual(reset_admin.status, 403, reset_admin.text)
+        self.assertEqual(me["role"], "User admins")
+
+    async def test_roles_manage_cannot_grant_what_it_does_not_hold(self):
+        client = await self.custom_role("Role admins", ["panel.view", "roles.view", "roles.manage"], "roleadmin")
+        roles = {role["name"]: role for role in (await client.get("/api/roles")).json()["items"]}
+        widen = await client.patch(f"/api/roles/{roles['Role admins']['id']}", {"permissions": ["*"]})
+        self.assertEqual(widen.status, 403, widen.text)
+        create = await client.post("/api/roles", {"name": "Sneaky", "permissions": ["users.manage"]})
+        self.assertEqual(create.status, 403, create.text)
+
+    async def test_settings_manage_cannot_change_who_gets_in(self):
+        client = await self.custom_role("Settings admins", ["panel.view", "settings.view", "settings.manage"], "settingsadmin")
+        response = await client.put("/api/settings", {"values": {"WebAPI.AnonymousRole": perms.ADMINISTRATOR_ROLE}})
+        self.assertEqual(response.status, 403, response.text)
+        allowed = await client.put("/api/settings", {"values": {"CleanupTimeDays": 30}})
+        self.assertEqual(allowed.status, 200, allowed.text)
+
+    # ---- login and CSRF --------------------------------------------------------------------------
+    async def test_a_cookie_write_without_the_csrf_header_is_refused(self):
+        admin = await self.as_admin()
+        admin.csrf_header = False
+        response = await admin.put("/api/settings", {"values": {"CleanupTimeDays": 30}})
+        self.assertEqual(response.status, 403, response.text)
+
+        token = (await WebClient(self.app).login("admin", ADMIN_PASSWORD)).json()["token"]
+        script = WebClient(self.app, csrf_header=False)       # a script with a bearer token is not a browser
+        response = await script.request("PUT", "/api/settings", json_body={"values": {"CleanupTimeDays": 30}},
+                                        headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(response.status, 200, response.text)
+
+    async def test_x_forwarded_for_does_not_dodge_the_throttle(self):
+        self.context.throttle.max_attempts = 3
+        for attempt in range(3):
+            await self.web.request("POST", "/api/auth/login", json_body={"username": "admin", "password": "wrong"},
+                                   headers={"X-Forwarded-For": f"198.51.100.{attempt}"})
+        response = await self.web.request("POST", "/api/auth/login",
+                                          json_body={"username": "admin", "password": ADMIN_PASSWORD},
+                                          headers={"X-Forwarded-For": "198.51.100.200"})
+        self.assertEqual(response.status, 429, response.text)
+
+    async def test_the_throttle_also_counts_per_username(self):
+        self.context.throttle.max_attempts = 3
+        for attempt in range(3):
+            await WebClient(self.app, client_ip=f"192.0.2.{attempt}").login("admin", "wrong")
+        response = await WebClient(self.app, client_ip="192.0.2.99").login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 429, response.text)
+
+
+class SchemaEditorTests(WebBase):
+    """
+    Adding an entity type, a stat with its rules, an entity, an event type and a config key from the panel
+    (api/web/routes/definitions.py). The point of every test here is that the DAEMON changed, not only a row: a
+    stat added through the API has to fire on the next event without a restart.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+
+    def type_of(self, code: str):
+        return self.server.entity_manager.get_entity_type(code=code)
+
+    async def add_type(self, code: str = "boss", **fields) -> dict:
+        admin = await self.as_admin()
+        body = {"code": code, "display_name": code.title(), **fields}
+        response = await admin.post("/api/servers/test1/entity-types", body)
+        self.assertEqual(response.status, 201, response.text)
+        return response.json()
+
+    # ---- entity types --------------------------------------------------------------------------
+    async def test_an_entity_type_is_created_in_the_running_daemon(self):
+        payload = await self.add_type("boss", auto_create=True, image="/img/boss.png")
+        self.assertEqual(payload["code"], "boss")
+        self.assertEqual(payload["image"], "/img/boss.png")
+        entity_type = self.type_of("boss")
+        self.assertIsNotNone(entity_type)
+        self.assertTrue(entity_type.auto_create)
+        self.assertEqual(self.repo.entity_types[(self.server.id, "boss")]["display_name"], "Boss")
+
+    async def test_a_duplicate_entity_type_is_a_409(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types",
+                                    {"code": "boss", "display_name": "Bosses"})
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_entity_type_is_patched_without_losing_its_other_flags(self):
+        await self.add_type("boss", auto_create=True, keep_in_memory=False)
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"display_name": "Bosses"})
+        self.assertEqual(response.status, 200, response.text)
+        entity_type = self.type_of("boss")
+        self.assertEqual(entity_type.display_name, "Bosses")
+        self.assertTrue(entity_type.auto_create)                 # untouched by a patch that did not mention it
+        self.assertFalse(entity_type.keep_in_memory)
+
+    # ---- the stat a type is ranked by ----------------------------------------------------------
+    async def test_any_type_can_be_given_the_stat_it_is_ranked_by(self):
+        """
+        Ranking used to be configurable for players alone (the server's `main_player_stat` column), so a
+        leaderboard of weapons or maps fell back to whichever rankable stat happened to come first.
+        """
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        for key in ("defeats", "escapes"):
+            created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+                "stat_key": key, "display_name": key.title(),
+                "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+            })
+            self.assertEqual(created.status, 201, created.text)
+
+        # with nothing chosen it is the first rankable stat, which is an arbitrary answer
+        default = (await admin.get("/api/servers/test1/entity-types/boss")).json()
+        self.assertEqual(default["main_stat"], "defeats")
+        self.assertIsNone(default["main_stat_choice"])
+
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "escapes"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["main_stat"], "escapes")
+        self.assertEqual(response.json()["main_stat_choice"], "escapes")
+        self.assertEqual(self.type_of("boss").main_stat_key, "escapes")
+        # and that is what the leaderboard opens on
+        board = (await admin.get("/api/servers/test1/entity-types/boss/leaderboard")).json()
+        self.assertEqual(board["stat"]["stat_key"], "escapes")
+
+    async def test_the_ranked_stat_can_be_cleared_back_to_the_default(self):
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "defeats", "display_name": "Defeats",
+            "value_config": {"type": "int", "initial": 0}, "is_leaderboard": True,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "defeats"})
+        response = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": ""})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(self.type_of("boss").main_stat_key)
+        self.assertEqual(response.json()["main_stat"], "defeats")     # the fallback, not a choice
+        self.assertIsNone(response.json()["main_stat_choice"])
+
+    async def test_a_ranked_stat_that_cannot_be_ranked_is_refused(self):
+        await self.add_type("boss", auto_create=True)
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "note", "display_name": "Note",
+            "value_config": {"type": "string", "initial": ""}, "is_leaderboard": False,
+        })
+        self.assertEqual(created.status, 201, created.text)
+        unknown = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "nonsense"})
+        self.assertEqual(unknown.status, 400, unknown.text)
+        not_ranked = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "note"})
+        self.assertEqual(not_ranked.status, 400, not_ranked.text)
+        self.assertIn("leaderboard", not_ranked.json()["detail"])
+
+    async def test_a_pack_may_name_a_stat_that_does_not_exist_yet(self):
+        # a type is created empty and its stats are registered afterwards: "unknown stat" is normal at that
+        # moment, and refusing it would make a pack unloadable
+        payload = await self.add_type("boss", main_stat="wins")
+        self.assertEqual(payload["main_stat_choice"], "wins")
+        self.assertIsNone(payload["main_stat"])                       # nothing to rank by yet, so no ranking
+
+    async def test_the_server_type_is_flagged_as_such(self):
+        listing = (await (await self.as_admin()).get("/api/servers/test1/entity-types")).json()["items"]
+        by_code = {entry["code"]: entry for entry in listing}
+        self.assertTrue(by_code["server"]["is_server"])
+        self.assertFalse(by_code["player"]["is_server"])
+        self.assertFalse(by_code["weapon"]["is_server"])
+
+    async def test_the_builtin_types_keep_auto_create(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player", {"auto_create": False})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertTrue(self.type_of("player").auto_create)
+
+    async def test_a_data_object_without_auto_create_keeps_it_on_a_builtin_type(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/player", {"data": {"hidden": False}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertTrue(self.type_of("player").auto_create)      # EntityType.auto_create defaults to False
+
+    async def test_the_builtin_types_stay_in_memory(self):
+        admin = await self.as_admin()
+        for code in ("player", "server"):
+            response = await admin.patch(f"/api/servers/test1/entity-types/{code}", {"keep_in_memory": False})
+            self.assertEqual(response.status, 400, response.text)
+            self.assertTrue(self.type_of(code).keep_in_memory)
+
+    async def test_an_entity_type_held_by_an_info_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        info = await admin.post("/api/servers/test1/entity-types/player/infos", {
+            "info_key": "nemesis", "display_name": "Nemesis", "value_config": {"type": "entity_boss", "initial": ""},
+        })
+        self.assertEqual(info.status, 201, info.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("player.nemesis", response.json()["detail"])
+
+    async def test_an_entity_type_ranked_by_an_award_cannot_be_deleted(self):
+        await self.add_type("boss")
+        self.server.period_manager._award_rows.append(
+            {"period_kind": "day", "award_key": "top_boss", "entity_type_code": "boss", "is_active": True})
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)    # the RESTRICT would have been a 500
+        self.assertIn("day.top_boss", response.json()["detail"])
+
+    async def test_a_builtin_entity_type_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.delete("/api/servers/test1/entity-types/player")).status, 409)
+
+    async def test_an_entity_type_with_entities_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/entities", {"target_name": "nemesis"})
+        self.assertEqual(created.status, 201, created.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("entity", response.json()["detail"])
+        self.assertIsNotNone(self.type_of("boss"))
+
+    async def test_an_empty_entity_type_is_deleted_with_its_definitions(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "defeats", "display_name": "Defeats", "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(created.status, 201, created.text)
+        stat_id = created.json()["id"]
+
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(self.type_of("boss"))
+        self.assertNotIn((self.server.id, "boss"), self.repo.entity_types)
+        self.assertFalse([row for row in self.repo.stat_defs.values() if row["id"] == stat_id])
+
+    async def test_an_entity_type_used_by_an_event_cannot_be_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        event = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "boss_killed", "event_displayname": "Boss killed",
+            "roles": {"boss": "boss", "attacker": "player"},
+        })
+        self.assertEqual(event.status, 201, event.text)
+        response = await admin.delete("/api/servers/test1/entity-types/boss")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("boss_killed", response.json()["detail"])
+
+    # ---- stats and their rules -----------------------------------------------------------------
+    async def test_a_stat_added_with_a_rule_fires_on_the_next_event(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "panel_headshots",
+            "display_name": "Headshots (added from the panel)",
+            "is_leaderboard": True,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {"player_death": {"role": "attacker",
+                                            "increment": [{"if": "event.headshot", "then": 1}]}},
+            },
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["stat_key"], "panel_headshots")
+
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B, headshot=True))
+        self.assertEqual(self.stat("player", A, "panel_headshots"), 1)
+
+    async def test_an_invalid_rule_is_a_400_and_changes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "broken", "display_name": "Broken",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"player_death": {"increment": [{"elif": "1 > 0", "then": 1}]}}},
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertNotIn("broken", self.type_of("player").stats)
+
+    async def test_replacing_a_stat_removes_the_event_it_no_longer_lists(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "panel_headshots", "display_name": "Headshots",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"player_death": {"role": "attacker", "increment": 1}}},
+        })
+        response = await admin.put("/api/servers/test1/entity-types/player/stats/panel_headshots", {
+            "stat_key": "panel_headshots", "display_name": "Head shots",
+            "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(response.status, 200, response.text)
+        definition = self.type_of("player").stats["panel_headshots"]
+        self.assertEqual(definition.display_name, "Head shots")
+        self.assertEqual(definition.value_resolver.event_rules, {})
+        # the event index was rebuilt: nothing reacts to player_death for this stat any more
+        reacting = [d.stat_key for d, _rule in self.server.entity_manager.stat_manager.rules_for_event("player_death")]
+        self.assertNotIn("panel_headshots", reacting)
+
+    async def test_a_stat_cannot_be_renamed(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/entity-types/player/stats/kills", {
+            "stat_key": "frags", "display_name": "Frags", "value_config": {"type": "int", "initial": 0},
+        })
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_deleting_a_stat_removes_its_values_everywhere(self):
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+        definition = self.type_of("player").stats["kills"]
+        self.assertTrue([key for key in self.repo.stat_values if key[1] == definition.id])
+
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertNotIn("kills", self.type_of("player").stats)
+        self.assertFalse([key for key in self.repo.stat_values if key[1] == definition.id])
+        # the cached player object no longer carries it either: the next flush must not write it back
+        player = self.type_of("player").get_entity_by_targetname(A)
+        self.assertNotIn("kills", player.stats)
+
+    async def test_the_main_player_stat_cannot_be_deleted_while_it_is_the_main_one(self):
+        self.server.main_player_stat = "kills"
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIn("kills", self.type_of("player").stats)
+
+    # ---- infos ---------------------------------------------------------------------------------
+    async def test_an_info_is_created_and_deleted(self):
+        await self.add_type("boss")
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/boss/infos", {
+            "info_key": "tier", "display_name": "Tier", "value_config": {"type": "string", "initial": "normal"},
+        })
+        self.assertEqual(created.status, 201, created.text)
+        self.assertEqual(self.type_of("boss").infos["tier"].default_value, "normal")
+
+        deleted = await admin.delete("/api/servers/test1/entity-types/boss/infos/tier")
+        self.assertEqual(deleted.status, 200, deleted.text)
+        self.assertNotIn("tier", self.type_of("boss").infos)
+
+    # ---- entities ------------------------------------------------------------------------------
+    async def test_an_entity_is_created_with_its_image_and_starting_values(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/weapon/entities", {
+            "target_name": "awp", "display_name": "AWP", "image": "/img/weapons/awp.png",
+            "stats": {"kills": 3},
+        })
+        self.assertEqual(response.status, 201, response.text)
+        payload = response.json()
+        self.assertEqual(payload["image"], "/img/weapons/awp.png")
+        self.assertEqual(payload["name"], "AWP")
+        entity = self.type_of("weapon").get_entity_by_targetname("awp")
+        self.assertIsNotNone(entity)
+        self.assertEqual(entity.get_stat_value("kills"), 3)
+
+    async def test_a_duplicate_entity_is_a_409(self):
+        admin = await self.as_admin()
+        body = {"target_name": "awp"}
+        self.assertEqual((await admin.post("/api/servers/test1/entity-types/weapon/entities", body)).status, 201)
+        self.assertEqual((await admin.post("/api/servers/test1/entity-types/weapon/entities", body)).status, 409)
+
+    async def test_a_player_cannot_be_created_by_hand(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/entities",
+                                    {"target_name": "STEAM_1:0:999"})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_entity_image_is_patched_without_touching_its_stats(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/weapon/entities",
+                         {"target_name": "awp", "stats": {"kills": 2}})
+        response = await admin.patch("/api/servers/test1/entities/weapon/awp",
+                                     {"image": "/img/weapons/awp.png", "display_name": "AWP"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/weapons/awp.png")
+        entity = self.type_of("weapon").get_entity_by_targetname("awp")
+        self.assertEqual(entity.data["image"], "/img/weapons/awp.png")
+        self.assertEqual(entity.get_stat_value("kills"), 2)
+
+        cleared = await admin.patch("/api/servers/test1/entities/weapon/awp", {"image": ""})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("image", self.type_of("weapon").get_entity_by_targetname("awp").data)
+
+    async def test_an_entity_type_image_is_the_fallback_of_its_entities(self):
+        await self.add_type("boss", auto_create=True, image="/img/boss.png")
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/boss/entities", {"target_name": "nemesis"})
+        response = await admin.get("/api/servers/test1/entities/boss/nemesis")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/boss.png")
+
+    # ---- event types ---------------------------------------------------------------------------
+    async def test_an_event_type_is_created_and_can_be_pushed(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "bomb_planted", "event_displayname": "Bomb planted",
+            "roles": {"planter": "player"},
+            "event_data": {"site": {"type": "string", "default": "A"}},
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["definition"]["roles"], {"planter": "player"})
+        event = self.server.event_manager.get_event_by_name("bomb_planted")
+        self.assertIsNotNone(event)
+        self.assertEqual(event.validate_payload({"planter": A})["site"], "A")
+
+    async def test_an_event_role_of_an_unknown_type_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "boss_killed", "event_displayname": "Boss killed", "roles": {"boss": "boss"},
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIsNone(self.server.event_manager.get_event_by_name("boss_killed"))
+
+    async def test_a_builtin_event_cannot_be_created_or_deleted(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/event-types", {
+            "event_name": "player_connect", "event_displayname": "Mine now",
+        })
+        self.assertEqual(created.status, 409, created.text)       # it already exists
+        deleted = await admin.delete("/api/servers/test1/event-types/player_connect")
+        self.assertEqual(deleted.status, 409, deleted.text)
+        self.assertIn("built-in", deleted.json()["detail"])
+
+    async def test_an_event_with_logged_events_cannot_be_deleted(self):
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B))
+        await self.server.flush()
+        admin = await self.as_admin()
+        response = await admin.delete("/api/servers/test1/event-types/player_death")
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_event_fired_since_the_last_flush_cannot_be_deleted(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/event-types",
+                                   {"event_name": "bomb_planted", "event_displayname": "Bomb planted",
+                                    "roles": {"planter": "player"}})
+        self.assertEqual(created.status, 201, created.text)
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events({"name": "bomb_planted", "data": {"planter": A}})
+        self.assertTrue(self.server.event_buffer)                 # not written yet
+        response = await admin.delete("/api/servers/test1/event-types/bomb_planted")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertIsNotNone(self.server.event_manager.get_event_by_name("bomb_planted"))
+
+    async def test_an_unused_event_is_deleted_and_reports_the_rules_left_behind(self):
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/event-types",
+                         {"event_name": "bomb_planted", "event_displayname": "Bomb planted",
+                          "roles": {"planter": "player"}})
+        await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "plants", "display_name": "Plants",
+            "value_config": {"type": "int", "initial": 0,
+                             "events": {"bomb_planted": {"role": "planter", "increment": 1}}},
+        })
+        response = await admin.delete("/api/servers/test1/event-types/bomb_planted")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["orphaned_rules"], ["player.plants"])
+        self.assertIsNone(self.server.event_manager.get_event_by_name("bomb_planted"))
+
+    # ---- the editor's helpers ------------------------------------------------------------------
+    async def test_the_rule_reference_describes_this_server(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/rule-reference")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["operations"], ["increment", "decrement", "absolute"])
+        self.assertIn("min", payload["functions"])
+        self.assertIn("green", payload["color_tags"])
+        death_event = next(event for event in payload["events"] if event["event_name"] == "player_death")
+        self.assertEqual(death_event["roles"].get("attacker"), "player")
+        self.assertIn("attacker", death_event["player_roles"])
+        player_type = next(t for t in payload["entity_types"] if t["code"] == "player")
+        self.assertIn("kills", [stat["stat_key"] for stat in player_type["stats"]])
+
+    async def test_rule_check_validates_without_saving(self):
+        admin = await self.as_admin()
+        good = await admin.post("/api/servers/test1/rule-check", {"value_config": {
+            "type": "int", "initial": 0,
+            "events": {"player_death": {"role": "attacker", "increment": 1}},
+        }})
+        self.assertEqual(good.status, 200, good.text)
+        self.assertTrue(good.json()["valid"])
+        self.assertEqual(good.json()["events"], ["player_death"])
+        self.assertEqual(good.json()["unknown_events"], [])
+
+        bad = await admin.post("/api/servers/test1/rule-check",
+                               {"value_config": {"type": "int", "initial": 0,
+                                                 "events": {"player_death": {"increment": "1 +"}}}})
+        self.assertEqual(bad.status, 200, bad.text)
+        self.assertFalse(bad.json()["valid"])
+        self.assertTrue(bad.json()["error"])
+        self.assertNotIn("preview", self.type_of("player").stats)
+
+    async def test_rule_check_reports_an_event_this_server_does_not_have(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/rule-check", {"value_config": {
+            "type": "int", "initial": 0, "events": {"ze_round_end": {"increment": 1}},
+        }})
+        self.assertTrue(response.json()["valid"])
+        self.assertEqual(response.json()["unknown_events"], ["ze_round_end"])
+
+    async def test_the_schema_export_round_trips_a_stat(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/schema")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        player = next(t for t in payload["entity_types"] if t["code"] == "player")
+        kills = next(stat for stat in player["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["value_config"], self.type_of("player").stats["kills"].value_config)
+        self.assertIn("player_death", [event["event_name"] for event in payload["event_types"]])
+
+    # ---- permissions ---------------------------------------------------------------------------
+    async def test_the_schema_editor_needs_definitions_manage(self):
+        client = await self.as_role("Moderator", "mod", "mod-password")
+        body = {"code": "boss", "display_name": "Bosses"}
+        self.assertEqual((await client.post("/api/servers/test1/entity-types", body)).status, 403)
+        self.assertEqual((await client.post("/api/servers/test1/entity-types/weapon/entities",
+                                            {"target_name": "awp"})).status, 403)
+        self.assertEqual((await client.get("/api/servers/test1/rule-reference")).status, 200)
+
+    async def test_a_manager_can_edit_the_schema(self):
+        client = await self.as_role("Manager", "manager", "manager-password")
+        response = await client.post("/api/servers/test1/entity-types", {"code": "boss", "display_name": "Bosses"})
+        self.assertEqual(response.status, 201, response.text)
+
+    # ---- server config -------------------------------------------------------------------------
+    async def test_a_new_config_key_can_be_added(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/servers/test1/config",
+                                   {"values": {"css_zescape.boss_points": 25}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("css_zescape.boss_points"), 25)
+        # and a rule can read it at once (config.* is read on every event)
+        self.assertEqual(self.server.config.to_context()["css_zescape"]["boss_points"], 25)
+
+    # ---- games and servers ---------------------------------------------------------------------
+    async def test_a_game_and_a_server_keep_their_images(self):
+        admin = await self.as_admin()
+        game = await admin.post("/api/games", {"name": "Team Fortress 2", "short_name": "tf2",
+                                               "image": "/img/tf2.jpg", "thumbnail": "/img/tf2-logo.png"})
+        self.assertEqual(game.status, 201, game.text)
+        self.assertEqual(game.json()["thumbnail"], "/img/tf2-logo.png")
+
+        updated = await admin.patch("/api/servers/test1/settings", {"image": "/img/test1.jpg"})
+        self.assertEqual(updated.status, 200, updated.text)
+        self.assertEqual(updated.json()["image"], "/img/test1.jpg")
+        self.assertEqual(self.server.image, "/img/test1.jpg")
+
+        cleared = await admin.patch("/api/servers/test1/settings", {"image": None})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertIsNone(self.server.image)
+
+    async def test_a_patch_cannot_null_a_required_column(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/settings", {"name": None})
+        self.assertEqual(response.status, 400, response.text)
+
+
+class AdvancedSearchTests(WebBase):
+    """
+    The filters the panel's advanced search sends. Every one of them is a WHERE clause, not a filter applied to a
+    page after it was read: narrowing a search has to change `total` too, or the pager lies.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        for seq in range(1, 6):
+            await self.game_client.push_events(death(seq, A, B))
+        await self.server.flush()
+
+    async def test_entities_can_be_narrowed_to_a_value_range(self):
+        admin = await self.as_admin()
+        path = "/api/servers/test1/entity-types/weapon/entities"
+        all_weapons = await admin.get(path, stat="kills")
+        self.assertEqual(all_weapons.status, 200, all_weapons.text)
+        self.assertEqual(all_weapons.json()["total"], 1)
+
+        matching = await admin.get(path, stat="kills", min_value=5)
+        self.assertEqual(matching.json()["total"], 1)
+        self.assertEqual(matching.json()["items"][0]["target_name"], "ak47")
+
+        # the count follows the filter: an empty page with total 1 would make the pager offer a page 2
+        missing = await admin.get(path, stat="kills", min_value=500)
+        self.assertEqual(missing.json()["total"], 0)
+        self.assertEqual(missing.json()["items"], [])
+
+    async def test_a_value_range_without_a_stat_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/weapon/entities", min_value=1)
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_players_can_be_narrowed_to_who_is_online(self):
+        admin = await self.as_admin()
+        online = await admin.get("/api/servers/test1/players", online=True)
+        self.assertEqual(online.status, 200, online.text)
+        self.assertEqual({row["target_name"] for row in online.json()["items"]}, {A, B})
+
+        offline = await admin.get("/api/servers/test1/players", online=False)
+        self.assertEqual(offline.json()["total"], 0)
+
+    async def test_players_can_be_narrowed_by_session_count(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get("/api/servers/test1/players", min_sessions=1)).json()["total"], 2)
+        self.assertEqual((await admin.get("/api/servers/test1/players", min_sessions=9)).json()["total"], 0)
+
+    async def test_events_can_be_narrowed_to_a_time_range(self):
+        admin = await self.as_admin()
+        everything = await admin.get("/api/servers/test1/events")
+        self.assertEqual(everything.status, 200, everything.text)
+        self.assertTrue(everything.json()["total"])
+
+        future = await admin.get("/api/servers/test1/events", since="2099-01-01T00:00:00Z")
+        self.assertEqual(future.json()["total"], 0)
+        past = await admin.get("/api/servers/test1/events", until="2000-01-01T00:00:00Z")
+        self.assertEqual(past.json()["total"], 0)
+        within = await admin.get("/api/servers/test1/events", since="2000-01-01T00:00:00Z")
+        self.assertEqual(within.json()["total"], everything.json()["total"])
+
+    async def test_the_audit_log_can_be_narrowed_by_target_and_time(self):
+        admin = await self.as_admin()
+        await admin.patch(f"/api/servers/test1/entities/player/{A}", {"stats": {"kills": 7}})
+
+        by_target = await admin.get("/api/audit", target="server:test1")
+        self.assertEqual(by_target.status, 200, by_target.text)
+        self.assertTrue(by_target.json()["items"])
+        self.assertTrue(all("server:test1" in entry["target"] for entry in by_target.json()["items"]))
+
+        self.assertEqual((await admin.get("/api/audit", since="2099-01-01T00:00:00Z")).json()["total"], 0)
+        self.assertEqual((await admin.get("/api/audit", action="entity.")).json()["items"][0]["action"],
+                         "entity.edit")
+
+    async def test_periods_can_be_narrowed_by_state(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/periods", state="closed")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["open"], [])        # "only the closed ones" means the open list too
+
+
+class ListingStatsTests(WebBase):
+    """
+    What a listing row carries besides its name: the type's main stats, and which way each one is going.
+
+    The trend is summed from the period counters, so it only exists once a period has recorded a change - which
+    is exactly the distinction the panel draws between "no arrow" and "an arrow saying zero".
+
+    A player's window is their last session, not a number of days, so `trend_days` does not apply to them and
+    comes back null; `trend` says which window was used. Only one period kind is ever counted, because the kinds
+    overlap and summing them all multiplied every figure by however many a pack defined.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()            # the types were added after start(), like a pack's are
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+    async def test_players_carry_their_main_stats(self):
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        self.assertTrue(payload["stats"], "the listing says which columns it filled")
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        by_key = {stat["stat_key"]: stat for stat in alice["stats"]}
+        self.assertIn("kills", by_key)
+        self.assertEqual(by_key["kills"]["value"], 2)
+
+    async def test_players_can_be_ranked_by_their_stat(self):
+        payload = (await self.web.get("/api/servers/test1/players", sort="stat", stat="kills")).json()
+        self.assertEqual(payload["ranked_by"], "kills")
+        self.assertEqual(payload["items"][0]["target_name"], A)          # Alice has the kills
+
+    async def test_ranking_by_an_unknown_stat_is_a_400(self):
+        response = await self.web.get("/api/servers/test1/players", sort="stat", stat="nonsense")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_without_a_period_there_is_no_trend(self):
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        # no period recorded a change: that is "no arrow", not an arrow saying zero
+        self.assertIsNone(kills["trend"])
+
+    async def test_a_closed_period_becomes_the_trend(self):
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(3, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+        payload = (await self.web.get("/api/servers/test1/players", trend_days=30)).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(kills["trend"], 1.0)                            # one kill during that map
+        # a player is measured over their last session: the day window does not apply and says so
+        self.assertEqual(payload["trend"]["basis"], "session")
+        self.assertEqual(payload["trend"]["period_kind"], "map")
+        self.assertIsNone(payload["trend_days"])
+
+    async def test_a_non_player_type_keeps_the_day_window(self):
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/entity-types/weapon/entities", trend_days=30)).json()
+        # a weapon has no sessions: for it "the last 30 days" is the only window there is
+        self.assertEqual(payload["trend"]["basis"], "days")
+        self.assertEqual(payload["trend_days"], 30)
+
+    async def test_overlapping_period_kinds_are_not_counted_twice(self):
+        """
+        The bug the panel's arrows were showing: a day period and a map period both record the same kill, so
+        summing every kind said "+2" about one kill. Only the finest kind is counted now.
+        """
+        self.repo.period_types.append(period_type("day", None, None, None, interval_days=1, level=30))
+        for entry in self.repo.period_types:
+            if entry["kind"] == "map":
+                entry["level"] = 10
+        self.server.period_manager.load()
+
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_b"}})
+        await self.game_client.push_events(death(4, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+        await self.server.flush()
+
+        payload = (await self.web.get("/api/servers/test1/players")).json()
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kills = next(stat for stat in alice["stats"] if stat["stat_key"] == "kills")
+        self.assertEqual(payload["trend"]["period_kind"], "map")         # the finest nested kind
+        self.assertEqual(kills["trend"], 1.0)                            # one kill, counted once
+
+    async def test_entities_and_the_leaderboard_carry_the_same_columns(self):
+        admin = await self.as_admin()
+        entities = (await admin.get("/api/servers/test1/entity-types/player/entities")).json()
+        self.assertTrue(entities["stats"])
+        self.assertTrue(all("stats" in row for row in entities["items"]))
+
+        board = (await admin.get("/api/servers/test1/entity-types/player/leaderboard", stat="kills")).json()
+        # the ranked stat is the row's own value and trend, never repeated as a column
+        self.assertNotIn("kills", {column["stat_key"] for column in board["stats"]})
+        self.assertIn("trend", board["items"][0])
+
+
+class ChartsTests(WebBase):
+    """
+    The series the website draws. Each one is derived from rows the daemon already writes, so the test plays a
+    map and then asks the chart what it sees.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()            # the types were added after start(), like a pack's are
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+
+    async def play_a_map(self, name="ze_a"):
+        await self.game_client.push_events({"name": "map_start", "data": {"map": name}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": name}})
+        await self.server.flush()
+
+    async def test_players_per_period_counts_who_played(self):
+        await self.play_a_map()
+        payload = (await self.web.get("/api/servers/test1/charts/players")).json()
+        self.assertEqual(payload["kind"], "map")
+        self.assertIn("map", {entry["kind"] for entry in payload["kinds"]})
+        self.assertEqual(len(payload["points"]), 1)
+        self.assertGreaterEqual(payload["points"][0]["players"], 1)
+
+    async def test_an_unknown_period_kind_is_a_404(self):
+        response = await self.web.get("/api/servers/test1/charts/players", kind="fortnight")
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_new_players_fills_every_hour_of_the_window(self):
+        payload = (await self.web.get("/api/servers/test1/charts/new-players", hours=6)).json()
+        self.assertEqual(len(payload["points"]), 6)                      # the empty hours are zeroes, not gaps
+        self.assertEqual(payload["total"], sum(point["players"] for point in payload["points"]))
+        self.assertEqual(payload["hours"], 6)
+
+    async def test_a_players_history_is_what_the_periods_recorded(self):
+        await self.play_a_map()
+        payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
+        self.assertEqual(payload["kind"], "map")
+        series = {entry["stat_key"]: entry for entry in payload["series"]}
+        self.assertIn("kills", series)
+        self.assertEqual(series["kills"]["points"][-1]["gained"], 1.0)
+
+    async def test_a_history_of_somebody_who_is_not_there_is_a_404(self):
+        response = await self.web.get("/api/servers/test1/charts/entities/player/STEAM_0:0:999")
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_the_overview_answers_for_every_server(self):
+        await self.play_a_map()
+        payload = (await self.web.get("/api/overview/charts", hours=3)).json()
+        self.assertEqual(len(payload["servers"]), 1)
+        server = payload["servers"][0]
+        self.assertEqual(server["short_name"], "test1")
+        self.assertEqual(server["kind"], "map")
+        self.assertEqual(len(server["points"]), 1)
+        self.assertEqual(len(server["new_players"]["points"]), 3)
+
+
+class AddSettingTests(WebBase):
+    """
+    `POST /api/settings` creates a row for a setting that has none. It is deliberately narrow: a known key the
+    daemon has not seeded, or a new `ServerConfig_Default.*` knob. A typo must not become a row nothing reads.
+    """
+
+    async def test_a_new_server_config_default_can_be_added(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.boss_points", "value": 25})
+        self.assertEqual(response.status, 201, response.text)
+        self.assertTrue(response.json()["restart_required"])     # settings are read at startup
+        self.assertEqual(self.repo.settings["ServerConfig_Default.boss_points"], 25)
+
+    async def test_an_unknown_key_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "PulseStat.port", "value": 1})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertNotIn("PulseStat.port", self.repo.settings)
+
+    async def test_a_key_that_already_has_a_row_is_a_409(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.MinPlayers", "value": 4})
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_an_invalid_value_writes_nothing(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/settings", {"key": "ServerConfig_Default.MinPlayers", "value": "lots"})
+        self.assertIn(response.status, (400, 409), response.text)
+
+    async def test_adding_needs_the_permission(self):
+        moderator = await self.as_role("Moderator")
+        response = await moderator.post("/api/settings", {"key": "ServerConfig_Default.x", "value": 1})
+        self.assertEqual(response.status, 403, response.text)
+
+    async def test_a_restricted_prefix_needs_a_full_administrator(self):
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        response = await manager.post("/api/settings", {"key": "WebAPI.Whatever", "value": 1})
+        self.assertIn(response.status, (400, 403), response.text)
+
+
+class PeriodNestingTests(WebBase):
+    """
+    The periods page walks the nesting one level at a time: the roots first, then a period's own children.
+    Without the roots filter a week, its days and its maps would all be listed at the top AND under each other.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map"), period_type("day", interval_days=1)]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        for row in self.repo.period_types:
+            row["level"] = 30 if row["kind"] == "day" else 10          # a day is wider than a map
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def test_the_roots_leave_out_what_is_inside_something(self):
+        everything = (await self.web.get("/api/servers/test1/periods")).json()
+        roots = (await self.web.get("/api/servers/test1/periods", roots=True)).json()
+        self.assertLessEqual(roots["total"], everything["total"])
+        self.assertTrue(all(row.get("parent_id") is None for row in roots["items"]), roots["items"])
+
+    async def test_a_period_says_how_many_are_inside_it(self):
+        payload = (await self.web.get("/api/servers/test1/periods")).json()
+        self.assertTrue(all("children_count" in row for row in payload["items"]))
+
+    async def test_children_are_fetched_by_parent(self):
+        # the nesting itself is PeriodManager's job and has its own tests; these two rows are the shape the
+        # page walks, whether a real day period was open when the map started or not
+        day = self.repo.insert_period(1, "day", None, utcnow())
+        inner = self.repo.insert_period(1, "map", None, utcnow(), parent_id=day)
+
+        roots = (await self.web.get("/api/servers/test1/periods", roots=True)).json()
+        listed = {row["id"] for row in roots["items"]}
+        self.assertIn(day, listed)
+        self.assertNotIn(inner, listed)                  # it is inside the day, not at the top
+        self.assertEqual(next(row for row in roots["items"] if row["id"] == day)["children_count"], 1)
+
+        children = (await self.web.get("/api/servers/test1/periods", parent_id=day)).json()
+        self.assertEqual([row["id"] for row in children["items"]], [inner])
+
+    async def test_the_kinds_come_widest_first(self):
+        kinds = (await self.web.get("/api/servers/test1/periods")).json()["kinds"]
+        levels = [entry["level"] for entry in kinds if entry["level"] is not None]
+        self.assertEqual(levels, sorted(levels, reverse=True), kinds)
+
+
+class AwardShowcaseTests(PeriodBase):
+    """The trophy wall: one entry per award, with the podium of the last period that gave it."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.settings.update(Config.flat_defaults())
+        self.web_repo = MemoryWebRepository(self.repo)
+        self.app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        self.app.state.context = WebContext(self.handler, self.web_repo)
+        self.web = WebClient(self.app)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+
+    async def as_admin(self) -> WebClient:
+        """These classes build their own client on PeriodBase, so they need WebBase's helper by hand."""
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        return self.web
+
+    async def test_every_defined_award_has_an_entry(self):
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        keys = {entry["award_key"] for entry in payload["items"]}
+        self.assertIn("best_killer", keys)
+        # an award nobody has won yet is still on the wall, with no winners
+        vacant = next(entry for entry in payload["items"] if entry["award_key"] == "best_killer")
+        self.assertEqual(vacant["winners"], [])
+        self.assertEqual(vacant["times_awarded"], 0)
+
+    async def test_the_podium_is_the_last_period_that_gave_it(self):
+        pid = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        self.assertEqual([winner["rank"] for winner in entry["winners"]], [1, 2])
+        self.assertEqual(entry["winners"][0]["target_name"], A)        # Alice took two of the three kills
+        self.assertEqual(entry["period"]["id"], pid)
+        self.assertEqual(entry["times_awarded"], 2)
+
+
+class InfoListingTests(WebBase):
+    """
+    A listing of a type whose content is its **infos**, not its stats.
+
+    Chat messages are the case that proves it: the type has no stats at all, so a ranking of them is meaningless
+    and the two things worth seeing - who said it and what they said - are both infos. Before this the page
+    could only show synthetic ids and a timestamp.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(
+            {"name": "chat_message", "data": {"player": A, "chat": "m1", "text": "hello everyone"}},
+            {"name": "chat_message", "data": {"player": B, "chat": "m2", "text": "rush B"}},
+            {"name": "chat_message", "data": {"player": A, "chat": "m3", "text": "nice shot"}},
+        )
+        await self.server.flush()
+
+    async def listing(self, **query) -> dict:
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", **query)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def test_the_chat_type_has_nothing_to_rank(self):
+        detail = (await (await self.as_admin()).get("/api/servers/test1/entity-types/chat")).json()
+        # which is what tells the panel not to offer a ranking at all
+        self.assertIsNone(detail["main_stat"])
+        self.assertEqual(detail["stats"], [])
+
+    async def test_every_row_carries_the_infos_and_the_columns_are_named(self):
+        payload = await self.listing()
+        self.assertEqual({column["info_key"] for column in payload["infos"]}, {"text", "player"})
+        # the player info says which type it points at, so the panel knows whose page to link to
+        player_column = next(column for column in payload["infos"] if column["info_key"] == "player")
+        self.assertEqual(player_column["entity_type"], "player")
+
+        said = {}
+        for row in payload["items"]:
+            values = {info["info_key"]: info["value"] for info in row["infos"]}
+            said[values["text"]] = values["player"]
+        self.assertEqual(said, {"hello everyone": A, "rush B": B, "nice shot": A})
+
+    async def test_who_said_it_comes_before_what_they_said(self):
+        # an entity info names the subject of the row: "Alice / hello everyone", never the other way round
+        payload = await self.listing()
+        self.assertEqual([column["info_key"] for column in payload["infos"]], ["player", "text"])
+
+    async def test_the_sender_is_shown_by_name_and_linked_by_id(self):
+        """
+        A chat log whose "Sent by" column reads 76561198000000001 is a chat log nobody can use. The row keeps
+        the target name - that is the identity, and what a link needs - and carries the name to print beside it.
+        """
+        payload = await self.listing()
+        for row in payload["items"]:
+            sender = next(info for info in row["infos"] if info["info_key"] == "player")
+            self.assertIn(sender["value"], (A, B))                     # the SteamID, for the link
+            self.assertEqual(sender["display"], "Alice" if sender["value"] == A else "Bob")
+        # a plain text info has no entity behind it, so nothing to resolve
+        text = next(info for info in payload["items"][0]["infos"] if info["info_key"] == "text")
+        self.assertIsNone(text["display"])
+
+    async def test_a_message_is_found_by_its_senders_name(self):
+        payload = await self.listing(search="Alice")
+        self.assertEqual(payload["total"], 2)                          # Alice sent two of the three
+        for row in payload["items"]:
+            sender = next(info for info in row["infos"] if info["info_key"] == "player")
+            self.assertEqual(sender["value"], A)
+
+    async def test_a_message_is_still_found_by_a_steamid(self):
+        payload = await self.listing(search=B)
+        self.assertEqual(payload["total"], 1)
+        sender = next(info for info in payload["items"][0]["infos"] if info["info_key"] == "player")
+        self.assertEqual(sender["value"], B)
+
+    async def test_newest_first(self):
+        payload = await self.listing()
+        texts = [next(i["value"] for i in row["infos"] if i["info_key"] == "text") for row in payload["items"]]
+        self.assertEqual(texts[0], "nice shot")            # the last one sent
+
+    async def test_a_message_is_searched_by_its_own_text(self):
+        payload = await self.listing(search="rush")
+        self.assertEqual(payload["total"], 1)
+        values = {info["info_key"]: info["value"] for info in payload["items"][0]["infos"]}
+        self.assertEqual(values["text"], "rush B")
+
+    async def test_a_search_that_matches_nothing_is_empty_rather_than_everything(self):
+        self.assertEqual((await self.listing(search="nothing like this"))["total"], 0)
+
+    async def test_only_the_messages_one_player_sent(self):
+        payload = await self.listing(info="player", info_value=A)
+        self.assertEqual(payload["total"], 2)
+        for row in payload["items"]:
+            values = {info["info_key"]: info["value"] for info in row["infos"]}
+            self.assertEqual(values["player"], A)
+
+    async def test_an_info_value_without_an_info_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", info_value=A)
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_unknown_info_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", info="nonsense",
+                                   info_value="x")
+        self.assertEqual(response.status, 400, response.text)
+
+
+class AwardPresentationTests(AwardShowcaseTests):
+    """An award's picture, name and description — the only part of one the panel may change."""
+
+    async def test_an_award_can_be_given_a_picture(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/awards/map/best_killer",
+                                     {"image": "/img/awards/killer.png", "description": "Most kills that map"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/img/awards/killer.png")
+        # live: the manager's resolved award carries it, with no restart
+        definition = next(d for d in self.pm.awards["map"] if d.award_key == "best_killer")
+        self.assertEqual(definition.image, "/img/awards/killer.png")
+        # and the wall draws it
+        wall = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        entry = next(item for item in wall["items"] if item["award_key"] == "best_killer")
+        self.assertEqual(entry["image"], "/img/awards/killer.png")
+
+    async def test_an_empty_image_clears_it(self):
+        admin = await self.as_admin()
+        await admin.patch("/api/servers/test1/awards/map/best_killer", {"image": "/img/a.png"})
+        response = await admin.patch("/api/servers/test1/awards/map/best_killer", {"image": ""})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(response.json()["image"])
+        self.assertIsNone(next(d for d in self.pm.awards["map"] if d.award_key == "best_killer").image)
+
+    async def test_an_unknown_award_is_a_404(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/awards/map/nonsense", {"image": "/img/a.png"})
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_changing_an_award_needs_definitions_manage(self):
+        response = await self.web.patch("/api/servers/test1/awards/map/best_killer", {"image": "/img/a.png"})
+        self.assertIn(response.status, (401, 403), response.text)
+
+
+class AwardHistoryTests(AwardShowcaseTests):
+    """
+    The wall shows who holds each award *and* who held it before. "Who holds it" alone says nothing about
+    whether the same name keeps winning, which is what people scroll an award for.
+    """
+
+    async def test_the_wall_can_carry_the_last_few_periods(self):
+        first = await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        second = await self.play_a_map("ze_b", kills=((B, C), (B, C), (A, C)))
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/showcase", history=5)).json()
+        self.assertEqual(payload["history"], 5)
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        # newest first: Bob took the second map, Alice the first
+        self.assertEqual([group["period_id"] for group in entry["history"]], [second, first])
+        self.assertEqual(entry["history"][0]["winners"][0]["target_name"], B)
+        self.assertEqual(entry["history"][1]["winners"][0]["target_name"], A)
+        # and the holder is still the newest period's winner, on its own
+        self.assertEqual(entry["winners"], entry["history"][0]["winners"])
+
+    async def test_without_history_only_the_current_period_comes_back(self):
+        await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.play_a_map("ze_b")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_b"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        self.assertEqual(payload["history"], 1)
+        entry = next(item for item in payload["items"] if item["award_key"] == "best_killer")
+        self.assertEqual(len(entry["history"]), 1)        # unchanged for a caller that never asked
+
+    async def test_the_history_is_capped(self):
+        response = await self.web.get("/api/servers/test1/awards/showcase", history=999)
+        self.assertEqual(response.status, 422, response.text)
+
+
+class AwardLogFilterTests(AwardShowcaseTests):
+    """
+    The award log's filters. They are SQL, so `total` and the pager follow them - a page the browser then sieves
+    would report a count that disagrees with what it shows.
+    """
+
+    async def test_the_log_carries_what_there_is_to_filter_by(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        payload = (await self.web.get("/api/servers/test1/awards")).json()
+        self.assertTrue(payload["items"])
+        # the controls the page builds itself from: the awards, the kinds that define one, the maps won on
+        self.assertIn("best_killer", {entry["award_key"] for entry in payload["definitions"]})
+        self.assertIn("map", {entry["kind"] for entry in payload["period_kinds"]})
+        self.assertIn("ze_a", {entry["target_name"] for entry in payload["scopes"]})
+        # not every award is won by a player: the row says whose page to link to
+        self.assertTrue(all("entity_type" in row for row in payload["items"]))
+
+    async def test_each_filter_narrows_the_total_too(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        everything = (await self.web.get("/api/servers/test1/awards")).json()
+
+        first = (await self.web.get("/api/servers/test1/awards", rank=1)).json()
+        self.assertTrue(first["items"])
+        self.assertTrue(all(row["rank"] == 1 for row in first["items"]))
+        self.assertEqual(first["total"], len(first["items"]))
+        self.assertLess(first["total"], everything["total"])            # the runners-up are gone
+
+        on_map = (await self.web.get("/api/servers/test1/awards", scope="ze_a")).json()
+        self.assertEqual(on_map["total"], everything["total"])          # everything was won there
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", scope="ze_nowhere")).json()["total"], 0)
+
+        by_kind = (await self.web.get("/api/servers/test1/awards", period_kind="map")).json()
+        self.assertEqual(by_kind["total"], everything["total"])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", period_kind="week")).json()["total"], 0)
+
+    async def test_a_winner_is_found_by_name_or_steamid(self):
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        by_name = (await self.web.get("/api/servers/test1/awards", winner="Alice")).json()
+        self.assertTrue(by_name["items"])
+        self.assertTrue(all(row["target_name"] == A for row in by_name["items"]))
+        by_id = (await self.web.get("/api/servers/test1/awards", winner=A)).json()
+        self.assertEqual(by_id["total"], by_name["total"])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards", winner="nobody")).json()["total"], 0)
+
+
+class WebsiteSettingsTests(WebBase):
+    """
+    `Website.*` is the one family of settings read on every request rather than at startup, so a notice or a
+    theme is live the moment it is saved. Reading is public; writing needs settings.manage.
+    """
+
+    async def test_a_visitor_gets_the_defaults(self):
+        response = await self.web.get("/api/website")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["title"], "PulseStats")
+        self.assertEqual(payload["theme"], "system")
+        self.assertEqual(payload["message"], "")
+
+    async def test_saving_is_live_for_the_next_visitor(self):
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"title": "ZE Stats", "message": "Back on Monday",
+                                                 "message_tone": "warn"})
+        self.assertEqual(saved.status, 200, saved.text)
+        # a fresh anonymous client, no restart in between
+        visitor = WebClient(self.app)
+        payload = (await visitor.get("/api/website")).json()
+        self.assertEqual(payload["title"], "ZE Stats")
+        self.assertEqual(payload["message"], "Back on Monday")
+        self.assertEqual(payload["message_tone"], "warn")
+
+    async def test_the_logo_and_the_tab_icon_are_part_of_it(self):
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"logo": "/images/logo.png", "icon": "favicon.png"})
+        self.assertEqual(saved.status, 200, saved.text)
+        payload = (await WebClient(self.app).get("/api/website")).json()
+        self.assertEqual(payload["logo"], "/images/logo.png")
+        self.assertEqual(payload["icon"], "favicon.png")       # the panel resolves a bare path from the root
+
+    async def test_a_bad_accent_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.put("/api/website", {"accent": "blue"})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_an_empty_accent_is_allowed(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"accent": ""})).status, 200)
+
+    async def test_a_bad_theme_is_refused(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"theme": "neon"})).status, 422)
+
+    async def test_writing_needs_the_permission(self):
+        viewer = await self.as_role("Viewer")
+        self.assertEqual((await viewer.put("/api/website", {"title": "Mine"})).status, 403)
+
+    async def test_nothing_to_change_is_a_400(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {})).status, 400)
+
+
+class ChartPerPlayerTests(WebBase):
+    """A history chart has to answer for every player, not only the one who happens to be cached."""
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map")]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        # both of them do something, so both have period counters
+        await self.game_client.push_events(death(1, A, B), death(2, B, A))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def test_both_players_have_a_history(self):
+        for target in (A, B):
+            response = await self.web.get(f"/api/servers/test1/charts/entities/player/{target}")
+            self.assertEqual(response.status, 200, f"{target}: {response.text}")
+            series = {entry["stat_key"]: entry for entry in response.json()["series"]}
+            drawn = {key: entry["points"] for key, entry in series.items() if entry["points"]}
+            self.assertTrue(drawn, f"{target} has no points at all: {response.text}")
+
+    async def test_a_player_who_is_not_cached_still_has_one(self):
+        # the one real difference between "my own player" and everyone else: mine is in memory, theirs is not
+        await self.server.flush()
+        self.server.entity_manager.player_entity_type.entities.clear()
+        response = await self.web.get(f"/api/servers/test1/charts/entities/player/{B}")
+        self.assertEqual(response.status, 200, response.text)
+        series = {entry["stat_key"]: entry["points"] for entry in response.json()["series"]}
+        self.assertTrue(any(points for points in series.values()), response.text)
+
+    async def test_the_kind_follows_where_this_entity_has_rows(self):
+        """
+        A server defines several period kinds; a given player may only ever have been counted under one. The
+        chart picks the kind that has their rows rather than the server's finest kind, which is what made a
+        profile draw empty charts for everybody but the player whose history happened to sit under it.
+        """
+        player_type = self.server.entity_manager.player_entity_type
+        entity_id = self.repo.entities[(player_type.id, A)]
+        kills = player_type.stats["kills"]
+
+        # their history sits under a kind that is not the finest one the server defines
+        self.repo.period_types.append(period_type("week"))
+        self.server.period_manager.load()
+        week = self.repo.insert_period(1, "week", None, utcnow())
+        self.repo.periods[week]["ended_at"] = utcnow()
+        self.repo.period_stats[(week, entity_id, kills.id)] = 7.0
+
+        payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
+        self.assertIn(payload["kind"], payload["available_kinds"])
+        self.assertTrue(any(entry["points"] for entry in payload["series"]), payload)

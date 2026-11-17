@@ -81,6 +81,23 @@ class EntityType:
         return bool(self.data.get("auto_create", False))
 
     @property
+    def main_stat_key(self) -> str | None:
+        """
+        The stat this type is ranked by, when somebody has chosen one: `{"main_stat": "kills"}` in `data`.
+
+        Every type needs this, not only players. Ranking was configurable for players alone (the server's
+        `main_player_stat` column), so a leaderboard of weapons or of maps fell back to "whichever rankable stat
+        happens to be first", which is an arbitrary answer to a question the pack author has an opinion about -
+        maps by rounds played, weapons by kills, bosses by wins.
+
+        It is only a *preference*: `Server.main_stat` ignores it when it does not name a stat that can actually
+        be ranked (hidden, derived, not a leaderboard stat, deleted since), because a pack is loaded before its
+        stats are registered and a stale key must not leave a type with no ranking at all.
+        """
+        value = self.data.get("main_stat")
+        return value.strip() or None if isinstance(value, str) else None
+
+    @property
     def keep_in_memory(self) -> bool:
         """
         Whether entities of this type are worth keeping cached. True for everything by default (weapons, maps,

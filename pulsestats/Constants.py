@@ -24,6 +24,10 @@ MAX_PACKET_SIZE: int = 1_000_000
 # Most events one push may carry (pulsestats_core sends at most PS_EVENTS_PER_PUSH, see tests/test_plugin_contract.py).
 MAX_EVENTS_PER_PUSH: int = 1000
 
+# How many entities one `push entity` may declare. A pack sends its bosses or its shop items in a single
+# request on connect, which is tens of them; a thousand would be a mistake, not a pack.
+MAX_ENTITIES_PER_PUSH: int = 200
+
 # A connection that never sends its token must not hold a task forever.
 HANDSHAKE_TIMEOUT_SECONDS: float = 10.0
 

@@ -75,6 +75,39 @@ class Config:
             "IncludeBotsInvoled": False,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
+        # What the public website looks like. Unlike everything else here these are read by the web API on every
+        # request, straight from pulsestats_settings, so changing one takes effect without a restart: a notice
+        # that needs the daemon bounced before anybody sees it is not a notice.
+        "Website": {
+            "Title": "PulseStats",
+            "Tagline": "",                       # a line under the title on the dashboard
+            "Logo": "",                          # the picture beside the title; "" = the first letter of it
+            "Icon": "",                          # the browser tab's icon; "" = the panel's own
+            "Theme": "system",                   # system | light | dark: what a visitor gets before they choose
+            "Accent": "",                        # a hex colour (#4c8dff) that replaces the panel's own, "" = keep it
+            "Message": "",                       # a notice shown on the dashboard ("" = none)
+            "MessageTone": "info",               # info | warn | danger
+            "ShowGames": True,                   # the games section of the dashboard
+            "ShowCharts": True,                  # the per-server graphs of the dashboard
+        },
+        # The website's API (pulsestats/api/web/), started by PulseStatsHandler as a background task.
+        "WebAPI": {
+            "Enabled": True,
+            "host": "127.0.0.1",
+            "port": 5000,
+            "RootPath": "",                      # when the API is served under a path prefix by a reverse proxy
+            "CORSOrigins": ["http://localhost:5173"],   # the panel's dev server; add your website's origin
+            "TrustedProxies": ["127.0.0.1"],     # reverse proxies whose X-Forwarded-For is believed
+            "DatabasePoolSize": 4,               # the panel's own MySQL connections (separate from the daemon's)
+            "SessionTTLHours": 72,               # how long a panel login stays valid
+            "SessionCookieName": "pulsestats_session",
+            "SessionCookieSecure": False,        # True once the panel is served over HTTPS
+            "AnonymousRole": "Viewer",           # role used for requests without a login ("" = login required)
+            "BootstrapAdminUsername": "admin",   # created on the first start when there is no user yet
+            "MaxLoginAttemptsPerMinute": 10,     # per IP and per username
+            "DefaultPageSize": 50,
+            "MaxPageSize": 500,
+        },
     }
 
     DESCRIPTIONS: dict[str, str] = {
@@ -98,6 +131,37 @@ class Config:
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
+        "Website.Title": "The site's name, in the sidebar and the browser tab.",
+        "Website.Tagline": "A line under the title on the dashboard (empty for none).",
+        "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the first letter.",
+        "Website.Icon": "The browser tab's icon (a path or a URL to a .png/.ico/.svg); empty uses the built-in one.",
+        "Website.Theme": "The theme a visitor gets before they pick one: system, light or dark.",
+        "Website.Accent": "A hex colour (#4c8dff) used for links, buttons and charts; empty keeps the built-in one.",
+        "Website.Message": "A notice shown on the dashboard — an announcement, a maintenance window (empty for none).",
+        "Website.MessageTone": "How the dashboard message reads: info, warn or danger.",
+        "Website.ShowGames": "Show the games section on the dashboard.",
+        "Website.ShowCharts": "Show the per-server graphs on the dashboard.",
+        "WebAPI.Enabled": "Run the website API (pulsestats/api/web) with the daemon.",
+        "WebAPI.host": "Address the web API listens on (0.0.0.0 for all interfaces, behind a reverse proxy).",
+        "WebAPI.port": "TCP port of the web API.",
+        "WebAPI.RootPath": "Path prefix the API is served under by a reverse proxy (e.g. '/api'); empty for none.",
+        "WebAPI.CORSOrigins": "Origins the panel may call the API from ('*' allows everyone, but then cookies are refused).",
+        "WebAPI.TrustedProxies": "Addresses of the reverse proxies in front of the API: X-Forwarded-For is only "
+                                 "believed from them (the login throttle and the audit log use the client IP).",
+        "WebAPI.DatabasePoolSize": "MySQL connections of the panel, in their own pool so the panel never takes the "
+                                   "daemon's.",
+        "WebAPI.SessionTTLHours": "How many hours a panel login stays valid.",
+        "WebAPI.SessionCookieName": "Name of the session cookie the panel receives.",
+        "WebAPI.SessionCookieSecure": "Mark the session cookie Secure (set it to true once the panel uses HTTPS).",
+        "WebAPI.AnonymousRole": "Role granted to requests without a login, for the public stats pages "
+                                "(empty = everything requires a login).",
+        "WebAPI.BootstrapAdminUsername": "Username created with the Administrator role when the panel has no user yet "
+                                         "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated "
+                                         "and printed once on stderr).",
+        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per IP, and per username, per minute before "
+                                            "they are throttled.",
+        "WebAPI.DefaultPageSize": "Rows a paged endpoint returns when the caller asks for no size.",
+        "WebAPI.MaxPageSize": "Largest page size a caller may ask for.",
     }
 
     def __init__(self, bootstrap: Mapping[str, Any] | None = None, overrides: Mapping[str, Any] | None = None):
@@ -142,10 +206,17 @@ class Config:
             "sql_migrations": env.get("PULSESTATS_MIGRATIONS", str(_PROJECT_ROOT / "migrations")),
             "log_level": env.get("PULSESTATS_LOG_LEVEL", "INFO"),
         }
+        # Case-insensitive, because Windows is. `PULSESTATS__PulseStats__port=27199` arrives in os.environ as
+        # PULSESTATS__PULSESTATS__PORT there (cmd.exe upper-cases every name it puts in the block), which gave
+        # the key "PULSESTATS.PORT" - a name no setting has, so the override was dropped in silence and the
+        # daemon started on the default port. Matching the parsed name against the known settings fixes it
+        # without changing anything on Linux, where the name already arrives as written.
+        known = {key.lower(): key for key in cls.flat_defaults()}
         overrides: dict[str, Any] = {}
         for name, raw in env.items():                      # PULSESTATS__PulseStats__port=27133
             if name.startswith("PULSESTATS__") and len(name) > len("PULSESTATS__"):
                 key = name[len("PULSESTATS__"):].replace("__", ".")
+                key = known.get(key.lower(), key)          # the spelling the settings use, whatever the shell did
                 try:
                     overrides[key] = json.loads(raw)       # numbers, true/false, lists, "quoted"
                 except ValueError:
@@ -227,6 +298,20 @@ class Config:
             value = ps.get(key)
             if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
                 raise ConfigError(f"PulseStats.{key} must be a number > 0")
+
+        web = self.config.get("WebAPI", {})
+        port = web.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or not (0 <= port <= 65535):
+            raise ConfigError("WebAPI.port must be an integer between 0 and 65535")
+        if not isinstance(web.get("CORSOrigins"), list) or not all(isinstance(x, str) for x in web["CORSOrigins"]):
+            raise ConfigError("WebAPI.CORSOrigins must be a list of strings")
+        if not isinstance(web.get("TrustedProxies"), list) or not all(isinstance(x, str) for x in web["TrustedProxies"]):
+            raise ConfigError("WebAPI.TrustedProxies must be a list of strings")
+        for key in ("SessionTTLHours", "MaxLoginAttemptsPerMinute", "DefaultPageSize", "MaxPageSize",
+                    "DatabasePoolSize"):
+            value = web.get(key)
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"WebAPI.{key} must be a number > 0")
 
     # ----------------------------------------------------------------------------------------------
     # Reading
