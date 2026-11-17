@@ -602,6 +602,10 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
     `entity_type` and `image` are here because not every award is won by a player - a pack can rank maps, teams
     or bosses - and the panel linked every winner to a player profile regardless, which 404s for all of them.
     With the type code it can link to the right page, and with the image it can show the winner's face.
+
+    Two different pictures live on one row and they are not interchangeable: `image` is the **winner's** (a
+    player's avatar, a map's screenshot) and `award_image` is the **award's** (a trophy, a medal). A profile
+    showing what somebody won wants the trophy; a wall showing who holds it wants the face.
     """
     definition = (definitions or {}).get(row["award_key"])
     entity_type = (types_by_id or {}).get(int(row["type_id"])) if row.get("type_id") else None
@@ -609,6 +613,8 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
     return {
         "award_key": row["award_key"],
         "display_name": getattr(definition, "display_name", None) or row["award_key"],
+        "description": getattr(definition, "description", None),
+        "award_image": getattr(definition, "image", None),
         "rank": int(row["rank_position"]),
         "value": row["value"],
         "entity_id": int(row["entity_id"]) if row.get("entity_id") is not None else None,

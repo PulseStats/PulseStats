@@ -495,9 +495,13 @@ export interface Award {
   value: number;
   target_name: string | null;
   name: string | null;
+  description: string | null;
   /** The winner's type code. Not every award is won by a player: a pack can rank maps, teams or bosses. */
   entity_type: string | null;
+  /** The **winner's** picture (a player's avatar, a map's screenshot). */
   image: string | null;
+  /** The **award's** own picture — a trophy, a medal. A profile wants this one; a wall wants `image`. */
+  award_image: string | null;
   period_id: number | null;
   period_kind: string | null;
   period_started_at: string | null;

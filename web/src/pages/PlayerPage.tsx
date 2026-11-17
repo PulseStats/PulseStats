@@ -20,7 +20,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { AwardGrid, MedalTally } from "../components/Awards";
+import { AwardGrid, AwardsByKind, MedalTally } from "../components/Awards";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconImage } from "../components/icons";
@@ -80,6 +80,8 @@ export default function PlayerPage() {
   );
   const [cumulative, setCumulative] = useState(true);
   const [editingImage, setEditingImage] = useState(false);
+  // grouped by award by default: see the Awards tab for why
+  const [awardView, setAwardView] = useState<"kind" | "recent">("kind");
 
   async function setPrivacy(field: "hide_rank" | "hide_profile", value: boolean) {
     try {
@@ -301,7 +303,7 @@ export default function PlayerPage() {
               ) : (
                 <>
                   <MedalTally awards={data.awards ?? []} total={data.awards_total} />
-                  <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={6} />
+                  <AwardGrid awards={data.awards ?? []} serverRef={serverRef} limit={4} />
                 </>
               )}
             </Card>
@@ -359,13 +361,35 @@ export default function PlayerPage() {
       )}
 
       {tab === "awards" && (
-        <Card title={`Awards (${data.awards_total ?? 0})`}>
+        <Card
+          title={`Awards (${data.awards_total ?? 0})`}
+          action={
+            <Tabs
+              value={awardView}
+              onChange={setAwardView}
+              options={[
+                { value: "kind", label: "By award" },
+                { value: "recent", label: "Newest first" },
+              ]}
+              label="How to group their awards"
+              asSwitch
+            />
+          }
+        >
           {(data.awards ?? []).length === 0 ? (
             <Empty>They have not won anything yet.</Empty>
           ) : (
             <>
               <MedalTally awards={data.awards ?? []} total={data.awards_total} />
-              <AwardGrid awards={data.awards ?? []} serverRef={serverRef} />
+              {/* "By award" is the default because it answers the question a profile is read for. A flat list
+                  newest-first says what they won lately; grouped by award it says what they are good at —
+                  three best-infector firsts look identical to three different awards until you read all six
+                  lines. The flat list is still a click away for "what happened recently". */}
+              {awardView === "kind" ? (
+                <AwardsByKind awards={data.awards ?? []} serverRef={serverRef} />
+              ) : (
+                <AwardGrid awards={data.awards ?? []} serverRef={serverRef} />
+              )}
             </>
           )}
         </Card>

@@ -14,6 +14,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, serverPath } from "../api/client";
 import type {
   EntityRow,
+  InfoColumn,
   EntityTypeDetail,
   InfoDefinition,
   LeaderboardRow,
@@ -47,6 +48,7 @@ import {
   Thumb,
   Trend,
   formatAgo,
+  formatDate,
   formatValue,
   useConfirm,
   useToast,
@@ -94,7 +96,8 @@ export default function EntityTypePage() {
   const { can } = useAuth();
   // the JSON tab is a schema author's view, not a reader's: see JsonBlock
   const schemaEditor = can("definitions.manage");
-  const [tab, setTab] = useState<Tab>("ranking");
+  // null = whatever this type's default is; it depends on `detail`, which has not loaded yet here
+  const [tabState, setTab] = useState<Tab | null>(null);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -110,6 +113,22 @@ export default function EntityTypePage() {
   const toast = useToast();
 
   const type = useApi<EntityTypeDetail>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`));
+
+  /**
+   * A type with no rankable stat has no ranking — and chat messages are the type that proves it.
+   *
+   * They have no stats at all: what was said and who said it are infos, and the only sensible order for them is
+   * newest first. An empty "Ranking" tab opening by default on a page of chat was asking a question the data
+   * cannot answer. The rule is the type's own, not a code compared here, so any pack whose type carries no
+   * leaderboard stat gets the same treatment.
+   *
+   * It is resolved here rather than next to the markup because the tab decides which requests fire.
+   */
+  const canRank = (type.data?.stats ?? []).some(
+    (definition) => definition.is_leaderboard && !definition.is_derived,
+  );
+  const tab: Tab = tabState ?? (type.data ? (canRank ? "ranking" : "entities") : "ranking");
+
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
 
@@ -217,6 +236,20 @@ export default function EntityTypePage() {
   const entityHref = (targetName: string) =>
     `/servers/${serverRef}/types/${code}/${encodeURIComponent(targetName)}`;
 
+  // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
+  const infoColumns = entities.data?.infos ?? [];
+  // an info that points at another entity can be filtered by it: "only the messages this player sent"
+  const linkInfos = infoColumns.filter((column) => column.entity_type);
+  const filterInfo = linkInfos.find((column) => column.info_key === filters.infoKey) ?? linkInfos[0] ?? null;
+  const infoOf = (row: EntityRow, key: string) => (row.infos ?? []).find((info) => info.info_key === key);
+
+  /** Where an info's value points, when it names another entity (a chat message's `player`). */
+  const infoHref = (column: InfoColumn, value: unknown): string | null => {
+    if (!column.entity_type || typeof value !== "string" || !value) return null;
+    if (column.entity_type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(value)}`;
+    return `/servers/${serverRef}/types/${encodeURIComponent(column.entity_type)}/${encodeURIComponent(value)}`;
+  };
+
   return (
     <>
       <header className="page-head">
@@ -260,7 +293,8 @@ export default function EntityTypePage() {
             setOffset(0);
           }}
           options={[
-            { value: "ranking", label: "Ranking" },
+            // no leaderboard stat, no ranking: see canRank
+            ...(canRank ? [{ value: "ranking" as const, label: "Ranking" }] : []),
             { value: "entities", label: "Entities", count: detail.entities_count ?? undefined },
             { value: "definitions", label: "Definitions", count: detail.stats_count + detail.infos_count },
             // the raw definition is a schema author's tool, and the one view that shows what the page filters:
@@ -310,6 +344,29 @@ export default function EntityTypePage() {
               setOffset(0);
             }}
           >
+            {/* An info that points at another entity can be matched exactly, which is how "only the messages
+                this player sent" is asked. Offered only when the type has such an info, so a weapon listing
+                does not grow a control with nothing to put in it. */}
+            {filterInfo && (
+              <Field
+                label={`Only where ${filterInfo.display_name.toLowerCase()} is`}
+                hint={
+                  filterInfo.entity_type === "player"
+                    ? "A SteamID. Open a player and copy it from their profile, or follow the link in a row."
+                    : `The ${filterInfo.entity_type} it points at, by target name.`
+                }
+              >
+                <input
+                  className="input mono"
+                  placeholder="76561198000000001"
+                  value={filters.infoValue}
+                  onChange={(event) => {
+                    setFilters({ ...filters, infoKey: filterInfo.info_key, infoValue: event.target.value });
+                    setOffset(0);
+                  }}
+                />
+              </Field>
+            )}
             <Field
               label={stat ? `${stat} at least` : "Value at least"}
               hint={stat ? undefined : "Pick a stat above to filter by its value."}
@@ -458,48 +515,106 @@ export default function EntityTypePage() {
               <Spinner />
             ) : (
               <>
-                <Table
-                  head={[
-                    "Name",
-                    "Target name",
-                    ...(entities.data?.stats ?? []).map((column) => column.display_name),
-                    stat || "First seen",
-                    "Last change",
-                    "",
-                  ]}
-                  align={[
-                    undefined,
-                    undefined,
-                    ...(entities.data?.stats ?? []).map(() => "right" as const),
-                    "right",
-                  ]}
-                  empty={(entities.data?.items ?? []).length === 0}
-                >
-                  {(entities.data?.items ?? []).map((row) => (
-                    <tr key={row.id}>
-                      <td>
-                        <span className="cell-main">
-                          <Thumb src={row.image ?? detail.image} name={row.name} size="xs" rounded={detail.is_player} />
-                          <Link to={entityHref(row.target_name)} className="truncate">
-                            {row.name}
+                {/* Two shapes, one table. A type whose content is its own infos — chat messages, where the
+                    text and the sender are both infos and there is no stat at all — leads with "When" and then
+                    those infos, because that *is* the row. Everything else keeps the name-first listing it had,
+                    with its infos as extra columns after its stats. `canRank` is the same test the Ranking tab
+                    uses, so the two can never disagree about what kind of type this is. */}
+                {!canRank && infoColumns.length > 0 ? (
+                  <Table
+                    head={["When", ...infoColumns.map((column) => column.display_name), ""]}
+                    empty={(entities.data?.items ?? []).length === 0}
+                  >
+                    {(entities.data?.items ?? []).map((row) => (
+                      <tr key={row.id}>
+                        <td className="muted nowrap" title={formatDate(row.created_at)}>
+                          {formatAgo(row.created_at)}
+                        </td>
+                        {infoColumns.map((column) => {
+                          const info = infoOf(row, column.info_key);
+                          const href = infoHref(column, info?.value);
+                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          return (
+                            <td key={column.info_key} className={column.entity_type ? "nowrap" : "wrap"}>
+                              {blank ? (
+                                <span className="muted">—</span>
+                              ) : href ? (
+                                <Link to={href}>{formatValue(info!.value)}</Link>
+                              ) : (
+                                formatValue(info!.value)
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="shrink">
+                          <Link className="button quiet small" to={entityHref(row.target_name)}>
+                            Open
                           </Link>
-                        </span>
-                      </td>
-                      <td className="muted mono">{row.target_name}</td>
-                      {(entities.data?.stats ?? []).map((column) => {
-                        const value = statOf(row, column.stat_key);
-                        return (
-                          <td key={column.stat_key} className="numeric">
-                            {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
-                          </td>
-                        );
-                      })}
-                      <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
-                      <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
-                      <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
-                    </tr>
-                  ))}
-                </Table>
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                ) : (
+                  <Table
+                    head={[
+                      "Name",
+                      "Target name",
+                      ...(entities.data?.stats ?? []).map((column) => column.display_name),
+                      ...infoColumns.map((column) => column.display_name),
+                      stat || "First seen",
+                      "Last change",
+                      "",
+                    ]}
+                    align={[
+                      undefined,
+                      undefined,
+                      ...(entities.data?.stats ?? []).map(() => "right" as const),
+                      ...infoColumns.map(() => undefined),
+                      "right",
+                    ]}
+                    empty={(entities.data?.items ?? []).length === 0}
+                  >
+                    {(entities.data?.items ?? []).map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <span className="cell-main">
+                            <Thumb
+                              src={row.image ?? detail.image}
+                              name={row.name}
+                              size="xs"
+                              rounded={detail.is_player}
+                            />
+                            <Link to={entityHref(row.target_name)} className="truncate">
+                              {row.name}
+                            </Link>
+                          </span>
+                        </td>
+                        <td className="muted mono">{row.target_name}</td>
+                        {(entities.data?.stats ?? []).map((column) => {
+                          const value = statOf(row, column.stat_key);
+                          return (
+                            <td key={column.stat_key} className="numeric">
+                              {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
+                            </td>
+                          );
+                        })}
+                        {infoColumns.map((column) => {
+                          const info = infoOf(row, column.info_key);
+                          const href = infoHref(column, info?.value);
+                          const blank = info?.value === null || info?.value === undefined || info.value === "";
+                          return (
+                            <td key={column.info_key} className="muted wrap">
+                              {blank ? "—" : href ? <Link to={href}>{formatValue(info!.value)}</Link> : formatValue(info!.value)}
+                            </td>
+                          );
+                        })}
+                        <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
+                        <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
+                        <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}
                 <Pager
                   total={entities.data?.total ?? 0}
                   limit={entities.data?.limit ?? 50}

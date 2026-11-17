@@ -2622,3 +2622,180 @@ a + .dot-label {
 .award-log-name {
   font-weight: 600;
 }
+
+/* ---- an award's own picture ------------------------------------------------------------
+ * A trophy, a medal, a weapon icon — whatever an installation points `image` at. Most
+ * awards will never have one, so "no picture" has to look deliberate rather than broken:
+ * the fallback is a trophy glyph, the same reasoning as `Thumb`'s initials and the
+ * sidebar's lettermark. A picture that fails to load falls back to it too.
+ */
+.award-mark {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.award-mark img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.award-mark-glyph {
+  line-height: 1;
+}
+
+.award-mark.sm {
+  font-size: 1rem;
+  height: 30px;
+  width: 30px;
+}
+
+.award-mark.md {
+  font-size: 1.3rem;
+  height: 42px;
+  width: 42px;
+}
+
+.award-mark.lg {
+  font-size: 2rem;
+  height: 68px;
+  width: 68px;
+}
+
+/* the rank and the figure at the end of a profile's trophy tile */
+.award-tile-end {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.award-tile-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+/* ---- "before that": the periods under the current holder -------------------------------
+ * The point of the wall is not the snapshot, it is the pattern. One line per past period —
+ * the map it was on, then its podium — says whether the same name keeps winning, which is
+ * what anyone reads an award for. Quieter than the holder's own block on purpose: it is
+ * context, and it must not compete with the answer above it.
+ */
+.award-history {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+
+.award-past-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+}
+
+.award-past {
+  align-items: center;
+  display: flex;
+  font-size: var(--fs-xs);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.award-past-when {
+  flex: 0 0 7.5rem;
+  max-width: 7.5rem;
+}
+
+.award-past-winners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  min-width: 0;
+}
+
+.award-past-winner {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.3rem;
+  max-width: 11rem;
+  min-width: 0;
+}
+
+/* the past lines use a smaller medallion: they are context, not the headline */
+.award-past .medal {
+  font-size: 0.62rem;
+  height: 1.05rem;
+  min-width: 1.05rem;
+}
+
+/* ---- a profile's awards, grouped by award ----------------------------------------------
+ * A flat list newest-first answers "what did they win lately". Grouped by award it answers
+ * "what are they good at", which is what a profile is actually read for: three firsts of
+ * the same award look identical to three different awards until you read all six lines.
+ * The medal strip on the right is that player's record of this one award, newest first.
+ */
+.award-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.award-kind {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+}
+
+.award-kind-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.award-kind-name {
+  font-weight: 650;
+}
+
+.award-kind-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  gap: 0.3rem;
+}
+
+.award-kind-medals {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  justify-content: flex-end;
+  list-style: none;
+  margin: 0;
+  max-width: 11rem;
+  padding: 0;
+}
+
+.award-kind-medals li {
+  display: inline-flex;
+}
+
+.award-kind-more {
+  align-self: center;
+  font-size: var(--fs-xs);
+}

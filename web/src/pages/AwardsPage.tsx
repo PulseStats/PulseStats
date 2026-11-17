@@ -15,30 +15,34 @@
  * Filters live in the URL. An award log is something people link to each other ("look, you were second"), and
  * a filtered view that cannot be linked is a view nobody shares.
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { serverPath } from "../api/client";
+import { api, serverPath } from "../api/client";
 import type { AwardShowcase, AwardsPage as AwardsPayload } from "../api/types";
-import { Medal } from "../components/Awards";
+import { AwardMark, AwardPastLine, Medal } from "../components/Awards";
 import { useApi } from "../hooks/useApi";
-import { IconAwards } from "../components/icons";
+import { IconAwards, IconImage } from "../components/icons";
 import {
   AdvancedSearch,
   Badge,
+  Can,
   Card,
   Empty,
   ErrorBox,
   Field,
+  Modal,
   Pager,
   SearchInput,
   Spinner,
   Table,
   Tabs,
   Thumb,
+  errorText,
   formatAgo,
   formatDate,
   formatValue,
+  useToast,
 } from "../components/ui";
 
 type Tab = "wall" | "log";
@@ -79,8 +83,16 @@ export default function AwardsPage() {
   }
 
   const clearFilters = () => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, undefined])));
+  const [editing, setEditing] = useState<AwardShowcase | null>(null);
 
-  const wall = useApi<{ items: AwardShowcase[] }>(tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null);
+  // How many past periods each card shows. A wall of current holders says nothing about whether the same name
+  // keeps winning, which is the thing anyone reads an award for; the default of three is a glance, and the
+  // choice is in the URL so a link carries it.
+  const historyChoice = Number(params.get("history") ?? 3) || 3;
+  const wall = useApi<{ items: AwardShowcase[]; history: number }>(
+    tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
+    { history: historyChoice },
+  );
   const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
     award_key: filters.award_key || undefined,
     period_kind: filters.period_kind || undefined,
@@ -148,7 +160,20 @@ export default function AwardsPage() {
         />
 
         {tab === "wall" ? (
-          <SearchInput value={search} onChange={(next) => update({ q: next })} placeholder="An award or a winner" />
+          <>
+            <SearchInput value={search} onChange={(next) => update({ q: next })} placeholder="An award or a winner" />
+            <select
+              className="input input-narrow"
+              aria-label="How many past periods to show on each card"
+              value={String(historyChoice)}
+              onChange={(event) => update({ history: event.target.value === "3" ? undefined : event.target.value })}
+            >
+              <option value="1">Holder only</option>
+              <option value="3">Last 3</option>
+              <option value="5">Last 5</option>
+              <option value="10">Last 10</option>
+            </select>
+          </>
         ) : (
           <>
             <SearchInput
@@ -250,7 +275,12 @@ export default function AwardsPage() {
         ) : (
           <div className="award-wall">
             {cards.map((entry) => (
-              <AwardCard key={entry.award_key} entry={entry} serverRef={serverRef} />
+              <AwardCard
+                key={entry.award_key}
+                entry={entry}
+                serverRef={serverRef}
+                onEdit={() => setEditing(entry)}
+              />
             ))}
           </div>
         ))}
@@ -336,11 +366,38 @@ export default function AwardsPage() {
           )}
         </Card>
       )}
+
+      {editing && (
+        <AwardPresentationDialog
+          serverRef={serverRef}
+          award={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            wall.reload();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function AwardCard({ entry, serverRef }: { entry: AwardShowcase; serverRef: string }) {
+/**
+ * One award's card: its picture, who holds it, the runners-up, and the periods before this one.
+ *
+ * The past periods are the point of the redesign. A wall of current holders is a snapshot that answers a
+ * question nobody asked twice; "LowParty, then Jerry, then Mr. Dolly" in three short lines is the thing people
+ * actually scroll an award for, and it costs no extra request — the showcase carries it.
+ */
+function AwardCard({
+  entry,
+  serverRef,
+  onEdit,
+}: {
+  entry: AwardShowcase;
+  serverRef: string;
+  onEdit: () => void;
+}) {
   const [winner, ...runnersUp] = entry.winners;
   const href = (target: string | null, type: string | null): string | null => {
     const code = type ?? entry.entity_type;
@@ -349,12 +406,15 @@ function AwardCard({ entry, serverRef }: { entry: AwardShowcase; serverRef: stri
     // without a type there is no page to link to: the name alone beats a link that 404s
     return code ? `/servers/${serverRef}/types/${encodeURIComponent(code)}/${encodeURIComponent(target)}` : null;
   };
+  // the current period is already drawn above as the holder: the strip is what came *before* it
+  const past = entry.history.slice(1);
 
   return (
     <article className={`award-card${winner ? "" : " vacant"}`}>
       <header className="award-card-head">
-        <div style={{ minWidth: 0 }}>
-          <h3 className="truncate" title={entry.display_name}>
+        <AwardMark src={entry.image} name={entry.display_name} size="md" />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 className="truncate" title={entry.description ?? entry.display_name}>
             {entry.display_name}
           </h3>
           <p className="muted flush">
@@ -363,8 +423,22 @@ function AwardCard({ entry, serverRef }: { entry: AwardShowcase; serverRef: stri
             {entry.times_awarded > 0 && ` · given ${entry.times_awarded.toLocaleString()}×`}
           </p>
         </div>
-        {!entry.defined && <Badge tone="warn">retired</Badge>}
-        {entry.defined && !entry.is_active && <Badge>inactive</Badge>}
+        <div className="row nowrap" style={{ alignItems: "flex-start" }}>
+          {!entry.defined && <Badge tone="warn">retired</Badge>}
+          {entry.defined && !entry.is_active && <Badge>inactive</Badge>}
+          {entry.defined && (
+            <Can permission="definitions.manage">
+              <button
+                type="button"
+                className="button quiet small"
+                aria-label={`Change the picture of ${entry.display_name}`}
+                onClick={onEdit}
+              >
+                <IconImage />
+              </button>
+            </Can>
+          )}
+        </div>
       </header>
 
       {winner ? (
@@ -409,6 +483,25 @@ function AwardCard({ entry, serverRef }: { entry: AwardShowcase; serverRef: stri
               ))}
             </ul>
           )}
+
+          {past.length > 0 && (
+            <div className="award-history">
+              <span className="side-label">Before that</span>
+              <ul className="award-past-list">
+                {past.map((group) => (
+                  <AwardPastLine
+                    key={group.period_id ?? group.ended_at}
+                    scope={group.scope_target_name}
+                    endedAt={group.ended_at}
+                    winners={group.winners}
+                    periodId={group.period_id}
+                    serverRef={serverRef}
+                    href={(entrant) => href(entrant.target_name, entrant.entity_type)}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
         </>
       ) : (
         <p className="muted award-vacant">
@@ -428,3 +521,135 @@ function AwardCard({ entry, serverRef }: { entry: AwardShowcase; serverRef: stri
     </article>
   );
 }
+
+/**
+ * The picture, name and description of one award.
+ *
+ * Not what it ranks: that is an expression the daemon compiles against the stat definitions, and changing it
+ * would mean re-resolving it and reporting which stats it can no longer read. A pack still owns the ranking —
+ * this is the panel finally being able to put a trophy beside it, which until now needed hand-written SQL.
+ */
+function AwardPresentationDialog({
+  serverRef,
+  award,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  award: AwardShowcase;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [image, setImage] = useState(award.image ?? "");
+  const [displayName, setDisplayName] = useState(award.display_name);
+  const [description, setDescription] = useState(award.description ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch(
+        serverPath(
+          serverRef,
+          `/awards/${encodeURIComponent(award.period_kind ?? "")}/${encodeURIComponent(award.award_key)}`,
+        ),
+        {
+          image,
+          display_name: displayName,
+          description,
+          scope_target: award.scope_target ?? "",
+        },
+      );
+      toast.success(`${displayName} saved`);
+      onSaved();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${award.display_name}`}
+      footer={
+        <div className="row end">
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="award-form" className="button" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      }
+    >
+      <form id="award-form" onSubmit={submit} className="stack">
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="row" style={{ alignItems: "center", gap: "1rem" }}>
+          <AwardMark src={image || null} name={displayName} size="lg" />
+          <p className="field-hint flush">
+            What the trophy wall and a player&rsquo;s profile draw for this award. Without one it falls back to a
+            trophy glyph, which is a deliberate look rather than a gap.
+          </p>
+        </div>
+
+        <Field
+          label="Picture"
+          htmlFor="award-image"
+          hint="A path or a URL. The daemon only ever stores the text — there is no upload and no file of its own."
+        >
+          <input
+            id="award-image"
+            className="input"
+            maxLength={256}
+            placeholder="/images/awards/best-infector.png"
+            value={image}
+            onChange={(event) => setImage(event.target.value)}
+          />
+        </Field>
+
+        <Field label="Name" htmlFor="award-name">
+          <input
+            id="award-name"
+            className="input"
+            required
+            maxLength={128}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          label="Description"
+          htmlFor="award-description"
+          hint="Shown as the card's tooltip. What somebody has to do to win it."
+        >
+          <input
+            id="award-description"
+            className="input"
+            maxLength={256}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+
+        <p className="field-hint flush">
+          What this award <strong>ranks</strong> is not here: it is an expression the daemon compiles against the
+          stat definitions, and it belongs to the game pack (<code>value_config</code>).
+        </p>
+      </form>
+    </Modal>
+  );
+}
+

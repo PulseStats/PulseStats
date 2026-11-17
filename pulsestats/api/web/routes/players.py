@@ -203,7 +203,13 @@ async def get_player(
             for session in await context.run(repository.player_sessions, int(row["id"]), sessions)
         ]
     awards, awards_total = await context.run(repository.list_awards, server.id, int(row["id"]), None, 25, 0)
-    payload["awards"] = [ser.award_row(award) for award in awards]
+    # with the definitions: without them every trophy on a profile was labelled with its raw key and had no
+    # picture, because the display name and the image live on the definition and not on the awarded row
+    award_definitions = {definition.award_key: definition
+                         for definitions_of_kind in server.period_manager.awards.values()
+                         for definition in definitions_of_kind}
+    types_by_id = {entity_type.id: entity_type for entity_type in server.entity_manager.entity_types.values()}
+    payload["awards"] = [ser.award_row(award, award_definitions, types_by_id) for award in awards]
     payload["awards_total"] = awards_total
 
     main = server.main_stat(player_type)
