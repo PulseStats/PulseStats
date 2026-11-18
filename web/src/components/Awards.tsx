@@ -13,8 +13,70 @@
  */
 import { Link } from "react-router-dom";
 
-import type { Award, AwardWinner } from "../api/types";
+import type { Award, AwardWinner, PeriodKind } from "../api/types";
 import { formatAgo, formatValue, imageSource } from "./ui";
+
+/** One section of awards: everything given by periods of one kind. `kind` is null for awards from no period. */
+export interface AwardPeriodGroup<T> {
+  kind: string | null;
+  /** The period kind's own name — "Map", "Day", "Week" — or the raw kind when the server no longer has it. */
+  label: string;
+  items: T[];
+}
+
+/**
+ * Awards split by the kind of period that gives them, finest period first: a map, then a round, then a day,
+ * then a week.
+ *
+ * This is the one grouping that makes a wall of awards readable. "Best of the map" and "best of the week" are
+ * not the same trophy and are not won the same way — one is a good twenty minutes, the other is a good week —
+ * and mixed into one alphabetical grid they read as thirty unrelated cards. Under a heading each becomes "what
+ * is won on a map", which is also the order somebody cares about them in: the map is the period a player
+ * notices, the week is the one they hear about.
+ *
+ * The order is the payload's own (the API sorts the kinds by `level`, which is the nesting the pack gave them),
+ * so the panel never invents a hierarchy the pack did not declare. A kind the server no longer defines, and an
+ * award that came from no period at all, go last — they are history, not a section anybody scrolls for.
+ */
+export function groupAwardsByPeriod<T>(
+  items: T[],
+  kindOf: (item: T) => string | null,
+  kinds: PeriodKind[],
+): AwardPeriodGroup<T>[] {
+  const order = new Map(kinds.map((entry, index) => [entry.kind, index]));
+  const names = new Map(kinds.map((entry) => [entry.kind, entry.display_name]));
+  const groups = new Map<string | null, T[]>();
+  for (const item of items) {
+    const kind = kindOf(item) || null;
+    const existing = groups.get(kind);
+    if (existing) existing.push(item);
+    else groups.set(kind, [item]);
+  }
+  // a kind the server does not define sorts after every one it does, and keeps the order it arrived in
+  const rank = (kind: string | null) => (kind === null ? order.size + 1 : (order.get(kind) ?? order.size));
+  return [...groups.entries()]
+    .sort(([left], [right]) => rank(left) - rank(right))
+    .map(([kind, list]) => ({
+      kind,
+      label: kind === null ? "From no period" : (names.get(kind) ?? kind),
+      items: list,
+    }));
+}
+
+/**
+ * The heading over one of those sections: what kind of period gives these awards, and how many there are.
+ *
+ * Drawn only when there is more than one section — a server with a single kind of period does not need to be
+ * told that every award it has comes from it.
+ */
+export function AwardPeriodHead({ label, count }: { label: string; count: number }) {
+  return (
+    <h3 className="award-period-head">
+      <span className="award-period-label">{label}</span>
+      <span className="muted award-period-count">{count.toLocaleString()}</span>
+    </h3>
+  );
+}
 
 /** Gold, silver, bronze — then nothing: fourth place is a rank, not a medal. */
 const MEDALS: Record<number, { label: string; className: string }> = {

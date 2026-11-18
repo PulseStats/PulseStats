@@ -251,14 +251,13 @@ async def list_awards(
         }
         for definitions_of_kind in server.period_manager.awards.values() for definition in definitions_of_kind
     ]
-    # the kinds that define an award, not every kind the server has: a filter that can only return nothing is noise
-    payload["period_kinds"] = [
-        {"kind": period_type.kind, "display_name": period_type.display_name}
-        for period_type in server.period_manager.types.values()
-        if any(period_type.kind == definition.period_kind
-               for definitions_of_kind in server.period_manager.awards.values()
-               for definition in definitions_of_kind)
-    ]
+    # The kinds that define an award, not every kind the server has: a filter that can only return nothing is
+    # noise. `level` rides along (and orders them, finest first) because a reader groups awards by period the
+    # way the pack nests them - a map, then a day, then a week.
+    defines_an_award = {definition.period_kind
+                        for definitions_of_kind in server.period_manager.awards.values()
+                        for definition in definitions_of_kind}
+    payload["period_kinds"] = [entry for entry in ser.period_kinds(server) if entry["kind"] in defines_an_award]
     payload["scopes"] = [{"target_name": row["target_name"], "awards": int(row["awards"])} for row in scopes]
     payload["filters"] = {"award_key": award_key, "period_kind": period_kind, "scope": scope,
                           "winner": winner, "rank": rank}
@@ -308,7 +307,10 @@ async def award_showcase(
         if key not in seen:
             items.append(_showcase_entry(server, None, rows, counts.get(key, 0), key))
     items.sort(key=lambda entry: (entry["winners"] == [], entry["display_name"].lower()))
-    return {"items": items, "history": history}
+    # What kind of period gives each award is the first thing that tells two awards apart - "best of the map" and
+    # "best of the week" are not the same trophy - so the wall groups by it, finest period first. The names and
+    # the nesting live on the period types, not on the awards, which is why the list comes along.
+    return {"items": items, "history": history, "period_kinds": ser.period_kinds(server)}
 
 
 @router.patch("/{server_ref}/awards/{period_kind}/{award_key}")

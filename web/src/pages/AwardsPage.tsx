@@ -19,8 +19,8 @@ import { Fragment, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { Award, AwardShowcase, AwardsPage as AwardsPayload } from "../api/types";
-import { AwardMark, AwardPastLine, Medal } from "../components/Awards";
+import type { Award, AwardShowcase, AwardsPage as AwardsPayload, PeriodKind } from "../api/types";
+import { AwardMark, AwardPastLine, AwardPeriodHead, Medal, groupAwardsByPeriod } from "../components/Awards";
 import { useApi } from "../hooks/useApi";
 import { IconAwards, IconImage } from "../components/icons";
 import {
@@ -89,7 +89,7 @@ export default function AwardsPage() {
   // keeps winning, which is the thing anyone reads an award for; the default of three is a glance, and the
   // choice is in the URL so a link carries it.
   const historyChoice = Number(params.get("history") ?? 3) || 3;
-  const wall = useApi<{ items: AwardShowcase[]; history: number }>(
+  const wall = useApi<{ items: AwardShowcase[]; history: number; period_kinds: PeriodKind[] }>(
     tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
     { history: historyChoice },
   );
@@ -116,6 +116,21 @@ export default function AwardsPage() {
   );
   const held = (wall.data?.items ?? []).filter((entry) => entry.winners.length > 0).length;
 
+  /**
+   * The wall, split by the kind of period each award is given for — a map's awards, then a day's, then a
+   * week's.
+   *
+   * One grid of every award a server defines is the thing that made this page hard to read: "best of the map"
+   * and "best of the week" sat side by side with nothing saying they are not the same kind of trophy, and a
+   * pack with awards per map *and* per day *and* per week filled the screen with cards in alphabetical order.
+   * The sections are the pack's own nesting (finest period first), so they also read in the order people care
+   * about them in.
+   */
+  const wallSections = useMemo(
+    () => groupAwardsByPeriod(cards, (entry) => entry.period_kind, wall.data?.period_kinds ?? []),
+    [cards, wall.data],
+  );
+
   // one entry per award key: the same award can be defined once per scope, and the filter wants it once
   const awardOptions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -135,7 +150,8 @@ export default function AwardsPage() {
    * than twelve unrelated lines.
    */
   const logGroups = useMemo(() => {
-    type Group = { key: string; name: string; image: string | null; description: string | null; awards: Award[] };
+    type Group = { key: string; name: string; image: string | null; description: string | null;
+      kind: string | null; awards: Award[] };
     const groups: Group[] = [];
     const byKey = new Map<string, Group>();
     for (const award of log.data?.items ?? []) {
@@ -146,6 +162,8 @@ export default function AwardsPage() {
           name: award.display_name,
           image: award.award_image,
           description: award.description,
+          // which period gives it: the one thing the rows under the heading all share and none of them says
+          kind: award.period_kind,
           awards: [],
         };
         byKey.set(award.award_key, group);
@@ -155,6 +173,10 @@ export default function AwardsPage() {
     }
     return groups;
   }, [log.data]);
+
+  /** A period kind's own name ("Map"), lowercased for a sentence; its raw kind when the server has none. */
+  const kindName = (kind: string) =>
+    ((log.data?.period_kinds ?? []).find((entry) => entry.kind === kind)?.display_name ?? kind).toLowerCase();
 
   /** Where a winner's page is. An award is not always won by a player — a pack can rank maps or bosses. */
   const winnerHref = (target: string | null, type: string | null): string | null => {
@@ -304,14 +326,23 @@ export default function AwardsPage() {
         ) : cards.length === 0 ? (
           <Empty>{needle ? `Nothing matches “${search}”.` : "This server defines no awards yet."}</Empty>
         ) : (
-          <div className="award-wall">
-            {cards.map((entry) => (
-              <AwardCard
-                key={entry.award_key}
-                entry={entry}
-                serverRef={serverRef}
-                onEdit={() => setEditing(entry)}
-              />
+          <div className="award-sections">
+            {wallSections.map((section) => (
+              <section key={section.kind ?? "none"}>
+                {wallSections.length > 1 && (
+                  <AwardPeriodHead label={section.label} count={section.items.length} />
+                )}
+                <div className="award-wall">
+                  {section.items.map((entry) => (
+                    <AwardCard
+                      key={entry.award_key}
+                      entry={entry}
+                      serverRef={serverRef}
+                      onEdit={() => setEditing(entry)}
+                    />
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         ))}
@@ -353,6 +384,7 @@ export default function AwardsPage() {
                             {group.name}
                           </span>
                           <code className="muted">{group.key}</code>
+                          {group.kind && <Badge>per {kindName(group.kind)}</Badge>}
                           <span className="spacer" />
                           <span className="muted award-group-count">
                             {group.awards.length} shown
