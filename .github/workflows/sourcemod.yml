@@ -57,7 +57,7 @@ jobs:
           curl -sSfLo "$INC/BossHP.inc" "$BOSSHP_INC/BossHP.inc"
           curl -sSfLo "$INC/CBoss.inc" "$BOSSHP_INC/CBoss.inc"
           curl -sSfLo "$INC/CConfig.inc" "$BOSSHP_INC/CConfig.inc"
-          BOSSHUD_INC="https://raw.githubusercontent.com/srcdslab/sm-plugin-BossHP/${BOSSHUD}/addons/sourcemod/scripting/include"
+          BOSSHUD_INC="https://raw.githubusercontent.com/srcdslab/sm-plugin-BossHud/${BOSSHUD}/addons/sourcemod/scripting/include"
           curl -sSfLo "$INC/BossHUD.inc" "$BOSSHUD_INC/BossHUD.inc"
           curl -sSfLo "$INC/CEntity.inc" "$BOSSHUD_INC/CEntity.inc"
           curl -sSfLo "$INC/basic.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-basic/${BASIC}/addons/sourcemod/scripting/include/basic.inc"

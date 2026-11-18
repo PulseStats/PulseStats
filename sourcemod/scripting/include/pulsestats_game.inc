@@ -298,8 +298,5 @@ stock bool PulseStats_PushChatMessage(int client, const char[] text)
 	FormatEx(id, sizeof(id), "%d.%d", GetTime(), g_iPulseStatsChatCounter++);
 	data.SetString("chat", id);
 	data.SetString("text", text);
-	char data_str[4000];
-	json_encode(data, data_str, sizeof(data_str));
-	PrintToServer(data_str);
 	return PulseStats_PushJsonEvent("chat_message", data);
 }
