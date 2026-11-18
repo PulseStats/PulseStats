@@ -107,6 +107,10 @@ def current_map(server: Server) -> str | None:
 TEAM_INFO = "current_team"
 TEAM_COLOR_INFO = "color"
 TEAM_SCORE_INFO = "current_score"
+# Where a team belongs on a scoreboard: 1 is the first side, 2 the second (CT then T, Humans then Zombies). 0 -
+# the default - means "not a side", which is what the spectators and the no-team entity are, and what every team
+# of a pack that never sets it is: then nothing is ordered and the pack's own order is used, as it always was.
+TEAM_ORDER_INFO = "order"
 
 
 def player_team(player: Any) -> dict[str, Any] | None:
@@ -122,6 +126,10 @@ def player_team(player: Any) -> dict[str, Any] | None:
 
     `score` is the team's `current_score` info, so the overview can show it next to the team's name as soon as
     a pack starts counting one, and null until then.
+
+    `order` is the team's `order` info: which side of a scoreboard it is (1, then 2), or 0 for a team that is
+    not a side at all. It is what lets the overview draw Humans and Zombies in the same two places on every
+    page load instead of in whatever order the pack's entities happen to have been inserted in.
     """
     if player is None:
         return None
@@ -141,6 +149,7 @@ def player_team(player: Any) -> dict[str, Any] | None:
         "display_name": entity.display_name if entity is not None else target_name,
         "color": None,
         "score": None,
+        "order": 0,
     }
     if entity is not None:
         color = entity.get_info_value(TEAM_COLOR_INFO)
@@ -149,6 +158,9 @@ def player_team(player: Any) -> dict[str, Any] | None:
         score = entity.get_info_value(TEAM_SCORE_INFO)
         if isinstance(score, (int, float)) and not isinstance(score, bool):
             payload["score"] = score
+        order = entity.get_info_value(TEAM_ORDER_INFO)
+        if isinstance(order, (int, float)) and not isinstance(order, bool) and order > 0:
+            payload["order"] = int(order)
     return payload
 
 
@@ -156,9 +168,11 @@ def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """
     The teams the players online are on, one entry each, so a page can draw a list per team.
 
-    Ordered the way the pack declared the teams (their entity id), which on a zombie escape server is Zombies,
-    Humans, Spectator - not the order the players happened to connect in, which would reshuffle the page every
-    time somebody joined. Empty when nothing online is on a team, and then the page shows one plain list.
+    Ordered by each team's `order` info first (1 is the first side, 2 the second: Humans then Zombies, CT then
+    T), so the two sides of a game are always in the same two places. A team with no order - the spectators, and
+    every team of a pack that sets none - follows them in the order the pack declared them (their entity id),
+    which is what the whole list used to be sorted by. Empty when nothing online is on a team, and then the page
+    shows one plain list.
     """
     teams: dict[str, dict[str, Any]] = {}
     for item in items:
@@ -169,7 +183,8 @@ def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if entry is None:
             entry = teams[team["target_name"]] = {**team, "players_online": 0}
         entry["players_online"] += 1
-    return sorted(teams.values(), key=lambda team: (team["entity_id"] is None, team["entity_id"] or 0,
+    return sorted(teams.values(), key=lambda team: (not team.get("order"), team.get("order") or 0,
+                                                    team["entity_id"] is None, team["entity_id"] or 0,
                                                     team["display_name"]))
 
 

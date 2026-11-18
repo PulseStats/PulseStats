@@ -478,6 +478,37 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"]: player["team"]["target_name"] for player in payload["items"]},
                          {A: "t", B: "ct"})
 
+    async def test_the_teams_are_ordered_by_their_order_info(self):
+        """The two sides of a game hold the same two places on the overview, whoever happened to join first."""
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        await push(type="entity", entity_type="team", target_name="t", display_name="Terrorist")
+        await push(type="entity", entity_type="team", target_name="ct", display_name="Counter-Terrorist")
+        await push(type="info", entity_type="player", target_name=A, info_key="current_team", value="t")
+        await push(type="info", entity_type="player", target_name=B, info_key="current_team", value="ct")
+
+        # no pack sets an order: every team is a 0 and the list is the one it always was (the pack's order)
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual([team["target_name"] for team in payload["teams"]], ["t", "ct"])
+        self.assertTrue(all(team["order"] == 0 for team in payload["teams"]))
+
+        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "team", "info_key": "order", "display_name": "Scoreboard order",
+            "value_type": "int", "default_value": 0,
+        }}})
+        self.assertTrue(register["success"], register)
+        await push(type="info", entity_type="team", target_name="ct", info_key="order", value=1)
+        await push(type="info", entity_type="team", target_name="t", info_key="order", value=2)
+
+        # the sides in their own order now, not in the order their entities were created
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual([team["target_name"] for team in payload["teams"]], ["ct", "t"])
+        self.assertEqual([team["order"] for team in payload["teams"]], [1, 2])
+        self.assertEqual({player["target_name"]: player["team"]["order"] for player in payload["items"]},
+                         {A: 2, B: 1})
+
     async def test_a_player_on_no_team_has_none_and_the_teams_are_empty(self):
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
         self.assertEqual(payload["teams"], [])
