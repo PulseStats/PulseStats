@@ -100,6 +100,79 @@ def current_map(server: Server) -> str | None:
     return None
 
 
+# Conventions of the game packs, the way `current_map` above is one: the daemon hard-codes no team, it only
+# knows where to look when a pack does have them. A player's team is an `entity_<team type>` info called
+# `current_team` (games/css_ze.json), and that team entity carries its colour and - once a pack counts one -
+# its score for the round being played.
+TEAM_INFO = "current_team"
+TEAM_COLOR_INFO = "color"
+TEAM_SCORE_INFO = "current_score"
+
+
+def player_team(player: Any) -> dict[str, Any] | None:
+    """
+    The team a player is on right now, resolved to something a page can draw: its name, its colour, its score.
+
+    None when the pack has no teams, when the info names no entity type, or when the player is simply on no
+    team - all three mean the same thing to a reader ("not on a team"), so they are not worth telling apart.
+
+    `color` is whatever the pack wrote, which for a CS:S pack is a MultiColors name ("olive") rather than a hex
+    code, because the same info is what the in-game chat messages are coloured with. Translating it is the
+    panel's job: the daemon must not invent a palette the game does not use.
+
+    `score` is the team's `current_score` info, so the overview can show it next to the team's name as soon as
+    a pack starts counting one, and null until then.
+    """
+    if player is None:
+        return None
+    definition = player.type.infos.get(TEAM_INFO)
+    if definition is None or definition.value_entity_type is None:
+        return None
+    target_name = player.get_info_value(TEAM_INFO)
+    if not isinstance(target_name, str) or not target_name:
+        return None
+
+    entity = definition.value_entity_type.get_entity_by_targetname(target_name)
+    payload: dict[str, Any] = {
+        "entity_type": definition.value_entity_type.code,
+        "entity_id": entity.id if entity is not None else None,
+        "target_name": target_name,
+        # a team the daemon is not holding in memory is still a team: its own name beats showing nothing
+        "display_name": entity.display_name if entity is not None else target_name,
+        "color": None,
+        "score": None,
+    }
+    if entity is not None:
+        color = entity.get_info_value(TEAM_COLOR_INFO)
+        if isinstance(color, str) and color.strip():
+            payload["color"] = color.strip()
+        score = entity.get_info_value(TEAM_SCORE_INFO)
+        if isinstance(score, (int, float)) and not isinstance(score, bool):
+            payload["score"] = score
+    return payload
+
+
+def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """
+    The teams the players online are on, one entry each, so a page can draw a list per team.
+
+    Ordered the way the pack declared the teams (their entity id), which on a zombie escape server is Zombies,
+    Humans, Spectator - not the order the players happened to connect in, which would reshuffle the page every
+    time somebody joined. Empty when nothing online is on a team, and then the page shows one plain list.
+    """
+    teams: dict[str, dict[str, Any]] = {}
+    for item in items:
+        team = item.get("team")
+        if not team:
+            continue
+        entry = teams.get(team["target_name"])
+        if entry is None:
+            entry = teams[team["target_name"]] = {**team, "players_online": 0}
+        entry["players_online"] += 1
+    return sorted(teams.values(), key=lambda team: (team["entity_id"] is None, team["entity_id"] or 0,
+                                                    team["display_name"]))
+
+
 def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any]:
     payload = server_summary(server)
     payload.update({
@@ -543,6 +616,7 @@ def online_player(session: Any, include_sensitive: bool = False) -> dict[str, An
         "seconds": session.totals(now),
         "is_bot": bool(session.is_bot),
         "entity_id": session.player.id if session.player is not None else None,
+        "team": player_team(session.player),
     }
     if include_sensitive:
         payload["ip"] = session.ip

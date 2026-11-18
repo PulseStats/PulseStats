@@ -5,11 +5,18 @@
  * The online list and the open periods come from the daemon's memory, so this page polls; the totals are counts
  * and do not.
  */
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { EntityTypeDetail, NewPlayersChart, OnlinePlayer, PlayersChart, ServerDetail } from "../api/types";
+import type {
+  EntityTypeDetail,
+  NewPlayersChart,
+  OnlinePlayer,
+  OnlineTeam,
+  PlayersChart,
+  ServerDetail,
+} from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
@@ -35,6 +42,7 @@ import {
   formatDate,
   formatDuration,
   formatValue,
+  teamColor,
   useConfirm,
   useToast,
 } from "../components/ui";
@@ -43,6 +51,8 @@ interface OnlinePayload {
   source: "daemon" | "database";
   players_online: number;
   items: OnlinePlayer[];
+  /** The teams those players are on, in the order the pack declared them. Empty without teams. */
+  teams?: OnlineTeam[];
 }
 
 export default function ServerPage() {
@@ -328,10 +338,19 @@ export default function ServerPage() {
                 : "live from the daemon"}
             </span>
           }
-          bodyClassName="flush"
+          bodyClassName={(online.data?.teams ?? []).length > 0 ? "" : "flush"}
         >
           {online.error ? (
             <ErrorBox error={online.error} onRetry={online.reload} />
+          ) : (online.data?.teams ?? []).length > 0 ? (
+            /* The pack has teams, so "who is online" is not one list: it is the scoreboard the players are
+               looking at. One block per team, in the order the pack declared them, each in that team's own
+               colour — which is the same colour the game's chat uses, so the page and the server agree. */
+            <OnlineTeams
+              teams={online.data?.teams ?? []}
+              players={online.data?.items ?? []}
+              serverRef={serverRef}
+            />
           ) : (
             <Table
               align={[undefined, undefined, "right"]}
@@ -477,5 +496,110 @@ export default function ServerPage() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Who is online, split by team.
+ *
+ * A zombie escape server is two sides and a bench, and a single alphabetical list of eighteen names says none
+ * of that — the question somebody opens this page with is "how many humans are left", which a flat table can
+ * only be counted by hand. So each team gets its own block, in the order the **pack** declared the teams
+ * (Zombies, Humans, Spectator) rather than the order people happened to connect in, which would reshuffle the
+ * page on every join.
+ *
+ * Players on no team get a block of their own at the end instead of being dropped: on a pack with teams,
+ * somebody with no team is usually mid-join, and a player who is online but on no list reads as a bug.
+ */
+function OnlineTeams({
+  teams,
+  players,
+  serverRef,
+}: {
+  teams: OnlineTeam[];
+  players: OnlinePlayer[];
+  serverRef: string;
+}) {
+  const unassigned = players.filter((player) => !player.team);
+  return (
+    <div className="team-lists">
+      {teams.map((team) => (
+        <TeamList
+          key={team.target_name}
+          team={team}
+          players={players.filter((player) => player.team?.target_name === team.target_name)}
+          serverRef={serverRef}
+        />
+      ))}
+      {unassigned.length > 0 && <TeamList team={null} players={unassigned} serverRef={serverRef} />}
+    </div>
+  );
+}
+
+/**
+ * One team's block: its name and score over its players, in its own colour.
+ *
+ * The colour is the team's `color` info — a game colour name far more often than a hex code, since the same
+ * value colours the in-game chat — so it arrives as text and `teamColor` turns it into something a browser
+ * can paint. It is carried as the `--team` custom property and the stylesheet mixes it into the background and
+ * the border, which keeps the tint a *tint* in both themes instead of flooding the block with a chat colour
+ * meant for a black console. A team whose colour is missing or unusable simply has no `--team` and falls back
+ * to the panel's neutral surface.
+ *
+ * The score is the team's `current_score` info, drawn whenever the pack has one and left out when it does not
+ * — no pack counts one yet, and this is what will show it the day one does.
+ */
+function TeamList({
+  team,
+  players,
+  serverRef,
+}: {
+  team: OnlineTeam | null;
+  players: OnlinePlayer[];
+  serverRef: string;
+}) {
+  const color = teamColor(team?.color);
+  return (
+    <section
+      className={`team-list${color ? "" : " plain"}`}
+      style={color ? ({ "--team": color } as CSSProperties) : undefined}
+    >
+      <header className="team-list-head">
+        <span className="team-swatch" aria-hidden="true" />
+        <h4 className="truncate" title={team?.target_name ?? undefined}>
+          {team?.display_name ?? "No team"}
+        </h4>
+        <span className="muted team-list-count">
+          {players.length} {players.length === 1 ? "player" : "players"}
+        </span>
+        {team?.score != null && (
+          <span className="team-score" title={`${team.display_name}'s current score`}>
+            {formatValue(team.score)}
+          </span>
+        )}
+      </header>
+      {players.length === 0 ? (
+        <p className="muted team-list-empty">Nobody on this team.</p>
+      ) : (
+        <ul className="team-players">
+          {players.map((player) => (
+            <li key={player.target_name} className="team-player">
+              <Thumb src={null} name={player.name} size="xs" rounded />
+              <Link
+                to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+                className="truncate team-player-name"
+                title={player.target_name}
+              >
+                {player.name}
+              </Link>
+              {player.is_bot && <Badge>bot</Badge>}
+              {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
+              <span className="spacer" />
+              <span className="muted team-player-time">{formatDuration(player.seconds?.total)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

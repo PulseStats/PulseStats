@@ -2615,12 +2615,47 @@ a + .dot-label {
 }
 
 /* ---- the award log ------------------------------------------------------------------
- * The award's own name leads the row and its key sits under it, the way a stat row works:
- * the key is what a rule or a pack file calls it and belongs on the page, but it is not
- * what somebody reads the row for.
+ * Grouped under each award's own name: a heading row per award, its placings beneath it.
+ * The name used to be a column, which made it both the widest one and the one piece of
+ * information every row of a group repeated. The key stays beside the heading - it is what
+ * a rule or a pack file calls the award - and a row is now only who, what, where, when.
  */
-.award-log-name {
+/* a `th` in the body, so it needs the whole header look turned back off: the group's name is
+   a name, not the small uppercase label a column header is. Not sticky on purpose - the
+   thead already owns `top: 0` inside .table-wrap, and two sticky rows at the same offset
+   slide over each other. */
+.award-group > th {
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-size: 1rem;
   font-weight: 600;
+  letter-spacing: normal;
+  padding: 0.45rem 0.9rem;
+  text-align: left;
+  text-transform: none;
+}
+
+.award-group:first-child > th {
+  border-top: none;
+}
+
+.award-group-head {
+  align-items: center;
+  display: flex;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.award-group-name {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.award-group-count {
+  font-size: var(--fs-sm);
+  flex: none;
 }
 
 /* ---- an award's own picture ------------------------------------------------------------
@@ -2968,4 +3003,120 @@ th.center .th-sort {
 .definition-formula code {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ---- who is online, split by team -------------------------------------------------------
+ * A zombie escape server is two sides and a bench, so "online now" is a scoreboard rather
+ * than a list: one block per team, in the order the pack declared them.
+ *
+ * The colour comes from the team's own `color` info (the same value the game's chat uses),
+ * handed in as --team by TeamList. It is never painted straight: a chat colour is picked for
+ * white text on a black console and would flood a card in either theme, so everything here
+ * mixes it into the panel's own surfaces. color-mix is the whole mechanism, which is why the
+ * declarations come in pairs - the first is the fallback a browser without it keeps.
+ */
+.team-lists {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+
+.team-list {
+  background: var(--bg-raised);
+  background: color-mix(in srgb, var(--team, transparent) 7%, var(--bg-raised));
+  border: 1px solid var(--border);
+  border-color: color-mix(in srgb, var(--team, transparent) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* no usable colour (an empty info, or a chat tag like `team` that means nothing here): the
+   neutral surface, so a team with no colour looks deliberate rather than half-styled */
+.team-list.plain {
+  background: var(--bg-raised);
+  border-color: var(--border);
+}
+
+.team-list-head {
+  align-items: center;
+  background: color-mix(in srgb, var(--team, transparent) 14%, transparent);
+  border-bottom: 1px solid var(--border);
+  border-bottom-color: color-mix(in srgb, var(--team, transparent) 30%, var(--border));
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
+}
+
+.team-list.plain .team-list-head {
+  background: transparent;
+  border-bottom-color: var(--border);
+}
+
+.team-list-head h4 {
+  font-size: var(--fs-sm);
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+/* the colour as a colour, once, at full strength: the tints are readable but too weak to tell
+   two teams apart on their own, and a swatch is what a legend is */
+.team-swatch {
+  background: var(--team, var(--offline));
+  border-radius: 50%;
+  flex: none;
+  height: 0.6rem;
+  width: 0.6rem;
+}
+
+.team-list-count {
+  font-size: var(--fs-sm);
+  margin-left: auto;
+}
+
+.team-score {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  padding: 0.05rem 0.4rem;
+}
+
+.team-players {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.team-player {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  border-top-color: color-mix(in srgb, var(--team, transparent) 18%, var(--border));
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.35rem 0.7rem;
+}
+
+.team-player:first-child {
+  border-top: none;
+}
+
+.team-player-name {
+  min-width: 0;
+}
+
+.team-player-time {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.team-list-empty {
+  font-size: var(--fs-sm);
+  margin: 0;
+  padding: 0.5rem 0.7rem;
 }

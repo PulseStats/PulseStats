@@ -444,6 +444,45 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
         self.assertIn("seconds", payload["items"][0])
 
+    async def test_online_players_carry_their_team_and_the_teams_are_listed_once(self):
+        """The overview draws a list per team, which needs each team's name, colour, score and headcount."""
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        # a team is an entity of the pack's `team` type, and `current_team` is what puts a player on one
+        await push(type="entity", entity_type="team", target_name="t", display_name="Terrorist",
+                   infos={"color": "red"})
+        await push(type="entity", entity_type="team", target_name="ct", display_name="Counter-Terrorist",
+                   infos={"color": "#3355cc"})
+        await push(type="info", entity_type="player", target_name=A, info_key="current_team", value="t")
+        await push(type="info", entity_type="player", target_name=B, info_key="current_team", value="ct")
+        # the score is the one thing no pack counts yet: null while nothing defines it
+        before = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertTrue(all(team["score"] is None for team in before["teams"]))
+
+        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "team", "info_key": "current_score", "display_name": "Current score",
+            "value_type": "int", "default_value": 0,
+        }}})
+        self.assertTrue(register["success"], register)
+        await push(type="info", entity_type="team", target_name="t", info_key="current_score", value=7)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        teams = {team["target_name"]: team for team in payload["teams"]}
+        self.assertEqual([team["target_name"] for team in payload["teams"]], ["t", "ct"])   # pack order, not join order
+        self.assertEqual((teams["t"]["display_name"], teams["t"]["color"]), ("Terrorist", "red"))
+        self.assertEqual((teams["t"]["players_online"], teams["t"]["score"]), (1, 7))
+        self.assertEqual(teams["ct"]["color"], "#3355cc")        # a hex colour is passed through untouched
+        self.assertEqual(teams["ct"]["score"], 0)                # defined but never pushed: the info's default
+        self.assertEqual({player["target_name"]: player["team"]["target_name"] for player in payload["items"]},
+                         {A: "t", B: "ct"})
+
+    async def test_a_player_on_no_team_has_none_and_the_teams_are_empty(self):
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["teams"], [])
+        self.assertTrue(all(player["team"] is None for player in payload["items"]))
+
     async def test_periods_list_includes_the_open_ones(self):
         # period types are rows, not part of a pack bundle: install one and the events that open/close it
         await self.server.apply_schema_bundle(PERIOD_EVENTS)

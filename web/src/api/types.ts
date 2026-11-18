@@ -300,6 +300,24 @@ export interface PlayerRow {
   stats?: ListedStat[];
 }
 
+/**
+ * The team a player is on right now, as `GET .../players/online` resolves it.
+ *
+ * `color` is whatever the pack wrote into the team's `color` info, which for a CS:S pack is a MultiColors name
+ * ("olive") rather than a hex code, because the same value colours the in-game chat. `teamColor()` in
+ * components/ui turns either into something a browser understands.
+ *
+ * `score` is the team's `current_score` info: a number once a pack counts one, null while none defines it.
+ */
+export interface OnlineTeam {
+  entity_type: string;
+  entity_id: number | null;
+  target_name: string;
+  display_name: string;
+  color: string | null;
+  score: number | null;
+}
+
 export interface OnlinePlayer {
   target_name: string;
   name: string;
@@ -308,6 +326,8 @@ export interface OnlinePlayer {
   connected_at?: string;
   is_bot?: boolean;
   ip?: string;
+  /** Null on a pack without teams, and for anybody who is on none. */
+  team?: OnlineTeam | null;
 }
 
 export interface LeaderboardRow {
