@@ -20,7 +20,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { AwardGrid, AwardsByKind, MedalTally } from "../components/Awards";
+import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconImage } from "../components/icons";
@@ -101,6 +101,13 @@ export default function PlayerPage() {
   const profile = data.profile;
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
   const otherStats = data.stats.filter((stat) => !mainStats.includes(stat));
+  // their trophies by the kind of period that gave them, finest first (a map, then a day, then a week): the
+  // profile's own order, and not a hook, because `data` is already resolved here
+  const awardSections = groupAwardsByPeriod(
+    data.awards ?? [],
+    (award) => award.period_kind,
+    data.period_kinds ?? [],
+  );
   const series = history.data?.series ?? [];
   const kinds = history.data?.kinds ?? [];
   // What a tile's arrow says: the stat's gain in the MOST RECENT period of the kind being charted — their last
@@ -386,11 +393,20 @@ export default function PlayerPage() {
                   newest-first says what they won lately; grouped by award it says what they are good at —
                   three best-infector firsts look identical to three different awards until you read all six
                   lines. The flat list is still a click away for "what happened recently". */}
-              {awardView === "kind" ? (
-                <AwardsByKind awards={data.awards ?? []} serverRef={serverRef} />
-              ) : (
-                <AwardGrid awards={data.awards ?? []} serverRef={serverRef} />
-              )}
+              {/* And under a heading per kind of period, finest first: what they win on a map is a different
+                  claim from what they win over a week, and one undivided list of trophies said neither. */}
+              {awardSections.map((section) => (
+                <section key={section.kind ?? "none"} className="award-period-section">
+                  {awardSections.length > 1 && (
+                    <AwardPeriodHead label={section.label} count={section.items.length} />
+                  )}
+                  {awardView === "kind" ? (
+                    <AwardsByKind awards={section.items} serverRef={serverRef} />
+                  ) : (
+                    <AwardGrid awards={section.items} serverRef={serverRef} />
+                  )}
+                </section>
+              ))}
             </>
           )}
         </Card>
