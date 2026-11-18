@@ -74,6 +74,9 @@ class PlayerManager:
         self.server = server
         self.sessions: dict[str, PlayerSession] = {}
         self._by_userid: dict[int, str] = {}
+        # bot sessions that started while IncludeBotsPlayers was off, so they have no player entity. The setting
+        # can be turned on while the server is running: adopt_bots() gives them one without a daemon restart.
+        self._bots_without_entity: set[str] = set()
 
     # ----------------------------------------------------------------------------------
     @property
@@ -124,12 +127,9 @@ class PlayerManager:
         include_bots = bool(self.server.config.get("IncludeBotsPlayers", False))
         player: Player | None = None
         if not is_bot or include_bots:
-            entity_manager = self.server.entity_manager
-            entity = await entity_manager.get_or_create_entity(entity_manager.player_entity_type, unique_id)
-            if not isinstance(entity, Player):
+            player = await self._load_player(unique_id, name, ip)
+            if player is None:
                 return None
-            player = entity
-            await self._sync_profile(player, name, ip)
 
         # Set the player's country.
         geoip_reader = self.server.pulsestats_handler.geoip_reader
@@ -171,12 +171,64 @@ class PlayerManager:
             self._by_userid[userid] = unique_id
         if player is not None:
             self.server.period_manager.add_player(player)          # it plays in every open period
+        else:
+            # a bot nobody is counting yet: remember it, IncludeBotsPlayers may still be turned on mid-map
+            self._bots_without_entity.add(unique_id)
 
         # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(
             "player_connect", {"player": unique_id, "name": name, "is_bot": is_bot}
         )
         return session
+
+    async def _load_player(self, unique_id: str, name: str, ip: str) -> Player | None:
+        """The player entity behind a session, with its profile row and alias history brought up to date."""
+        entity_manager = self.server.entity_manager
+        entity = await entity_manager.get_or_create_entity(entity_manager.player_entity_type, unique_id)
+        if not isinstance(entity, Player):
+            return None
+        await self._sync_profile(entity, name, ip)
+        return entity
+
+    # ----------------------------------------------------------------------------------
+    async def adopt_bots(self) -> int:
+        """
+        Give the connected bots that have no player entity the one IncludeBotsPlayers now says they should have.
+
+        Every other place reads the setting live, so turning it on while the server was running used to do
+        nothing for the bots already on it: their session was created with `player = None`, which left a kill
+        with an unresolvable victim and silently dropped the stats until the daemon was restarted (issue #95).
+        The event path calls this first, so the next event after the change already counts them.
+
+        Only this direction needs doing: turning the setting back off is honoured by itself, because a bot is
+        skipped by the role resolution whether or not it has an entity.
+        """
+        if not self._bots_without_entity or not self.server.config.get("IncludeBotsPlayers", False):
+            return 0
+        adopted = 0
+        for unique_id in sorted(self._bots_without_entity):
+            session = self.sessions.get(unique_id)
+            if session is None or session.player is not None:
+                self._bots_without_entity.discard(unique_id)
+                continue
+            player = await self._load_player(unique_id, session.name, session.ip)
+            if player is None:
+                self.logger.warning("Could not create the player entity of bot %s", unique_id)
+                continue
+            session.player = player
+            self._bots_without_entity.discard(unique_id)
+            # the same two things a connect does once the entity exists: a session row and the open periods
+            try:
+                session.db_id = await asyncio.to_thread(
+                    self.server.repository.open_player_session, self.server.id, player.id, utcnow())
+            except Exception:
+                self.logger.exception("Could not write the session of %s", unique_id)
+            self.server.period_manager.add_player(player)
+            adopted += 1
+        if adopted:
+            self.logger.info("[%s] %d bot(s) are counted from now on (IncludeBotsPlayers was turned on)",
+                             self.server.short_name, adopted)
+        return adopted
 
     async def _sync_profile(self, player: Player, name: str, ip: str) -> None:
         """Update the profile row and the alias history (all database work in ONE worker-thread call)."""
@@ -267,6 +319,7 @@ class PlayerManager:
         if self.sessions.get(session.unique_id) is not session:
             return session    # already removed by a concurrent call while the event was processed
         del self.sessions[session.unique_id]
+        self._bots_without_entity.discard(session.unique_id)
         if session.userid is not None and self._by_userid.get(session.userid) == session.unique_id:
             del self._by_userid[session.userid]
         if session.player is not None:
