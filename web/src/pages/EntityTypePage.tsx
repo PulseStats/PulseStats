@@ -298,10 +298,13 @@ export default function EntityTypePage() {
    * name is a synthetic id the plugin made up. So a log gets no per-row link into an entity page and no "New
    * entity" button, because writing a chat message by hand is not a thing anybody wants to do.
    *
-   * The test is the type's own shape, not its code: no rankable stat, and infos that carry the content. Any
-   * pack whose type looks like that — a kill feed, a ban log, a shop purchase log — reads the same way.
+   * **The daemon decides** (`EntityType.is_log`), not this page. The test used to be "no rankable stat, and
+   * infos" — which is also exactly what a team or a country looks like before anything counts a stat for one,
+   * and those were drawn as logs: no name, no link, no way to edit them. Two things were wrong with asking it
+   * here: the panel is not shown the hidden definitions, so a type whose only stat is hidden looks empty to it,
+   * and a pack had no way to say "this one really is a log" (`{"is_log": true}`).
    */
-  const isLog = !canRank && infoColumns.length > 0 && detail.stats.length === 0;
+  const isLog = detail.is_log;
 
   /**
    * What the search box says it searches, built from the type's own definitions.
@@ -639,11 +642,11 @@ export default function EntityTypePage() {
               <Spinner />
             ) : (
               <>
-                {/* Two shapes, one table. A type whose content is its own infos — chat messages, where the
-                    text and the sender are both infos and there is no stat at all — leads with "When" and then
-                    those infos, because that *is* the row. Everything else keeps the name-first listing it had,
-                    with its infos as extra columns after its stats. `canRank` is the same test the Ranking tab
-                    uses, so the two can never disagree about what kind of type this is. */}
+                {/* Two shapes, one table. A log — chat messages, where the text and the sender are both infos
+                    and there is no stat at all — leads with "When" and then those infos, because that *is* the
+                    row. Everything else keeps the name-first listing it had, with its infos as extra columns
+                    after its stats. Which one a type is comes from the daemon (`is_log`), so the panel cannot
+                    mistake a team for a feed. */}
                 {isLog ? (
                   <Table
                     columns={[
@@ -685,7 +688,10 @@ export default function EntityTypePage() {
                   <Table
                     columns={[
                       { label: "Name" },
-                      { label: "Target name" },
+                      // A player's target name is their SteamID: a column of them beside their nicknames is
+                      // noise on a page that is not about SteamIDs (their profile carries it, and the search
+                      // above matches it). Every other type is browsed *by* its target names.
+                      ...(detail.is_player ? [] : [{ label: "Target name" }]),
                       ...(entities.data?.stats ?? []).map((column) => ({
                         label: column.display_name,
                         align: "right" as const,
@@ -717,11 +723,13 @@ export default function EntityTypePage() {
                           </span>
                         </td>
                         {/* the cell people were copying into the address bar: it is the link itself now */}
-                        <td className="mono">
-                          <Link to={entityHref(row.target_name)} className="muted">
-                            {row.target_name}
-                          </Link>
-                        </td>
+                        {!detail.is_player && (
+                          <td className="mono">
+                            <Link to={entityHref(row.target_name)} className="muted">
+                              {row.target_name}
+                            </Link>
+                          </td>
+                        )}
                         {(entities.data?.stats ?? []).map((column) => {
                           const value = statOf(row, column.stat_key);
                           return (

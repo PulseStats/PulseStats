@@ -318,6 +318,52 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual(e.get_stat_value("unknown"), None)
 
 
+class LogTypeTests(unittest.TestCase):
+    """
+    Which types the website browses as a **log** (newest first, the content in the columns) and which as a
+    listing of named things. Reading it wrong costs a type its names, its links and its editing, so the rule
+    lives on EntityType and not in the browser.
+    """
+    def chat(self) -> EntityType:
+        """A log: no stats, and an info that names whose record the row is."""
+        entity_type = EntityType(1, "chat", "Chat messages")
+        entity_type.add_or_modify_entity_info(id=1, info_key="text", display_name="Text", description=None,
+                                              value_type="string", default_value="")
+        entity_type.add_or_modify_entity_info(id=2, info_key="player", display_name="Sent by", description=None,
+                                              value_type="entity_player", default_value="")
+        return entity_type
+
+    def team(self) -> EntityType:
+        """Not a log: plain infos and no stat yet, which is what used to be mistaken for one."""
+        entity_type = EntityType(2, "team", "Teams")
+        entity_type.add_or_modify_entity_info(id=3, info_key="color", display_name="Team Color", description=None,
+                                              value_type="string", default_value="#FFFFFF")
+        entity_type.add_or_modify_entity_info(id=4, info_key="order", display_name="Order", description=None,
+                                              value_type="int", default_value=0)
+        return entity_type
+
+    def test_a_record_about_another_entity_is_a_log(self):
+        self.assertTrue(self.chat().is_log)
+
+    def test_a_type_with_no_stats_is_not_a_log_on_its_own(self):
+        # original bug: teams and countries were drawn as a chat log - no name, no link, nothing to click
+        self.assertFalse(self.team().is_log)
+
+    def test_a_stat_settles_it(self):
+        entity_type = self.chat()
+        entity_type.add_or_modify_entity_stat(id=1, stat_key="length", display_name="Length", description=None,
+                                              value_config={"type": "int", "initial": 0})
+        self.assertFalse(entity_type.is_log)
+
+    def test_a_pack_can_say_so_either_way(self):
+        team = self.team()
+        team.data["is_log"] = True
+        self.assertTrue(team.is_log)
+        chat = self.chat()
+        chat.data["is_log"] = False
+        self.assertFalse(chat.is_log)
+
+
 class ServerConfigTests(unittest.TestCase):
     def test_layers(self):
         c = ServerConfig({"MinPlayers": 0, "css_zescape": {"human_damage_points": 1}})

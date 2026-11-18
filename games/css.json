@@ -41,7 +41,8 @@
             "data":
             {
                 "auto_create": true,
-                "keep_in_memory": false
+                "keep_in_memory": false,
+                "is_log": true
             }
         }
     ],
