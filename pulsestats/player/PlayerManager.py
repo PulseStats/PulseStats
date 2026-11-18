@@ -174,9 +174,44 @@ class PlayerManager:
 
         # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(
-            "player_connect", {"player": unique_id, "name": name, "is_bot": is_bot}
+            "player_connect",
+            {"player": unique_id, "name": name, "is_bot": is_bot, "rank": await self.rank_of(player)},
         )
         return session
+
+    # ----------------------------------------------------------------------------------
+    async def rank_of(self, player: Player | None) -> int:
+        """
+        Where a player stands in this server's own leaderboard, for the `rank` of player_connect/player_disconnect.
+
+        **0 means there is no rank**, not first place: a bot nobody counts, or a player type the pack gave no
+        rankable stat at all. A notification has to say "welcome back, #42" only when there is a 42, so it
+        reads `if event.rank` first.
+
+        A first-time player is given the position their value *would* take rather than 0, which is the same
+        answer their profile page shows: their stat already has the pack's initial value, so "where does this
+        player stand" has a real answer before they have earned anything.
+
+        The ranking is the one `get leaderboard` answers with - the server's `main_player_stat`, players hidden
+        from the leaderboards left out - so the number somebody is greeted with is the number `!top` shows them.
+        It is counted against the database plus this player's own in-memory value, the way the website counts a
+        rank: a position as of the last flush rather than one that flushes every pending stat on the server
+        because somebody joined.
+        """
+        if player is None:
+            return 0
+        definition = self.server.main_stat(player.type)
+        if definition is None:
+            return 0
+        value = player.get_stat_value(definition.stat_key)
+        if value is None:
+            return 0
+        try:
+            return int(await asyncio.to_thread(
+                self.server.repository.stat_rank, definition.id, definition.stat_type, value, player.id))
+        except Exception:
+            self.logger.exception("Could not read the rank of %s", player.target_name)
+            return 0
 
     async def _sync_profile(self, player: Player, name: str, ip: str) -> None:
         """Update the profile row and the alias history (all database work in ONE worker-thread call)."""
@@ -262,7 +297,7 @@ class PlayerManager:
         await self.server.event_manager.fire_builtin(
             "player_disconnect",
             {"player": session.unique_id, "name": session.name, "playtime": totals["active"], "session_time": totals["total"],
-             "afk_time": totals["afk"], "spec_time": totals["spec"]},
+             "afk_time": totals["afk"], "spec_time": totals["spec"], "rank": await self.rank_of(session.player)},
         )
         if self.sessions.get(session.unique_id) is not session:
             return session    # already removed by a concurrent call while the event was processed

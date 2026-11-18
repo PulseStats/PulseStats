@@ -374,6 +374,33 @@ class Repository:
         )
 
     # ---- leaderboard -------------------------------------------------------------------------
+    def stat_rank(self, stat_id: int, value_type: ValueType, value: Any, entity_id: int | None = None,
+                  exclude_hidden_players: bool = True) -> int:
+        """
+        1-based position of `value` in the leaderboard of that stat, counted the way get_leaderboard() orders
+        it: the entities strictly above it, plus the ties with a smaller entity id, and players hidden from the
+        ranking do not count.
+
+        `entity_id` is the entity the value belongs to, which is what breaks the ties the same way the listing
+        does; without it a tie is counted as being behind every entity it is tied with.
+        """
+        column = value_type.column  # comes from an enum -> safe to put into the query
+        if value is None:
+            return 0
+        visibility = ""
+        if exclude_hidden_players:
+            visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
+        tie = f" OR (v.{column} = %s AND v.entity_id < %s)" if entity_id is not None else ""
+        parameters: tuple[Any, ...] = ((stat_id, value, value, entity_id) if entity_id is not None
+                                       else (stat_id, value))
+        row = self.db.fetch_one(
+            f"SELECT COUNT(*) AS above FROM pulsestats_stat_values v "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
+            f"WHERE v.stat_id = %s AND (v.{column} > %s{tie}) {visibility}",
+            parameters,
+        )
+        return int(row["above"]) + 1 if row else 0
+
     def get_leaderboard(
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
         viewer_id: str | None = None, exclude_hidden_players: bool = False,
