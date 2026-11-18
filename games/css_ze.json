@@ -420,7 +420,8 @@
                                 "value": "config.css_zescape.infect_skill_points"
                             },
                             "notification": {
-                                "attacker": "{config.ChatTag} You infected {lightgreen}{victim.current_name}{default}. Skill: {olive}{format_num(attacker.stats.skill)} ({variables.attacker_skill_change})."
+                                "attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+                                "victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
                             }
                         },
                         {
@@ -430,7 +431,7 @@
                                 "value": "config.css_zescape.super_infect_skill_points"
                             },
                             "notification": {
-                                "super": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name}{default}! Skill: {olive}{format_num(super.stats.skill)} ({variables.super_skill_change})."
+                                "super": "{config.ChatTag} {olive}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} point(s){default} {grey}({format_num(super.stats.skill)}){default}"
                             }
                         }
                     ],
@@ -454,7 +455,7 @@
                         },
                         "notification": {
                             "attacker": {
-                                "message": "{config.ChatTag} Your defending damage earned you {olive}{variables.attacker_skill_change} skill point(s){default}. Skill: {olive}{format_num(attacker.stats.skill)}.",
+                                "message": "{config.ChatTag} Your defending damage earned you {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}",
                                 "enabled": "variables.attacker_skill_change > 0"
                             }
                         }
@@ -466,7 +467,8 @@
                             "value": "config.css_zescape.zombie_kill_skill_points"
                         },
                         "notification": {
-                            "attacker": "{config.ChatTag} You killed {lightgreen}{victim.current_name}{default}. Skill: {olive}{format_num(attacker.stats.skill)} ({variables.attacker_skill_change})."
+                            "attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+                            "victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
                         }
                     },
                     "boss_fight_end": {
@@ -476,7 +478,7 @@
                             "value": "config.css_zescape.boss_fight_skill_points"
                         },
                         "notification": {
-                            "attacker": "{config.ChatTag} You helped take down {lightgreen}{boss.current_name}{default}. Skill: {olive}{format_num(attacker.stats.skill)} ({variables.attacker_skill_change})."
+                            "attacker": "{config.ChatTag} You helped take down {purple}{boss.name if boss else 'the boss'}{default}: you got {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}"
                         }
                     }
                 }
