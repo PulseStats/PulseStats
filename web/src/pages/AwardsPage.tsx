@@ -15,11 +15,11 @@
  * Filters live in the URL. An award log is something people link to each other ("look, you were second"), and
  * a filtered view that cannot be linked is a view nobody shares.
  */
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { AwardShowcase, AwardsPage as AwardsPayload } from "../api/types";
+import type { Award, AwardShowcase, AwardsPage as AwardsPayload } from "../api/types";
 import { AwardMark, AwardPastLine, Medal } from "../components/Awards";
 import { useApi } from "../hooks/useApi";
 import { IconAwards, IconImage } from "../components/icons";
@@ -123,6 +123,37 @@ export default function AwardsPage() {
       if (!seen.has(definition.award_key)) seen.set(definition.award_key, definition.display_name);
     }
     return [...seen.entries()].sort((left, right) => left[1].localeCompare(right[1]));
+  }, [log.data]);
+
+  /**
+   * The log grouped under each award's own name, in the order the awards appear (so the most recently given
+   * one leads).
+   *
+   * The flat table repeated the award's name on every single row — the widest column on the page, carrying the
+   * one thing a reader of a block of rows already knows. Under a heading per award each row is only "who, what
+   * they scored, which period", and twelve best-infector firsts read as twelve placings of one award rather
+   * than twelve unrelated lines.
+   */
+  const logGroups = useMemo(() => {
+    type Group = { key: string; name: string; image: string | null; description: string | null; awards: Award[] };
+    const groups: Group[] = [];
+    const byKey = new Map<string, Group>();
+    for (const award of log.data?.items ?? []) {
+      let group = byKey.get(award.award_key);
+      if (!group) {
+        group = {
+          key: award.award_key,
+          name: award.display_name,
+          image: award.award_image,
+          description: award.description,
+          awards: [],
+        };
+        byKey.set(award.award_key, group);
+        groups.push(group);
+      }
+      group.awards.push(award);
+    }
+    return groups;
   }, [log.data]);
 
   /** Where a winner's page is. An award is not always won by a player — a pack can rank maps or bosses. */
@@ -306,55 +337,72 @@ export default function AwardsPage() {
             </Empty>
           ) : (
             <>
+              {/* One heading per award, the placings of that award under it. The award's own name is no
+                  longer a column: it was the widest one and it repeated on every row of a group. */}
               <Table
-                align={[undefined, undefined, undefined, "right", undefined, undefined]}
-                head={["", "Award", "Winner", "Value", "Period", "When"]}
+                align={[undefined, undefined, "right", undefined, undefined]}
+                head={["", "Winner", "Value", "Period", "When"]}
               >
-                {(log.data?.items ?? []).map((award) => {
-                  const href = winnerHref(award.target_name, award.entity_type);
-                  return (
-                    <tr key={`${award.award_key}-${award.period_id}-${award.rank}-${award.target_name}`}>
-                      <td className="shrink">
-                        <Medal rank={award.rank} />
-                      </td>
-                      <td className="wrap">
-                        <div className="award-log-name">{award.display_name}</div>
-                        <code className="muted">{award.award_key}</code>
-                      </td>
-                      <td>
-                        <span className="cell-main">
-                          <Thumb
-                            src={award.image}
-                            name={award.name ?? award.target_name ?? "?"}
-                            size="xs"
-                            rounded={award.entity_type === "player"}
-                          />
-                          {href ? (
-                            <Link to={href} className="truncate">
-                              {award.name ?? award.target_name}
-                            </Link>
-                          ) : (
-                            <span className="truncate">{award.name ?? "—"}</span>
-                          )}
+                {logGroups.map((group) => (
+                  <Fragment key={group.key}>
+                    <tr className="award-group">
+                      <th colSpan={5} scope="colgroup">
+                        <span className="award-group-head">
+                          <AwardMark src={group.image} name={group.name} size="sm" />
+                          <span className="award-group-name truncate" title={group.description ?? group.name}>
+                            {group.name}
+                          </span>
+                          <code className="muted">{group.key}</code>
+                          <span className="spacer" />
+                          <span className="muted award-group-count">
+                            {group.awards.length} shown
+                          </span>
                         </span>
-                      </td>
-                      <td className="numeric">{formatValue(award.value)}</td>
-                      <td className="muted">
-                        {award.period_id ? (
-                          <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
-                            {award.period_scope_target_name ?? award.period_kind}
-                          </Link>
-                        ) : (
-                          (award.period_kind ?? "—")
-                        )}
-                        {award.period_scope_target_name && award.period_kind && ` · ${award.period_kind}`}
-                      </td>
-                      <td className="muted" title={formatDate(award.period_ended_at)}>
-                        {formatAgo(award.period_ended_at)}
-                      </td>
+                      </th>
                     </tr>
-                  );
-                })}
+                    {group.awards.map((award) => {
+                      const href = winnerHref(award.target_name, award.entity_type);
+                      return (
+                        <tr key={`${award.award_key}-${award.period_id}-${award.rank}-${award.target_name}`}>
+                          <td className="shrink">
+                            <Medal rank={award.rank} />
+                          </td>
+                          <td>
+                            <span className="cell-main">
+                              <Thumb
+                                src={award.image}
+                                name={award.name ?? award.target_name ?? "?"}
+                                size="xs"
+                                rounded={award.entity_type === "player"}
+                              />
+                              {href ? (
+                                <Link to={href} className="truncate">
+                                  {award.name ?? award.target_name}
+                                </Link>
+                              ) : (
+                                <span className="truncate">{award.name ?? "—"}</span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="numeric">{formatValue(award.value)}</td>
+                          <td className="muted">
+                            {award.period_id ? (
+                              <Link to={`/servers/${serverRef}/periods/${award.period_id}`}>
+                                {award.period_scope_target_name ?? award.period_kind}
+                              </Link>
+                            ) : (
+                              (award.period_kind ?? "—")
+                            )}
+                            {award.period_scope_target_name && award.period_kind && ` · ${award.period_kind}`}
+                          </td>
+                          <td className="muted" title={formatDate(award.period_ended_at)}>
+                            {formatAgo(award.period_ended_at)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </Table>
               <Pager
                 total={log.data?.total ?? 0}
