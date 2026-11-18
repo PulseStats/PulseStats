@@ -215,7 +215,7 @@ class PlayerManager:
         except Exception:
             self.logger.exception("Could not read the rank of %s", player.target_name)
             return 0
- 
+
     async def _load_player(self, unique_id: str, name: str, ip: str) -> Player | None:
         """The player entity behind a session, with its profile row and alias history brought up to date."""
         entity_manager = self.server.entity_manager
