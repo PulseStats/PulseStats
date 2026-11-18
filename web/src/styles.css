@@ -3324,6 +3324,32 @@ th.center .th-sort {
   min-width: 0;
 }
 
+/* Day by day: the gain is the answer, so it leads and carries the sign's colour, and the running total
+   follows it in a second line because it is only there to say where the gain landed. */
+.daily-gain {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.daily-gain.up {
+  color: var(--ok, var(--accent));
+}
+
+.daily-gain.down {
+  color: var(--danger, var(--accent));
+}
+
+.daily-total {
+  display: block;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-totals td {
+  border-top: 2px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
 .team-player-time {
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;

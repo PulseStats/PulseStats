@@ -372,6 +372,105 @@ async def get_entity(
     return payload
 
 
+@router.get("/{server_ref}/entities/{code}/{target_name}/daily")
+async def entity_daily_stats(
+    code: str,
+    target_name: str,
+    days: int = Query(30, ge=1, le=366, description="How many days to read, most recent first"),
+    kind: str | None = Query(None, description="Period kind to read as a day; the one-day kind by default"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    What this entity gained on each of the last `days` days: one row per day, every stat that moved in it.
+
+    The daemon already counts this. A period records what each entity's stats gained while it was open, and a
+    pack's daily period type is a window that opens at midnight and closes the next one - so "how many points
+    did they get on Tuesday" is a row that has existed all along with nothing reading it. The charts read the
+    same rows, but a chart answers "is this going up" for a few named stats; this answers "what did they do
+    that day", which needs all of them and the day as a label.
+
+    A day they played and gained nothing on is still a day they played (see `entity_periods`), so it is here
+    with an empty `stats`. Days they were away are not: a list padded with zeroes for a month of absence says
+    they were losing, and they were simply elsewhere.
+
+    `stats` at the top are the columns - every stat that moved at least once in the window, in the type's own
+    order - and `totals` is what the whole window came to. Derived stats are absent on purpose: nothing ever
+    increments a formula, so no period recorded a change to one.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    include_hidden = _hidden_allowed(viewer)
+
+    cached = entity_type.get_entity_by_targetname(target_name)
+    row = None if cached is not None else await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if cached is None and row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    entity_id = int(cached.id if cached is not None else row["id"])
+    name = cached.display_name if cached is not None else str(row["target_name"])
+    # the same privacy as the profile: a hidden player is a 404, not a 403 that confirms they exist
+    if entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+        profile = await context.run(repository.get_player, entity_id)
+        if profile and profile.get("hide_profile"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+
+    daily = ser.daily_kind(server)
+    kinds = ser.period_kinds(server)
+    if kind:
+        chosen = next((entry for entry in kinds if entry["kind"] == kind), None)
+        if chosen is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no '{kind}' period")
+    else:
+        chosen = daily
+    entity_payload = {"type": entity_type.code, "target_name": target_name, "name": name,
+                      "entity_id": entity_id}
+    if chosen is None:
+        # no daily period type: the rows do not exist, and saying so is the answer. A pack can add one.
+        return {"entity": entity_payload, "kind": None, "daily_kind": None, "kinds": kinds,
+                "stats": [], "days": [], "totals": {}}
+
+    period_rows = await context.run(repository.entity_periods, server.id, entity_id, chosen["kind"], days)
+    stat_rows = await context.run(repository.entity_period_stats, entity_id,
+                                  [int(period["id"]) for period in period_rows])
+
+    by_id = {definition.id: definition for definition in entity_type.stats.values()
+             if not definition.is_derived and (include_hidden or not definition.is_hidden)}
+    gained: dict[int, dict[int, dict[str, Any]]] = {}
+    totals: dict[str, float] = {}
+    for entry in stat_rows:
+        definition = by_id.get(int(entry["stat_id"]))
+        if definition is None:
+            continue
+        value = float(entry.get("value") or 0.0)
+        end = entry.get("end_value")
+        gained.setdefault(int(entry["period_id"]), {})[definition.id] = {
+            "gained": value,
+            "total": end if isinstance(end, (int, float)) and not isinstance(end, bool) else None,
+        }
+        totals[definition.stat_key] = totals.get(definition.stat_key, 0.0) + value
+
+    moved = [definition for definition in by_id.values()
+             if any(definition.id in day for day in gained.values())]
+    return {
+        "entity": entity_payload,
+        "kind": chosen,
+        "daily_kind": daily,
+        "kinds": kinds,
+        "stats": [{"stat_key": definition.stat_key, "display_name": definition.display_name,
+                   "type": definition.stat_type.value, "is_main": definition.is_main}
+                  for definition in moved],
+        "days": [
+            {**ser.period_day(period),
+             "stats": {by_id[stat_id].stat_key: entry
+                       for stat_id, entry in (gained.get(int(period["id"])) or {}).items()}}
+            for period in period_rows
+        ],
+        "totals": totals,
+    }
+
+
 @router.patch("/{server_ref}/entities/{code}/{target_name}")
 async def edit_entity_values(
     code: str,

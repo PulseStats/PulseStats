@@ -458,6 +458,39 @@ export interface EntityHistory {
   }[];
 }
 
+/**
+ * What one entity gained day by day, read off the daily period's counters.
+ *
+ * `daily_kind` is the period kind that is one day long (a pack says so with an interval of one day, not by
+ * calling the kind "day"), and `kind` is the one actually read — the same thing unless another was asked for.
+ * Both are null on a server whose pack declares no daily window, and then `days` is empty: the rows do not
+ * exist rather than being empty.
+ *
+ * `stats` are the columns: every stat that moved at least once in the window, in the type's own order. Derived
+ * stats are never among them — nothing increments a formula, so no period recorded a change to one.
+ */
+export interface DailyStats {
+  entity: { type: string; target_name: string; name: string; entity_id: number };
+  kind: PeriodKind | null;
+  daily_kind: PeriodKind | null;
+  /** Every kind the server defines, so a reader can ask for a map or a week instead. */
+  kinds: PeriodKind[];
+  stats: { stat_key: string; display_name: string; type: string; is_main: boolean }[];
+  days: {
+    period_id: number;
+    /** `YYYY-MM-DD` of the day the window opened on, which for a daily window IS the day. */
+    day: string | null;
+    started_at: string | null;
+    ended_at: string | null;
+    is_open: boolean;
+    duration_seconds?: number | null;
+    /** stat_key -> what it gained that day, and what it stood at when the day closed. */
+    stats: Record<string, { gained: number; total: number | null }>;
+  }[];
+  /** stat_key -> what the whole window came to. */
+  totals: Record<string, number>;
+}
+
 /** The dashboard's graphs: every server's attendance and its new players, in one request. */
 export interface OverviewCharts {
   kind: string | null;

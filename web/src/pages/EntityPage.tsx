@@ -29,6 +29,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import DailyStats from "../components/DailyStats";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconEdit, IconImage, IconTrash } from "../components/icons";
@@ -53,7 +54,7 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "overview" | "stats" | "infos" | "about";
+type Tab = "overview" | "stats" | "daily" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -194,6 +195,7 @@ export default function EntityPage() {
   const TABS: { value: Tab; label: string; count?: number }[] = [
     { value: "overview", label: "Overview" },
     { value: "stats", label: "Stats", count: data.stats.length },
+    { value: "daily", label: "Daily" },
     { value: "infos", label: "Infos", count: data.infos.length },
     { value: "about", label: "About" },
   ];
@@ -409,6 +411,9 @@ export default function EntityPage() {
       {/* Infos are editable for the same reason stats are, and through the same request: a team's colour, a
           map's display name, whatever a pack keeps here is state somebody eventually has to correct by hand.
           An `entity_<code>` info names another entity, so its field takes that entity's target name. */}
+      {/* What it gained each day, the same panel a player's profile has: a map has days too. */}
+      {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
+
       {tab === "infos" && (
         <Card bodyClassName="flush">
           <Table

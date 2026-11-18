@@ -20,6 +20,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import DailyStats from "../components/DailyStats";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
@@ -45,11 +46,12 @@ import {
   formatValue,
 } from "../components/ui";
 
-type Tab = "overview" | "stats" | "sessions" | "awards" | "about";
+type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "stats", label: "Stats" },
+  { value: "daily", label: "Daily" },
   { value: "sessions", label: "Sessions" },
   { value: "awards", label: "Awards" },
   { value: "about", label: "About" },
@@ -357,6 +359,11 @@ export default function PlayerPage() {
             ))}
           </Table>
         </Card>
+      )}
+
+      {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}
+      {tab === "daily" && (
+        <DailyStats serverRef={serverRef} code="player" targetName={targetName} active />
       )}
 
       {tab === "sessions" && (

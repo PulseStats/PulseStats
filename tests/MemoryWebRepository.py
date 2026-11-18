@@ -605,6 +605,25 @@ class MemoryWebRepository:
             counts[key] = counts.get(key, 0) + 1
         return [{"hour": hour, "players": players} for hour, players in sorted(counts.items())]
 
+    def entity_periods(self, server_id: int, entity_id: int, kind: str, limit: int = 30) -> list[dict]:
+        played = {period_id for (period_id, player_id) in self.repository.period_players
+                  if player_id == int(entity_id)}
+        played |= {period_id for (period_id, row_entity, _stat) in self.repository.period_stats
+                   if row_entity == int(entity_id)}
+        rows = [{**period, "data": period.get("data") or {}, "scope_target_name": None}
+                for period in self.repository.periods.values()
+                if period.get("server_id") == int(server_id) and period.get("kind") == kind
+                and period["id"] in played]
+        rows.sort(key=lambda row: row["id"], reverse=True)
+        return rows[:int(limit)]
+
+    def entity_period_stats(self, entity_id: int, period_ids: Collection[int]) -> list[dict]:
+        wanted = {int(period_id) for period_id in period_ids}
+        return [{"period_id": period_id, "stat_id": stat_id, "value": value,
+                 "start_value": None, "end_value": None}
+                for (period_id, row_entity, stat_id), value in self.repository.period_stats.items()
+                if row_entity == int(entity_id) and period_id in wanted]
+
     def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
         wanted = {int(stat_id) for stat_id in stat_ids}
         counts: dict[str, int] = {}
