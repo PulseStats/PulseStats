@@ -558,25 +558,32 @@ class ReadRoutesTests(WebBase):
         self.assertIsNone(profile["session"])
 
     async def test_an_online_row_carries_the_ranked_stat_and_the_game_score(self):
-        """The online list is a scoreboard: what the server ranks them by, and what the game says they scored."""
+        """
+        The online list is a scoreboard: what the server ranks them by, and what the game says they scored -
+        the score and the deaths, because a score with nothing beside it does not say how a map went.
+        """
         async def push(**fields):
             reply = await self.game_client.request({"method": "push", "push": fields})
             self.assertTrue(reply["success"], reply)
 
         # the score is a player info the pack defines and the plugin pushes (`player_score`); this registers it
         # the way a plugin would, so the test does not depend on which pack the fixture happens to load
-        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
-            "entity_type": "player", "info_key": "current_score", "display_name": "Current score",
-            "value_type": "int", "default_value": 0,
-        }}})
-        self.assertTrue(register["success"], register)
+        for info_key, display_name in (("current_score", "Current score"), ("current_deaths", "Current deaths")):
+            register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
+                "entity_type": "player", "info_key": info_key, "display_name": display_name,
+                "value_type": "int", "default_value": 0,
+            }}})
+            self.assertTrue(register["success"], register)
         await push(type="info", entity_type="player", target_name=A, info_key="current_score", value=17)
+        await push(type="info", entity_type="player", target_name=A, info_key="current_deaths", value=4)
 
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
         rows = {player["target_name"]: player for player in payload["items"]}
         self.assertEqual(rows[A]["score"], 17)
+        # the other half of the scoreboard line, from the same push
+        self.assertEqual(rows[A]["deaths"], 4)
         # defined but never pushed for Bob: the info's own initial value
-        self.assertEqual(rows[B]["score"], 0)
+        self.assertEqual((rows[B]["score"], rows[B]["deaths"]), (0, 0))
         # the stat the server ranks players by, live from memory, with the name to label it
         ranked = self.server.main_stat(self.server.entity_manager.player_entity_type)
         self.assertEqual(rows[A]["main_stat"]["stat_key"], ranked.stat_key)

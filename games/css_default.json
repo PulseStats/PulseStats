@@ -75,6 +75,22 @@
         },
         {
             "entity_type": "player",
+            "info_key": "current_deaths",
+            "display_name": "Current deaths",
+            "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.deaths"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "info_key": "country",
             "display_name": "Country",
             "description": "The country the player is from",
@@ -308,6 +324,11 @@
             },
             "event_data": {
                 "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                },
+                "deaths": {
                     "type": "int",
                     "default": 0,
                     "required": true
