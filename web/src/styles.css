@@ -2100,6 +2100,13 @@ a + .dot-label {
  * "1st" / "2nd" / "3rd" beside it.
  */
 /* the wall, and a profile's trophies: one section per kind of period, finest period first */
+/* the "where this picture came from" line and its Fetch button, above the image field */
+.media-steam {
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 .award-sections {
   display: grid;
   gap: var(--space-6);

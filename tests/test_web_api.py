@@ -6,6 +6,8 @@ directly (tests/WebClient.py).
 """
 from __future__ import annotations
 
+from unittest import mock
+
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
@@ -578,6 +580,52 @@ class WriteRoutesTests(WebBase):
         team = self.server.entity_manager.get_entity_type(code="team").get_entity_by_targetname("ct")
         self.assertEqual(team.get_info_value("color"), "#3355cc")
         self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
+
+    async def test_a_picture_set_in_the_panel_is_marked_as_this_admins(self):
+        """
+        A player's picture is normally Steam's, re-read on every connect. One chosen here has to survive that,
+        so it is marked `manual`; clearing it hands it back to Steam.
+        """
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}",
+                                     {"image": "/images/players/alice.png"})
+        self.assertEqual(response.status, 200, response.text)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.data["image"], "/images/players/alice.png")
+        self.assertEqual(player.data["image_source"], "manual")
+
+        cleared = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"image": ""})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("image", player.data)
+        self.assertNotIn("image_source", player.data)
+
+    async def test_the_avatar_button_says_so_when_there_is_no_steam_key(self):
+        """Two ordinary outcomes are answers, not errors: no key, and an account Steam has no picture for."""
+        admin = await self.as_admin()
+        self.handler.steam_avatars.api_key = ""
+        response = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertFalse(response.json()["success"])
+        self.assertIn("Steam.WebAPIKey", response.json()["reason"])
+
+        self.handler.steam_avatars.api_key = "key"
+        self.handler.steam_avatars._fetch = lambda ids: {}
+        nothing = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertFalse(nothing.json()["success"], nothing.text)
+        self.assertEqual((await admin.post("/api/servers/test1/players/76561198000000999/avatar", {})).status, 404)
+
+    async def test_the_avatar_button_stores_the_picture_steam_gives(self):
+        admin = await self.as_admin()
+        self.handler.steam_avatars.api_key = "key"
+        self.handler.steam_avatars._fetch = lambda ids: {steam_id: f"https://avatars/{steam_id}.jpg"
+                                                         for steam_id in ids}
+        with mock.patch("pulsestats.utils.steam.BATCH_WINDOW", 0.05):
+            response = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], f"https://avatars/{A}.jpg")
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.data["image_source"], "steam")
+        self.assertTrue(any(entry["action"] == "player.avatar" for entry in self.web_repo.audit))
 
     async def test_editing_an_unknown_info_is_a_400(self):
         admin = await self.as_admin()
