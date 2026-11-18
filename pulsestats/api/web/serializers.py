@@ -463,9 +463,12 @@ def value_from_row(value_type: ValueType, row: Any) -> Any:
     return raw
 
 
-def json_data(row: Mapping[str, Any]) -> dict[str, Any]:
-    """A row's `data` column as a dict, whether the driver handed it back parsed or as text."""
-    data = json_loads_maybe(row.get("data"), {})
+def json_data(row: Mapping[str, Any], column: str = "data") -> dict[str, Any]:
+    """
+    A row's `data` column as a dict, whether the driver handed it back parsed or as text. `column` names it for
+    a query that carries somebody else's data too (a period's scope entity: `scope_data`).
+    """
+    data = json_loads_maybe(row.get(column), {})
     return dict(data) if isinstance(data, Mapping) else {}
 
 

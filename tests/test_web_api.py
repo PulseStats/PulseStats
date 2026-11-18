@@ -1817,6 +1817,45 @@ class AwardShowcaseTests(PeriodBase):
         named = {entry["kind"] for entry in profile["period_kinds"]}
         self.assertTrue({award["period_kind"] for award in profile["awards"]} <= named, profile["awards"])
 
+    async def test_the_awards_of_each_period_are_listed_newest_first(self):
+        """
+        The wall read the way awards are given: one entry per period, named by the map it was played on.
+
+        "Who holds best_killer" is twenty maps collapsed into one name on a busy night; this is what each of
+        those maps gave out.
+        """
+        first = await self.play_a_map("ze_bathroom")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_bathroom"}})
+        second = await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+
+        # with no ?kind= it answers for the finest period the server has, which is the first kind it lists
+        default = (await self.web.get("/api/servers/test1/awards/periods")).json()
+        self.assertEqual(default["kind"], default["period_kinds"][0]["kind"])
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods", kind="map")).json()
+        self.assertEqual([item["period_id"] for item in payload["items"]], [second, first])
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_mako", "ze_bathroom"])
+
+        latest = payload["items"][0]
+        self.assertEqual(latest["scope_entity_type"], "map")            # so the panel can link to the map
+        best = next(entry for entry in latest["awards"] if entry["award_key"] == "best_killer")
+        self.assertEqual([winner["rank"] for winner in best["winners"]], [1, 2])
+        self.assertEqual(best["winners"][0]["target_name"], A)          # Alice took two of the three kills
+        self.assertEqual(latest["awards_count"], sum(len(entry["winners"]) for entry in latest["awards"]))
+
+    async def test_only_the_asked_kind_and_only_as_many_periods_as_asked(self):
+        for name in ("ze_a", "ze_b"):
+            await self.play_a_map(name)
+            await self.c.push_events({"name": "map_end", "data": {"map": name}})
+        payload = (await self.web.get("/api/servers/test1/awards/periods", kind="map", limit=1)).json()
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["scope_target_name"], "ze_b")    # the newest one
+        # a day gave nothing yet: the section is empty rather than showing the map's awards
+        day = (await self.web.get("/api/servers/test1/awards/periods", kind="day")).json()
+        self.assertEqual(day["items"], [])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards/periods", kind="fortnight")).status, 404)
+
     async def test_the_wall_carries_the_period_kinds_finest_first(self):
         """The wall groups awards by the kind of period that gives them, which needs the kinds and their order."""
         payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()

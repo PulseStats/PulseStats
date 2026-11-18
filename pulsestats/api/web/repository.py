@@ -892,6 +892,59 @@ class WebRepository:
         )
         return rows, int(total["total"]) if total else 0
 
+    def award_periods(self, server_id: int, kind: str, limit: int = 5) -> list[dict[str, Any]]:
+        """
+        The last `limit` periods of one kind that gave at least one award, newest first, with what each was
+        scoped to.
+
+        This is the award wall read the other way round: not "who holds each award" but "what each period gave
+        out". A server that plays twenty maps a night gives the same five awards on every one of them, and a
+        wall that only shows the current holder of each throws nineteen of those away - while a wall that shows
+        them all mixed together answers no question at all. One row per period, named by its scope (the map),
+        is the list people are actually looking for.
+
+        An open period is excluded by the join: awards are written when a period closes.
+        """
+        return self.db.fetch_all(
+            "SELECT pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
+            "scope.target_name AS scope_target_name, scope.data AS scope_data, scope.type_id AS scope_type_id, "
+            "COUNT(*) AS awards_count, COUNT(DISTINCT a.award_key) AS awards "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            "WHERE pe.server_id = %s AND pe.kind = %s "
+            "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
+            "         scope.target_name, scope.data, scope.type_id "
+            "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s",
+            (server_id, kind, int(limit)),
+        )
+
+    def awards_of_periods(self, period_ids: Sequence[int]) -> list[dict[str, Any]]:
+        """
+        Every award row of those periods, winners resolved: the same shape `list_awards` returns, so one
+        serializer draws both.
+
+        One query for the whole page rather than one per period: a wall of ten periods is ten rounds of
+        latency, and the rows are a few dozen in total.
+        """
+        ids = [int(period_id) for period_id in period_ids]
+        if not ids:
+            return []
+        placeholders = ", ".join(["%s"] * len(ids))
+        return self.db.fetch_all(
+            f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, "
+            f"pe.started_at, pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
+            f"scope.target_name AS scope_target_name "
+            f"FROM pulsestats_awards a "
+            f"JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            f"JOIN pulsestats_entities e ON e.id = a.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            f"WHERE a.period_id IN ({placeholders}) "
+            f"ORDER BY a.period_id DESC, a.award_key, a.rank_position",
+            tuple(ids),
+        )
+
     def award_scopes(self, server_id: int) -> list[dict[str, Any]]:
         """
         The scope entities awards have actually been won on — the maps, in practice — with how many each has.
