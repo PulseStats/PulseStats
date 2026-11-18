@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
@@ -79,6 +79,28 @@ class EntityType:
         themselves (EntityManager._ensure_builtin_types) and are unaffected by this default.
         """
         return bool(self.data.get("auto_create", False))
+
+    @property
+    def is_log(self) -> bool:
+        """
+        Whether this type is a **log** - a stream of records - rather than a collection of things.
+
+        Chat messages are the case: a row is what was said, by whom and when, its target name is a synthetic id
+        the plugin made up, and nothing about one message is worth a page of its own. A kill feed, a ban log or a
+        shop purchase log read the same way. The website shows such a type as a log (newest first, the content in
+        the columns) instead of as a listing of named entities.
+
+        A pack says so with {"is_log": true}. Without it the shape answers: a type with **no stats at all** whose
+        infos point at other entities (`entity_<code>`) is a record *about* something, while a type with no such
+        info - teams, countries - is a thing in its own right even when nothing counts a stat for it yet. That
+        distinction matters, because a team drawn as a log has no name, no link and no way to be edited.
+        """
+        flag = self.data.get("is_log")
+        if isinstance(flag, bool):
+            return flag
+        if self.stats:
+            return False
+        return any(definition.value_type is ValueType.ENTITY for definition in self.infos.values())
 
     @property
     def main_stat_key(self) -> str | None:

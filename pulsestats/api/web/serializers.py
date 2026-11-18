@@ -283,6 +283,10 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # server whose page they are already on. The panel needs to be able to tell, so it is a flag here
         # rather than a hardcoded "server" string in the browser.
         "is_server": entity_type.code == SERVER_ENTITY_TYPE,
+        # A log (chat messages) is browsed as a stream of records, not as a listing of named things: see
+        # EntityType.is_log. The panel cannot work it out on its own - it never sees the hidden definitions -
+        # and a type wrongly read as a log loses its names, its links and its editing.
+        "is_log": entity_type.is_log,
         "hidden": bool(entity_type.data.get("hidden")),
         # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
         "image": entity_type.data.get("image") or None,

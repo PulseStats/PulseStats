@@ -35,7 +35,8 @@
             "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
             "data": {
                 "auto_create": true,
-                "keep_in_memory": false
+                "keep_in_memory": false,
+                "is_log": true
             }
         }
     ],
