@@ -2100,6 +2100,13 @@ a + .dot-label {
  * "1st" / "2nd" / "3rd" beside it.
  */
 /* the wall, and a profile's trophies: one section per kind of period, finest period first */
+/* the "where this picture came from" line and its Fetch button, above the image field */
+.media-steam {
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 .award-sections {
   display: grid;
   gap: var(--space-6);
@@ -2135,6 +2142,146 @@ a + .dot-label {
   font-weight: 500;
   letter-spacing: normal;
   text-transform: none;
+}
+
+/* the heading as the section's switch: it keeps the label's look and gains a chevron and a hit area */
+.award-period-toggle {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.6rem;
+  letter-spacing: inherit;
+  padding: 0.2rem 0;
+  text-transform: inherit;
+  width: 100%;
+}
+
+.award-period-toggle:hover .award-period-label,
+.award-period-row:hover .award-period-scope {
+  color: var(--accent);
+}
+
+.award-period-toggle:focus-visible,
+.award-period-row:focus-visible {
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* closed points right, open points down: the one piece of state a collapsed section has */
+.chevron {
+  flex: none;
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+
+.chevron.open {
+  transform: none;
+}
+
+.award-kind-section + .award-kind-section {
+  margin-top: var(--space-5);
+}
+
+/* one period per row, newest first: the list the periods tab is */
+.award-period-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.award-period {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.award-period-row {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  width: 100%;
+}
+
+.award-period-scope {
+  font-weight: 600;
+}
+
+.award-period-body {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) 0.75rem;
+}
+
+.award-period-links {
+  margin-top: var(--space-3);
+}
+
+/* the awards of one period, side by side: each is a trophy and a podium of at most three lines */
+.award-given-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
+.award-given {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.award-given-head {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.award-given-name {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+
+.award-given-winners {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.award-given-winners li {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+}
+
+.award-given-winners li + li {
+  border-top: 1px solid var(--border);
+}
+
+.award-given-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .award-wall {
@@ -3181,6 +3328,25 @@ th.center .th-sort {
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   flex: none;
+}
+
+/* The two numbers of a scoreboard row. The score is the one that moves while somebody watches, so it gets the
+   chip; the ranked stat sits quietly beside it, and the session time stays last and muted. */
+.team-player-score {
+  background: color-mix(in srgb, var(--team, var(--accent)) 18%, var(--bg-elevated));
+  border-radius: var(--radius-xs);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  padding: 0.05rem 0.35rem;
+}
+
+.team-player-stat {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.85;
 }
 
 .team-list-empty {

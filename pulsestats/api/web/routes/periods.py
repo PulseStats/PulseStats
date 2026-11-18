@@ -36,6 +36,9 @@ router = APIRouter(prefix="/api/servers", tags=["periods"])
 # How many of an award's past periods the trophy wall may ask for at once. Twelve is a row of thumbnails or a
 # sparkline of winners; past that the wall is a log, which is what /awards already is.
 MAX_AWARD_HISTORY = 12
+# How many of a kind's most recent periods the per-period wall may ask for at once. Each one carries its whole
+# podium, so this is a page of awards, not a page of rows; past it the log is the right tool.
+MAX_AWARD_PERIODS = 25
 
 
 @router.get("/{server_ref}/periods")
@@ -311,6 +314,83 @@ async def award_showcase(
     # "best of the week" are not the same trophy - so the wall groups by it, finest period first. The names and
     # the nesting live on the period types, not on the awards, which is why the list comes along.
     return {"items": items, "history": history, "period_kinds": ser.period_kinds(server)}
+
+
+@router.get("/{server_ref}/awards/periods")
+async def awards_by_period(
+    kind: str | None = Query(None, description="Which kind of period (map, day, week...); the finest by default"),
+    limit: int = Query(5, ge=1, le=MAX_AWARD_PERIODS,
+                       description="How many of that kind's most recent periods to include"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The awards of one kind of period, **one entry per period**, newest first: the map that just ended and what
+    it gave out, then the one before it.
+
+    This is the award wall read the way a server actually gives awards. `/awards/showcase` answers "who holds
+    each award", which on a server that plays twenty maps a night is twenty periods collapsed into one name;
+    and the log (`/awards`) answers "has anybody ever won X" but is a flat feed. Neither answers "what happened
+    on ze_bathroom", which is the question a list of periods is.
+
+    Each period carries what it was scoped to (the map, by target name and display name, with its type so the
+    caller can link to it) and its awards, each with its own podium. `period_kinds` comes along so a caller can
+    offer the other kinds without a second request - and `kind` defaults to the finest one, the period that
+    actually moves.
+    """
+    kinds = ser.period_kinds(server)
+    if kind:
+        if not any(entry["kind"] == kind for entry in kinds):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no '{kind}' period")
+    else:
+        kind = kinds[0]["kind"] if kinds else None
+    if kind is None:
+        return {"kind": None, "period_kinds": kinds, "items": []}
+
+    periods = await context.run(repository.award_periods, server.id, kind, limit)
+    rows = await context.run(repository.awards_of_periods, [row["id"] for row in periods])
+    definitions = {definition.award_key: definition
+                   for definitions_of_kind in server.period_manager.awards.values()
+                   for definition in definitions_of_kind}
+    types_by_id = {entity_type.id: entity_type
+                   for entity_type in server.entity_manager.entity_types.values()}
+
+    # the rows of one period, grouped under the award they belong to: a podium, not a list of placings
+    by_period: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_period.setdefault(int(row["period_id"]), []).append(ser.award_row(row, definitions, types_by_id))
+
+    items = []
+    for period in periods:
+        scope_data = ser.json_data(period, "scope_data")
+        awards: dict[str, dict[str, Any]] = {}
+        for award in by_period.get(int(period["id"]), []):
+            entry = awards.get(award["award_key"])
+            if entry is None:
+                entry = awards[award["award_key"]] = {
+                    "award_key": award["award_key"],
+                    "display_name": award["display_name"],
+                    "description": award["description"],
+                    "image": award["award_image"],
+                    "winners": [],
+                }
+            entry["winners"].append({key: award[key] for key in
+                                     ("rank", "value", "target_name", "name", "image", "entity_type")})
+        items.append({
+            "period_id": int(period["id"]),
+            "kind": period["kind"],
+            "started_at": ser.iso(period.get("started_at")),
+            "ended_at": ser.iso(period.get("ended_at")),
+            # what the period was about: the map it was played on, named the way the rest of the panel names it
+            "scope_target_name": period.get("scope_target_name"),
+            "scope_name": (scope_data.get("display_name") or period.get("scope_target_name")),
+            "scope_entity_type": _type_code(server, period.get("scope_type_id")),
+            "awards_count": int(period.get("awards_count") or 0),
+            "awards": list(awards.values()),
+        })
+    return {"kind": kind, "period_kinds": kinds, "limit": limit, "items": items}
 
 
 @router.patch("/{server_ref}/awards/{period_kind}/{award_key}")

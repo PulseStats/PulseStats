@@ -11,9 +11,11 @@
  * a picture the wall and the profile are scannable, and `AwardMark` falls back to a medal glyph so an award
  * nobody has given a picture still looks deliberate rather than broken.
  */
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { Award, AwardWinner, PeriodKind } from "../api/types";
+import { IconChevronDown } from "./icons";
 import { formatAgo, formatValue, imageSource } from "./ui";
 
 /** One section of awards: everything given by periods of one kind. `kind` is null for awards from no period. */
@@ -66,15 +68,68 @@ export function groupAwardsByPeriod<T>(
 /**
  * The heading over one of those sections: what kind of period gives these awards, and how many there are.
  *
- * Drawn only when there is more than one section — a server with a single kind of period does not need to be
- * told that every award it has comes from it.
+ * With `onToggle` it is the section's switch — a heading that opens and closes what is under it, which is how
+ * a page with four kinds of period stays one screen instead of four. Without one it is a plain label, used
+ * where there is nothing to collapse.
  */
-export function AwardPeriodHead({ label, count }: { label: string; count: number }) {
+export function AwardPeriodHead({
+  label,
+  count,
+  meta,
+  open,
+  onToggle,
+}: {
+  label: string;
+  count?: number;
+  /** Anything that belongs beside the count: how recent the newest one is, a warning, a link. */
+  meta?: ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
+  const inside = (
+    <>
+      <span className="award-period-label">{label}</span>
+      {count !== undefined && <span className="muted award-period-count">{count.toLocaleString()}</span>}
+      {meta && <span className="muted award-period-count">{meta}</span>}
+    </>
+  );
+  if (!onToggle) return <h3 className="award-period-head">{inside}</h3>;
   return (
     <h3 className="award-period-head">
-      <span className="award-period-label">{label}</span>
-      <span className="muted award-period-count">{count.toLocaleString()}</span>
+      <button type="button" className="award-period-toggle" aria-expanded={open} onClick={onToggle}>
+        <IconChevronDown className={open ? "chevron open" : "chevron"} />
+        {inside}
+      </button>
     </h3>
+  );
+}
+
+/**
+ * One kind of period's section, open or closed.
+ *
+ * The finest period opens and the rest stay shut, because that is the one that just happened: on a zombie
+ * escape server the map that ended two minutes ago is what somebody is looking for, and the week is something
+ * they go and ask for. Four kinds of period all expanded is four screens of trophies nobody scrolled to.
+ */
+export function AwardKindSection({
+  label,
+  count,
+  meta,
+  defaultOpen = false,
+  children,
+}: {
+  label: string;
+  count?: number;
+  meta?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="award-kind-section">
+      <AwardPeriodHead label={label} count={count} meta={meta} open={open} onToggle={() => setOpen(!open)} />
+      {open && children}
+    </section>
   );
 }
 

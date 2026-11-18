@@ -6,6 +6,8 @@ directly (tests/WebClient.py).
 """
 from __future__ import annotations
 
+from unittest import mock
+
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
@@ -457,15 +459,11 @@ class ReadRoutesTests(WebBase):
                    infos={"color": "#3355cc"})
         await push(type="info", entity_type="player", target_name=A, info_key="current_team", value="t")
         await push(type="info", entity_type="player", target_name=B, info_key="current_team", value="ct")
-        # the score is the one thing no pack counts yet: null while nothing defines it
+        # the pack defines the score (the plugin's team_score event pushes it), so it starts at the info's own
+        # initial value and stays there until a round has actually been counted
         before = (await self.web.get("/api/servers/test1/players/online")).json()
-        self.assertTrue(all(team["score"] is None for team in before["teams"]))
+        self.assertTrue(all(team["score"] == 0 for team in before["teams"]))
 
-        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
-            "entity_type": "team", "info_key": "current_score", "display_name": "Current score",
-            "value_type": "int", "default_value": 0,
-        }}})
-        self.assertTrue(register["success"], register)
         await push(type="info", entity_type="team", target_name="t", info_key="current_score", value=7)
 
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
@@ -536,6 +534,35 @@ class ReadRoutesTests(WebBase):
         self.assertFalse(profile["online"])
         self.assertIsNone(profile["session"])
 
+    async def test_an_online_row_carries_the_ranked_stat_and_the_game_score(self):
+        """The online list is a scoreboard: what the server ranks them by, and what the game says they scored."""
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        # the score is a player info the pack defines and the plugin pushes (`player_score`); this registers it
+        # the way a plugin would, so the test does not depend on which pack the fixture happens to load
+        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+            "value_type": "int", "default_value": 0,
+        }}})
+        self.assertTrue(register["success"], register)
+        await push(type="info", entity_type="player", target_name=A, info_key="current_score", value=17)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        rows = {player["target_name"]: player for player in payload["items"]}
+        self.assertEqual(rows[A]["score"], 17)
+        # defined but never pushed for Bob: the info's own initial value
+        self.assertEqual(rows[B]["score"], 0)
+        # the stat the server ranks players by, live from memory, with the name to label it
+        ranked = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        self.assertEqual(rows[A]["main_stat"]["stat_key"], ranked.stat_key)
+        self.assertEqual(rows[A]["main_stat"]["display_name"], ranked.display_name)
+        self.assertEqual(rows[A]["main_stat"]["value"],
+                         self.server.entity_manager.player_entity_type
+                         .get_entity_by_targetname(A).get_stat_value(ranked.stat_key))
+        self.assertIn("image", rows[A])
+
     async def test_a_player_on_no_team_has_none_and_the_teams_are_empty(self):
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
         self.assertEqual(payload["teams"], [])
@@ -605,6 +632,52 @@ class WriteRoutesTests(WebBase):
         team = self.server.entity_manager.get_entity_type(code="team").get_entity_by_targetname("ct")
         self.assertEqual(team.get_info_value("color"), "#3355cc")
         self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
+
+    async def test_a_picture_set_in_the_panel_is_marked_as_this_admins(self):
+        """
+        A player's picture is normally Steam's, re-read on every connect. One chosen here has to survive that,
+        so it is marked `manual`; clearing it hands it back to Steam.
+        """
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}",
+                                     {"image": "/images/players/alice.png"})
+        self.assertEqual(response.status, 200, response.text)
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.data["image"], "/images/players/alice.png")
+        self.assertEqual(player.data["image_source"], "manual")
+
+        cleared = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"image": ""})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("image", player.data)
+        self.assertNotIn("image_source", player.data)
+
+    async def test_the_avatar_button_says_so_when_there_is_no_steam_key(self):
+        """Two ordinary outcomes are answers, not errors: no key, and an account Steam has no picture for."""
+        admin = await self.as_admin()
+        self.handler.steam_avatars.api_key = ""
+        response = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertFalse(response.json()["success"])
+        self.assertIn("Steam.WebAPIKey", response.json()["reason"])
+
+        self.handler.steam_avatars.api_key = "key"
+        self.handler.steam_avatars._fetch = lambda ids: {}
+        nothing = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertFalse(nothing.json()["success"], nothing.text)
+        self.assertEqual((await admin.post("/api/servers/test1/players/76561198000000999/avatar", {})).status, 404)
+
+    async def test_the_avatar_button_stores_the_picture_steam_gives(self):
+        admin = await self.as_admin()
+        self.handler.steam_avatars.api_key = "key"
+        self.handler.steam_avatars._fetch = lambda ids: {steam_id: f"https://avatars/{steam_id}.jpg"
+                                                         for steam_id in ids}
+        with mock.patch("pulsestats.utils.steam.BATCH_WINDOW", 0.05):
+            response = await admin.post(f"/api/servers/test1/players/{A}/avatar", {})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], f"https://avatars/{A}.jpg")
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.assertEqual(player.data["image_source"], "steam")
+        self.assertTrue(any(entry["action"] == "player.avatar" for entry in self.web_repo.audit))
 
     async def test_editing_an_unknown_info_is_a_400(self):
         admin = await self.as_admin()
@@ -1843,6 +1916,45 @@ class AwardShowcaseTests(PeriodBase):
         # the kind each trophy came from is one of them: nothing lands in an unnamed section
         named = {entry["kind"] for entry in profile["period_kinds"]}
         self.assertTrue({award["period_kind"] for award in profile["awards"]} <= named, profile["awards"])
+
+    async def test_the_awards_of_each_period_are_listed_newest_first(self):
+        """
+        The wall read the way awards are given: one entry per period, named by the map it was played on.
+
+        "Who holds best_killer" is twenty maps collapsed into one name on a busy night; this is what each of
+        those maps gave out.
+        """
+        first = await self.play_a_map("ze_bathroom")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_bathroom"}})
+        second = await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+
+        # with no ?kind= it answers for the finest period the server has, which is the first kind it lists
+        default = (await self.web.get("/api/servers/test1/awards/periods")).json()
+        self.assertEqual(default["kind"], default["period_kinds"][0]["kind"])
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods", kind="map")).json()
+        self.assertEqual([item["period_id"] for item in payload["items"]], [second, first])
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_mako", "ze_bathroom"])
+
+        latest = payload["items"][0]
+        self.assertEqual(latest["scope_entity_type"], "map")            # so the panel can link to the map
+        best = next(entry for entry in latest["awards"] if entry["award_key"] == "best_killer")
+        self.assertEqual([winner["rank"] for winner in best["winners"]], [1, 2])
+        self.assertEqual(best["winners"][0]["target_name"], A)          # Alice took two of the three kills
+        self.assertEqual(latest["awards_count"], sum(len(entry["winners"]) for entry in latest["awards"]))
+
+    async def test_only_the_asked_kind_and_only_as_many_periods_as_asked(self):
+        for name in ("ze_a", "ze_b"):
+            await self.play_a_map(name)
+            await self.c.push_events({"name": "map_end", "data": {"map": name}})
+        payload = (await self.web.get("/api/servers/test1/awards/periods", kind="map", limit=1)).json()
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["scope_target_name"], "ze_b")    # the newest one
+        # a day gave nothing yet: the section is empty rather than showing the map's awards
+        day = (await self.web.get("/api/servers/test1/awards/periods", kind="day")).json()
+        self.assertEqual(day["items"], [])
+        self.assertEqual((await self.web.get("/api/servers/test1/awards/periods", kind="fortnight")).status, 404)
 
     async def test_the_wall_carries_the_period_kinds_finest_first(self):
         """The wall groups awards by the kind of period that gives them, which needs the kinds and their order."""

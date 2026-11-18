@@ -441,6 +441,10 @@ export default function PlayerPage() {
               currentName={data.name}
               currentImage={typeof data.data?.image === "string" ? data.data.image : ""}
               imageOnly
+              // a player's picture is normally their own Steam one: the dialog can fetch it now, and says
+              // whether what they have came from Steam or from somebody here
+              steamPath={serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/avatar`)}
+              imageSource={typeof data.data?.image_source === "string" ? data.data.image_source : undefined}
               onClose={() => setEditingImage(false)}
               onSaved={() => {
                 setEditingImage(false);

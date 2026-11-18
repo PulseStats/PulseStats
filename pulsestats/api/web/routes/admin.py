@@ -60,7 +60,17 @@ def _changed_fields(body: Any) -> dict[str, Any]:
 # Settings that decide who gets in (the anonymous role, trusted proxies, CORS, sessions), where the daemon listens
 # where it logs, or which game servers may connect: only a full administrator ("*") may write them. `settings.manage` alone would
 # otherwise be a way to become administrator (e.g. WebAPI.AnonymousRole = "Administrator").
-_ADMIN_ONLY_PREFIXES = ("WebAPI.", "Database.", "PulseStats.", "Logging.")
+_ADMIN_ONLY_PREFIXES = ("WebAPI.", "Database.", "PulseStats.", "Logging.", "Steam.")
+
+# Settings that are credentials. They are shown as "last four characters only" to everybody but a full
+# administrator - a role with settings.view is allowed to read what the daemon does, not to walk away with the
+# keys. The masked form is never written back: the panel only sends the fields somebody actually edited.
+_SECRET_KEYS = ("Steam.WebAPIKey",)
+
+
+def _mask(value: Any) -> Any:
+    text = str(value or "")
+    return f"{'*' * 12}{text[-4:]}" if len(text) > 4 else "*" * len(text)
 
 _RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
                  "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath")
@@ -87,12 +97,15 @@ async def list_settings(
     defaults = Config.flat_defaults()
     overridden = set(context.config.overrides)
     items = []
+    full_admin = perms.has_permission(viewer.granted, perms.WILDCARD)
     for row in rows:
         key = row["setting_key"]
+        secret = key in _SECRET_KEYS and not full_admin
         items.append({
             "key": key,
-            "value": row["setting_value"],
-            "effective_value": context.config.get(key, row["setting_value"]),
+            "value": _mask(row["setting_value"]) if secret else row["setting_value"],
+            "effective_value": (_mask(context.config.get(key, row["setting_value"])) if secret
+                                else context.config.get(key, row["setting_value"])),
             "default": defaults.get(key),
             "description": row["description"] or Config.DESCRIPTIONS.get(key),
             "updated_at": ser.iso(row["updated_at"]),
