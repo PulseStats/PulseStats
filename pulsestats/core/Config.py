@@ -75,6 +75,15 @@ class Config:
             "IncludeBotsInvoled": False,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
+        # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
+        # (https://steamcommunity.com/dev/apikey); without one nothing here does anything.
+        "Steam": {
+            "WebAPIKey": "",
+            "Avatars": True,                     # look up the avatar of a player who connects
+            "AvatarSize": "full",                # small (32px) | medium (64px) | full (184px)
+            "AvatarRefreshDays": 14,             # how old a stored avatar may get before it is looked up again
+            "RequestTimeoutSeconds": 5,
+        },
         # What the public website looks like. Unlike everything else here these are read by the web API on every
         # request, straight from pulsestats_settings, so changing one takes effect without a restart: a notice
         # that needs the daemon bounced before anybody sees it is not a notice.
@@ -131,6 +140,14 @@ class Config:
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
+        "Steam.WebAPIKey": "Steam Web API key (https://steamcommunity.com/dev/apikey). Without one, players keep "
+                           "their initials and nothing is ever asked of Steam.",
+        "Steam.Avatars": "Give a player their own Steam picture when they connect. A picture set by hand in the "
+                         "panel is never overwritten.",
+        "Steam.AvatarSize": "Which size Steam returns: small (32px), medium (64px) or full (184px).",
+        "Steam.AvatarRefreshDays": "How many days a stored avatar is kept before it is looked up again (0 = only "
+                                   "once, when the player has none).",
+        "Steam.RequestTimeoutSeconds": "How long to wait for Steam before giving up on a lookup.",
         "Website.Title": "The site's name, in the sidebar and the browser tab.",
         "Website.Tagline": "A line under the title on the dashboard (empty for none).",
         "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the first letter.",
