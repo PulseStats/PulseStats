@@ -457,15 +457,11 @@ class ReadRoutesTests(WebBase):
                    infos={"color": "#3355cc"})
         await push(type="info", entity_type="player", target_name=A, info_key="current_team", value="t")
         await push(type="info", entity_type="player", target_name=B, info_key="current_team", value="ct")
-        # the score is the one thing no pack counts yet: null while nothing defines it
+        # the pack defines the score (the plugin's team_score event pushes it), so it starts at the info's own
+        # initial value and stays there until a round has actually been counted
         before = (await self.web.get("/api/servers/test1/players/online")).json()
-        self.assertTrue(all(team["score"] is None for team in before["teams"]))
+        self.assertTrue(all(team["score"] == 0 for team in before["teams"]))
 
-        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
-            "entity_type": "team", "info_key": "current_score", "display_name": "Current score",
-            "value_type": "int", "default_value": 0,
-        }}})
-        self.assertTrue(register["success"], register)
         await push(type="info", entity_type="team", target_name="t", info_key="current_score", value=7)
 
         payload = (await self.web.get("/api/servers/test1/players/online")).json()

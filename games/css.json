@@ -58,6 +58,22 @@
         },
         {
             "entity_type": "player",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.score"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "info_key": "country",
             "display_name": "Country",
             "description": "The country the player is from",
@@ -111,6 +127,22 @@
             "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
             "value_type": "int",
             "default_value": 0
+        },
+        {
+            "entity_type": "team",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_score": {
+                        "role": "team",
+                        "absolute": "event.score"
+                    }
+                }
+            }
         },
         {
             "entity_type": "country",
@@ -185,6 +217,36 @@
             "event_name": "round_end", "event_displayname": "Round end",
             "roles": { "srv": "server", "team": "team" },
             "event_data": { "winner": { "type": "string", "default": "none" } }
+        },
+        {
+            "event_name": "team_score",
+            "event_displayname": "Team score",
+            "description": "The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted",
+            "roles": {
+                "team": "team"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "player_score",
+            "event_displayname": "Player score",
+            "description": "One player's score on the game's own scoreboard, pushed with the team scores",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
         },
         {
             "event_name": "map_start", "event_displayname": "Map started",
