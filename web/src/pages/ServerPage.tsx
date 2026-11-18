@@ -51,7 +51,7 @@ interface OnlinePayload {
   source: "daemon" | "database";
   players_online: number;
   items: OnlinePlayer[];
-  /** The teams those players are on, in the order the pack declared them. Empty without teams. */
+  /** The teams those players are on, the sides of the game first (their `order` info). Empty without teams. */
   teams?: OnlineTeam[];
 }
 
@@ -344,8 +344,9 @@ export default function ServerPage() {
             <ErrorBox error={online.error} onRetry={online.reload} />
           ) : (online.data?.teams ?? []).length > 0 ? (
             /* The pack has teams, so "who is online" is not one list: it is the scoreboard the players are
-               looking at. One block per team, in the order the pack declared them, each in that team's own
-               colour — which is the same colour the game's chat uses, so the page and the server agree. */
+               looking at. One block per team — the sides of the game first, in their own order and at the
+               same size — each in that team's own colour, which is the same colour the game's chat uses, so
+               the page and the server agree. */
             <OnlineTeams
               teams={online.data?.teams ?? []}
               players={online.data?.items ?? []}
@@ -504,12 +505,18 @@ export default function ServerPage() {
  *
  * A zombie escape server is two sides and a bench, and a single alphabetical list of eighteen names says none
  * of that — the question somebody opens this page with is "how many humans are left", which a flat table can
- * only be counted by hand. So each team gets its own block, in the order the **pack** declared the teams
- * (Zombies, Humans, Spectator) rather than the order people happened to connect in, which would reshuffle the
- * page on every join.
+ * only be counted by hand. So each team gets its own block.
  *
- * Players on no team get a block of their own at the end instead of being dropped: on a pack with teams,
- * somebody with no team is usually mid-join, and a player who is online but on no list reads as a bug.
+ * **The sides come first, as one row of equal blocks.** Which team is a side, and in what order, is the team's
+ * own `order` info (1, then 2: Humans then Zombies, CT then T), so the same team is in the same place on every
+ * load — and the blocks are one grid row of equal columns, which is what makes them the same width and the
+ * same height whether a side holds twenty players or two. Two sides of visibly different size are a scoreboard
+ * that reads as "one of these matters more", and that is not what twenty-versus-two means.
+ *
+ * Everything with no order follows underneath: the spectators, every team of a pack that sets none (then this
+ * is the pack-ordered list it has always been), and the players on no team at all. Those last are a block of
+ * their own rather than being dropped — on a pack with teams, somebody with no team is usually mid-join, and a
+ * player who is online but on no list reads as a bug.
  */
 function OnlineTeams({
   teams,
@@ -521,18 +528,30 @@ function OnlineTeams({
   serverRef: string;
 }) {
   const unassigned = players.filter((player) => !player.team);
+  // the payload is already in this order (the API sorts by it): this only says where the row breaks
+  const sides = teams.filter((team) => team.order > 0);
+  const rest = teams.filter((team) => team.order <= 0);
+  const on = (team: OnlineTeam) =>
+    players.filter((player) => player.team?.target_name === team.target_name);
+
   return (
-    <div className="team-lists">
-      {teams.map((team) => (
-        <TeamList
-          key={team.target_name}
-          team={team}
-          players={players.filter((player) => player.team?.target_name === team.target_name)}
-          serverRef={serverRef}
-        />
-      ))}
-      {unassigned.length > 0 && (
-        <TeamList team={null} players={unassigned} serverRef={serverRef} className="unassigned" />
+    <div className="team-scoreboard">
+      {sides.length > 0 && (
+        <div className="team-lists sides" style={{ "--sides": sides.length } as CSSProperties}>
+          {sides.map((team) => (
+            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} />
+          ))}
+        </div>
+      )}
+      {(rest.length > 0 || unassigned.length > 0) && (
+        <div className="team-lists">
+          {rest.map((team) => (
+            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} />
+          ))}
+          {unassigned.length > 0 && (
+            <TeamList team={null} players={unassigned} serverRef={serverRef} className="unassigned" />
+          )}
+        </div>
       )}
     </div>
   );

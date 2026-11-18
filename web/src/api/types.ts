@@ -308,6 +308,10 @@ export interface PlayerRow {
  * components/ui turns either into something a browser understands.
  *
  * `score` is the team's `current_score` info: a number once a pack counts one, null while none defines it.
+ *
+ * `order` is the team's `order` info: which side of the scoreboard it is. The sides are drawn as one row of
+ * equal blocks, in that order; a team with 0 (the spectators, and every team of a pack that sets none) follows
+ * them in the order the pack declared them.
  */
 export interface OnlineTeam {
   entity_type: string;
@@ -316,6 +320,8 @@ export interface OnlineTeam {
   display_name: string;
   color: string | null;
   score: number | null;
+  /** Its `order` info: 1 is the first side of the game, 2 the second; 0 is not a side (the spectators). */
+  order: number;
 }
 
 export interface OnlinePlayer {

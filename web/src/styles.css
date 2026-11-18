@@ -3015,6 +3015,12 @@ th.center .th-sort {
  * mixes it into the panel's own surfaces. color-mix is the whole mechanism, which is why the
  * declarations come in pairs - the first is the fallback a browser without it keeps.
  */
+/* the sides of the game as one row, then everything that is not a side under them */
+.team-scoreboard {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .team-lists {
   display: grid;
   gap: var(--space-4);
@@ -3022,6 +3028,21 @@ th.center .th-sort {
      while the card had room to spare. 380px fits two teams side by side on a laptop and three on a wide
      screen, which is the shape a ZE scoreboard actually has. */
   grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
+}
+
+/* The sides of the game (a team's `order` info): one column each, all the same width — and a grid row
+   stretches its items, so they are the same height too. That is the point: twenty humans against two
+   zombies must not draw as a tall block and a stub, because the sides of a scoreboard are peers whatever
+   the head count. `--sides` is the count the page sets; the fallback keeps the rule sane without it. */
+.team-lists.sides {
+  grid-template-columns: repeat(var(--sides, 2), minmax(0, 1fr));
+}
+
+/* two 170px columns are worse than two stacked blocks: below this, each side gets the full width */
+@media (max-width: 760px) {
+  .team-lists.sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* the players on no team are a footnote, not a team: full width under the real ones, whatever the column
