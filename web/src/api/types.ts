@@ -340,6 +340,12 @@ export interface OnlinePlayer {
   connected_at?: string;
   is_bot?: boolean;
   ip?: string;
+  /** Their own picture (a Steam avatar, when the daemon has a Steam Web API key), or the type's default. */
+  image?: string | null;
+  /** The stat this server ranks players by, with their live value: what the online list shows beside a name. */
+  main_stat?: StatValue | null;
+  /** Their `current_score` info — the score the game's own scoreboard shows. Null without a pack that counts one. */
+  score?: number | null;
   /** Null on a pack without teams, and for anybody who is on none. */
   team?: OnlineTeam | null;
 }

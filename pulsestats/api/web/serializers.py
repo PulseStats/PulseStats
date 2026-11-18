@@ -155,13 +155,37 @@ def player_team(player: Any) -> dict[str, Any] | None:
         color = entity.get_info_value(TEAM_COLOR_INFO)
         if isinstance(color, str) and color.strip():
             payload["color"] = color.strip()
-        score = entity.get_info_value(TEAM_SCORE_INFO)
-        if isinstance(score, (int, float)) and not isinstance(score, bool):
-            payload["score"] = score
+        payload["score"] = entity_score(entity)          # the team's own current_score, like a player's
         order = entity.get_info_value(TEAM_ORDER_INFO)
         if isinstance(order, (int, float)) and not isinstance(order, bool) and order > 0:
             payload["order"] = int(order)
     return payload
+
+
+def entity_score(entity: Any) -> int | float | None:
+    """
+    An entity's `current_score` info: the score the game's own scoreboard shows for it, right now.
+
+    The same info key on a team and on a player, because it is the same number from the same push (the plugins'
+    `team_score` / `player_score`), and null for a pack that counts none.
+    """
+    if entity is None:
+        return None
+    value = entity.get_info_value(TEAM_SCORE_INFO)
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def player_main_stat(server: Server | None, player: Any) -> dict[str, Any] | None:
+    """
+    The stat this server ranks players by, with one player's value - `Server.main_stat`, so it is the stat `!top`
+    and the player listing already agree on, and a derived one is computed here like everywhere else.
+    """
+    if server is None or player is None:
+        return None
+    definition = server.main_stat(player.type)
+    if definition is None:
+        return None
+    return stat_value(player, definition)
 
 
 def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -644,10 +668,18 @@ def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, d
 # ======================================================================================
 # Players
 # ======================================================================================
-def online_player(session: Any, include_sensitive: bool = False) -> dict[str, Any]:
+def online_player(session: Any, include_sensitive: bool = False, server: Server | None = None) -> dict[str, Any]:
     """
     A PlayerSession of player/PlayerManager.py: who is on the server right now, straight from memory. `connected_at`
     is a monotonic clock, so the browser gets the seconds of the session instead of a wall-clock time.
+
+    With `server` the row also carries the two numbers a scoreboard is read for:
+
+    * `main_stat` - the stat this server ranks players by, with this player's live value. A list of names is a
+      list of names; "who is online" is really "who is online and how good are they", and the value in memory is
+      a flush newer than anything a query would answer with.
+    * `score` - their `current_score` info, the score the game's own scoreboard shows (the plugin pushes it with
+      each team's). Null until a pack counts one.
     """
     now = time.monotonic()
     payload: dict[str, Any] = {
@@ -658,7 +690,13 @@ def online_player(session: Any, include_sensitive: bool = False) -> dict[str, An
         "seconds": session.totals(now),
         "is_bot": bool(session.is_bot),
         "entity_id": session.player.id if session.player is not None else None,
+        # their picture, which with a Steam Web API key is their own Steam avatar: the online list is part of
+        # the website too, and a row of initials next to a row of faces looks like a bug
+        "image": (entity_image(session.player.data, session.player.type)
+                  if session.player is not None else None),
         "team": player_team(session.player),
+        "main_stat": player_main_stat(server, session.player),
+        "score": entity_score(session.player),
     }
     if include_sensitive:
         payload["ip"] = session.ip

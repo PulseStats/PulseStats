@@ -507,6 +507,35 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"]: player["team"]["order"] for player in payload["items"]},
                          {A: 2, B: 1})
 
+    async def test_an_online_row_carries_the_ranked_stat_and_the_game_score(self):
+        """The online list is a scoreboard: what the server ranks them by, and what the game says they scored."""
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        # the score is a player info the pack defines and the plugin pushes (`player_score`); this registers it
+        # the way a plugin would, so the test does not depend on which pack the fixture happens to load
+        register = await self.game_client.request({"method": "register", "register": {"type": "info", "info": {
+            "entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+            "value_type": "int", "default_value": 0,
+        }}})
+        self.assertTrue(register["success"], register)
+        await push(type="info", entity_type="player", target_name=A, info_key="current_score", value=17)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        rows = {player["target_name"]: player for player in payload["items"]}
+        self.assertEqual(rows[A]["score"], 17)
+        # defined but never pushed for Bob: the info's own initial value
+        self.assertEqual(rows[B]["score"], 0)
+        # the stat the server ranks players by, live from memory, with the name to label it
+        ranked = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        self.assertEqual(rows[A]["main_stat"]["stat_key"], ranked.stat_key)
+        self.assertEqual(rows[A]["main_stat"]["display_name"], ranked.display_name)
+        self.assertEqual(rows[A]["main_stat"]["value"],
+                         self.server.entity_manager.player_entity_type
+                         .get_entity_by_targetname(A).get_stat_value(ranked.stat_key))
+        self.assertIn("image", rows[A])
+
     async def test_a_player_on_no_team_has_none_and_the_teams_are_empty(self):
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
         self.assertEqual(payload["teams"], [])
