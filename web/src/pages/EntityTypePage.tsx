@@ -27,7 +27,7 @@ import type {
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useRuleReference } from "../components/RuleBuilder";
-import { EntityDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
+import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
   AdvancedSearch,
@@ -112,6 +112,8 @@ export default function EntityTypePage() {
   const [editingInfo, setEditingInfo] = useState<InfoDefinition | null>(null);
   const [addingInfo, setAddingInfo] = useState(false);
   const [addingEntity, setAddingEntity] = useState(false);
+  // the row being renamed, from the entities tab: a listing is where somebody notices a wrong name
+  const [editingEntity, setEditingEntity] = useState<EntityRow | null>(null);
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
@@ -230,6 +232,40 @@ export default function EntityTypePage() {
     }
   }
 
+  /**
+   * Delete one entity from the listing.
+   *
+   * The same request the entity's own page sends, asked from the row instead: the listing is where a junk
+   * entity is actually spotted (a weapon a typo invented, a map nobody plays), and making somebody open the
+   * page first only to come back to the list was busywork.
+   */
+  async function deleteEntity(row: EntityRow) {
+    const confirmed = await confirm({
+      title: `Delete ${row.name}?`,
+      body: (
+        <>
+          <p>
+            <code>{row.target_name}</code> is deleted with every value, session and award that belongs to it.
+          </p>
+          <p className="muted">This cannot be undone.</p>
+        </>
+      ),
+      confirmLabel: "Delete the entity",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.delete(
+        serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(row.target_name)}`),
+      );
+      toast.success(`${row.name} deleted`);
+      type.reload();
+      entities.reload();
+    } catch (caught) {
+      toast.failure(`Could not delete ${row.name}`, caught);
+    }
+  }
+
   if (type.loading && !type.data) return <Spinner />;
   if (type.error) return <ErrorBox error={type.error} onRetry={type.reload} />;
   if (!type.data) return <Empty />;
@@ -241,6 +277,17 @@ export default function EntityTypePage() {
 
   // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
   const infoColumns = entities.data?.infos ?? [];
+  /**
+   * Can this listing be edited from its rows?
+   *
+   * The entity page has had "Name and image" and "Delete" in its header all along, but getting there meant
+   * finding the row first — and on a type whose rows are named after a plugin's target names, that was a
+   * copy-paste of the target name into the address bar. The actions belong where the entity is seen.
+   *
+   * The server's own type keeps none of them: it holds one entity, the API refuses to delete it, and its name
+   * is the server's.
+   */
+  const rowActions = can("entities.manage") && !detail.is_server;
 
   /**
    * Is this type a **log** rather than a collection of things?
@@ -649,6 +696,7 @@ export default function EntityTypePage() {
                       { label: stat || "First seen", align: "right" as const, sort: "created" },
                       { label: "Last change" },
                       { label: "" },
+                      ...(rowActions ? [{ label: "" }] : []),
                     ]}
                     sort={sortState}
                     empty={(entities.data?.items ?? []).length === 0}
@@ -668,7 +716,12 @@ export default function EntityTypePage() {
                             </Link>
                           </span>
                         </td>
-                        <td className="muted mono">{row.target_name}</td>
+                        {/* the cell people were copying into the address bar: it is the link itself now */}
+                        <td className="mono">
+                          <Link to={entityHref(row.target_name)} className="muted">
+                            {row.target_name}
+                          </Link>
+                        </td>
                         {(entities.data?.stats ?? []).map((column) => {
                           const value = statOf(row, column.stat_key);
                           return (
@@ -698,6 +751,28 @@ export default function EntityTypePage() {
                         <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
                         <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                         <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                        {rowActions && (
+                          <td className="shrink">
+                            <div className="row nowrap">
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Edit ${row.target_name}`}
+                                onClick={() => setEditingEntity(row)}
+                              >
+                                <IconEdit />
+                              </button>
+                              <button
+                                type="button"
+                                className="button quiet small"
+                                aria-label={`Delete ${row.target_name}`}
+                                onClick={() => void deleteEntity(row)}
+                              >
+                                <IconTrash />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </Table>
@@ -938,6 +1013,24 @@ export default function EntityTypePage() {
             setAddingInfo(false);
             setEditingInfo(null);
             type.reload();
+          }}
+        />
+      )}
+      {editingEntity && (
+        <EntityMediaDialog
+          path={serverPath(
+            serverRef,
+            `/entities/${encodeURIComponent(code)}/${encodeURIComponent(editingEntity.target_name)}`,
+          )}
+          name={editingEntity.name}
+          currentName={String(editingEntity.data?.display_name ?? "")}
+          currentImage={String(editingEntity.data?.image ?? "")}
+          // a player is named by the nickname the daemon reads from every connect: see EntityMediaDialog
+          imageOnly={detail.is_player}
+          onClose={() => setEditingEntity(null)}
+          onSaved={() => {
+            setEditingEntity(null);
+            entities.reload();
           }}
         />
       )}
