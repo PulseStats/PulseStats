@@ -116,22 +116,31 @@ async def online_players(
     """
     Who is on the server right now, from the daemon's own player manager (with their state and session seconds).
     When the server is not connected, the open session rows are returned instead and `source` says so.
+
+    Each player carries the `team` they are on when the pack has teams (their `current_team` info, resolved to
+    its name, its colour and its score), and `teams` lists those teams once in the order the pack declared
+    them - so the overview can show one list per team instead of one flat list of everybody. Both are empty on
+    a pack without teams, and the open session rows of an offline server know nothing about them.
     """
     if server.is_online:
         sessions = sorted(server.player_manager.sessions.values(), key=lambda session: session.connected_at)
+        items = [ser.online_player(session, _sensitive(viewer)) for session in sessions]
         return {
             "source": "daemon",
             "server": {"short_name": server.short_name, "is_online": True, "current_map": ser.current_map(server)},
             "players_online": server.current_players_count,
-            "items": [ser.online_player(session, _sensitive(viewer)) for session in sessions],
+            "teams": ser.online_teams(items),
+            "items": items,
         }
     rows = await context.run(repository.online_players, server.id)
     return {
         "source": "database",
         "server": {"short_name": server.short_name, "is_online": False, "current_map": ser.current_map(server)},
         "players_online": 0,
+        "teams": [],
         "items": [{"target_name": row["target_name"], "name": row.get("current_name") or row["target_name"],
-                   "state": row["state"], "connected_at": ser.iso(row["connected_at"])} for row in rows],
+                   "state": row["state"], "connected_at": ser.iso(row["connected_at"]), "team": None}
+                  for row in rows],
     }
 
 

@@ -938,6 +938,57 @@ export function imageSource(source?: string | null): string | undefined {
   return `/${value}`;
 }
 
+/**
+ * MultiColors' colour names, as the colours a browser can actually paint.
+ *
+ * A pack stores a team's colour in its `color` info, and the same value is what the in-game chat messages are
+ * coloured with — so it is a game colour name (`olive`, `lightgreen`) far more often than a hex code. The
+ * daemon passes it through untouched, on purpose: inventing a palette the game does not use belongs here, next
+ * to the pixels, not in the stat engine.
+ *
+ * The values are the game's own, nudged where a chat colour picked for white text on a black console would be
+ * unreadable on a panel that is also a light theme. `default`, `team` and `teamcolor` are deliberately absent:
+ * they are instructions to the game's chat ("whatever the colour already was"), not colours.
+ */
+const GAME_COLORS: Record<string, string> = {
+  green: "#3eff3e",
+  lightgreen: "#99ff99",
+  lime: "#a6ff00",
+  olive: "#9ebc3a",
+  red: "#ff4040",
+  lightred: "#ff8080",
+  lightred2: "#ff9999",
+  darkred: "#a01010",
+  blue: "#6699ff",
+  lightblue: "#99ccff",
+  darkblue: "#3355cc",
+  bluegrey: "#7f9bb3",
+  purple: "#c060ff",
+  orchid: "#da70d6",
+  orange: "#ffa040",
+  yellow: "#ffd700",
+  grey: "#9aa0a6",
+  gray: "#9aa0a6",
+  grey2: "#8a8f94",
+  lightgrey: "#c8ccd0",
+  darkgrey: "#6b7075",
+  darkgray: "#6b7075",
+};
+
+/**
+ * A stored colour as CSS, or nothing when there is none to use.
+ *
+ * `#rgb`/`#rrggbb`/`#rrggbbaa` is passed through, a game colour name is translated, and anything else — an
+ * empty info, `default`, `team`, `teamcolor`, which only mean something to the game's own chat — comes back
+ * undefined so the caller falls back to its neutral styling instead of painting something arbitrary.
+ */
+export function teamColor(color?: string | null): string | undefined {
+  const value = (color ?? "").trim().toLowerCase();
+  if (!value) return undefined;
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(value)) return value;
+  return GAME_COLORS[value];
+}
+
 /** The tint behind the initials of a thing with no image: stable per name, so one weapon is always one colour. */
 function tintOf(name: string): string {
   let hash = 0;
