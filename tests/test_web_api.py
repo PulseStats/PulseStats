@@ -535,6 +535,24 @@ class WriteRoutesTests(WebBase):
         self.assertEqual(self.stat("player", A, "kills"), 40)            # the value the game server now sees
         self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
 
+    async def test_editing_an_info_goes_through_the_daemon(self):
+        """A team's colour is an info, which is what the panel's Infos tab sends here."""
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/team/entities",
+                                   {"target_name": "ct", "display_name": "Counter-Terrorist"})
+        self.assertEqual(created.status, 201, created.text)
+        response = await admin.patch("/api/servers/test1/entities/team/ct",
+                                     {"infos": {"color": "#3355cc"}, "reason": "the panel's own colour"})
+        self.assertEqual(response.status, 200, response.text)
+        team = self.server.entity_manager.get_entity_type(code="team").get_entity_by_targetname("ct")
+        self.assertEqual(team.get_info_value("color"), "#3355cc")
+        self.assertTrue(any(entry["action"] == "entity.edit" for entry in self.web_repo.audit))
+
+    async def test_editing_an_unknown_info_is_a_400(self):
+        admin = await self.as_admin()
+        response = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"infos": {"nonsense": "x"}})
+        self.assertEqual(response.status, 400)
+
     async def test_editing_an_unknown_stat_is_a_400(self):
         admin = await self.as_admin()
         response = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"stats": {"nonsense": 1}})
