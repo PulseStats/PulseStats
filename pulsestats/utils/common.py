@@ -235,6 +235,17 @@ def valid_target_name(name: Any) -> str | None:
     return name
 
 
+def is_bot_id(unique_id: Any) -> bool:
+    """
+    Whether a player id belongs to a bot: SourceMod's auth id for one is "BOT".
+
+    Here rather than in player/PlayerManager.py because a Player entity answers `is_bot` from its target_name
+    too (an expression reads `player.is_bot`), and the entity must not import the session manager that imports
+    it. PlayerManager re-exports it, so `from pulsestats.player.PlayerManager import is_bot_id` still works.
+    """
+    return isinstance(unique_id, str) and unique_id.upper().startswith("BOT")
+
+
 # ======================================================================================
 # SteamIDs
 # ======================================================================================

@@ -588,7 +588,11 @@
                 "initial": 0,
                 "events": {
                     "player_connect": {
-                        "increment": 1
+                        "increment": 1,
+                        "notification": {
+                            "broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}",
+                            "enabled": "config.ConnectAnnounce and not player.is_bot"
+                        }
                     }
                 }
             }
@@ -1426,7 +1430,8 @@
         "css_zescape.boss_fight_skill_points": 3,
         "css_zescape.human_damage_required": 1000,
         "css_zescape.human_damage_points": 1,
-        "ChatTag": "{green}[PulseStats]{default}"
+        "ChatTag": "{green}[PulseStats]{default}",
+        "ConnectAnnounce": true
     },
     "entities": [
         {
