@@ -454,6 +454,7 @@ class MemoryWebRepository:
                     profile.get("current_name", "")).lower():
                 continue
             rows.append({"id": entity_id, "target_name": name, "created_at": utcnow(), "updated_at": None,
+                         "data": dict(self.repository.entity_data.get(entity_id) or {}),
                          "current_name": profile.get("current_name"), "current_ip": profile.get("current_ip", ""),
                          "first_joined": profile.get("first_joined"), "last_seen": profile.get("last_seen"),
                          "hide_rank": profile.get("hide_rank", False),

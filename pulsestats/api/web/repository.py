@@ -596,8 +596,8 @@ class WebRepository:
             f"SELECT COUNT(*) AS total FROM pulsestats_entities e "
             f"JOIN pulsestats_players p ON p.entity_id = e.id WHERE {where}", params)
         rows = self.db.fetch_all(
-            f"SELECT e.id, e.target_name, e.created_at, e.updated_at, p.current_name, p.first_joined, p.last_seen, "
-            f"p.hide_rank, p.hide_profile, p.current_ip, "
+            f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.first_joined, "
+            f"p.last_seen, p.hide_rank, p.hide_profile, p.current_ip, "
             f"(SELECT COUNT(*) FROM pulsestats_player_sessions s WHERE s.player_id = e.id) AS sessions_count, "
             f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s2 WHERE s2.player_id = e.id "
             f"       AND s2.disconnected_at IS NULL) AS is_online "

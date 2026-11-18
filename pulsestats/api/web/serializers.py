@@ -703,11 +703,22 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
     return payload
 
 
-def player_row(row: Mapping[str, Any], include_sensitive: bool = False) -> dict[str, Any]:
+def player_row(row: Mapping[str, Any], include_sensitive: bool = False,
+               player_type: EntityType | None = None) -> dict[str, Any]:
+    """
+    One row of the players listing.
+
+    `image` is their picture - their own Steam avatar once the daemon has looked one up (utils/steam.py), or
+    whatever an admin set by hand - resolved exactly as every other listing resolves an entity's picture, with
+    the player type's default behind it. Without it the one page that is *only* players was the one page drawing
+    initials beside a site full of faces.
+    """
+    data = json_data(row)
     payload = {
         "id": int(row["id"]),
         "target_name": row["target_name"],
         "name": row.get("current_name") or row["target_name"],
+        "image": (entity_image(data, player_type) if player_type is not None else data.get("image") or None),
         "first_joined": iso(row.get("first_joined")),
         "last_seen": iso(row.get("last_seen")),
         "hide_rank": bool(row.get("hide_rank")),
