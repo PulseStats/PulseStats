@@ -40,7 +40,6 @@ public Plugin myinfo =
 };
 
 char g_sMap[PLATFORM_MAX_PATH];
-char g_sMainPlayerStat[64];
 int g_iKillStreak[MAXPLAYERS + 1];
 bool g_bHasStartedMap;
 bool g_bTargetBombedRewardSent;
@@ -84,7 +83,6 @@ public void PulseStats_OnStart(int server_id)
 	for (int client = 1; client <= MaxClients; client++)
 		PushClientTeam(client);
 	PulseStats_PushCurrentMap();
-	PulseStats_RefreshMainPlayerStat();
 }
 
 public void OnMapStart()
@@ -115,7 +113,6 @@ public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroa
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_RefreshMainPlayerStat();
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	PulseStats_PushCssDeath(event, PulseStats_ShowConfiguredEvent);
@@ -142,7 +139,6 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_RefreshMainPlayerStat();
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
@@ -312,7 +308,6 @@ public void Event_RoundMVP(Event event, const char[] name, bool dontBroadcast)
 bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 0, int team = 0,
 	bool includeTeam = false, bool includeMap = false)
 {
-	PulseStats_RefreshMainPlayerStat();
 	JSON_Object data = new JSON_Object();
 	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
 	{
@@ -343,12 +338,6 @@ bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 
 		return PulseStats_PushJsonEvent(name, data);
 
 	return PulseStats_PushJsonEvent(name, data, PulseStats_ShowConfiguredEvent, 0);
-}
-
-stock void PulseStats_RefreshMainPlayerStat()
-{
-	if (PulseStats_IsReady())
-		PulseStats_GetServerMainPlayerStat(g_sMainPlayerStat, sizeof(g_sMainPlayerStat));
 }
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)

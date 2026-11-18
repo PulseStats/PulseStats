@@ -321,6 +321,16 @@
                 "boss": "boss",
                 "srv": "server",
                 "map": "map"
+            },
+            "event_data": {
+                "humans_count": {
+                    "type": "int",
+                    "required": true
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "required": true
+                }
             }
         },
         {
@@ -350,6 +360,16 @@
                 "boss": "boss",
                 "srv": "server",
                 "map": "map"
+            },
+            "event_data": {
+                "humans_count": {
+                    "type": "int",
+                    "required": true
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "required": true
+                }
             }
         },
         {
@@ -362,6 +382,20 @@
                 "boss": "boss",
                 "srv": "server",
                 "map": "map"
+            },
+            "event_data": {
+                "humans_count": {
+                    "type": "int",
+                    "required": true
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "required": true
+                },
+                "rank": {
+                    "type": "int",
+                    "required": true
+                }
             }
         }
     ],
