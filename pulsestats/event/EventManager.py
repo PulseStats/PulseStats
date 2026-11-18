@@ -228,6 +228,12 @@ class EventManager:
             "config": config_context,
             "now": now_ts(),
             "server": self.server.to_context(),
+            # every role the event declares, so a template can ASK whether one is there: a role that did not
+            # resolve is null, not absent. A bot with IncludeBotsInvoled on and IncludeBotsPlayers off has no
+            # entity, and `{victim.current_name}` then failed with "Undefined variable key: victim" and printed
+            # itself into the chat line. `{victim.current_name if victim else 'a human'}` is the answer to that,
+            # and it only works if the name exists to be tested (the ternary evaluates one branch).
+            **{role_key: None for role_key in event.roles},
         }
         for role_key, entity in participants.items():
             role_context = entity.to_context()
@@ -628,8 +634,10 @@ class EventManager:
         # Context every expression sees: event.*, <role>.* (attacker.stats.kills ...), server.*, config.*, now
         resolver = ContextResolver({"now": now_ts()})
         resolver.add_object("event", {"name": event.event_name, **payload})
-        for key, entity in participants.items():
-            resolver.add_object(key, entity)
+        # the declared roles, null where one did not resolve - the same contract the notifications get, so
+        # `"if": "victim and victim.stats.skill > 0"` reads the same in a rule as in a template
+        for key in event.roles:
+            resolver.add_object(key, participants.get(key))
         resolver.add_object("server", server)
         resolver.add_object("config", server.config.to_context())
         context = {**resolver.build(), "variables": {}}

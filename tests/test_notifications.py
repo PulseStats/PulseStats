@@ -73,6 +73,61 @@ class BotNotificationTests(IntegrationBase):
         self.assertEqual(self.announced(), [])
 
 
+class MissingRoleTests(IntegrationBase):
+    """
+    A role that did not resolve is null, not absent.
+
+    IncludeBotsInvoled on with IncludeBotsPlayers off is the configuration that produces it: the event is
+    processed, but the bot has no player entity, so `victim` names nothing. The template used to fail with
+    "Undefined variable key: victim" and print `{victim.current_name}` into the chat line; a pack can now ask
+    for a fallback instead, the way games/css_ze.json does.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        self.server.config.set_overrides({"IncludeBotsInvoled": True, "IncludeBotsPlayers": False})
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player("BOT_Dave", "Dave", userid=12, bot=True)
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "note", "display_name": "Note", "value_config": {
+                "type": "int", "initial": 0, "events": {"player_death": {
+                    "role": "attacker", "increment": 1, "notification": {
+                        "attacker": "killed {victim.current_name if victim else 'an enemy'}"
+                                    "{concat(' (', victim.stats.note, ')') if victim else ''}",
+                    }}}}}}})
+        self.assertTrue(registration["success"], registration)
+
+    async def killed(self, victim):
+        reply = await self.c.push_events(
+            {"name": "player_death", "data": {"attacker": A, "victim": victim, "weapon": "ak47"}})
+        reports = reply["data"]["reports"]
+        return [n["message"] for n in reports[0]["notifications"]] if reports else []
+
+    async def test_an_untracked_bot_victim_falls_back_to_a_noun(self):
+        # the pack's own death message goes to the victim, which a bot without an entity never is
+        self.assertEqual(await self.killed(12), ["killed an enemy"])
+
+    async def test_a_victim_that_did_resolve_is_still_named(self):
+        await self.c.connect_player(B, "Bob", userid=13)
+        self.assertIn("killed Bob (0)", await self.killed(13))
+
+    async def test_a_missing_role_is_null_rather_than_undefined(self):
+        """The failure this fixes: the name has to exist to be testable, and `.x` on it still says what broke."""
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "note2", "display_name": "Note2", "value_config": {
+                "type": "int", "initial": 0, "events": {"player_death": {
+                    "role": "attacker", "increment": 1,
+                    "notification": {"attacker": "[{victim.current_name}]"}}}}}}})
+        self.assertTrue(registration["success"], registration)
+        messages = await self.killed(12)
+        self.assertIn("[{victim.current_name}]", messages)      # still visible, but no longer "Undefined variable"
+        with self.assertLogs(level="WARNING") as logs:
+            await self.c.push_events(
+                {"name": "player_death", "seq": 9, "data": {"attacker": A, "victim": 12, "weapon": "ak47"}})
+        self.assertNotIn("Undefined variable key: victim", " ".join(logs.output))
+
+
 class ReservedRoleTests(IntegrationBase):
     async def test_variables_cannot_be_a_role_or_a_payload_field(self):
         c = await self.client()
