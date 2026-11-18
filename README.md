@@ -139,6 +139,8 @@ Bot handling is split per server: `IncludeBotsPlayers` controls whether bots get
 `IncludeBotsInvoled` controls whether events involving bots are processed. Existing
 `ServerConfig_Default.IncludeBots` values are copied to both new settings when the daemon upgrades settings.
 Per-server `IncludeBots` overrides remain supported as a fallback unless the corresponding new setting is set.
+Both are read live: turning `IncludeBotsPlayers` on while the server is running gives the bots already connected
+their player entity on the next event, so the change needs no map change and no daemon restart.
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
 - the CS:S plugin registers the pack on connect: copy `games/css_default.json` to
