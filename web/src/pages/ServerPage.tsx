@@ -641,12 +641,9 @@ function TeamList({
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <span className="spacer" />
-              <span className="muted team-player-time">
-                <LiveDuration seconds={player.seconds?.total} live={live} />
-              </span>
               {/* A scoreboard, not a list of names: what the game says they have scored this map, and what the
                   server ranks them by. The score comes first because that is the number changing while
-                  somebody watches; the ranked stat is who they are. */}
+                  somebody watches; the ranked stat is who they are; the session time stays last and muted. */}
               {player.score != null && (
                 <span className="team-player-score" title="Their score on the game's scoreboard">
                   {formatValue(player.score)}
@@ -660,7 +657,9 @@ function TeamList({
                   {formatValue(player.main_stat.value)}
                 </span>
               )}
-              <span className="muted team-player-time">{formatDuration(player.seconds?.total)}</span>
+              <span className="muted team-player-time">
+                <LiveDuration seconds={player.seconds?.total} live={live} />
+              </span>
             </li>
           ))}
         </ul>
