@@ -3018,7 +3018,16 @@ th.center .th-sort {
 .team-lists {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  /* wide columns on purpose: a block holds a name, two badges and a session time, and at 260px those wrapped
+     while the card had room to spare. 380px fits two teams side by side on a laptop and three on a wide
+     screen, which is the shape a ZE scoreboard actually has. */
+  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
+}
+
+/* the players on no team are a footnote, not a team: full width under the real ones, whatever the column
+   count, so "Zombies | Humans" stay side by side instead of being pushed apart by it */
+.team-list.unassigned {
+  grid-column: 1 / -1;
 }
 
 .team-list {

@@ -8,7 +8,8 @@
  *
  * * **Overview** — the headline stats and the charts. What you came to see.
  * * **Stats** — every stat, with the editor for whoever has `entities.manage`.
- * * **Infos** — the pack's own fields.
+ * * **Infos** — the pack's own fields, editable by the same people and in the same way (a team's colour is an
+ *   info, and until now the panel could show it but not change it).
  * * **About** — what it *is*: its type, its identity, its rank, whether the daemon has it in memory.
  *
  * The tab is in the URL, so a link can point at the one you mean, and the charts are only requested while the
@@ -78,6 +79,7 @@ export default function EntityPage() {
   const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [infoEdits, setInfoEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
   const [statSearch, setStatSearch] = useState("");
@@ -103,11 +105,28 @@ export default function EntityPage() {
       return [key, parseStat(definition?.type ?? "string", raw)];
     }),
   );
-  const invalid = Object.values(parsed).some((result) => "error" in result);
+  // the same parsing for the infos: an `entity_<code>` info stores another entity's target name, which falls
+  // through parseStat as the string it is
+  const parsedInfos = Object.fromEntries(
+    Object.entries(infoEdits).map(([key, raw]) => {
+      const definition = data.infos.find((info) => info.info_key === key);
+      return [key, parseStat(definition?.type ?? "string", raw)];
+    }),
+  );
+  const invalid = [...Object.values(parsed), ...Object.values(parsedInfos)].some((result) => "error" in result);
 
   function edit(key: string, raw: string) {
     // an emptied field is "no change"
     setEdits(({ [key]: _previous, ...others }) => (raw === "" ? others : { ...others, [key]: raw }));
+  }
+
+  function editInfo(key: string, raw: string) {
+    setInfoEdits(({ [key]: _previous, ...others }) => (raw === "" ? others : { ...others, [key]: raw }));
+  }
+
+  function discard() {
+    setEdits({});
+    setInfoEdits({});
   }
 
   async function save() {
@@ -117,9 +136,15 @@ export default function EntityPage() {
     for (const [key, result] of Object.entries(parsed)) {
       if ("value" in result) stats[key] = result.value;
     }
+    const infos: Record<string, unknown> = {};
+    for (const [key, result] of Object.entries(parsedInfos)) {
+      if ("value" in result) infos[key] = result.value;
+    }
     try {
-      await api.patch(path, { stats, infos: {} });
-      setEdits({});
+      // one request for both: PATCH .../entities/{type}/{name} takes stats and infos together, and the daemon
+      // applies them all or none
+      await api.patch(path, { stats, infos });
+      discard();
       toast.success("Saved", "The game server sees it now; the database gets it with the next flush.");
       reload();
     } catch (caught) {
@@ -147,7 +172,7 @@ export default function EntityPage() {
   }
 
   const editable = can("entities.manage");
-  const pending = Object.keys(edits).length;
+  const pending = Object.keys(edits).length + Object.keys(infoEdits).length;
   const isPlayerLike = data.type === "player";
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
   const series = history.data?.series ?? [];
@@ -217,11 +242,11 @@ export default function EntityPage() {
           <SearchInput value={statSearch} onChange={setStatSearch} placeholder="Find a stat" />
         )}
         <span className="spacer" />
-        {tab === "stats" && editable && (
+        {(tab === "stats" || tab === "infos") && editable && (
           <div className="row">
             {pending > 0 ? (
               <>
-                <button type="button" className="button ghost small" onClick={() => setEdits({})} disabled={busy}>
+                <button type="button" className="button ghost small" onClick={discard} disabled={busy}>
                   Discard
                 </button>
                 <button type="button" className="button small" onClick={save} disabled={busy || invalid}>
@@ -381,19 +406,65 @@ export default function EntityPage() {
         </Card>
       )}
 
+      {/* Infos are editable for the same reason stats are, and through the same request: a team's colour, a
+          map's display name, whatever a pack keeps here is state somebody eventually has to correct by hand.
+          An `entity_<code>` info names another entity, so its field takes that entity's target name. */}
       {tab === "infos" && (
         <Card bodyClassName="flush">
-          <Table head={["Info", "Type", "Value"]} empty={data.infos.length === 0}>
-            {data.infos.map((info) => (
-              <tr key={info.info_key}>
-                <td className="wrap">
-                  <span className="value-name">{info.display_name}</span>
-                  <code className="muted">{info.info_key}</code>
-                </td>
-                <td className="muted">{info.type}</td>
-                <td className="value-figure">{formatValue(info.value)}</td>
-              </tr>
-            ))}
+          <Table
+            head={["Info", "Type", "Value", ...(editable ? ["New value"] : [])]}
+            empty={data.infos.length === 0}
+          >
+            {data.infos.map((info) => {
+              const result = parsedInfos[info.info_key];
+              const fieldError = result && "error" in result ? result.error : null;
+              const errorId = `info-error-${info.info_key}`;
+              const linked = info.type.startsWith("entity_");
+              return (
+                <tr key={info.info_key}>
+                  <td className="wrap">
+                    <span className="value-name">{info.display_name}</span>
+                    <code className="muted">{info.info_key}</code>
+                  </td>
+                  <td className="muted">{info.type}</td>
+                  <td className="value-figure">{formatValue(info.value)}</td>
+                  {editable && (
+                    <td>
+                      {info.type === "bool" ? (
+                        <select
+                          className="input input-narrow"
+                          aria-label={`New value for ${info.display_name}`}
+                          value={infoEdits[info.info_key] ?? ""}
+                          onChange={(event) => editInfo(info.info_key, event.target.value)}
+                        >
+                          <option value="">—</option>
+                          <option value="true">yes</option>
+                          <option value="false">no</option>
+                        </select>
+                      ) : (
+                        <>
+                          <input
+                            className="input input-narrow"
+                            aria-label={`New value for ${info.display_name} (${info.type})`}
+                            aria-invalid={Boolean(fieldError)}
+                            aria-describedby={fieldError ? errorId : undefined}
+                            inputMode={info.type === "int" ? "numeric" : info.type === "float" ? "decimal" : "text"}
+                            placeholder={linked ? "a target name" : "—"}
+                            value={infoEdits[info.info_key] ?? ""}
+                            onChange={(event) => editInfo(info.info_key, event.target.value)}
+                          />
+                          {fieldError && (
+                            <span id={errorId} className="field-error">
+                              {fieldError}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </Table>
         </Card>
       )}

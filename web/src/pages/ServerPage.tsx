@@ -531,7 +531,9 @@ function OnlineTeams({
           serverRef={serverRef}
         />
       ))}
-      {unassigned.length > 0 && <TeamList team={null} players={unassigned} serverRef={serverRef} />}
+      {unassigned.length > 0 && (
+        <TeamList team={null} players={unassigned} serverRef={serverRef} className="unassigned" />
+      )}
     </div>
   );
 }
@@ -553,15 +555,18 @@ function TeamList({
   team,
   players,
   serverRef,
+  className = "",
 }: {
   team: OnlineTeam | null;
   players: OnlinePlayer[];
   serverRef: string;
+  /** `unassigned` puts the block on its own full-width row under the real teams. */
+  className?: string;
 }) {
   const color = teamColor(team?.color);
   return (
     <section
-      className={`team-list${color ? "" : " plain"}`}
+      className={`team-list${color ? "" : " plain"}${className ? ` ${className}` : ""}`}
       style={color ? ({ "--team": color } as CSSProperties) : undefined}
     >
       <header className="team-list-head">
