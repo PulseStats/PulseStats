@@ -35,7 +35,9 @@ class Entity:
 
     @property
     def display_name(self) -> str:
-        return str(self.data.get("display_name", self.target_name))
+        # an empty display_name is "none set", not a nameless entity: a blank name is an unclickable row in the
+        # panel and an empty label in game, so it falls back to the target name the same way a missing one does
+        return str(self.data.get("display_name") or self.target_name)
 
     def is_player(self) -> bool:
         return self.type.is_player
