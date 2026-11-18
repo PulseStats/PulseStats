@@ -104,7 +104,6 @@ stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseS
 		callback = PulseStats_ShowConfiguredEvent;
 		cbdata = 0;
 	}
-	PrintToServer(encoded);
 	return PulseStats_PushEvent(name, encoded, callback, cbdata);
 }
 
@@ -114,7 +113,6 @@ stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const
 	if (!success)
 		return;
 
-	PrintToServer(result);
 	JSON_Object parsed = json_decode(result);
 	if (parsed == null)
 		return;
@@ -226,8 +224,7 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
  */
 enum struct PulseStatsChatMessage
 {
-	int client;
-	bool teamOnly;
+	int clientUserid;
 	char text[192];
 }
 
@@ -240,11 +237,11 @@ stock void PulseStats_HookChat()
 	g_alPulseStatsChatBuffer = new ArrayList(sizeof(PulseStatsChatMessage));
 	g_cvPulseStatsChatBatchInterval = CreateConVar("sm_pulsestats_chat_batch_interval", "5.0",
 		"Seconds between chat-message batches sent to PulseStats.", _, true, 1.0);
-	HookEvent("player_chat", PulseStats_Event_PlayerChat);
+	HookEvent("player_say", PulseStats_Event_PlayerSay);
 	CreateTimer(g_cvPulseStatsChatBatchInterval.FloatValue, PulseStats_Timer_FlushChat);
 }
 
-public void PulseStats_Event_PlayerChat(Event event, const char[] name, bool dontBroadcast)
+public void PulseStats_Event_PlayerSay(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
@@ -256,8 +253,7 @@ public void PulseStats_Event_PlayerChat(Event event, const char[] name, bool don
 		return;
 
 	PulseStatsChatMessage message;
-	message.client = client;
-	message.teamOnly = event.GetBool("teamonly");
+	message.clientUserid = GetClientUserId(client);
 	strcopy(message.text, sizeof(message.text), text);
 	g_alPulseStatsChatBuffer.PushArray(message);
 }
@@ -280,13 +276,17 @@ stock void PulseStats_FlushChatBuffer()
 	for (int i = 0; i < count; i++)
 	{
 		g_alPulseStatsChatBuffer.GetArray(i, message);
-		PulseStats_PushChatMessage(message.client, message.text, message.teamOnly);
+		int client = GetClientOfUserId(message.clientUserid);
+		if (!client)
+			continue;
+
+		PulseStats_PushChatMessage(client, message.text);
 	}
 	g_alPulseStatsChatBuffer.Clear();
 }
 
-/** One buffered line: {"player": .., "chat": "<generated id>", "text": .., "team_only": ..}. No notification: chat isn't shown back. */
-stock bool PulseStats_PushChatMessage(int client, const char[] text, bool teamOnly)
+/** One buffered line: {"player": .., "chat": "<generated id>", "text": ..}. No notification: chat isn't shown back. */
+stock bool PulseStats_PushChatMessage(int client, const char[] text)
 {
 	JSON_Object data = new JSON_Object();
 	if (!PulseStats_SetClient(data, "player", client))
@@ -298,6 +298,8 @@ stock bool PulseStats_PushChatMessage(int client, const char[] text, bool teamOn
 	FormatEx(id, sizeof(id), "%d.%d", GetTime(), g_iPulseStatsChatCounter++);
 	data.SetString("chat", id);
 	data.SetString("text", text);
-	data.SetBool("team_only", teamOnly);
+	char data_str[4000];
+	json_encode(data, data_str, sizeof(data_str));
+	PrintToServer(data_str);
 	return PulseStats_PushJsonEvent("chat_message", data);
 }
