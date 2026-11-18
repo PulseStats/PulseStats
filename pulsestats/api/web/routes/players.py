@@ -14,7 +14,9 @@ leaderboards. Both are honoured for everyone without `players.view_sensitive`, w
 """
 from __future__ import annotations
 
-from datetime import datetime
+import time
+
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -34,7 +36,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.utils.common import steam_ids
+from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
@@ -199,7 +201,20 @@ async def get_player(
         "updated_at": ser.iso(row.get("updated_at")),
     }
     payload["online"] = server.player_manager.is_online(target_name)
+    # Playtime, including the sitting they are in right now. `player_playtime_seconds` sums the sessions that
+    # have *ended* (the open row's `session_seconds` is written on disconnect), so a player three hours into an
+    # evening had a profile that said nothing about those three hours and then jumped when they left. The live
+    # part comes from the daemon's own PlayerSession - the same `totals()` the online list shows, so the two
+    # pages agree - and nothing is counted twice, because the open row contributes nothing to the query.
     payload["playtime"] = await context.run(repository.player_playtime_seconds, int(row["id"]))
+    live = server.player_manager.sessions.get(target_name)
+    payload["session"] = None
+    if live is not None:
+        current = live.totals(time.monotonic())
+        payload["session"] = {"state": live.state, "seconds": current,
+                              "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"]))}
+        for key, value in current.items():
+            payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
     payload["names"] = [ser.with_iso(change, "first_seen", "last_seen")
                         for change in await context.run(repository.player_changes, int(row["id"]), "name", 25)]
     payload["ips"] = ([ser.with_iso(change, "first_seen", "last_seen")
@@ -211,7 +226,11 @@ async def get_player(
                 "connected_at": ser.iso(session["connected_at"]),
                 "disconnected_at": ser.iso(session["disconnected_at"]),
                 "state": session["state"],
-                "seconds": session["session_seconds"],
+                # the session they are in right now has no stored seconds yet (they are written on disconnect):
+                # the daemon's live count, so the row is not a blank line on the profile of somebody playing
+                "seconds": (payload["session"]["seconds"]
+                            if session["disconnected_at"] is None and payload["session"] is not None
+                            else session["session_seconds"]),
             }
             for session in await context.run(repository.player_sessions, int(row["id"]), sessions)
         ]

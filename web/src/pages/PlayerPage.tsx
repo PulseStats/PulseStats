@@ -31,6 +31,7 @@ import {
   CopyValue,
   Empty,
   ErrorBox,
+  LiveDuration,
   OnlineDot,
   Spinner,
   Stat,
@@ -41,7 +42,6 @@ import {
   errorText,
   formatAgo,
   formatDate,
-  formatDuration,
   formatValue,
 } from "../components/ui";
 
@@ -187,10 +187,16 @@ export default function PlayerPage() {
             hint={stat.is_derived ? "computed" : undefined}
           />
         ))}
+        {/* A clock, not a fact: while they are on the server it counts, instead of standing at whatever it
+            was when the page was opened (see LiveDuration). */}
         <Stat
           label="Playtime"
-          value={formatDuration(data.playtime?.total)}
-          hint={`active ${formatDuration(data.playtime?.active)}`}
+          value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
+          hint={
+            <>
+              active <LiveDuration seconds={data.playtime?.active} live={data.online && data.session?.state === "active"} />
+            </>
+          }
         />
         <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />
       </div>
@@ -278,8 +284,15 @@ export default function PlayerPage() {
                 {(data.sessions ?? []).slice(0, 8).map((session, index) => (
                   <tr key={index}>
                     <td className="muted">{formatDate(session.connected_at)}</td>
-                    <td className="numeric">{formatDuration(session.seconds?.total)}</td>
-                    <td className="numeric">{formatDuration(session.seconds?.active)}</td>
+                    <td className="numeric">
+                      <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
+                    </td>
+                    <td className="numeric">
+                      <LiveDuration
+                        seconds={session.seconds?.active}
+                        live={session.disconnected_at === null && session.state === "active"}
+                      />
+                    </td>
                     <td>
                       {session.disconnected_at === null ? (
                         <Badge tone="online">open</Badge>
@@ -359,8 +372,15 @@ export default function PlayerPage() {
                 <td className="muted">
                   {session.disconnected_at === null ? <Badge tone="online">open</Badge> : formatDate(session.disconnected_at)}
                 </td>
-                <td className="numeric">{formatDuration(session.seconds?.total)}</td>
-                <td className="numeric">{formatDuration(session.seconds?.active)}</td>
+                <td className="numeric">
+                  <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
+                </td>
+                <td className="numeric">
+                  <LiveDuration
+                    seconds={session.seconds?.active}
+                    live={session.disconnected_at === null && session.state === "active"}
+                  />
+                </td>
                 <td className="muted">{session.state}</td>
               </tr>
             ))}
@@ -466,7 +486,10 @@ export default function PlayerPage() {
               <Fact label="Name" value={profile?.name ?? data.name} />
               <Fact label="First joined" value={formatDate(profile?.first_joined)} />
               <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />
-              <Fact label="Playtime" value={formatDuration(data.playtime?.total)} />
+              <Fact
+                label="Playtime"
+                value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
+              />
               <Fact label="Sessions recorded" value={(data.sessions ?? []).length.toLocaleString()} />
               {identityInfos.map((info) => {
                 const flag = flagOf(info.value);

@@ -30,6 +30,7 @@ import {
   ConnectButton,
   Empty,
   ErrorBox,
+  LiveDuration,
   isBrowsableType,
   OnlineDot,
   Spinner,
@@ -40,7 +41,6 @@ import {
   Tile,
   formatAgo,
   formatDate,
-  formatDuration,
   formatValue,
   teamColor,
   useConfirm,
@@ -351,6 +351,8 @@ export default function ServerPage() {
               teams={online.data?.teams ?? []}
               players={online.data?.items ?? []}
               serverRef={serverRef}
+              // the last known sessions of a server the daemon has lost are not running any more
+              live={online.data?.source === "daemon"}
             />
           ) : (
             <Table
@@ -375,7 +377,9 @@ export default function ServerPage() {
                   <td>
                     <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
                   </td>
-                  <td className="numeric">{formatDuration(player.seconds?.total)}</td>
+                  <td className="numeric">
+                    <LiveDuration seconds={player.seconds?.total} live={online.data?.source === "daemon"} />
+                  </td>
                   <td className="muted mono">{player.target_name}</td>
                 </tr>
               ))}
@@ -522,10 +526,12 @@ function OnlineTeams({
   teams,
   players,
   serverRef,
+  live = true,
 }: {
   teams: OnlineTeam[];
   players: OnlinePlayer[];
   serverRef: string;
+  live?: boolean;
 }) {
   const unassigned = players.filter((player) => !player.team);
   // the payload is already in this order (the API sorts by it): this only says where the row breaks
@@ -539,17 +545,17 @@ function OnlineTeams({
       {sides.length > 0 && (
         <div className="team-lists sides" style={{ "--sides": sides.length } as CSSProperties}>
           {sides.map((team) => (
-            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} />
+            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} live={live} />
           ))}
         </div>
       )}
       {(rest.length > 0 || unassigned.length > 0) && (
         <div className="team-lists">
           {rest.map((team) => (
-            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} />
+            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} live={live} />
           ))}
           {unassigned.length > 0 && (
-            <TeamList team={null} players={unassigned} serverRef={serverRef} className="unassigned" />
+            <TeamList team={null} players={unassigned} serverRef={serverRef} live={live} className="unassigned" />
           )}
         </div>
       )}
@@ -574,11 +580,14 @@ function TeamList({
   team,
   players,
   serverRef,
+  live = true,
   className = "",
 }: {
   team: OnlineTeam | null;
   players: OnlinePlayer[];
   serverRef: string;
+  /** Whether the session times are still running: false for the open rows of a server the daemon has lost. */
+  live?: boolean;
   /** `unassigned` puts the block on its own full-width row under the real teams. */
   className?: string;
 }) {
@@ -619,7 +628,9 @@ function TeamList({
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <span className="spacer" />
-              <span className="muted team-player-time">{formatDuration(player.seconds?.total)}</span>
+              <span className="muted team-player-time">
+                <LiveDuration seconds={player.seconds?.total} live={live} />
+              </span>
             </li>
           ))}
         </ul>
