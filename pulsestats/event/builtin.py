@@ -3,8 +3,8 @@ event/builtin.py
 
 Events every server has by default, fired by the DAEMON (not pushed by the plugin):
 
-    player_connect     {"player": <role>, name, is_bot}
-    player_disconnect  {"player": <role>, name, playtime}   playtime = seconds of that session
+    player_connect     {"player": <role>, name, is_bot, rank}
+    player_disconnect  {"player": <role>, name, playtime, rank}   playtime = seconds of that session
     player_changename  {"player": <role>, oldname, newname}
     period_start       {"srv": <role>, period_*}                       a period opened (PeriodManager)
     period_end         {"srv": <role>, period_*, period_ended_at ...}  a period closed, its awards written
@@ -14,6 +14,11 @@ They exist so stats can react to them like to any other event, for example (see 
 
     "connections": "events": {"player_connect":    {"increment": 1}}
     "playtime":    "events": {"player_disconnect": {"increment": "event.playtime"}}
+
+`rank` is where the player stands in the server's own leaderboard (`main_player_stat`, the ranking `!top`
+shows) at the moment they joined or left, so a greeting can say "welcome back, #42" without the plugin asking
+for a leaderboard first. **0 means there is no rank** - a bot nobody counts, or a player type with no rankable
+stat - so a notification tests `event.rank` before printing it. See PlayerManager.rank_of().
 
 They are fired from `push player connect/disconnect` (PlayerManager). A plugin cannot push them as plain
 events (that would count every join twice); a mod that wants different behaviour registers its own event
@@ -34,6 +39,7 @@ BUILTIN_EVENTS: list[dict] = [
         "event_data": {
             "name": {"type": "string", "default": ""},
             "is_bot": {"type": "bool", "default": False},
+            "rank": {"type": "int", "default": 0},          # 0 = unranked, see the module docstring
         },
         "description": "Fired by the daemon when a player is reported as connected and authorized.",
     },
@@ -48,6 +54,7 @@ BUILTIN_EVENTS: list[dict] = [
             "session_time": {"type": "int", "default": 0},
             "afk_time": {"type": "int", "default": 0},
             "spec_time": {"type": "int", "default": 0},
+            "rank": {"type": "int", "default": 0},          # 0 = unranked, see the module docstring
         },
         "description": "Fired by the daemon when a player leaves (or the server connection drops).",
     },

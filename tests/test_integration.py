@@ -125,6 +125,12 @@ class IntegrationBase(unittest.IsolatedAsyncioTestCase):
         type_id = self.server.event_manager.get_event_by_name(name).id
         return [e for e in events if (e["event_type_id"] if isinstance(e, dict) else e.event_type_id) == type_id]
 
+    def ranks(self, event_name):
+        """{player id: rank} of the built-in connect/disconnect events the daemon has fired so far."""
+        type_id = self.server.event_manager.get_event_by_name(event_name).id
+        return {event.data["player"]: event.data["rank"]
+                for event in self.server.event_buffer if event.event_type_id == type_id}
+
     def stat(self, entity_type, target, key):
         entity = self.server.entity_manager.get_entity_type(code=entity_type).get_entity_by_targetname(target)
         return entity.get_stat_value(key)
@@ -301,6 +307,30 @@ class StatsTests(IntegrationBase):
         self.assertEqual(r["data"]["duplicates"], 2)                    # replay of seq 5 and an older 4
         self.assertEqual(r["data"]["processed"], 1)
         self.assertEqual(self.stat("player", A, "kills"), 2)
+
+    async def test_connect_and_disconnect_carry_the_player_rank(self):
+        """Issue #97: a join and a leave say where the player stands, so a greeting can print it."""
+        # skill is what this pack ranks players by (initial 1000): two kills put Alice above it and Bob below,
+        # and a rank is counted from what the database holds, so the values are flushed before anybody joins
+        await self.c.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+        await self.c.connect_player(C, "Carl", userid=13)
+        self.assertEqual(self.ranks("player_connect")[C], 2)   # between the two of them, on his initial skill
+
+        await self.c.push_events(death(3, C, B), death(4, C, B), death(5, C, B))
+        await self.server.flush()
+        await self.server.player_manager.remove_player(C)
+        leaves = self.ranks("player_disconnect")
+        self.assertEqual(list(leaves), [C])
+        self.assertEqual(leaves[C], 1)                         # three kills later he leaves as the best of them
+
+    async def test_rank_is_zero_when_the_players_have_nothing_to_be_ranked_by(self):
+        """0 is "no rank", which is what a notification tests before printing one."""
+        for definition in self.server.entity_manager.player_entity_type.stats.values():
+            definition.is_leaderboard = False
+        await self.c.connect_player(C, "Carl", userid=13)
+        self.assertEqual(self.ranks("player_connect")[C], 0)
 
     async def test_bad_events_are_reported_but_do_not_stop_the_batch(self):
         r = await self.c.push_events(

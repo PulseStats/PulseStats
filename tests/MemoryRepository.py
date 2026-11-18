@@ -254,6 +254,23 @@ class MemoryRepository:
             k = (entity_id, key, value)
             self.changes[k] = self.changes.get(k, 0) + 1
 
+    def stat_rank(self, stat_id, value_type, value, entity_id=None, exclude_hidden_players=True):
+        with self._lock:
+            if value is None:
+                return 0
+            column = value_type.column
+            above = 0
+            for (eid, sid), row in self.stat_values.items():
+                if sid != stat_id or row.get(column) is None:
+                    continue
+                if exclude_hidden_players:
+                    player = self.players.get(eid) or {}
+                    if player.get("hide_rank", False) or player.get("hide_profile", False):
+                        continue
+                if row[column] > value or (entity_id is not None and row[column] == value and eid < entity_id):
+                    above += 1
+            return above + 1
+
     def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False):
         with self._lock:
             names = {eid: target for (_, target), eid in self.entities.items()}
