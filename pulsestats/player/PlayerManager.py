@@ -11,6 +11,7 @@ import ipaddress
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 import geoip2
@@ -73,6 +74,8 @@ class PlayerManager:
         self.server = server
         self.sessions: dict[str, PlayerSession] = {}
         self._by_userid: dict[int, str] = {}
+        # avatar lookups in flight: a task nothing holds a reference to can be garbage collected mid-await
+        self._avatar_tasks: set[asyncio.Task] = set()
         # bot sessions that started while IncludeBotsPlayers was off, so they have no player entity. The setting
         # can be turned on while the server is running: adopt_bots() gives them one without a daemon restart.
         self._bots_without_entity: set[str] = set()
@@ -174,12 +177,97 @@ class PlayerManager:
             # a bot nobody is counting yet: remember it, IncludeBotsPlayers may still be turned on mid-map
             self._bots_without_entity.add(unique_id)
 
+        # Their Steam picture, if this installation looks them up. Started and forgotten on purpose: it is an
+        # HTTP request to Steam, and a player joining a game server must not wait for one.
+        if player is not None and not is_bot:
+            task = asyncio.create_task(self.apply_steam_avatar(player), name=f"steam-avatar-{unique_id}")
+            self._avatar_tasks.add(task)
+            task.add_done_callback(self._avatar_tasks.discard)
+
         # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(
             "player_connect",
             {"player": unique_id, "name": name, "is_bot": is_bot, "rank": await self.rank_of(player)},
         )
         return session
+
+    # ----------------------------------------------------------------------------------
+    async def apply_steam_avatar(self, player: Player, force: bool = False) -> str | None:
+        """
+        Give a player their own Steam picture, and return the URL that was stored (None if nothing changed).
+
+        The picture lives in the entity's `data.image`, which is the field the website draws and the field the
+        panel edits by hand - so the two have to agree on who owns it:
+
+        * `data.image_source` says who wrote it. `"manual"` is somebody with `entities.manage` choosing a picture
+          in the panel, and the daemon never touches it again; `"steam"` is this.
+        * `data.image_checked_at` is when Steam was last asked. A stored avatar is kept for
+          `Steam.AvatarRefreshDays` (0 = for ever) rather than looked up on every connect, because a player who
+          plays every evening is the same face every evening.
+
+        `force` is the panel's refresh button: ask Steam now, whatever is stored and whoever wrote it.
+
+        Returns None and changes nothing when there is no key, when the lookup fails, when Steam has no picture,
+        or when the stored one is still current - all of which are normal, and none of which is worth a log line
+        on a connect.
+        """
+        handler = self.server.pulsestats_handler
+        avatars = handler.steam_avatars
+        if not avatars.enabled or not (force or handler.config.get("Steam.Avatars", True)):
+            return None
+        if not str(player.target_name).isdigit():                  # a bot, or an id Steam cannot be asked about
+            return None
+
+        data = dict(player.data or {})
+        if not force:
+            if data.get("image_source") == "manual":
+                return None
+            if data.get("image") and not self._avatar_is_stale(data.get("image_checked_at")):
+                return None
+        if force:
+            avatars.forget(player.target_name)
+
+        url = await avatars.url(player.target_name)
+        if not url:
+            # remember that it was asked, so a player Steam has nothing for is not looked up on every connect
+            data["image_checked_at"] = utcnow().isoformat()
+            await self._store_entity_data(player, data)
+            return None
+        if data.get("image") == url and data.get("image_source") == "steam":
+            data["image_checked_at"] = utcnow().isoformat()
+            await self._store_entity_data(player, data)
+            return url
+
+        data.update({"image": url, "image_source": "steam", "image_checked_at": utcnow().isoformat()})
+        await self._store_entity_data(player, data)
+        return url
+
+    def _avatar_is_stale(self, checked_at: Any) -> bool:
+        """Whether a stored avatar is old enough to ask about again. `Steam.AvatarRefreshDays` 0 = never."""
+        days = float(self.server.pulsestats_handler.config.get("Steam.AvatarRefreshDays", 14) or 0)
+        if days <= 0:
+            return False
+        if not isinstance(checked_at, str):
+            return True                                            # stored before this existed: ask once
+        try:
+            checked = datetime.fromisoformat(checked_at)
+        except ValueError:
+            return True
+        return (utcnow() - checked.replace(tzinfo=None)).total_seconds() >= days * 86400
+
+    async def _store_entity_data(self, player: Player, data: dict[str, Any]) -> None:
+        """
+        Write the entity's `data` column and the cached object together.
+
+        `data` is the one column a flush never writes (it only writes stat and info values), so this UPDATE
+        cannot be overwritten by one - the same reasoning the panel's own "name and image" edit relies on.
+        """
+        try:
+            await asyncio.to_thread(self.server.repository.set_entity_data, player.id, data)
+        except Exception:
+            self.logger.exception("Could not store the picture of %s", player.target_name)
+            return
+        player.data = data
 
     # ----------------------------------------------------------------------------------
     async def rank_of(self, player: Player | None) -> int:

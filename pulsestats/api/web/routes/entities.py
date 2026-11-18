@@ -416,6 +416,16 @@ async def edit_entity_values(
                 data[field] = value
             else:
                 data.pop(field, None)       # an empty value removes it instead of storing ""
+        if "image" in media:
+            # Who owns the picture from now on. A player's is normally Steam's, looked up on every connect and
+            # refreshed every so often; a picture chosen here has to survive that, so it is marked `manual` and
+            # the daemon leaves it alone (PlayerManager.apply_steam_avatar). Clearing the field hands it back:
+            # the next connect, or the panel's refresh button, fills it from Steam again.
+            if data.get("image"):
+                data["image_source"] = "manual"
+            else:
+                data.pop("image_source", None)
+                data.pop("image_checked_at", None)
         entity_id = int(entity.id) if entity is not None else int(row["id"])
         await context.run(repository.set_entity_data, entity_id, data)
         if entity is not None:
