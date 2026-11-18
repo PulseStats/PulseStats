@@ -8,6 +8,8 @@
  *   round_end      winner: "t", "ct" or "none", plus round outcome actions
  *   map_start / map_end    map (opens and closes the "map" period; map_start also sets server.current_map)
  *   player_team    player, team, oldteam: "t", "ct", "spec" or "none" (sets the player's current_team)
+ *   team_score / player_score    the game's own scoreboard: each team's score and each player's, at the start of
+ *                                a round and once the round that just ended has been counted
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
@@ -83,6 +85,9 @@ public void PulseStats_OnStart(int server_id)
 	for (int client = 1; client <= MaxClients; client++)
 		PushClientTeam(client);
 	PulseStats_PushCurrentMap();
+	// a daemon that just (re)connected mid-map knows nothing about the scoreboard: tell it now rather than
+	// leaving the website showing 0 - 0 until the next round
+	PushScores();
 }
 
 public void OnMapStart()
@@ -369,12 +374,66 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		}
 		case CSRoundEnd_BombDefused: PulseStats_PushTeamRewardToPlayers("bomb_defused", TEAM_CT);
 	}
+
+	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
+	// map does not push the scores the next map has already reset.
+	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bTargetBombedRewardSent = false;
 	PulseStats_PushCssRoundStart();
+	PushScores();
+}
+
+/**
+ * The scoreboard as the game itself keeps it: each team's score, and each player's.
+ *
+ * The daemon stores them as the `current_score` info of the team and of the player (games/css_default.json), so
+ * the website's online list shows the same numbers the players are looking at in game.
+ *
+ * Pushed at the start of a round, and a second AFTER round_end rather than inside it: the game increments the
+ * team score once the round has been counted, so reading it in the event itself is always one round behind.
+ */
+void PushScores()
+{
+	PushTeamScore(TEAM_CT);
+	PushTeamScore(TEAM_T);
+	for (int client = 1; client <= MaxClients; client++)
+		PushPlayerScore(client);
+}
+
+public Action Timer_PushScores(Handle timer)
+{
+	PushScores();
+	return Plugin_Stop;
+}
+
+void PushTeamScore(int team)
+{
+	char team_str[5];
+	GetTeamNameShortened(team, team_str, sizeof(team_str));
+
+	JSON_Object data = new JSON_Object();
+	data.SetString("team", team_str);
+	data.SetInt("score", GetTeamScore(team));
+	PulseStats_PushJsonEvent("team_score", data);
+}
+
+void PushPlayerScore(int client)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
+	{
+		json_cleanup_and_delete(data);
+		return;
+	}
+	data.SetInt("score", GetClientFrags(client));
+	PulseStats_PushJsonEvent("player_score", data);
 }
 
 void PulseStats_PushCssRoundEnd(const char[] winner, const char[] team = "")

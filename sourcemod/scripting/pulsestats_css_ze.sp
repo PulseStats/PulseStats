@@ -7,6 +7,8 @@
  *   player_hurt     human -> zombie damage, added up per attacker/victim pair and sent once a second
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
  *   round_start / round_end    winner: "humans", "zombies" or "none"
+ *   team_score / player_score  the game's own scoreboard: each team's score and each player's, at the start of
+ *                   a round and once the round that just ended has been counted
  *   map_start / map_end        opens and closes the "map" period
  *   boss_start / boss_damage / boss_dead / boss_fight_end    BossHP fights (optional: only fires while BossHP
  *                   is loaded; boss_fight_end also needs BossHud, which is what ranks the top hitters)
@@ -23,6 +25,7 @@
 #pragma newdecls required
 
 #include <sourcemod>
+#include <sdktools>
 #include <json>
 #include <multicolors>
 #include <zombiereloaded>
@@ -99,6 +102,9 @@ public void PulseStats_OnStart(int server_id)
 	PulseStats_PushCurrentMap();
 	for (int client = 1; client <= MaxClients; client++)
 		PushClientTeam(client);
+	// a daemon that just (re)connected mid-map knows nothing about the scoreboard: tell it now rather than
+	// leaving the website showing 0 - 0 until the next round
+	PushScores();
 }
 
 public void OnMapStart()
@@ -268,6 +274,56 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	JSON_Object data = new JSON_Object();
 	data.SetString("map", g_sMap);
 	PulseStats_PushJsonEvent("round_start", data);
+	PushScores();
+}
+
+/**
+ * The scoreboard as the game itself keeps it: each team's score (humans and zombies), and each player's.
+ *
+ * The daemon stores them as the `current_score` info of the team and of the player (games/css_ze.json), so the
+ * website's online list shows the same numbers the players see in game.
+ *
+ * Pushed at the start of a round, and a second AFTER round_end rather than inside it: the game increments the
+ * team score once the round has been counted, so reading it in the event itself is always one round behind.
+ */
+void PushScores()
+{
+	PushTeamScore(TEAM_HUMANS);
+	PushTeamScore(TEAM_ZOMBIES);
+	for (int client = 1; client <= MaxClients; client++)
+		PushPlayerScore(client);
+}
+
+public Action Timer_PushScores(Handle timer)
+{
+	PushScores();
+	return Plugin_Stop;
+}
+
+void PushTeamScore(int team)
+{
+	char teamStr[8];
+	GetZeTeamName(team, teamStr, sizeof(teamStr));
+
+	JSON_Object data = new JSON_Object();
+	data.SetString("team", teamStr);
+	data.SetInt("score", GetTeamScore(team));
+	PulseStats_PushJsonEvent("team_score", data);
+}
+
+void PushPlayerScore(int client)
+{
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
+	{
+		json_cleanup_and_delete(data);
+		return;
+	}
+	data.SetInt("score", GetClientFrags(client));
+	PulseStats_PushJsonEvent("player_score", data);
 }
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
@@ -294,6 +350,9 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		}
 	}
 	PulseStats_PushJsonEvent("round_end", data, PulseStats_ShowEventChanges, 0);
+	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
+	// map does not push the scores the next map has already reset.
+	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)

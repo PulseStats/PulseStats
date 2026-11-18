@@ -296,6 +296,40 @@ class GamePluginTests(unittest.TestCase):
             json.dumps(next(stat for stat in css.pack["stats"] if stat["stat_key"] == "skill")),
         )
 
+    def test_both_css_plugins_push_the_games_own_scoreboard(self):
+        """
+        The score a player sees in game is the game's own, and nothing but the plugin can read it: the website's
+        online list shows it beside each team and each player, so both plugins have to send it.
+
+        Not from inside round_end: the game increments the team score once the round has been counted, so the
+        value read there is always one round behind.
+        """
+        for plugin in PLUGINS:
+            with self.subTest(plugin=plugin.name):
+                self.assertIn("PushTeamScore(", plugin.code["PushScores"][1])
+                self.assertIn("PushPlayerScore(", plugin.code["PushScores"][1])
+                self.assertIn("GetTeamScore(team)", plugin.code["PushTeamScore"][1])
+                self.assertIn("GetClientFrags(client)", plugin.code["PushPlayerScore"][1])
+                self.assertIn("PushScores();", plugin.code["Event_RoundStart"][1])
+                self.assertIn("PushScores();", plugin.code["PulseStats_OnStart"][1])
+                self.assertIn("CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE)",
+                              plugin.code["Event_RoundEnd"][1])
+                pushed = plugin.pushed_events()
+                self.assertEqual(pushed["team_score"], {"team", "score"})
+                self.assertEqual(pushed["player_score"], {"player", "score"})
+
+    def test_the_packs_store_the_scoreboard_as_the_current_score_infos(self):
+        """What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player."""
+        for plugin in PLUGINS:
+            infos = by_key(plugin.pack, "infos")
+            for entity_type, event_name, role in (("team", "team_score", "team"),
+                                                  ("player", "player_score", "player")):
+                with self.subTest(plugin=plugin.name, info=entity_type):
+                    definition = infos[(entity_type, "current_score")]
+                    config = definition["value_config"]
+                    self.assertEqual(config["type"], "int")
+                    self.assertEqual(config["events"][event_name], {"role": role, "absolute": "event.score"})
+
     def test_both_css_plugins_push_player_name_changes(self):
         for plugin in PLUGINS:
             source = read(SCRIPTING / plugin.name)
@@ -319,6 +353,7 @@ class GamePluginTests(unittest.TestCase):
             if event["event_name"] not in {
                 "player_death", "player_hurt", "round_start", "round_end", "map_start", "map_end", "weapon_fire",
                 "player_team", "chat_message",     # its own buffered path (PulseStats_HookChat), not an action
+                "team_score", "player_score",      # the game's scoreboard, pushed by PushScores(), not an action
             }
         }
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))
