@@ -277,9 +277,12 @@ class GamePluginTests(unittest.TestCase):
         for plugin in PLUGINS:
             source = read(SCRIPTING / plugin.name)
             with self.subTest(plugin=plugin.name):
-                self.assertIn("PulseStats_GetServerMainPlayerStat", source)
                 self.assertNotIn("PulseStats_AddReportStat", source)
                 self.assertNotIn("You %s", source)
+                # a game plugin has no use for the server's main player stat: it shows the templates the daemon
+                # rendered, so it never has to know which stat the notification is about. Both plugins used to
+                # cache it in a g_sMainPlayerStat nothing ever read.
+                self.assertNotIn("PulseStats_GetServerMainPlayerStat", source)
         if CSS_ZE_ENABLED:
             ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
             self.assertIn("PulseStats_PushHurt(", read(SCRIPTING / ze.name))
@@ -288,11 +291,6 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("PulseStats_PushCssHurt(", css.code["Event_PlayerHurt"][1])
         self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerDeath"][1])
         self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerHurt"][1])
-        css_source = read(SCRIPTING / css.name)
-        self.assertIn("stock void PulseStats_RefreshMainPlayerStat()", css_source)
-        self.assertIn("PulseStats_IsReady()", css_source)
-        self.assertIn("PulseStats_RefreshMainPlayerStat();", css.code["Event_PlayerDeath"][1])
-        self.assertIn("PulseStats_RefreshMainPlayerStat();", css.code["Event_PlayerHurt"][1])
         self.assertIn(
             "notification",
             json.dumps(next(stat for stat in css.pack["stats"] if stat["stat_key"] == "skill")),
