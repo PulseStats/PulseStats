@@ -1157,6 +1157,36 @@ class SchemaEditorTests(WebBase):
         self.assertEqual(response.status, 409, response.text)
         self.assertIn("kills", self.type_of("player").stats)
 
+    # ---- is this type a log? -------------------------------------------------------------------
+    async def test_a_type_is_only_a_log_once_something_says_so(self):
+        """
+        `is_log` is what makes the website draw a type as a feed of records instead of a listing of named
+        things, and a type drawn wrongly as one loses its names, its links and its editing. A type with plain
+        infos and no stat - a team, a country - is NOT a log, which is the bug this answers; a record *about*
+        another entity is; and a pack's own `is_log` beats both readings.
+        """
+        admin = await self.as_admin()
+        await self.add_type("squad")
+        plain = await admin.post("/api/servers/test1/entity-types/squad/infos", {
+            "info_key": "color", "display_name": "Colour", "value_config": {"type": "string", "initial": "#fff"},
+        })
+        self.assertEqual(plain.status, 201, plain.text)
+        payload = (await admin.get("/api/servers/test1/entity-types/squad")).json()
+        self.assertEqual(payload["stats"], [])
+        self.assertFalse(payload["is_log"], payload)              # a thing of its own, not a record about one
+
+        pointer = await admin.post("/api/servers/test1/entity-types/squad/infos", {
+            "info_key": "leader", "display_name": "Leader", "value_config": {"type": "entity_player", "initial": ""},
+        })
+        self.assertEqual(pointer.status, 201, pointer.text)
+        payload = (await admin.get("/api/servers/test1/entity-types/squad")).json()
+        self.assertTrue(payload["is_log"], payload)               # no stats, and the row is about a player
+
+        said = await admin.patch("/api/servers/test1/entity-types/squad", {"data": {"is_log": False}})
+        self.assertEqual(said.status, 200, said.text)
+        payload = (await admin.get("/api/servers/test1/entity-types/squad")).json()
+        self.assertFalse(payload["is_log"], payload)              # what the pack says wins
+
     # ---- infos ---------------------------------------------------------------------------------
     async def test_an_info_is_created_and_deleted(self):
         await self.add_type("boss")

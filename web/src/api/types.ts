@@ -95,6 +95,12 @@ export interface EntityTypeSummary {
   is_player: boolean;
   /** The server's own type. One entity, which is the server being looked at: not something to browse. */
   is_server: boolean;
+  /**
+   * A log — chat messages, a kill feed — rather than a collection of things: a row *is* the record, its target
+   * name is a synthetic id, and no single row has a page worth opening. The daemon decides (`EntityType.is_log`,
+   * which a pack can set with `{"is_log": true}`), because the panel never sees the hidden definitions.
+   */
+  is_log: boolean;
   stats_count: number;
   infos_count: number;
   cached_entities: number;
