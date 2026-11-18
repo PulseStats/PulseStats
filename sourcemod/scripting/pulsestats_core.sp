@@ -13,7 +13,9 @@
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
  *   - pushes player connect / disconnect / state (active, afk, spec) and max_players (the map is a game plugin's
- *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc);
+ *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc). A session begins at the game's
+ *     own `player_connect` and ends at its `player_disconnect`, so it covers the whole time somebody was on the
+ *     server, the map download and the load included;
  *   - numbers events (seq), sends them in batches, and after a reconnection sends again the ones above the daemon's
  *     last_seq. The queue keeps the most recent events while the daemon is unreachable;
  *   - calls the callback of an event (PulseStats_PushEvent) with its result: a push carries many events under one
@@ -59,7 +61,9 @@ enum struct QueuedEvent
 enum struct ClientInfo
 {
 	bool announced;                       // the daemon has a session for this client (push player connect was sent)
+	bool connected;                       // player_connect fired for them and player_disconnect has not
 	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
+	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
 	float lastActive;                     // GetGameTime() of the last input
 	int lastButtons;
@@ -156,13 +160,22 @@ public void OnPluginStart()
 	g_smEventPushes = new StringMap();
 	g_alEvents = new ArrayList(sizeof(QueuedEvent));
 
+	// the two ends of a session, the game's own events rather than a SourceMod forward (see Event_PlayerConnect).
+	// player_disconnect is hooked Pre so the client still has an index to look their id up by.
+	HookEvent("player_connect", Event_PlayerConnect, EventHookMode_Post);
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
 
-	for (int client = 1; client <= MaxClients; client++)     // late load
+	for (int client = 1; client <= MaxClients; client++)     // late load: their player_connect is long gone
 	{
 		if (IsClientInGame(client) && IsClientAuthorized(client))
-			OnClientPostAdminCheck(client);
+		{
+			g_Clients[client].connected = true;
+			g_Clients[client].lastActive = GetGameTime();
+			AnnounceClient(client);
+		}
 	}
 }
 
@@ -438,7 +451,7 @@ void HandleHandshake(JSON_Object reply)
 	PushServerInfo();
 	for (int client = 1; client <= MaxClients; client++)
 	{
-		if (g_Clients[client].id[0] != '\0' && IsClientInGame(client))
+		if (g_Clients[client].id[0] != '\0' && IsClientConnected(client))
 			PushPlayerConnect(client);
 	}
 
@@ -931,21 +944,87 @@ void ReportEvents(ArrayList pushed, JSON_Object reply, bool success)
 // ==================================================================================================
 // Players and server
 // ==================================================================================================
+/**
+ * A session starts here: the game's own `player_connect`, fired the moment the server accepted the connection.
+ *
+ * It used to start at OnClientPostAdminCheck, which is the END of joining - after the map download, the load
+ * and the admin lookup - so every session was short of all the time a player spends waiting to play, and
+ * somebody who gave up during the download had never been on the server at all. The daemon stamps a session
+ * when the push arrives, so pushing earlier is the only way to move its start.
+ *
+ * The event carries the name because a client who is still connecting has none yet, and it fires before Steam
+ * has validated some of them: then there is no id to push, and OnClientAuthorized sends it - still far earlier
+ * than the admin check.
+ */
+public void Event_PlayerConnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	ForgetClient(client);
+	g_Clients[client].connected = true;
+	event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH);
+	g_Clients[client].lastActive = GetGameTime();
+	AnnounceClient(client);
+}
+
+/** Steam validated them after `player_connect`: their id exists now, and that is all the push was missing. */
+public void OnClientAuthorized(int client, const char[] auth)
+{
+	if (g_Clients[client].connected)
+		AnnounceClient(client);
+}
+
+/**
+ * The net at the opening end, where the session used to start: a client who reached the game with no session -
+ * no `player_connect` for them, or no id yet when it fired and no authorization after it - gets one here.
+ * Nobody is announced twice, so for everybody else this does nothing.
+ */
 public void OnClientPostAdminCheck(int client)
 {
-	g_Clients[client].announced = false;
-	if (!PulseStats_GetClientId(client, g_Clients[client].id, PS_ID_SIZE))
+	g_Clients[client].connected = true;
+	AnnounceClient(client);
+}
+
+/**
+ * And it ends at the game's own `player_disconnect`, however they left.
+ *
+ * OnClientDisconnect stays below as the net: `player_disconnect` is the event that pairs with `player_connect`,
+ * but a session has to be closed even for a client the engine drops without firing it. Whichever runs first
+ * clears `announced`, so the other one sends nothing.
+ */
+public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+
+	CloseClientSession(client);
+}
+
+public void OnClientDisconnect(int client)
+{
+	CloseClientSession(client);
+}
+
+/** Push the connect once the client has an id. Nothing happens twice: `announced` is the daemon's session. */
+void AnnounceClient(int client)
+{
+	if (g_Clients[client].announced)
+		return;
+	if (!GetConnectedClientId(client, g_Clients[client].id, PS_ID_SIZE))
 	{
 		g_Clients[client].id[0] = '\0';
-		return;
+		return;                                   // not authorized yet: OnClientAuthorized announces them
 	}
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
-	g_Clients[client].lastActive = GetGameTime();
 	if (g_bReady)
 		PushPlayerConnect(client);
 }
 
-public void OnClientDisconnect(int client)
+/** Tell the daemon the session is over (once), then forget the client. */
+void CloseClientSession(int client)
 {
 	if (g_bReady && g_Clients[client].announced)
 	{
@@ -953,8 +1032,39 @@ public void OnClientDisconnect(int client)
 		player.SetString("unique_id", g_Clients[client].id);
 		PushPlayer("disconnect", player);
 	}
+	ForgetClient(client);
+}
+
+void ForgetClient(int client)
+{
 	g_Clients[client].announced = false;
+	g_Clients[client].connected = false;
 	g_Clients[client].id[0] = '\0';
+	g_Clients[client].name[0] = '\0';
+	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
+}
+
+/**
+ * The id the daemon knows a client by, for a client who is CONNECTED but not necessarily in game: the stock
+ * PulseStats_GetClientId needs IsClientInGame, and at `player_connect` nobody is in game yet.
+ *
+ * False while Steam has not validated them, which is exactly what makes OnClientAuthorized the retry.
+ */
+bool GetConnectedClientId(int client, char[] buffer, int maxlen)
+{
+	if (client < 1 || client > MaxClients || !IsClientConnected(client))
+		return false;
+	if (IsFakeClient(client))
+	{
+		char name[MAX_NAME_LENGTH];
+		strcopy(name, sizeof(name), g_Clients[client].name);
+		if (name[0] == '\0' && !GetClientName(client, name, sizeof(name)))
+			return false;
+
+		FormatEx(buffer, maxlen, "BOT_%s", name);
+		return true;
+	}
+	return GetClientAuthId(client, AuthId_SteamID64, buffer, maxlen);
 }
 
 public void OnPlayerRunCmdPost(int client, int buttons, int impulse, const float vel[3], const float angles[3], int weapon, int subtype, int cmdnum, int tickcount, int seed, const int mouse[2])
@@ -977,6 +1087,8 @@ public Action Timer_PlayerStates(Handle timer)
 	char state[PS_STATE_SIZE];
 	for (int client = 1; client <= MaxClients; client++)
 	{
+		// a client whose session is open but who is still loading is in no team and sends no input: they keep
+		// the "active" their session started with until they are in game and this can read something true
 		if (!g_Clients[client].announced || !IsClientInGame(client))
 			continue;
 		if (GetClientTeam(client) <= 1)                       // 0 = no team yet, 1 = spectator
@@ -997,10 +1109,13 @@ public Action Timer_PlayerStates(Handle timer)
 	return Plugin_Continue;
 }
 
+/** The event's name is used while there is one: a client who is still loading has no GetClientName yet. */
 void PushPlayerConnect(int client)
 {
 	char name[MAX_NAME_LENGTH];
-	GetClientName(client, name, sizeof(name));
+	strcopy(name, sizeof(name), g_Clients[client].name);
+	if (name[0] == '\0')
+		GetClientName(client, name, sizeof(name));
 	JSON_Object player = new JSON_Object();
 	player.SetString("unique_id", g_Clients[client].id);
 	player.SetString("name", name);
