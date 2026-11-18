@@ -1,10 +1,19 @@
 /**
- * The trophy wall, and a searchable log of every award ever given.
+ * What each period gave out, who holds what, and a searchable log of every award ever given.
  *
- * Two questions, two tabs, because they are genuinely different. "Who holds what" is the one people ask, and a
- * feed answers it badly — one busy award fills the page and the rest become invisible — so each award gets its
- * own card with the podium of the last period that gave it. "Has this player ever won the knife award on
- * ze_mako" is the other, and a card wall cannot answer it at all: that needs filters.
+ * Three questions, three tabs, because they are genuinely different.
+ *
+ * **By period** is the one the page opens on, and the one a server with twenty maps a night is really asking:
+ * what did *that map* give out? One row per period, newest first, named by the map it was played on — the
+ * finest kind of period open, the rest a click away. "Best killer" being held by somebody says nothing about
+ * the nineteen maps before this one; this is those nineteen.
+ *
+ * **Who holds what** is the trophy wall: one card per award with the podium of the last period that gave it,
+ * including the awards nobody has won yet. A feed answers that badly — one busy award fills the page and the
+ * rest become invisible.
+ *
+ * **Search every award** is "has this player ever won the knife award on ze_mako", which neither of the other
+ * two can answer at all: that needs filters.
  *
  * The log's filters are the substance of this page. They are query parameters on `GET .../awards`, i.e. SQL —
  * so the count and the pager agree with what is shown — and every one of them is driven by what the server
@@ -19,10 +28,25 @@ import { Fragment, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { Award, AwardShowcase, AwardsPage as AwardsPayload, PeriodKind } from "../api/types";
-import { AwardMark, AwardPastLine, AwardPeriodHead, Medal, groupAwardsByPeriod } from "../components/Awards";
+import type {
+  Award,
+  AwardGiven,
+  AwardPeriodEntry,
+  AwardPeriodsPayload,
+  AwardShowcase,
+  AwardsPage as AwardsPayload,
+  PeriodKind,
+} from "../api/types";
+import {
+  AwardKindSection,
+  AwardMark,
+  AwardPastLine,
+  AwardPeriodHead,
+  Medal,
+  groupAwardsByPeriod,
+} from "../components/Awards";
 import { useApi } from "../hooks/useApi";
-import { IconAwards, IconImage } from "../components/icons";
+import { IconAwards, IconChevronDown, IconImage } from "../components/icons";
 import {
   AdvancedSearch,
   Badge,
@@ -45,7 +69,7 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "wall" | "log";
+type Tab = "periods" | "wall" | "log";
 
 /** The filters the log takes, each mirrored in the URL under the same name the API uses. */
 const FILTER_KEYS = ["award_key", "period_kind", "scope", "winner", "rank", "since", "until"] as const;
@@ -62,7 +86,8 @@ export default function AwardsPage() {
   const { serverRef = "" } = useParams();
   const [params, setParams] = useSearchParams();
 
-  const tab: Tab = params.get("tab") === "log" ? "log" : "wall";
+  const requested = params.get("tab");
+  const tab: Tab = requested === "log" ? "log" : requested === "wall" ? "wall" : "periods";
   const offset = Number(params.get("offset") ?? 0) || 0;
   const search = params.get("q") ?? "";
   const filters = useMemo(
@@ -89,6 +114,19 @@ export default function AwardsPage() {
   // keeps winning, which is the thing anyone reads an award for; the default of three is a glance, and the
   // choice is in the URL so a link carries it.
   const historyChoice = Number(params.get("history") ?? 3) || 3;
+  /**
+   * How many of each kind's most recent periods the periods tab shows. Five is "tonight" on a map rotation and
+   * a fortnight of days; the choice is in the URL so a link carries it.
+   *
+   * The request answers for the finest kind *and* carries the server's period kinds, so the page draws its
+   * first (open) section and the headings of the others without a second round trip. Each other section asks
+   * for its own periods when somebody opens it.
+   */
+  const periodChoice = Number(params.get("periods") ?? 5) || 5;
+  const periods = useApi<AwardPeriodsPayload>(
+    tab === "periods" ? serverPath(serverRef, "/awards/periods") : null,
+    { limit: periodChoice },
+  );
   const wall = useApi<{ items: AwardShowcase[]; history: number; period_kinds: PeriodKind[] }>(
     tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
     { history: historyChoice },
@@ -191,11 +229,16 @@ export default function AwardsPage() {
         <div>
           <h1>Awards</h1>
           <p>
-            {tab === "wall"
-              ? `${held} of ${(wall.data?.items ?? []).length} award(s) currently held on ${serverRef}`
-              : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
-                  activeFilters ? "match" : "ever given"
-                } on ${serverRef}`}
+            {tab === "periods"
+              ? `What each ${
+                  (periods.data?.period_kinds ?? []).find((entry) => entry.kind === periods.data?.kind)
+                    ?.display_name.toLowerCase() ?? "period"
+                } gave out on ${serverRef}, newest first`
+              : tab === "wall"
+                ? `${held} of ${(wall.data?.items ?? []).length} award(s) currently held on ${serverRef}`
+                : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
+                    activeFilters ? "match" : "ever given"
+                  } on ${serverRef}`}
           </p>
         </div>
       </header>
@@ -203,14 +246,29 @@ export default function AwardsPage() {
       <div className="toolbar">
         <Tabs
           value={tab}
-          onChange={(next) => update({ tab: next === "log" ? "log" : undefined })}
+          onChange={(next) => update({ tab: next === "periods" ? undefined : next })}
           options={[
+            { value: "periods", label: "By period" },
             { value: "wall", label: "Who holds what" },
             { value: "log", label: "Search every award" },
           ]}
           label="How to show the awards"
           idPrefix="awards"
         />
+
+        {tab === "periods" && (
+          <select
+            className="input input-narrow"
+            aria-label="How many periods of each kind to show"
+            value={String(periodChoice)}
+            onChange={(event) => update({ periods: event.target.value === "5" ? undefined : event.target.value })}
+          >
+            <option value="1">The last one</option>
+            <option value="5">Last 5</option>
+            <option value="10">Last 10</option>
+            <option value="25">Last 25</option>
+          </select>
+        )}
 
         {tab === "wall" ? (
           <>
@@ -312,11 +370,34 @@ export default function AwardsPage() {
         <button
           type="button"
           className="button ghost small"
-          onClick={() => (tab === "wall" ? wall.reload() : log.reload())}
+          onClick={() => (tab === "periods" ? periods.reload() : tab === "wall" ? wall.reload() : log.reload())}
         >
           Refresh
         </button>
       </div>
+
+      {tab === "periods" &&
+        (periods.error ? (
+          <ErrorBox error={periods.error} onRetry={periods.reload} />
+        ) : periods.loading && !periods.data ? (
+          <Spinner />
+        ) : (periods.data?.period_kinds ?? []).length === 0 ? (
+          <Empty>This server has no period types, so nothing can give an award yet.</Empty>
+        ) : (
+          <div className="award-sections">
+            {(periods.data?.period_kinds ?? []).map((kind, index) => (
+              <AwardPeriodKind
+                key={kind.kind}
+                serverRef={serverRef}
+                kind={kind}
+                limit={periodChoice}
+                // the finest period is the one that just happened, and the only one already in hand
+                defaultOpen={index === 0}
+                preloaded={kind.kind === periods.data?.kind ? periods.data?.items : undefined}
+              />
+            ))}
+          </div>
+        ))}
 
       {tab === "wall" &&
         (wall.error ? (
@@ -327,11 +408,8 @@ export default function AwardsPage() {
           <Empty>{needle ? `Nothing matches “${search}”.` : "This server defines no awards yet."}</Empty>
         ) : (
           <div className="award-sections">
-            {wallSections.map((section) => (
-              <section key={section.kind ?? "none"}>
-                {wallSections.length > 1 && (
-                  <AwardPeriodHead label={section.label} count={section.items.length} />
-                )}
+            {wallSections.map((section, index) => {
+              const cards = (
                 <div className="award-wall">
                   {section.items.map((entry) => (
                     <AwardCard
@@ -342,8 +420,20 @@ export default function AwardsPage() {
                     />
                   ))}
                 </div>
-              </section>
-            ))}
+              );
+              // one kind of period, nothing to choose between: no heading and nothing to collapse
+              if (wallSections.length === 1) return <section key={section.kind ?? "none"}>{cards}</section>;
+              return (
+                <AwardKindSection
+                  key={section.kind ?? "none"}
+                  label={section.label}
+                  count={section.items.length}
+                  defaultOpen={index === 0}
+                >
+                  {cards}
+                </AwardKindSection>
+              );
+            })}
           </div>
         ))}
 
@@ -459,6 +549,179 @@ export default function AwardsPage() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * One kind of period, and the periods of it that gave awards — the periods tab's own section.
+ *
+ * The finest kind opens with the page and arrives with it (the first request answers for it); every other kind
+ * is a heading until somebody opens it, and then asks for its own periods. A server with four kinds of period
+ * is four headings and one open list, not four screens.
+ */
+function AwardPeriodKind({
+  serverRef,
+  kind,
+  limit,
+  defaultOpen,
+  preloaded,
+}: {
+  serverRef: string;
+  kind: PeriodKind;
+  limit: number;
+  defaultOpen: boolean;
+  /** The periods the page already has for this kind, when it is the one the first request answered for. */
+  preloaded?: AwardPeriodEntry[];
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const lazy = useApi<AwardPeriodsPayload>(
+    open && !preloaded ? serverPath(serverRef, "/awards/periods") : null,
+    { kind: kind.kind, limit },
+  );
+  const items = preloaded ?? lazy.data?.items;
+  const newest = items?.[0];
+
+  return (
+    <section className="award-kind-section">
+      <AwardPeriodHead
+        label={kind.display_name}
+        count={items?.length}
+        meta={newest ? `last ${formatAgo(newest.ended_at)}` : undefined}
+        open={open}
+        onToggle={() => setOpen(!open)}
+      />
+      {open &&
+        (lazy.error ? (
+          <ErrorBox error={lazy.error} onRetry={lazy.reload} />
+        ) : !items ? (
+          <Spinner />
+        ) : items.length === 0 ? (
+          <Empty>{`No ${kind.display_name.toLowerCase()} has given an award yet.`}</Empty>
+        ) : (
+          <ul className="award-period-list">
+            {items.map((entry, index) => (
+              <AwardPeriodRow
+                key={entry.period_id}
+                entry={entry}
+                serverRef={serverRef}
+                // the newest period is the one being asked about; the ones before it are there to be opened
+                defaultOpen={index === 0}
+              />
+            ))}
+          </ul>
+        ))}
+    </section>
+  );
+}
+
+/**
+ * One period: what it was, and — once opened — every award it gave with its podium.
+ *
+ * The header is the period, not an award: the map it was played on, how much it handed out, and when it ended.
+ * That is the line somebody scans ("ze_bathroom, two hours ago"), and the trophies are what they came for once
+ * they have found it.
+ */
+function AwardPeriodRow({
+  entry,
+  serverRef,
+  defaultOpen,
+}: {
+  entry: AwardPeriodEntry;
+  serverRef: string;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const label = entry.scope_name ?? entry.scope_target_name ?? formatDate(entry.ended_at);
+  const scopeHref =
+    entry.scope_entity_type && entry.scope_target_name
+      ? `/servers/${serverRef}/types/${encodeURIComponent(entry.scope_entity_type)}/${encodeURIComponent(
+          entry.scope_target_name,
+        )}`
+      : null;
+
+  return (
+    <li className="award-period">
+      <button
+        type="button"
+        className="award-period-row"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <IconChevronDown className={open ? "chevron open" : "chevron"} />
+        <span className="award-period-scope truncate">{label}</span>
+        <span className="muted award-period-count">
+          {entry.awards.length.toLocaleString()} award{entry.awards.length === 1 ? "" : "s"}
+        </span>
+        <span className="spacer" />
+        <span className="muted nowrap" title={formatDate(entry.ended_at)}>
+          {formatAgo(entry.ended_at)}
+        </span>
+      </button>
+
+      {open && (
+        <div className="award-period-body">
+          <div className="award-given-grid">
+            {entry.awards.map((given) => (
+              <AwardGivenCard key={given.award_key} given={given} serverRef={serverRef} />
+            ))}
+          </div>
+          <div className="row award-period-links">
+            <Link className="button quiet small" to={`/servers/${serverRef}/periods/${entry.period_id}`}>
+              The whole period
+            </Link>
+            {scopeHref && (
+              <Link className="button quiet small" to={scopeHref}>
+                {label}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** One award as this period gave it: the trophy, then its podium, one line per placing. */
+function AwardGivenCard({ given, serverRef }: { given: AwardGiven; serverRef: string }) {
+  const href = (target: string | null, type: string | null): string | null => {
+    if (!target) return null;
+    if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
+    return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
+  };
+  return (
+    <article className="award-given">
+      <header className="award-given-head">
+        <AwardMark src={given.image} name={given.display_name} size="sm" />
+        <span className="award-given-name truncate" title={given.description ?? given.display_name}>
+          {given.display_name}
+        </span>
+      </header>
+      <ul className="award-given-winners">
+        {given.winners.map((winner) => {
+          const target = href(winner.target_name, winner.entity_type);
+          return (
+            <li key={`${winner.rank}-${winner.target_name}`}>
+              <Medal rank={winner.rank} />
+              <Thumb
+                src={winner.image}
+                name={winner.name ?? winner.target_name ?? "?"}
+                size="xs"
+                rounded={winner.entity_type === "player"}
+              />
+              {target ? (
+                <Link to={target} className="truncate">
+                  {winner.name ?? winner.target_name}
+                </Link>
+              ) : (
+                <span className="truncate">{winner.name ?? "—"}</span>
+              )}
+              <span className="spacer" />
+              <span className="award-given-value">{formatValue(winner.value)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </article>
   );
 }
 

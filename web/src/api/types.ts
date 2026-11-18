@@ -504,6 +504,44 @@ export interface AwardPeriodPodium {
   winners: AwardWinner[];
 }
 
+/** One award as it was given in one period: the trophy, and the podium it produced. */
+export interface AwardGiven {
+  award_key: string;
+  display_name: string;
+  description: string | null;
+  /** The award's own picture (a trophy), not a winner's. */
+  image: string | null;
+  winners: AwardWinner[];
+}
+
+/**
+ * One period that gave awards, with everything it gave: `GET .../awards/periods?kind=` returns these, newest
+ * first.
+ *
+ * This is the wall read the way awards are actually given. "Who holds best killer" is twenty maps collapsed
+ * into one name on a busy night; this says what each of those maps handed out, named by the map itself.
+ */
+export interface AwardPeriodEntry {
+  period_id: number;
+  kind: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  /** What the period was scoped to — the map it was played on. Null for a kind that is not scoped (a day). */
+  scope_target_name: string | null;
+  scope_name: string | null;
+  scope_entity_type: string | null;
+  /** Placings, not awards: five awards with a podium of three each is fifteen. */
+  awards_count: number;
+  awards: AwardGiven[];
+}
+
+export interface AwardPeriodsPayload {
+  kind: string | null;
+  period_kinds: PeriodKind[];
+  limit: number;
+  items: AwardPeriodEntry[];
+}
+
 export interface AwardShowcase {
   award_key: string;
   display_name: string;

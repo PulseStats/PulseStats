@@ -989,6 +989,8 @@ export function EntityMediaDialog({
   currentName,
   currentImage,
   imageOnly = false,
+  steamPath,
+  imageSource,
   onClose,
   onSaved,
 }: {
@@ -997,6 +999,14 @@ export function EntityMediaDialog({
   name: string;
   currentName: string;
   currentImage: string;
+  /**
+   * Where to `POST` for "fetch this player's picture from Steam" (`.../players/{target}/avatar`). Given only
+   * for players, and only useful when the installation has a Steam Web API key - the API says so instead of
+   * failing when it has none.
+   */
+  steamPath?: string;
+  /** `data.image_source`: who owns the picture — `"steam"`, `"manual"`, or nothing yet. */
+  imageSource?: string;
   /**
    * For a player: only the picture. A player's name is their in-game nickname, which the daemon updates from
    * every connect — a panel field that sets `data.display_name` beside it would be overwritten the next time
@@ -1009,6 +1019,8 @@ export function EntityMediaDialog({
   const [displayName, setDisplayName] = useState(currentName);
   const [image, setImage] = useState(currentImage);
   const { busy, error, save } = useSave(onSaved, "entity");
+  const [fetching, setFetching] = useState(false);
+  const toast = useToast();
 
   // the dialog is mounted fresh per entity, but a parent that reuses it has to see the new entity's values
   useEffect(() => {
@@ -1020,6 +1032,29 @@ export function EntityMediaDialog({
     event.preventDefault();
     const body = imageOnly ? { image } : { display_name: displayName, image };
     void save(() => api.patch(path, body), `${name} saved`);
+  }
+
+  /**
+   * Fetch the picture from Steam now — an action, not a field: the daemon stores it as it fetches it, so there
+   * is nothing left to save afterwards. (Typing a picture in the field below and saving is the other direction:
+   * it marks the picture as this admin's and the daemon stops touching it.)
+   */
+  async function fromSteam() {
+    if (!steamPath) return;
+    setFetching(true);
+    try {
+      const result = await api.post<{ success: boolean; reason?: string; image?: string }>(steamPath, {});
+      if (result.success) {
+        toast.success(`${name} now uses their Steam picture`);
+        onSaved();
+      } else {
+        toast.failure("Steam had nothing to give", result.reason ?? "");
+      }
+    } catch (caught) {
+      toast.failure("Could not ask Steam", caught);
+    } finally {
+      setFetching(false);
+    }
   }
 
   return (
@@ -1045,6 +1080,20 @@ export function EntityMediaDialog({
               onChange={(event) => setDisplayName(event.target.value)}
             />
           </Field>
+        )}
+        {steamPath && (
+          <div className="row between media-steam">
+            <p className="field-hint flush">
+              {imageSource === "manual"
+                ? "This picture was set here by hand, so the daemon leaves it alone. Clear the field and save to hand it back to Steam."
+                : imageSource === "steam"
+                  ? "This is their Steam picture, looked up when they connect and refreshed every so often."
+                  : "They have no picture yet. The daemon looks one up when they connect, if a Steam Web API key is set."}
+            </p>
+            <button type="button" className="button ghost small" onClick={fromSteam} disabled={fetching || busy}>
+              {fetching ? "Asking Steam…" : "Fetch from Steam"}
+            </button>
+          </div>
         )}
         <Field
           label="Image"

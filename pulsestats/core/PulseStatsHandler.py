@@ -34,6 +34,7 @@ from pulsestats.core.Config import Config
 from pulsestats.core.StatsServer import StatsServer
 from pulsestats.game.GameManager import GameManager
 from pulsestats.server.ServerManager import ServerManager
+from pulsestats.utils.steam import SteamAvatars
 
 
 class PulseStatsHandler:
@@ -82,6 +83,15 @@ class PulseStatsHandler:
         self.geoip_reader: geoip2.database.Reader | None = None
         if self.config.get("GeoIP2DatabasePath"):
             self.geoip_reader = geoip2.database.Reader(self.config.get("GeoIP2DatabasePath"))
+
+        # A player's own Steam picture, used as their picture on the website. One object for the whole daemon, so
+        # the connects of every server share its batching and its cache; without a Web API key it is disabled and
+        # answers with nothing (utils/steam.py).
+        self.steam_avatars = SteamAvatars(
+            api_key=str(self.config.get("Steam.WebAPIKey", "") or ""),
+            size=str(self.config.get("Steam.AvatarSize", "full") or "full"),
+            timeout=float(self.config.get("Steam.RequestTimeoutSeconds", 5) or 5),
+        )
 
     # ----------------------------------------------------------------------------------
     async def start(self) -> None:

@@ -296,6 +296,50 @@ async def set_privacy(
     return {"success": True, "hide_rank": hide_rank, "hide_profile": hide_profile}
 
 
+@router.post("/{server_ref}/players/{target_name}/avatar")
+async def refresh_avatar(
+    target_name: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Ask Steam for this player's picture now, and store it as their `data.image`.
+
+    The daemon does this by itself when somebody connects (`Steam.Avatars`), keeps it for
+    `Steam.AvatarRefreshDays` and never touches a picture an admin chose by hand. This is the panel's way to say
+    "that is out of date" (somebody changed their Steam picture this afternoon), and to take a picture back from
+    manual to Steam's: it ignores both the cache and the `manual` marker.
+
+    `success` is false with a `reason` rather than an error for the two ordinary outcomes - no Web API key, and
+    Steam having no picture for that account - because neither is something the panel did wrong.
+    """
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    if not server.pulsestats_handler.steam_avatars.enabled:
+        return {"success": False, "reason": "This installation has no Steam Web API key (Steam.WebAPIKey).",
+                "image": (row.get("data") or {}).get("image")}
+
+    # the cached object when the daemon has one (an online player), else a throw-away with the stored data: both
+    # end in the same UPDATE, and the cached one keeps the daemon's copy in step
+    player = player_type.get_entity_by_targetname(target_name)
+    detached = player is None
+    if detached:
+        player = player_type.entity_class(id=int(row["id"]), type=player_type,
+                                          target_name=row["target_name"], data=row.get("data") or {})
+    url = await server.player_manager.apply_steam_avatar(player, force=True)
+    await context.audit(viewer, "player.avatar", f"server:{server.short_name}/{target_name}",
+                        {"image": url}, client_ip(request))
+    if not url:
+        return {"success": False, "reason": "Steam has no picture for this account.",
+                "image": (player.data or {}).get("image")}
+    return {"success": True, "image": url, "image_source": "steam"}
+
+
 @router.get("/{server_ref}/activity")
 async def activity(
     days: int = Query(14, ge=1, le=120),
