@@ -149,6 +149,14 @@
             "default_value": ""
         },
         {
+            "entity_type": "team",
+            "info_key": "order",
+            "display_name": "Scoreboard Order",
+            "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
+            "value_type": "int",
+            "default_value": 0
+        },
+        {
             "entity_type": "country",
             "info_key": "name",
             "display_name": "Country Name",
@@ -1442,7 +1450,8 @@
             "display_name": "Zombies",
             "infos": {
                 "name": "Zombies",
-                "color": "olive"
+                "color": "olive",
+                "order": 2
             }
         },
         {
@@ -1451,7 +1460,8 @@
             "display_name": "Humans",
             "infos": {
                 "name": "Humans",
-                "color": "lightgreen"
+                "color": "lightgreen",
+                "order": 1
             }
         },
         {
