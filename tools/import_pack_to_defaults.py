@@ -290,6 +290,12 @@ def validate_pack(bundle: dict) -> list[str]:
         bad = names_used(expression) - BASE_NAMES - set(roles)
         if bad:
             raise ValueError(f"{where} uses unknown names {sorted(bad)}")
+        # the same check a template gets: a config key that does not exist cannot be seen at registration
+        # (`enabled` is only checked for syntax there), and at render time it raises, which drops the whole
+        # notification and leaves one warning behind - a switch that silently turns the message off forever
+        for path in config_refs(expression):
+            if path not in config_keys:
+                raise ValueError(f"{where} reads config '{path}', which is not in server_config")
         if isinstance(expression, str):
             unknown = variables_used(expression) - generated_variables(roles, this_type)
             if unknown:

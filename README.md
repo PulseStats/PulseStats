@@ -215,7 +215,7 @@ What an expression can read:
 | Name | |
 |---|---|
 | `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
-| `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` |
+| `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` and `.is_bot` |
 | `this` | the entity the rule applies to: the participant of its `role`, or each connected player in turn for `"role": "this"` |
 | `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
 | `config` | the server config: `config.css_zescape.human_damage_points` |
@@ -270,8 +270,13 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
 Notifications belong to the stat rule that causes the change, not to the event definition. Add `notification` beside
 the operation in a stat's `value_config.events.<event>` rule. Its keys are recipient player roles, `this` or `broadcast`; its
 values can be chat templates or `{ "message": "...", "enabled": "expression" }` objects. `enabled` may also be set on
-the notification object to gate all recipients; it defaults to `1` (true). The expression uses the event/role context,
-so a notification can be sent only for a headshot, for example. A message is sent only when that rule changes its stat. The daemon renders the message after
+the notification object to gate all recipients; it defaults to `1` (true). The expression uses the event/role context
+and may combine conditions (`and`, `or`, `not`, comparisons, the string functions), so a notification can be sent only
+for a headshot, or only for a human: `"enabled": "config.ConnectAnnounce and not player.is_bot"`. A name that does not
+exist is **not** caught when the rule is registered (only its syntax is) and raises where the message is rendered,
+which drops that notification and logs it once - so a typo there reads as a message that silently never arrives.
+`tools/import_pack_to_defaults.py` and CI check a pack's `enabled` expressions for unknown names, config keys, stats
+and infos. A message is sent only when that rule changes its stat. The daemon renders the message after
 the event's stat rules run and the SourceMod plugin sends it to the configured recipient(s).
 `this` sends the message to the player whose stat the rule changed. It works with any rule of a **player** stat
 (`"role": "attacker"` with a `this` recipient notifies the attacker), and with `"role": "this"` every player gets
@@ -309,7 +314,8 @@ Legacy `value_type` / `default_value` definitions remain supported.
 }
 ```
 
-Placeholders can read `event.<payload_field>`, `<role>.current_name` (players), `<role>.target_name`,
+Placeholders can read `event.<payload_field>`, `<role>.current_name` and `<role>.is_bot` (players),
+`<role>.target_name`,
 `<role>.stats.<stat_key>`, `<role>.infos.<info_key>`, and variables such as `variables.attacker_skill_change`,
 `variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. They can also
 use evaluator expressions and functions, for example `{format_num(attacker.stats.skill)}`. `change` is signed;

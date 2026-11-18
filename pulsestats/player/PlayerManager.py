@@ -17,7 +17,7 @@ import geoip2
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE
 from pulsestats.player.Player import Player
-from pulsestats.utils.common import utcnow
+from pulsestats.utils.common import is_bot_id, utcnow
 
 if TYPE_CHECKING:
     from pulsestats.server.Server import Server
@@ -26,9 +26,8 @@ if TYPE_CHECKING:
 _UNTRACKABLE_IDS = {"STEAM_ID_PENDING", "STEAM_ID_LAN", "STEAM_ID_STOP_IGNORING_RETVALS", "", "0"}
 
 
-def is_bot_id(unique_id: str) -> bool:
-    """Bots send a unique_id starting with BOT (SourceMod's auth id for bots is "BOT")."""
-    return unique_id.upper().startswith("BOT")
+# re-exported: it lives in utils/common so Player can answer `is_bot` without importing this module
+__all__ = ["PlayerManager", "PlayerSession", "is_bot_id", "normalize_unique_id"]
 
 
 def normalize_unique_id(raw: Any) -> str | None:

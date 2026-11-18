@@ -37,6 +37,42 @@ class NotificationTextTests(IntegrationBase):
                          "0.25 0.33 2")
 
 
+class BotNotificationTests(IntegrationBase):
+    """`<role>.is_bot`: what a pack uses to keep the bots out of a connect announcement (games/css_ze.json)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        self.server.config.add_definition("ConnectAnnounce", True, "Announce connections")
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "connections", "display_name": "Connections", "value_config": {
+                "type": "int", "initial": 0, "events": {"player_connect": {
+                    "increment": 1,
+                    "notification": {
+                        "enabled": "config.ConnectAnnounce and not player.is_bot",
+                        "broadcast": "{player.current_name} connected",
+                    }}}}}}})
+        self.assertTrue(registration["success"], registration)
+
+    def announced(self):
+        """The broadcast messages the daemon sent on its own (a built-in event has no reply to carry them)."""
+        return [message["message"] for notify in self.c.notified if notify["event"] == "player_connect"
+                for message in notify["notifications"]]
+
+    async def test_a_human_is_announced_and_a_counted_bot_is_not(self):
+        self.server.config.set_override("IncludeBotsPlayers", True)     # the bot gets an entity, so it notifies
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player("BOT_Dave", "Dave", userid=12, bot=True)
+        await self.c.request({"method": "ping"})                        # the queued notify frames have arrived
+        self.assertEqual(self.announced(), ["Alice connected"])
+
+    async def test_the_config_switch_turns_the_announcement_off(self):
+        self.server.config.set_override("ConnectAnnounce", False)
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.request({"method": "ping"})
+        self.assertEqual(self.announced(), [])
+
+
 class ReservedRoleTests(IntegrationBase):
     async def test_variables_cannot_be_a_role_or_a_payload_field(self):
         c = await self.client()

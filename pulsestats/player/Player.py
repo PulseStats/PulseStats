@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Mapping
 
 from pulsestats.entity.Entity import Entity
+from pulsestats.utils.common import is_bot_id
 
 
 class Player(Entity):
@@ -30,6 +31,16 @@ class Player(Entity):
     def display_name(self) -> str:
         return self.current_name or self.target_name
 
+    @property
+    def is_bot(self) -> bool:
+        """
+        Whether this player is a bot, which its id says: SourceMod authorizes one as "BOT".
+
+        Derived rather than stored, the same way EventManager resolves a role it has no session for - a bot's
+        id is the only thing that tells it apart, and an entity outlives the session that created it.
+        """
+        return is_bot_id(self.target_name)
+
     def apply_profile(self, row: Mapping[str, Any] | None) -> None:
         """Copy the `pulsestats_players` row onto this object."""
         if not row:
@@ -45,4 +56,8 @@ class Player(Entity):
         context = super()._base_context()
         context["current_name"] = self.current_name or self.target_name
         context["unique_id"] = self.unique_id
+        # so any rule or notification with a player role can say `not player.is_bot` / `attacker.is_bot`,
+        # instead of each event having to carry a flag of its own (player_connect's `is_bot` payload field is
+        # only on that one event) or a pack spelling out startswith(player.target_name, 'BOT')
+        context["is_bot"] = self.is_bot
         return context
