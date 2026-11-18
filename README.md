@@ -411,7 +411,11 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
 - Open periods survive a restart, with their super, counters, values and players. A new `open_event` closes a period
   whose close event was missed. A close that cannot be written is retried; if the daemon stops first, the restart
   closes the older period and resumes the newest.
-- Period types and award definitions are read at startup.
+- Period types and award definitions are read at startup, and the panel can change them while the daemon runs
+  (`POST/PUT/DELETE .../period-types` and `.../award-definitions`, below): the write replaces the period
+  manager's live copy in the same request, so the next period that opens or closes uses the new definition
+  without a restart. A period that is open right now keeps running under the definition it opened with — a
+  window is the thing its counters were collected in.
 - A database from before levels existed: `migrations/002_period_nesting.sql` adds the columns at the next start (and
   gives the existing awards their `value_config`), then re-import the pack and run `tools/clone_defaults.sql` to give
   the server's period types the pack's levels (a level the server set itself is kept).
@@ -592,6 +596,8 @@ A few rules keep the permissions honest:
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
 | `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |
 | `POST .../entity-types/{code}/entities` | add one entity by hand — a weapon a pack forgot, a map, a team — with its starting values. Players are refused: their target name is a SteamID the daemon learns when they connect |
+| `GET/POST .../period-types`, `PUT/DELETE .../period-types/{kind}` | the windows a server counts in: an event-driven type (`open_event` / `close_event`, and `scope_role` names the role of the open event whose entity the period is about) or a fixed window (`interval_days`), plus its `level` (the nesting) and `is_active`. One of the two ways to open is required; an event the type names does not have to exist yet (a plugin registers its events on connect) and is reported as `unknown_events` rather than refused. A kind cannot be renamed, and deleting one is refused while a period of it is open (close it first, so its counters are written) or while it has any periods at all — `is_active: false` stops a type from opening another one without throwing that history away. A delete that does go through takes the award definitions of the kind with it |
+| `GET/POST .../award-definitions`, `PUT/DELETE .../award-definitions/{kind}/{key}` | what a closing period gives out: `value_expression` or the whole `value_config`, the `entity_type` it ranks, `sort_order`, `min_value`, `top_n` and the `scope_target` that gives one map its own version (`?scope_target=` picks the variant on a `PUT`/`DELETE`). A value that cannot be parsed is a 400; one that parses but names a stat nothing has registered is **saved** and answers `usable: false` with the `problem`, because that is the normal state of a pack whose plugin has not connected and the daemon resolves every award again on each registration. The awards already given are never touched: who won what is history, not configuration. `PATCH .../awards/{kind}/{key}` remains the presentation-only write |
 | `POST/PUT/DELETE .../event-types[/{name}]` | event types: the roles (what rules read as `attacker.stats.kills`) and the payload fields. Built-ins are read-only, and an event with anything in the log cannot be deleted (`is_active: false` stops it from firing without touching its history) |
 | `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |
 | `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
