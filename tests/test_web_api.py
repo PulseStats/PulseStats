@@ -507,6 +507,29 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"]: player["team"]["order"] for player in payload["items"]},
                          {A: 2, B: 1})
 
+    async def test_a_listed_player_carries_their_picture(self):
+        """
+        Issue #113: the players page drew initials for everybody. Their picture lives in the entity's `data`
+        (the daemon puts their Steam avatar there), and the listing never selected it.
+        """
+        admin = await self.as_admin()
+        saved = await admin.patch(f"/api/servers/test1/entities/player/{A}",
+                                 {"image": "https://avatars.steamstatic.com/alice_full.jpg"})
+        self.assertEqual(saved.status, 200, saved.text)
+
+        listing = (await self.web.get("/api/servers/test1/players")).json()
+        rows = {player["target_name"]: player for player in listing["items"]}
+        self.assertEqual(rows[A]["image"], "https://avatars.steamstatic.com/alice_full.jpg")
+        self.assertIsNone(rows[B]["image"])                     # nobody has given Bob one: the field is there
+
+        # and the type's own default stands in for a player without one, like every other listing
+        player_type = self.server.entity_manager.player_entity_type
+        player_type.data["image"] = "/images/players/unknown.png"
+        listing = (await self.web.get("/api/servers/test1/players")).json()
+        rows = {player["target_name"]: player for player in listing["items"]}
+        self.assertEqual(rows[B]["image"], "/images/players/unknown.png")
+        self.assertEqual(rows[A]["image"], "https://avatars.steamstatic.com/alice_full.jpg")
+
     async def test_the_playtime_of_an_online_player_includes_the_session_they_are_in(self):
         """
         The open session's seconds are written when a player disconnects, so a profile read while somebody is

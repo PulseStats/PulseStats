@@ -95,7 +95,7 @@ async def list_players(
                                     seen_since, seen_before, online, min_sessions,
                                     ranked.id if ranked else None,
                                     ranked.stat_type.column if ranked else None)
-    items = [ser.player_row(row, _sensitive(viewer)) for row in rows]
+    items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
 

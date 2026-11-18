@@ -306,6 +306,8 @@ export interface PlayerRow {
   id: number;
   target_name: string;
   name: string;
+  /** Their picture: their Steam avatar once the daemon has one, or whatever an admin set. */
+  image: string | null;
   first_joined: string | null;
   last_seen: string | null;
   hide_rank: boolean;

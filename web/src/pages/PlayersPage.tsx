@@ -258,7 +258,7 @@ export default function PlayersPage() {
                   {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
                   <td>
                     <span className="cell-main">
-                      <Thumb src={null} name={player.name} size="xs" rounded />
+                      <Thumb src={player.image} name={player.name} size="xs" rounded />
                       <Link
                         to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                         className="truncate"
