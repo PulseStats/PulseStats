@@ -354,15 +354,22 @@ export default function ServerPage() {
             />
           ) : (
             <Table
-              align={[undefined, undefined, "right"]}
-              head={["Player", "State", "Session", "SteamID"]}
+              align={[undefined, "right", "right", undefined, "right"]}
+              head={[
+                "Player",
+                online.data?.items?.find((player) => player.main_stat)?.main_stat?.display_name ?? "Rank by",
+                "Score",
+                "State",
+                "Session",
+                "SteamID",
+              ]}
               empty={(online.data?.items ?? []).length === 0}
             >
               {(online.data?.items ?? []).map((player) => (
                 <tr key={player.target_name}>
                   <td>
                     <span className="cell-main">
-                      <Thumb src={null} name={player.name} size="xs" rounded />
+                      <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
                       <Link
                         to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                         className="truncate"
@@ -371,6 +378,12 @@ export default function ServerPage() {
                       </Link>
                       {player.is_bot && <Badge>bot</Badge>}
                     </span>
+                  </td>
+                  <td className="numeric">
+                    {player.main_stat ? formatValue(player.main_stat.value) : <span className="muted">—</span>}
+                  </td>
+                  <td className="numeric">
+                    {player.score != null ? formatValue(player.score) : <span className="muted">—</span>}
                   </td>
                   <td>
                     <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
@@ -608,7 +621,7 @@ function TeamList({
         <ul className="team-players">
           {players.map((player) => (
             <li key={player.target_name} className="team-player">
-              <Thumb src={null} name={player.name} size="xs" rounded />
+              <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
               <Link
                 to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                 className="truncate team-player-name"
@@ -619,6 +632,22 @@ function TeamList({
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <span className="spacer" />
+              {/* A scoreboard, not a list of names: what the game says they have scored this map, and what the
+                  server ranks them by. The score comes first because that is the number changing while
+                  somebody watches; the ranked stat is who they are. */}
+              {player.score != null && (
+                <span className="team-player-score" title="Their score on the game's scoreboard">
+                  {formatValue(player.score)}
+                </span>
+              )}
+              {player.main_stat && (
+                <span
+                  className="team-player-stat"
+                  title={`${player.main_stat.display_name}: ${formatValue(player.main_stat.value)}`}
+                >
+                  {formatValue(player.main_stat.value)}
+                </span>
+              )}
               <span className="muted team-player-time">{formatDuration(player.seconds?.total)}</span>
             </li>
           ))}

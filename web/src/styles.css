@@ -3183,6 +3183,25 @@ th.center .th-sort {
   flex: none;
 }
 
+/* The two numbers of a scoreboard row. The score is the one that moves while somebody watches, so it gets the
+   chip; the ranked stat sits quietly beside it, and the session time stays last and muted. */
+.team-player-score {
+  background: color-mix(in srgb, var(--team, var(--accent)) 18%, var(--bg-elevated));
+  border-radius: var(--radius-xs);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  padding: 0.05rem 0.35rem;
+}
+
+.team-player-stat {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 .team-list-empty {
   font-size: var(--fs-sm);
   margin: 0;

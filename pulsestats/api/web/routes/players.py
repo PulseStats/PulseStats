@@ -124,7 +124,7 @@ async def online_players(
     """
     if server.is_online:
         sessions = sorted(server.player_manager.sessions.values(), key=lambda session: session.connected_at)
-        items = [ser.online_player(session, _sensitive(viewer)) for session in sessions]
+        items = [ser.online_player(session, _sensitive(viewer), server) for session in sessions]
         return {
             "source": "daemon",
             "server": {"short_name": server.short_name, "is_online": True, "current_map": ser.current_map(server)},
