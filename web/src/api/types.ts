@@ -198,6 +198,14 @@ export interface EntityDetail {
   names?: { changed_value: string; times_used: number; last_seen: string }[];
   ips?: { changed_value: string; times_used: number; last_seen: string }[];
   sessions?: { connected_at: string; disconnected_at: string | null; state: string; seconds: Record<string, number> }[];
+  /**
+   * The session they are in **right now**, from the daemon's own memory: null when they are not online.
+   *
+   * `playtime` already includes it (it used to count only the sessions that had ended, so a profile read while
+   * somebody was playing was hours out of date and then jumped when they left). This is here so the page knows
+   * what is still running and can keep counting it on screen.
+   */
+  session?: { state: string; seconds: Record<string, number>; connected_at: string | null } | null;
   awards?: Award[];
   awards_total?: number;
   /** The server's period kinds, finest first: what their trophies are grouped by. Players only. */

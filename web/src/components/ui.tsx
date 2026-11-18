@@ -707,15 +707,56 @@ export function formatAgo(value: string | null | undefined): string {
   return `${value_} ${unit}${value_ === 1 ? "" : "s"} ago`;
 }
 
-export function formatDuration(seconds: number | null | undefined): string {
+export function formatDuration(seconds: number | null | undefined, withSeconds = false): string {
   if (!seconds || seconds < 0) return "—";
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (days) return `${days}d ${hours}h`;
-  if (hours) return `${hours}h ${minutes}m`;
-  if (minutes) return `${minutes}m`;
-  return `${Math.floor(seconds)}s`;
+  const rest = Math.floor(seconds % 60);
+  // `withSeconds` is for a duration that is still running: a counter whose last digit never moves does not
+  // read as live, and on a profile of somebody playing right now that is the whole point. Days keep two
+  // parts either way — "3d 4h 06m 12s" is a number nobody reads to the end.
+  if (days) return withSeconds ? `${days}d ${hours}h ${minutes}m` : `${days}d ${hours}h`;
+  if (hours) return withSeconds ? `${hours}h ${minutes}m ${rest}s` : `${hours}h ${minutes}m`;
+  if (minutes) return withSeconds ? `${minutes}m ${rest}s` : `${minutes}m`;
+  return `${rest}s`;
+}
+
+/**
+ * A duration that keeps counting while it is on screen.
+ *
+ * Playtime and a session are not facts, they are clocks: the API answers with the seconds as of *that* moment,
+ * and a page left open for ten minutes used to show a number ten minutes stale — which on a profile read while
+ * somebody is playing is simply wrong. So the value ticks from the moment it arrived, and a fresh payload
+ * (`seconds` changes) resets it to the server's own count rather than drifting on its own arithmetic.
+ *
+ * `live={false}` is a finished duration — a session that ended, an offline player — and then this is exactly
+ * `formatDuration` with no timer at all.
+ */
+export function LiveDuration({
+  seconds,
+  live = true,
+  withSeconds = true,
+}: {
+  seconds: number | null | undefined;
+  live?: boolean;
+  withSeconds?: boolean;
+}) {
+  const base = seconds ?? 0;
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    setElapsed(0);
+    if (!live) return;
+    const from = Date.now();
+    // one interval per value, cleared on every change: a page of thirty rows is thirty timers, which is what
+    // a scoreboard is, and each one does a single Date.now() and a setState of a number
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - from) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [live, base]);
+
+  if (!base && !live) return <>{formatDuration(null)}</>;
+  return <>{formatDuration(base + elapsed, withSeconds)}</>;
 }
 
 /* ======================================================================================

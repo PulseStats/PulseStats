@@ -507,6 +507,33 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"]: player["team"]["order"] for player in payload["items"]},
                          {A: 2, B: 1})
 
+    async def test_the_playtime_of_an_online_player_includes_the_session_they_are_in(self):
+        """
+        The open session's seconds are written when a player disconnects, so a profile read while somebody is
+        playing used to say nothing about the hours they are in the middle of - and then jump when they left.
+        """
+        session = self.server.player_manager.sessions[A]
+        session.seconds["active"] = 1200.0                     # twenty minutes in, nothing written yet
+        session.state_since = session.connected_at
+
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertTrue(profile["online"])
+        live = profile["session"]
+        self.assertIsNotNone(live)
+        self.assertEqual(live["state"], "active")
+        self.assertEqual(profile["playtime"]["total"], live["seconds"]["total"])   # nothing closed yet
+        # and the row of the sitting they are in carries the live count instead of nothing at all
+        current = next(row for row in profile["sessions"] if row["disconnected_at"] is None)
+        self.assertEqual(current["seconds"], live["seconds"])
+
+    async def test_a_player_who_left_has_no_live_session(self):
+        await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": A}}})
+        await self.server.flush()
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertFalse(profile["online"])
+        self.assertIsNone(profile["session"])
+
     async def test_an_online_row_carries_the_ranked_stat_and_the_game_score(self):
         """The online list is a scoreboard: what the server ranks them by, and what the game says they scored."""
         async def push(**fields):
