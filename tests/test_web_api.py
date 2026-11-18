@@ -1743,6 +1743,31 @@ class AwardShowcaseTests(PeriodBase):
         self.assertEqual(entry["times_awarded"], 2)
 
 
+    async def test_a_profile_carries_the_period_kinds_its_trophies_are_grouped_by(self):
+        """A player's awards are shown per kind of period, which the award rows alone cannot say."""
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        profile = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertTrue(profile["awards"], profile)
+        self.assertIn("map", [entry["kind"] for entry in profile["period_kinds"]])
+        levels = [entry["level"] for entry in profile["period_kinds"] if entry["level"] is not None]
+        self.assertEqual(levels, sorted(levels), profile["period_kinds"])
+        # the kind each trophy came from is one of them: nothing lands in an unnamed section
+        named = {entry["kind"] for entry in profile["period_kinds"]}
+        self.assertTrue({award["period_kind"] for award in profile["awards"]} <= named, profile["awards"])
+
+    async def test_the_wall_carries_the_period_kinds_finest_first(self):
+        """The wall groups awards by the kind of period that gives them, which needs the kinds and their order."""
+        payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()
+        kinds = payload["period_kinds"]
+        self.assertIn("map", [entry["kind"] for entry in kinds])
+        levels = [entry["level"] for entry in kinds if entry["level"] is not None]
+        self.assertEqual(levels, sorted(levels), kinds)          # finest period first: a map before a week
+        # every award says which of them it belongs to, so each one lands in a section
+        for entry in payload["items"]:
+            self.assertIsNotNone(entry["period_kind"], entry)
+
+
 class InfoListingTests(WebBase):
     """
     A listing of a type whose content is its **infos**, not its stats.

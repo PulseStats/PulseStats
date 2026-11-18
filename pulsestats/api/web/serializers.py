@@ -173,6 +173,26 @@ def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                                                     team["display_name"]))
 
 
+def period_kinds(server: Server) -> list[dict[str, Any]]:
+    """
+    The period kinds of a server, finest first: a map before a round before a day before a week.
+
+    `level` is the nesting the pack gave them, which is what "finest" means - and it is the order anything
+    grouped by period kind is read in, because a map is the period a player notices and a week is the one they
+    hear about. A kind with no level follows the ones that have one.
+
+    Used by the charts (whose default is the finest kind, the one that moves), by the award wall and by a
+    player's trophies, so all four agree on what comes first.
+    """
+    kinds = [
+        {"kind": period_type.kind, "display_name": period_type.display_name,
+         "level": period_type.level, "is_active": bool(period_type.is_active)}
+        for period_type in server.period_manager.types.values()
+    ]
+    kinds.sort(key=lambda entry: (entry["level"] is None, entry["level"] or 0, entry["kind"]))
+    return kinds
+
+
 def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any]:
     payload = server_summary(server)
     payload.update({

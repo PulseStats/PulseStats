@@ -224,6 +224,9 @@ async def get_player(
     types_by_id = {entity_type.id: entity_type for entity_type in server.entity_manager.entity_types.values()}
     payload["awards"] = [ser.award_row(award, award_definitions, types_by_id) for award in awards]
     payload["awards_total"] = awards_total
+    # their trophies are shown grouped by the kind of period that gave them, finest first: an award's row carries
+    # the kind but not its name or its nesting, which live on the server's period types
+    payload["period_kinds"] = ser.period_kinds(server)
 
     main = server.main_stat(player_type)
     if main is not None and not main.is_derived:

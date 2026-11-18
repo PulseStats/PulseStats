@@ -194,6 +194,8 @@ export interface EntityDetail {
   sessions?: { connected_at: string; disconnected_at: string | null; state: string; seconds: Record<string, number> }[];
   awards?: Award[];
   awards_total?: number;
+  /** The server's period kinds, finest first: what their trophies are grouped by. Players only. */
+  period_kinds?: PeriodKind[];
   server?: { id: number; short_name: string; name: string };
 }
 
@@ -550,8 +552,8 @@ export interface Award {
 /** What `GET .../awards` can be narrowed by, and what there is to narrow it by. */
 export interface AwardsPage extends Page<Award> {
   definitions: AwardDefinitionSummary[];
-  /** Only the kinds that define an award: a filter that can only return nothing is noise. */
-  period_kinds: { kind: string; display_name: string }[];
+  /** Only the kinds that define an award, finest period first: a filter that can only return nothing is noise. */
+  period_kinds: PeriodKind[];
   /** The scopes awards have actually been won on — the maps — most first. */
   scopes: { target_name: string; awards: number }[];
 }

@@ -2099,6 +2099,44 @@ a + .dot-label {
  * a rank, and they never carry it alone: each medal has its own glyph and a visually hidden
  * "1st" / "2nd" / "3rd" beside it.
  */
+/* the wall, and a profile's trophies: one section per kind of period, finest period first */
+.award-sections {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.award-period-section + .award-period-section {
+  margin-top: var(--space-5);
+}
+
+/* A heading that says what kind of period these awards come from. It is a label, not a title: the card titles
+   under it are the awards themselves, so this stays quiet and gets a rule to its right instead of weight, the
+   way a legend separates two shelves rather than announcing one. */
+.award-period-head {
+  align-items: center;
+  display: flex;
+  font-size: 0.72rem;
+  font-weight: 650;
+  gap: 0.6rem;
+  letter-spacing: 0.08em;
+  margin: 0 0 var(--space-3);
+  text-transform: uppercase;
+}
+
+.award-period-head::after {
+  background: var(--border);
+  content: "";
+  flex: 1;
+  height: 1px;
+}
+
+.award-period-count {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .award-wall {
   display: grid;
   gap: var(--space-4);

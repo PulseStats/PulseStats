@@ -52,18 +52,8 @@ def _require_activity(viewer: Viewer) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role cannot see this server's activity")
 
 
-def period_kinds(server: Any) -> list[dict[str, Any]]:
-    """
-    The period kinds of a server, finest first (a map before a day before a week): `level` is the nesting the
-    pack gave them, and the chart's default is the finest one, which is the one that moves.
-    """
-    kinds = [
-        {"kind": period_type.kind, "display_name": period_type.display_name,
-         "level": period_type.level, "is_active": bool(period_type.is_active)}
-        for period_type in server.period_manager.types.values()
-    ]
-    kinds.sort(key=lambda entry: (entry["level"] is None, entry["level"] or 0, entry["kind"]))
-    return kinds
+# the kinds a chart can be drawn over, finest first: the same list the award wall groups by (ser.period_kinds)
+period_kinds = ser.period_kinds
 
 
 def resolve_kind(server: Any, kind: str | None) -> str:
