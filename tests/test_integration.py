@@ -352,6 +352,21 @@ class StatsTests(IntegrationBase):
         await self.c.push_events({"name": "player_death", "data": {"attacker": 99, "victim": A, "weapon": "ak47"}})
         self.assertEqual(self.stat("player", A, "deaths"), 2)
 
+    async def test_bots_already_connected_are_adopted_when_include_bots_is_turned_on(self):
+        """Issue #95: the setting may change mid-map, and the bots on it must not need a daemon restart."""
+        await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
+        players = self.server.entity_manager.player_entity_type
+        self.assertIsNone(players.get_entity_by_targetname("BOT"))          # nothing is counting it yet
+
+        self.server.config.set_overrides({"IncludeBotsPlayers": True, "IncludeBotsInvoled": True})
+        await self.c.push_events({"name": "player_death", "data": {"attacker": A, "victim": 99, "weapon": "ak47"}})
+
+        bot = players.get_entity_by_targetname("BOT")
+        self.assertIsNotNone(bot)                                            # the entity exists now, no restart
+        self.assertIs(self.server.player_manager.find("BOT").player, bot)    # and the session points at it
+        self.assertEqual(bot.get_stat_value("deaths"), 1)                    # so the kill resolved its victim
+        self.assertEqual(self.stat("player", A, "kills"), 1)
+
     async def test_legacy_include_bots_override_enables_both_options(self):
         self.server.config.set_overrides({"IncludeBots": True})
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
