@@ -99,7 +99,7 @@ export function EntityTypeDialog({
   const [autoCreate, setAutoCreate] = useState(existing?.auto_create ?? false);
   const [keepInMemory, setKeepInMemory] = useState(existing?.keep_in_memory ?? true);
   const [hidden, setHidden] = useState(existing?.hidden ?? false);
-  const [image, setImage] = useState(existing?.image ?? "");
+  const [image, setImage] = useState(existing?.image_setting ?? existing?.image ?? "");
   const [mainStat, setMainStat] = useState(existing?.main_stat_choice ?? "");
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
@@ -203,13 +203,13 @@ export function EntityTypeDialog({
             <Field
               label="Default image"
               htmlFor="type-image"
-              hint="A path or a URL shown for every entity of this type that has none of its own. The daemon only stores the text."
+              hint="A path or a URL shown for every entity of this type that has none of its own. {target_name} (or {target_name_lower}, {target_name_upper}) is replaced by each entity's name, so one pattern gives every entity its own picture. The daemon only stores the text."
             >
               <input
                 id="type-image"
                 className="input"
                 maxLength={256}
-                placeholder="/images/weapons/default.png"
+                placeholder="/api/images/weapons/light/svg/{target_name_lower}.svg"
                 value={image}
                 onChange={(event) => setImage(event.target.value)}
               />

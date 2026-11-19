@@ -101,6 +101,7 @@ Settings (`pulsestats_settings`):
 | `WebAPI.TrustedProxies` | `["127.0.0.1"]` | Reverse proxies whose `X-Forwarded-For` is believed; from anyone else the header is ignored. Add your proxy's address when it is not on the same host (Docker network). |
 | `WebAPI.DatabasePoolSize` | `4` | MySQL connections of the panel, in a pool of their own: a busy panel never takes the daemon's connections. |
 | `WebAPI.RootPath` | empty | Path prefix the API is served under by a reverse proxy. |
+| `WebAPI.ImagesPath` | `pulsestats_images` | A folder of pictures the web API serves under `/api/images/`, relative to the daemon's working directory (the repository root, `/app` in the container, where `docker-compose.yml` mounts `pulsestats_images/`) or absolute. Empty, or a folder that does not exist, serves nothing. |
 
 ## Add a game and a server
 
@@ -658,6 +659,20 @@ there is no upload and no file of its own. `pulsestats_games` and `pulsestats_se
 artwork or banner) and `thumbnail` (the small square); an entity's is `data.image`, with its entity type's
 `data.image` as the fallback for all of them. Point them at whatever serves your media.
 
+Either image may name the entity: `{target_name}` is replaced by its target name, `{target_name_lower}` and
+`{target_name_upper}` by the same in lower or upper case, URL-encoded. So one default on a type gives every
+entity its own picture — the country type's is `/api/images/flags/h32/{target_name_lower}.png`, which turns the
+GeoIP code `FR` into the flag `fr.png`, and `https://flagcdn.com/h40/{target_name_lower}.png` works the same
+way from a CDN. The API returns the resolved picture on every entity, player, leaderboard and award row; an
+entity type's own `image` is null when its default is such a pattern (it is a picture per entity, not one for
+the type) and `image_setting` is what is stored.
+
+The daemon serves the repository's `pulsestats_images/` (flags, weapons, hit groups) under `/api/images/`
+(`WebAPI.ImagesPath`), so `/api/images/weapons/light/svg/ak47.svg` works with nothing else hosted. A new
+country type gets the flags pattern, and migration `007_country_flags.sql` gives it to the country types that
+had no picture. A pack that registers a type without an `image` keeps the stored one, so an older copy of a
+pack on a game server does not wipe it on every reconnect.
+
 **`Website.*` is the exception to "settings are read at startup".** Those ten rows — the site's name, its
 tagline, its logo, its browser-tab icon, its default theme, its accent colour, the dashboard notice and what the
 dashboard shows — are read by
@@ -837,4 +852,5 @@ Schema changes: `schema.sql` can only create tables. Change an existing table wi
 Layout: `pulsestats/` the daemon (`core/` config, database, repository, TCP server · `api/game/` the requests ·
 `server/` · `entity/` · `event/` · `player/` · `period/` · `resolvers/` the rule engine · `utils/`) · `schema.sql` and
 `migrations/` · `games/` packs · `tools/` import, clone, smoke test · `tests/` · `sourcemod/` the plugins ·
-`pulsestats_images/` flags, weapons and hitgroup pictures for the website (not part of the image).
+`pulsestats_images/` flags, weapons and hitgroup pictures for the website, served under `/api/images/` (not part of
+the Docker image: `docker-compose.yml` mounts it).

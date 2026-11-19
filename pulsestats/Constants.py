@@ -47,6 +47,11 @@ SERVER_ENTITY_TYPE: str = "server"
 # All games must contain the country entity type to specify where the players are from.
 COUNTRY_ENTITY_TYPE: str = "country"
 
+# The picture of every country: its flag in pulsestats_images/, which the web API serves under /api/images/
+# (WebAPI.ImagesPath). A country is named by its GeoIP ISO code (`FR`) and the files are lower case (`fr.png`).
+# It is the country type's default image, which an admin can change like any other type's.
+COUNTRY_DEFAULT_IMAGE: str = "/api/images/flags/h32/{target_name_lower}.png"
+
 # Which team a player is on, as a game pack writes it: an `entity_<team type>` info on the player. The daemon
 # hard-codes no team - a game has whatever sides it has - but it does need to know where to look to time them,
 # so the key is a convention rather than a setting. The website reads the same one (api/web/serializers.py).

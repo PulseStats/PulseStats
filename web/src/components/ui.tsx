@@ -677,16 +677,35 @@ export function flagOf(value: unknown): string | null {
  * Where somebody is from, next to their name: the flag, with the country's name as its label.
  *
  * A flag is read at a glance and says nothing to a screen reader, so the name is the accessible text and the
- * emoji is decoration. When there is no flag to draw - a code that is not two letters - the code itself is
- * shown, because "where are they from" is still answered by "GB" and not by a blank.
+ * flag is decoration. The flag is the country's picture when it has one (the daemon serves the flags of
+ * pulsestats_images/ and the country type points at them): a flag *emoji* is two regional-indicator letters,
+ * and Windows draws them as exactly that, so on most screens the scoreboard said "FR" where a flag was meant.
+ * A picture that fails to load falls back to the emoji, and when there is no flag to draw at all - a code that
+ * is not two letters - the code itself is shown, because "where are they from" is still answered by "GB" and
+ * not by a blank.
  */
-export function CountryFlag({ country }: { country?: { code: string; name: string } | null }) {
+export function CountryFlag({ country }: { country?: { code: string; name: string; image?: string | null } | null }) {
+  const source = imageSource(country?.image);
+  const [broken, setBroken] = useState<string | null>(null);
   if (!country?.code) return null;
   const flag = flagOf(country.code);
+  const label = country.name || country.code;
   return (
-    <span className="country-flag" title={country.name || country.code}>
-      <span aria-hidden="true">{flag ?? country.code}</span>
-      <span className="visually-hidden">{country.name || country.code}</span>
+    <span className="country-flag" title={label}>
+      {source && broken !== source ? (
+        <img
+          className="country-flag-image"
+          src={source}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(source)}
+        />
+      ) : (
+        <span aria-hidden="true">{flag ?? country.code}</span>
+      )}
+      <span className="visually-hidden">{label}</span>
     </span>
   );
 }

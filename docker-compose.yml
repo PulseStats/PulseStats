@@ -14,6 +14,9 @@ services:
       PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
       PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
       PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+    volumes:
+      # the flags and weapon pictures the web API serves under /api/images/ (WebAPI.ImagesPath, relative to /app)
+      - ./pulsestats_images:/app/pulsestats_images:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"     # Docker Desktop has this name already; on Linux it needs this line
     ports:

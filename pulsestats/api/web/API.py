@@ -27,12 +27,14 @@ import logging
 import os
 import socket
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator, TYPE_CHECKING
 
 import fastapi
 import uvicorn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from pulsestats.api.web.context import ADMIN_PASSWORD_ENV, WebContext
 from pulsestats.api.web.repository import WebRepository
@@ -52,6 +54,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "host": "127.0.0.1",
     "port": 5000,
     "RootPath": "",
+    "ImagesPath": "",
     "CORSOrigins": ["http://localhost:5173"],
     "TrustedProxies": ["127.0.0.1"],
 }
@@ -132,6 +135,7 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
 
     for router in ROUTERS:
         app.include_router(router)
+    _mount_images(app, settings.get("ImagesPath"))
 
     @app.exception_handler(ValueError)
     async def value_error_handler(_request: fastapi.Request, error: ValueError) -> JSONResponse:
@@ -143,6 +147,37 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
         return {"name": "PulseStats Web API", "docs": "/docs", "health": "/api/health"}
 
     return app
+
+
+# Where WebAPI.ImagesPath is served. Under /api/ because that is the one prefix every documented setup already
+# forwards to the daemon (README "Deploy it": the panel's files from the web server, /api from here).
+IMAGES_URL_PATH = "/api/images"
+
+
+def _mount_images(app: fastapi.FastAPI, folder: Any) -> None:
+    """
+    Serve a folder of pictures (WebAPI.ImagesPath, `pulsestats_images/` by default) under /api/images/.
+
+    The daemon stores an image as text, and until now that text had to point at a file somebody hosted
+    elsewhere. The repository ships two hundred flags and the weapon silhouettes, and the daemon is the one
+    process every installation already exposes to the website - so a pattern like
+    `/api/images/flags/h32/{target_name_lower}.png` works out of the box, in the container (which mounts the
+    folder, see docker-compose.yml) or from a checkout.
+
+    Pictures are public: a flag or a weapon drawing is not a stat anybody is denied, and an `<img>` sends no
+    header a permission check could read. A relative path is relative to the daemon's working directory, the
+    repository root it is started from. A folder that does not exist serves nothing and says so once, rather
+    than stopping the panel.
+    """
+    text = str(folder or "").strip()
+    if not text:
+        return
+    path = Path(text).expanduser()
+    if not path.is_dir():
+        logger.warning("WebAPI.ImagesPath %r is not a folder: %s/ serves nothing", text, IMAGES_URL_PATH)
+        return
+    app.mount(IMAGES_URL_PATH, StaticFiles(directory=path.resolve()), name="images")
+    logger.info("Serving the pictures of %s under %s/", path.resolve(), IMAGES_URL_PATH)
 
 
 def _web_repository(handler: PulseStatsHandler) -> WebRepository | None:

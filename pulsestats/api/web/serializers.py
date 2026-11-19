@@ -14,8 +14,10 @@ Two rules:
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime
+from urllib.parse import quote
 from typing import Any, Iterable, Mapping, Sequence
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
@@ -181,6 +183,11 @@ def player_country(player: Any) -> dict[str, Any] | None:
     the daemon is not holding in memory keeps the code as its name, the way an unheld team keeps its target
     name - a flag with no label beats no flag.
 
+    `image` is the country's picture, resolved like any entity's (entity_image): the country type's default is
+    the flags pattern (Constants.COUNTRY_DEFAULT_IMAGE), so it is the flag file for this code. It is there
+    because a flag drawn from the code alone is an emoji, and Windows draws a flag emoji as the two letters - so
+    on most visitors' screens the scoreboard read "FR" where a flag was meant. Null when nothing gives one.
+
     None when the pack declares no country info, when nothing points it at a country type, or when GeoIP never
     placed this player - a bot, a LAN address, an installation with no GeoIP database. All of them mean the
     same "we do not know", so they are not worth telling apart.
@@ -195,13 +202,16 @@ def player_country(player: Any) -> dict[str, Any] | None:
         return None
 
     code = code.strip()
-    entity = definition.value_entity_type.get_entity_by_targetname(code)
+    country_type = definition.value_entity_type
+    entity = country_type.get_entity_by_targetname(code)
     name = entity.get_info_value(COUNTRY_NAME_INFO) if entity is not None else None
     return {
-        "entity_type": definition.value_entity_type.code,
+        "entity_type": country_type.code,
         "entity_id": entity.id if entity is not None else None,
         "code": code,
         "name": name.strip() if isinstance(name, str) and name.strip() else code,
+        # an unheld country still has the type's pattern to draw its flag from
+        "image": entity_image(entity.data if entity is not None else None, country_type, code),
     }
 
 
@@ -407,7 +417,10 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "is_log": entity_type.is_log,
         "hidden": bool(entity_type.data.get("hidden")),
         # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
-        "image": entity_type.data.get("image") or None,
+        # and as the type's own icon. A pattern that names the entity (`{target_name}`) is one picture per entity
+        # and none for the type, so it is null here; `image_setting` is what is stored, for the type's editor.
+        "image": image_for(entity_type.data.get("image")),
+        "image_setting": entity_type.data.get("image") or None,
         "stats_count": len(entity_type.stats),
         "infos_count": len(entity_type.infos),
         "cached_entities": len(entity_type.entities),
@@ -480,16 +493,49 @@ def event_type(event: Any) -> dict[str, Any]:
 # ======================================================================================
 # Entities
 # ======================================================================================
-def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType) -> str | None:
+# `{target_name}` in a stored image, and its two cased forms: see image_for().
+_IMAGE_PLACEHOLDER = re.compile(r"\{target_name(_lower|_upper)?\}")
+
+
+def image_for(pattern: Any, target_name: Any = None) -> str | None:
+    """
+    A stored image as the one picture of one entity: `{target_name}` (or `{target_name_lower}`,
+    `{target_name_upper}`) replaced by the entity's own name.
+
+    A type's default image used to be one picture for all of its entities, which is right for a weapon
+    silhouette and useless for a country: two hundred flags are two hundred files, and the name that picks one
+    is already the entity's target name (`FR`, from GeoIP). `/api/images/flags/h32/{target_name_lower}.png` on
+    the country type draws every flag without anybody setting one by hand, and a URL works the same way
+    (`https://flagcdn.com/h40/{target_name_lower}.png`). The cased forms are there because GeoIP says `FR` and
+    the files are called `fr.png`.
+
+    The name is URL-encoded, so a target name with a `/` or a `?` in it (they are free text a plugin pushes)
+    stays one path segment instead of walking somewhere else. A pattern with nothing to fill it - no entity
+    named - is no picture rather than a link to `.../{target_name}.png`.
+    """
+    if not isinstance(pattern, str) or not pattern:
+        return None
+    if _IMAGE_PLACEHOLDER.search(pattern) is None:
+        return pattern
+    if target_name is None or str(target_name) == "":
+        return None
+    name = str(target_name)
+    forms = {None: name, "_lower": name.lower(), "_upper": name.upper()}
+    return _IMAGE_PLACEHOLDER.sub(lambda match: quote(forms[match.group(1)], safe=""), pattern)
+
+
+def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType, target_name: Any = None) -> str | None:
     """
     The picture the website shows for an entity: its own `data.image` (a weapon icon, a map screenshot), or the
     one its type sets for all of them. Only ever a path or URL the panel was given - the daemon stores no files.
+
+    Either may name the entity (`{target_name}`, see image_for()), which is how one default on a type gives
+    every entity its own picture. `target_name` is the entity's; without it such a pattern draws nothing.
     """
-    own = (data or {}).get("image")
-    if isinstance(own, str) and own:
+    own = image_for((data or {}).get("image"), target_name)
+    if own:
         return own
-    fallback = entity_type.data.get("image")
-    return fallback if isinstance(fallback, str) and fallback else None
+    return image_for(entity_type.data.get("image"), target_name)
 
 
 def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mapping[int, Any] | None = None,
@@ -527,7 +573,7 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
         "target_name": entity_object.target_name,
         "name": entity_object.display_name,
         "data": entity_object.data,
-        "image": entity_image(entity_object.data, entity_object.type),
+        "image": entity_image(entity_object.data, entity_object.type, entity_object.target_name),
         "cached": True,
         "stats": stats,
         "infos": infos,
@@ -598,7 +644,7 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
         "target_name": row["target_name"],
         "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
         "data": row.get("data") or {},
-        "image": entity_image(row.get("data"), entity_type),
+        "image": entity_image(row.get("data"), entity_type, row["target_name"]),
         "created_at": iso(row.get("created_at")),
         "updated_at": iso(row.get("updated_at")),
         "last_seen": iso(row.get("last_seen")),
@@ -789,7 +835,7 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "entity_id": session.player.id if session.player is not None else None,
         # their picture, which with a Steam Web API key is their own Steam avatar: the online list is part of
         # the website too, and a row of initials next to a row of faces looks like a bug
-        "image": (entity_image(session.player.data, session.player.type)
+        "image": (entity_image(session.player.data, session.player.type, session.player.target_name)
                   if session.player is not None else None),
         "team": player_team(session.player),
         "country": player_country(session.player),
@@ -817,7 +863,8 @@ def player_row(row: Mapping[str, Any], include_sensitive: bool = False,
         "id": int(row["id"]),
         "target_name": row["target_name"],
         "name": row.get("current_name") or row["target_name"],
-        "image": (entity_image(data, player_type) if player_type is not None else data.get("image") or None),
+        "image": (entity_image(data, player_type, row["target_name"]) if player_type is not None
+                  else image_for(data.get("image"), row["target_name"])),
         "first_joined": iso(row.get("first_joined")),
         "last_seen": iso(row.get("last_seen")),
         "hide_rank": bool(row.get("hide_rank")),
@@ -901,7 +948,7 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
         "entity_type": entity_type.code if entity_type is not None else None,
         "target_name": row.get("target_name"),
         "name": row.get("current_name") or data.get("display_name") or row.get("target_name"),
-        "image": entity_image(data, entity_type) if entity_type is not None else None,
+        "image": entity_image(data, entity_type, row.get("target_name")) if entity_type is not None else None,
         "period_id": int(row["period_id"]) if row.get("period_id") is not None else None,
         "period_kind": row.get("kind"),
         "period_started_at": iso(row.get("started_at")),
