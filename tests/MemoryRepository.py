@@ -271,6 +271,43 @@ class MemoryRepository:
                     above += 1
             return above + 1
 
+    def stat_ranked_count(self, stat_id, value_type, exclude_hidden_players=True):
+        with self._lock:
+            total = 0
+            for (eid, sid), row in self.stat_values.items():
+                if sid != stat_id or row.get(value_type.column) is None:
+                    continue
+                if exclude_hidden_players:
+                    player = self.players.get(eid) or {}
+                    if player.get("hide_rank", False) or player.get("hide_profile", False):
+                        continue
+                total += 1
+            return total
+
+    def entity_awards(self, entity_id, limit=10):
+        with self._lock:
+            names = {eid: target for (_, target), eid in self.entities.items()}
+            rows = []
+            for period_id, award_key, eid, rank, value in self.awards:
+                if eid != int(entity_id):
+                    continue
+                period = self.periods.get(period_id) or {}
+                rows.append({
+                    "award_key": award_key, "rank_position": rank, "value": value, "period_id": period_id,
+                    "period_kind": period.get("kind"), "started_at": period.get("started_at"),
+                    "ended_at": period.get("ended_at"),
+                    "scope_target": names.get(period.get("scope_entity_id")),
+                })
+            # newest first, the open period before every closed one, then by rank - as the SQL orders it
+            rows.sort(key=lambda row: (row["ended_at"] is not None,
+                                       -(row["ended_at"].timestamp() if row["ended_at"] else 0),
+                                       -row["period_id"], row["rank_position"]))
+            return rows[:int(limit)]
+
+    def count_entity_awards(self, entity_id):
+        with self._lock:
+            return sum(1 for (_p, _k, eid, _r, _v) in self.awards if eid == int(entity_id))
+
     def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False):
         with self._lock:
             names = {eid: target for (_, target), eid in self.entities.items()}

@@ -401,6 +401,51 @@ class Repository:
         )
         return int(row["above"]) + 1 if row else 0
 
+    def stat_ranked_count(self, stat_id: int, value_type: ValueType, exclude_hidden_players: bool = True) -> int:
+        """
+        How many entities are in that stat's leaderboard at all - the denominator of a rank.
+
+        "#42" on its own is not an answer: 42nd of 48 and 42nd of 4,000 are opposite facts, and the number of
+        ranked entities is the only thing that tells them apart. Counted the way get_leaderboard() lists them,
+        so the two never disagree.
+        """
+        column = value_type.column  # comes from an enum -> safe to put into the query
+        visibility = ""
+        if exclude_hidden_players:
+            visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
+        row = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = v.entity_id "
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}",
+            (stat_id,),
+        )
+        return int(row["total"]) if row else 0
+
+    def entity_awards(self, entity_id: int, limit: int = 10) -> list[dict[str, Any]]:
+        """
+        The awards one entity has won, most recent first - what `!awards` shows in game.
+
+        `scope_target` is what the period was about, which for a map period is the map it was won on, because
+        "best killer" means something different on every map and the award alone does not say which.
+        """
+        return self.db.fetch_all(
+            "SELECT a.award_key, a.rank_position, a.value, a.period_id, p.kind AS period_kind, "
+            "p.started_at, p.ended_at, e.target_name AS scope_target "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods p ON p.id = a.period_id "
+            "LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE a.entity_id = %s "
+            "ORDER BY p.ended_at IS NULL, p.ended_at DESC, a.period_id DESC, a.rank_position "
+            "LIMIT %s",
+            (entity_id, int(limit)),
+        )
+
+    def count_entity_awards(self, entity_id: int) -> int:
+        """Every award it has ever won, so a menu of ten can say how many more there are."""
+        row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_awards WHERE entity_id = %s",
+                                (entity_id,))
+        return int(row["total"]) if row else 0
+
     def get_leaderboard(
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
         viewer_id: str | None = None, exclude_hidden_players: bool = False,

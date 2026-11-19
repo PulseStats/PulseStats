@@ -210,6 +210,21 @@ async def main() -> int:
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
     check("value_config award: variables and an if without else (Bob has no kills, no rank)",
           awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
+    # what `!awards` and `!rank` read in game: a rank needs its denominator, and that query puts a column name
+    # from the value type's own enum into the SQL, which only a real server confirms
+    alice = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (A,)))
+    won = repo.entity_awards(alice, 10)
+    check("the awards one player has won, newest first, each with the map it was won on",
+          won and len(won) == repo.count_entity_awards(alice)
+          and all(row["scope_target"] is not None for row in won), won)
+    # the loaded definition rather than a query of its own: the value type lives in value_config, and which
+    # column a stat is stored in is the server's answer, not something to re-derive here
+    kills = server.entity_manager.get_entity_type(code="player").stats["kills"]
+    ranked = repo.stat_ranked_count(kills.id, kills.stat_type)
+    position = repo.stat_rank(kills.id, kills.stat_type, 3.0, alice)
+    # "#1" says nothing without how many there are to be first of, so the pair has to agree
+    check("a player's rank and the size of the ranking agree", 1 <= position <= ranked, (position, ranked))
+
     # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
     # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
