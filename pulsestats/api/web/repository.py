@@ -804,6 +804,73 @@ class WebRepository:
             (server_id, int(periods)),
         )
 
+    # ----------------------------------------------------------------------------------------------
+    # Period types and award definitions (the panel's editor)
+    # ----------------------------------------------------------------------------------------------
+    # A pack's period types and awards arrive through tools/import_pack_to_defaults.py and are cloned into a
+    # server; nothing but SQL could change one afterwards. These writes are that editor's half - the period
+    # manager's live copy is replaced by the route, in the same request, so an edit never leaves memory and the
+    # database disagreeing.
+    def save_period_type(self, server_id: int, fields: Mapping[str, Any]) -> None:
+        """Insert or replace one period type, by its (server, kind) UNIQUE key."""
+        self.db.execute(
+            "INSERT INTO pulsestats_period_types "
+            "  (server_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
+            "  close_event = VALUES(close_event), scope_role = VALUES(scope_role), "
+            "  interval_days = VALUES(interval_days), level = VALUES(level), is_active = VALUES(is_active)",
+            (server_id, fields["kind"], fields["display_name"], fields["open_event"], fields["close_event"],
+             fields["scope_role"], fields["interval_days"], fields["level"], 1 if fields["is_active"] else 0),
+        )
+
+    def delete_period_type(self, server_id: int, kind: str) -> int:
+        """
+        Delete a period type and the award definitions of its kind.
+
+        The awards go with it because `period_kind` is the only thing tying them to it - a loose string, not a
+        foreign key - so leaving them behind would leave rows nothing can ever evaluate. The periods themselves
+        are history and are never touched: the route refuses the delete while any of them exist.
+        """
+        self.db.execute("DELETE FROM pulsestats_award_definitions WHERE server_id = %s AND period_kind = %s",
+                        (server_id, kind))
+        return self.db.execute("DELETE FROM pulsestats_period_types WHERE server_id = %s AND kind = %s",
+                               (server_id, kind))
+
+    def count_periods_of_kind(self, server_id: int, kind: str) -> int:
+        row = self.db.fetch_one("SELECT COUNT(*) AS total FROM pulsestats_periods WHERE server_id = %s AND kind = %s",
+                                (server_id, kind))
+        return int(row["total"]) if row else 0
+
+    def save_award_definition(self, server_id: int, entity_type_id: int, fields: Mapping[str, Any]) -> None:
+        """Insert or replace one award definition, by its (server, period_kind, award_key, scope_target) key."""
+        self.db.execute(
+            "INSERT INTO pulsestats_award_definitions "
+            "  (server_id, period_kind, award_key, display_name, description, entity_type_id, value_expression, "
+            "   value_config, image, sort_order, min_value, top_n, scope_target, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), description = VALUES(description), "
+            "  entity_type_id = VALUES(entity_type_id), value_expression = VALUES(value_expression), "
+            "  value_config = VALUES(value_config), image = VALUES(image), sort_order = VALUES(sort_order), "
+            "  min_value = VALUES(min_value), top_n = VALUES(top_n), is_active = VALUES(is_active)",
+            (server_id, fields["period_kind"], fields["award_key"], fields["display_name"], fields["description"],
+             int(entity_type_id), fields["value_expression"],
+             json.dumps(fields["value_config"]) if fields["value_config"] is not None else None,
+             fields["image"], fields["sort_order"], float(fields["min_value"]), int(fields["top_n"]),
+             fields["scope_target"], 1 if fields["is_active"] else 0),
+        )
+
+    def delete_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str) -> int:
+        """
+        Delete one award definition. The awards it has already given stay: `pulsestats_awards` records who won
+        what and when, and that is history, not configuration.
+        """
+        return self.db.execute(
+            "DELETE FROM pulsestats_award_definitions "
+            "WHERE server_id = %s AND period_kind = %s AND award_key = %s AND scope_target = %s",
+            (server_id, period_kind, award_key, scope_target),
+        )
+
     def update_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str,
                                 fields: Mapping[str, Any]) -> int:
         """

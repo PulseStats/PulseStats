@@ -1,11 +1,35 @@
 """
 api/web/routes/periods.py
 
-Periods (a map, an event, a day, a week) and the awards they gave.
+Periods (a map, an event, a day, a week) and the awards they gave, and the editor for both.
 
 The periods that are RUNNING come from `server.period_manager.open` — with their live counters, which are not in
 the database yet. Closed periods, their counters and their awards come from the database. A period detail merges
 both, so the page looks the same whether the map is still being played or ended last week.
+
+The editor (`definitions.manage`) is the other half:
+
+    GET/POST  /api/servers/{ref}/period-types                      what this server counts in, and add a kind
+    PUT       /api/servers/{ref}/period-types/{kind}               replace it
+    DELETE    /api/servers/{ref}/period-types/{kind}               only while it has no periods
+    GET/POST  /api/servers/{ref}/award-definitions                 what a closing period gives out, and add one
+    PUT/DELETE  .../award-definitions/{kind}/{key}                 replace or remove it (`?scope_target=`)
+
+Period types and award definitions used to arrive one way only: a game pack, imported into a game's defaults
+and cloned into a server. After that nothing but SQL could add a kind of period or change what an award ranks
+— `PATCH .../awards/{kind}/{key}` could put a trophy beside one, and that was all. These routes are the rest
+of it.
+
+Two things make an edit safe to do while the server is running:
+
+* **The period manager is updated in the same request.** `apply_period_type` / `apply_award_definition`
+  replace one definition and resolve the awards again; `load()` is not called, because it is a startup path
+  that also resumes, closes and aborts periods, and re-running that against periods that are open right now is
+  not what an edited row asked for.
+* **An award is saved even when it cannot be resolved yet, and says so.** A pack's awards routinely name stats
+  a plugin has not registered: `refresh_awards` resolves them again on every registration, so "not usable yet"
+  is a state the daemon already has. The answer carries `usable` and the `problem`, and the panel shows it,
+  rather than refusing a definition that will be correct in a minute. A value that can never parse is a 400.
 """
 from __future__ import annotations
 
@@ -28,7 +52,9 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.schemas import AwardPresentationBody
+from pulsestats.api.web.schemas import AwardDefinitionBody, AwardPresentationBody, PeriodTypeBody
+from pulsestats.period.PeriodManager import award_config, parse_award_config
+from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import utcnow
 
 router = APIRouter(prefix="/api/servers", tags=["periods"])
@@ -538,3 +564,294 @@ async def close_period(
     queued = closed is not None and manager.is_closing(closed)
     return {"success": closed is not None and not queued, "queued_for_retry": queued, "period_id": period.id,
             "kind": kind, "replaced": replaced}
+
+
+# ======================================================================================
+# The editor: period types and award definitions
+# ======================================================================================
+def _period_type_payload(server: Any, period_type: Any) -> dict[str, Any]:
+    """
+    One period type as the panel reads it, plus the two things only the running server knows: whether one of
+    its periods is open right now, and whether the events it names exist.
+
+    An unknown event is reported and not refused. A period type is a row and the events are a plugin's: a pack
+    is installed before the game server ever connects, so "map_start does not exist yet" is the normal state of
+    a fresh installation, not a mistake.
+    """
+    open_period = server.period_manager.open.get(period_type.kind)
+    missing = [name for name in (period_type.open_event, period_type.close_event)
+               if name and server.event_manager.get_event_by_name(name) is None]
+    return {
+        "kind": period_type.kind,
+        "display_name": period_type.display_name,
+        "open_event": period_type.open_event,
+        "close_event": period_type.close_event,
+        "scope_role": period_type.scope_role,
+        "interval_days": period_type.interval_days,
+        "level": period_type.level,
+        "is_active": bool(period_type.is_active),
+        "is_open": open_period is not None,
+        "open_period_id": open_period.id if open_period is not None else None,
+        "unknown_events": missing,
+        "awards": sum(1 for row in server.period_manager._award_rows
+                      if row["period_kind"] == period_type.kind),
+    }
+
+
+def _award_payload(server: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """One award definition as stored, with whether the daemon can currently resolve it and why not."""
+    problem = server.period_manager.award_problem(row["period_kind"], row["award_key"])
+    resolved = any(definition.award_key == row["award_key"]
+                   and (definition.scope_target or "") == (row.get("scope_target") or "")
+                   for definition in server.period_manager.awards.get(row["period_kind"], []))
+    return {
+        "period_kind": row["period_kind"],
+        "award_key": row["award_key"],
+        "display_name": row["display_name"],
+        "description": row.get("description"),
+        "entity_type": row["entity_type_code"],
+        "value_expression": row.get("value_expression"),
+        "value_config": row.get("value_config"),
+        "image": row.get("image"),
+        "sort_order": row["sort_order"],
+        "min_value": float(row["min_value"]),
+        "top_n": int(row["top_n"]),
+        "scope_target": row.get("scope_target") or "",
+        "is_active": bool(row["is_active"]),
+        # usable = the daemon has it compiled and the next period that closes will give it out
+        "usable": resolved,
+        "problem": None if resolved else (problem or ("inactive" if not row["is_active"] else None)),
+    }
+
+
+@router.get("/{server_ref}/period-types")
+async def list_period_types(
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+) -> dict:
+    """What this server counts in, widest window first — the order a period opens in, so the nesting reads."""
+    types = sorted(server.period_manager.types.values(),
+                   key=lambda t: (t.level is None, -(t.level or 0), -(t.interval_days or 0), t.kind))
+    return {"items": [_period_type_payload(server, period_type) for period_type in types],
+            "total": len(types)}
+
+
+async def _save_period_type(context: WebContext, server: Any, viewer: Viewer, request: Request,
+                            repository: WebRepository, body: PeriodTypeBody, action: str) -> dict:
+    fields = body.model_dump()
+    await context.run(repository.save_period_type, server.id, fields)
+    server.period_manager.apply_period_type(fields)
+    await context.audit(viewer, action, f"server:{server.short_name}/{body.kind}", fields, client_ip(request))
+    return _period_type_payload(server, server.period_manager.types[body.kind])
+
+
+@router.post("/{server_ref}/period-types", status_code=status.HTTP_201_CREATED)
+async def create_period_type(
+    body: PeriodTypeBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add a kind of period. It starts counting at the next event that opens it, or at the next tick for a fixed
+    window — nothing re-opens the window that is already running, because a day that began before the type
+    existed has no counters for the hours it missed and would say it did.
+    """
+    if body.kind in server.period_manager.types:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"[{server.short_name}] already has a '{body.kind}' period")
+    return await _save_period_type(context, server, viewer, request, repository, body, "period_type.create")
+
+
+@router.put("/{server_ref}/period-types/{kind}")
+async def replace_period_type(
+    kind: str,
+    body: PeriodTypeBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Replace a period type. Renaming is refused: the awards of a kind point at it by that name and its periods
+    are recorded under it, so a rename would orphan both — add the new kind and deactivate this one.
+
+    A period of this kind that is open right now keeps running under the old definition until it closes. That
+    is deliberate: a window is the thing its counters were collected in, and redefining it mid-flight would
+    make the period that closes not the period that opened.
+    """
+    if kind not in server.period_manager.types:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no '{kind}' period")
+    if body.kind != kind:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "A period type cannot be renamed (its periods and awards reference its kind): add "
+                            "the new one and deactivate this one")
+    return await _save_period_type(context, server, viewer, request, repository, body, "period_type.update")
+
+
+@router.delete("/{server_ref}/period-types/{kind}")
+async def delete_period_type(
+    kind: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Delete a period type, and with it the award definitions that ranked its periods.
+
+    Refused once it has periods: those are history — what was played, what each entity gained, who won what —
+    and `is_active: false` is what stops a type from opening another one without throwing that away. Refused
+    while one of its periods is open, too: close it first (`POST .../periods/{kind}/close`), so the counters it
+    is holding are written instead of dropped.
+    """
+    if kind not in server.period_manager.types:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no '{kind}' period")
+    if kind in server.period_manager.open:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"A '{kind}' period is open right now: close it first, so its counters are written")
+    if await context.run(repository.count_periods_of_kind, server.id, kind):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"'{kind}' has periods in the history, which is why they can still be read. Set "
+                            f"is_active to false to stop it from opening another one")
+
+    awards = [row["award_key"] for row in server.period_manager._award_rows if row["period_kind"] == kind]
+    await context.run(repository.delete_period_type, server.id, kind)
+    server.period_manager.remove_period_type(kind)
+    await context.audit(viewer, "period_type.delete", f"server:{server.short_name}/{kind}",
+                        {"deleted_awards": awards}, client_ip(request))
+    return {"success": True, "kind": kind, "deleted_awards": awards}
+
+
+@router.get("/{server_ref}/award-definitions")
+async def list_award_definitions(
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+) -> dict:
+    """
+    Every award definition as stored, grouped by nothing and ordered by period kind then key.
+
+    `/awards/showcase` answers "who holds this" and leaves out what the daemon cannot resolve; this is the
+    definitions themselves, the unusable ones included, because an award that is not firing is exactly what
+    somebody opening this page came to find.
+    """
+    rows = sorted(server.period_manager._award_rows,
+                  key=lambda row: (row["period_kind"], row["award_key"], row.get("scope_target") or ""))
+    return {"items": [_award_payload(server, row) for row in rows], "total": len(rows),
+            "kinds": ser.period_kinds(server)}
+
+
+async def _save_award(context: WebContext, server: Any, viewer: Viewer, request: Request,
+                      repository: WebRepository, body: AwardDefinitionBody, action: str) -> dict:
+    if body.period_kind not in server.period_manager.types:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"[{server.short_name}] has no '{body.period_kind}' period to give it")
+    entity_type = server.entity_manager.get_entity_type(code=body.entity_type)
+    if entity_type is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown entity type '{body.entity_type}'")
+
+    row = {
+        "period_kind": body.period_kind, "award_key": body.award_key, "display_name": body.display_name,
+        "description": body.description, "entity_type_code": entity_type.code,
+        "value_expression": body.value_expression, "value_config": body.value_config,
+        "image": (body.image or "").strip() or None, "sort_order": body.sort_order,
+        "min_value": float(body.min_value), "top_n": int(body.top_n),
+        "scope_target": body.scope_target, "is_active": body.is_active,
+    }
+    # A value that cannot be parsed at all is never going to become valid: that is a 400 now. A value that
+    # parses but names a stat nothing has registered is the normal state of a pack whose plugin has not
+    # connected, so it is saved and reported (see this module's docstring).
+    try:
+        parse_award_config(award_config(row))
+    except SyntaxError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"The value cannot be parsed: {error}") from None
+    except (ValueError, EvaluationError) as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+    fields = {**row, "value_expression": body.value_expression, "value_config": body.value_config}
+    await context.run(repository.save_award_definition, server.id, entity_type.id, fields)
+    server.period_manager.apply_award_definition(row)
+    await context.audit(viewer, action,
+                        f"server:{server.short_name}/{body.period_kind}.{body.award_key}", fields,
+                        client_ip(request))
+    return _award_payload(server, row)
+
+
+@router.post("/{server_ref}/award-definitions", status_code=status.HTTP_201_CREATED)
+async def create_award_definition(
+    body: AwardDefinitionBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Add an award. It is given by the next period of its kind that closes, to the `top_n` entities whose gain
+    is highest (or lowest, with `sort_order: asc`) and at least `min_value`.
+    """
+    if server.period_manager.award_row(body.period_kind, body.award_key, body.scope_target) is not None:
+        where = f" for '{body.scope_target}'" if body.scope_target else ""
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"[{server.short_name}] already has '{body.period_kind}.{body.award_key}'{where}")
+    return await _save_award(context, server, viewer, request, repository, body, "award.create")
+
+
+@router.put("/{server_ref}/award-definitions/{period_kind}/{award_key}")
+async def replace_award_definition(
+    period_kind: str,
+    award_key: str,
+    body: AwardDefinitionBody,
+    request: Request,
+    scope_target: str = Query("", max_length=128, description="Which variant ('' = the global one)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Replace an award definition, the whole thing: a PUT that dropped a variable from `value_config` really
+    drops it. Its key, kind and scope are its identity and cannot move — that is a different award, which
+    `POST` adds and `DELETE` removes.
+
+    The awards it has already given are untouched. `pulsestats_awards` is who won what and when, and changing
+    what an award ranks does not change who won it last Tuesday.
+    """
+    if server.period_manager.award_row(period_kind, award_key, scope_target) is None:
+        where = f" for '{scope_target}'" if scope_target else ""
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"[{server.short_name}] has no award '{period_kind}.{award_key}'{where}")
+    if (body.period_kind, body.award_key, body.scope_target) != (period_kind, award_key, scope_target):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "An award's kind, key and scope are its identity: add the new one and delete this one")
+    return await _save_award(context, server, viewer, request, repository, body, "award.update")
+
+
+@router.delete("/{server_ref}/award-definitions/{period_kind}/{award_key}")
+async def delete_award_definition(
+    period_kind: str,
+    award_key: str,
+    request: Request,
+    scope_target: str = Query("", max_length=128, description="Which variant ('' = the global one)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Delete an award definition. What it has already given stays: who won it is history, and the award log and
+    a player's trophies read `pulsestats_awards`, not this.
+    """
+    if server.period_manager.award_row(period_kind, award_key, scope_target) is None:
+        where = f" for '{scope_target}'" if scope_target else ""
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"[{server.short_name}] has no award '{period_kind}.{award_key}'{where}")
+    await context.run(repository.delete_award_definition, server.id, period_kind, award_key, scope_target)
+    server.period_manager.remove_award_definition(period_kind, award_key, scope_target)
+    await context.audit(viewer, "award.delete", f"server:{server.short_name}/{period_kind}.{award_key}",
+                        {"scope_target": scope_target}, client_ip(request))
+    return {"success": True, "period_kind": period_kind, "award_key": award_key, "scope_target": scope_target}

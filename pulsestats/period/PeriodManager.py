@@ -314,6 +314,58 @@ class PeriodManager:
                         stat_ids, row.get("description") or None, row.get("image") or None)
 
     # ----------------------------------------------------------------------------------------------
+    # Definitions changed while the daemon runs (the panel's period and award editor)
+    # ----------------------------------------------------------------------------------------------
+    # load() is a startup path: it also resumes the periods that were open, closes the stale ones and aborts
+    # the ones whose type is gone. Calling it to pick up one edited row would re-run all of that against
+    # periods that are open RIGHT NOW. These four replace a single definition instead, which is why an edit
+    # from the panel is live without a restart and without touching what is running.
+    def apply_period_type(self, row: dict[str, Any]) -> None:
+        """A type was added or replaced: the live copy becomes the new row, and the awards of its kind resolve."""
+        self.types[row["kind"]] = PeriodType(**row)
+        self.refresh_awards()
+
+    def remove_period_type(self, kind: str) -> None:
+        """
+        A type was deleted: it is gone from memory, and so are the award definitions that ranked its periods.
+
+        Their rows go with it in the database (the route deletes them), and keeping them here would leave
+        refresh_awards resolving awards of a kind that no longer exists - it skips them, but the panel would
+        still list them.
+        """
+        self.types.pop(kind, None)
+        self._award_rows = [row for row in self._award_rows if row["period_kind"] != kind]
+        self.refresh_awards()
+
+    def apply_award_definition(self, row: dict[str, Any]) -> None:
+        """An award was added or replaced. Returns nothing: whether it is usable is refresh_awards' answer."""
+        self._award_rows = [candidate for candidate in self._award_rows
+                            if not self._same_award(candidate, row["period_kind"], row["award_key"],
+                                                    row.get("scope_target") or "")]
+        self._award_rows.append(row)
+        self.refresh_awards()
+
+    def remove_award_definition(self, period_kind: str, award_key: str, scope_target: str = "") -> None:
+        self._award_rows = [candidate for candidate in self._award_rows
+                            if not self._same_award(candidate, period_kind, award_key, scope_target)]
+        self._award_errors.pop(f"{period_kind}.{award_key}", None)
+        self.refresh_awards()
+
+    def award_row(self, period_kind: str, award_key: str, scope_target: str = "") -> dict[str, Any] | None:
+        """The stored row of one award definition, which is the identity its UNIQUE key gives it."""
+        return next((row for row in self._award_rows
+                     if self._same_award(row, period_kind, award_key, scope_target)), None)
+
+    @staticmethod
+    def _same_award(row: dict[str, Any], period_kind: str, award_key: str, scope_target: str) -> bool:
+        return (row["period_kind"] == period_kind and row["award_key"] == award_key
+                and (row.get("scope_target") or "") == scope_target)
+
+    def award_problem(self, period_kind: str, award_key: str) -> str | None:
+        """Why an award is not usable yet, in the words refresh_awards logged, or None when it resolved."""
+        return self._award_errors.get(f"{period_kind}.{award_key}")
+
+    # ----------------------------------------------------------------------------------------------
     # Counting
     # ----------------------------------------------------------------------------------------------
     def count_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:

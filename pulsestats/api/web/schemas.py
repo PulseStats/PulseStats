@@ -121,6 +121,74 @@ class SettingCreateBody(Body):
     description: str | None = Field(None, max_length=255, description="What it is for, shown in the panel")
 
 
+class PeriodTypeBody(Body):
+    """
+    A period type: a window of time this server counts in. Which events open and close it is data, which is
+    what lets the daemon have a "map" period without knowing what a map is.
+
+    A type is either **event-driven** (`open_event` / `close_event`, and `scope_role` names the role of the
+    open event whose entity the period is about - the map that was played) or a **fixed window**
+    (`interval_days`: 1 is a day, 7 a week). One of the two is required, because a type that is neither never
+    opens and would sit in the list doing nothing.
+
+    `level` is the nesting: higher is wider (map 10 < event 20 < day 30 < week 40), and a period opens inside
+    the open period of the nearest higher level. No level means not nested.
+    """
+    kind: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z][A-Za-z0-9_]*$",
+                      description="Its key, the one awards point at ('map', 'day')")
+    display_name: str = Field(min_length=1, max_length=128)
+    open_event: str | None = Field(None, max_length=64, description="The event that opens it ('map_start')")
+    close_event: str | None = Field(None, max_length=64, description="The event that closes it ('map_end')")
+    scope_role: str | None = Field(None, max_length=64,
+                                   description="Role of the open event whose entity the period is about ('map')")
+    interval_days: int | None = Field(None, ge=1, le=366, description="A fixed window instead: 1 = a day, 7 = a week")
+    level: int | None = Field(None, ge=0, le=1000, description="Nesting; higher is wider. None = not nested")
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _opens_somehow(self) -> "PeriodTypeBody":
+        if self.interval_days is None and not (self.open_event and self.close_event):
+            raise ValueError("a period type needs either open_event and close_event, or interval_days")
+        if self.interval_days is not None and (self.open_event or self.close_event):
+            raise ValueError("a fixed window (interval_days) is not opened by events: send one or the other")
+        if self.scope_role and not self.open_event:
+            raise ValueError("scope_role names a role of open_event, so it needs one")
+        return self
+
+
+class AwardDefinitionBody(Body):
+    """
+    An award: what a closing period ranks its entities by, and how many of them it names.
+
+    The value is an expression over the period's own counters - what each entity GAINED while the period was
+    open, by stat key (`kills + headshots`). `value_config` is the full form, the same if/elif/else shape a
+    stat rule takes, with `variables` evaluated in order before it; `value_expression` is the short form and
+    means `{"value": <that>}`. Exactly one of the two.
+
+    `scope_target` is how a map gets its own awards: "" applies to every period of the kind, and a target name
+    replaces the award of the same key for that scope alone.
+    """
+    period_kind: str = Field(min_length=1, max_length=32, description="The period type whose closing gives it")
+    award_key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    display_name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(None, max_length=256)
+    entity_type: str = Field(min_length=1, max_length=64, description="What it ranks: 'player', 'map', 'weapon'…")
+    value_expression: str | None = Field(None, max_length=512, description="The short form of value_config")
+    value_config: dict[str, Any] | None = Field(None, description='{"value": …, "variables": {…}}')
+    image: str | None = Field(None, max_length=256, description="A path or a URL the website draws")
+    sort_order: str = Field("desc", pattern="^(asc|desc)$", description="desc = the highest value wins")
+    min_value: float = Field(1, description="Needs at least this value to be awarded at all")
+    top_n: int = Field(1, ge=1, le=64, description="How many ranks it names")
+    scope_target: str = Field("", max_length=128, description="'' = every period of the kind; a target name = only there")
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _one_value(self) -> "AwardDefinitionBody":
+        if (self.value_expression is None) == (self.value_config is None):
+            raise ValueError("send exactly one of value_expression and value_config")
+        return self
+
+
 class AwardPresentationBody(Body):
     """
     How an award *looks*: its picture, its name, its description.

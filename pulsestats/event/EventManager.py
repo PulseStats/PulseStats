@@ -615,7 +615,7 @@ class EventManager:
         # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
         # (not for the period events: a weekly award given at midnight on an empty server still counts)
         period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
-        below_minimum = not period_event and server.player_manager.human_count < int(config.get("MinPlayers", 0) or 0)
+        below_minimum = not period_event and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
         changes = [] if below_minimum else self._apply_rules(event, payload, participants)
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
