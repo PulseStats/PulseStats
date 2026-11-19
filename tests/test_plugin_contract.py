@@ -170,7 +170,8 @@ class CoreSessionTests(unittest.TestCase):
     A session is the whole time somebody was on the server, so the core opens it at the game's own
     `player_connect` and closes it at `player_disconnect` - not at the SourceMod forwards around being fully
     joined, which start counting after the download and the load and never count a player who gave up during
-    them. The forwards stay as nets at both ends, and `announced` keeps either end from happening twice.
+    them. OnClientPostAdminCheck stays as a net at the opening end only; at the closing end there is no net,
+    because OnClientDisconnect also runs when the map ends and those players have not left.
     """
     source = read(SCRIPTING / "pulsestats_core.sp")
     code = functions(source)
@@ -191,11 +192,16 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn("CloseClientSession(client)", self.code["Event_PlayerDisconnect"][1])
         self.assertIn('PushPlayer("disconnect", player)', self.code["CloseClientSession"][1])
 
-    def test_both_forwards_stay_as_nets_and_announce_only_once(self):
+    def test_the_forwards_stay_as_nets_at_the_opening_end_and_announce_only_once(self):
         self.assertIn("AnnounceClient(client)", self.code["OnClientPostAdminCheck"][1])
         self.assertIn("AnnounceClient(client)", self.code["OnClientAuthorized"][1])
-        self.assertIn("CloseClientSession(client)", self.code["OnClientDisconnect"][1])
         self.assertIn("if (g_Clients[client].announced)", self.code["AnnounceClient"][1])
+
+    def test_nothing_but_player_disconnect_closes_a_session(self):
+        """OnClientDisconnect runs at the map end too, and a player carried to the next map has not left."""
+        self.assertNotIn("OnClientDisconnect", self.code)
+        closers = [name for name, (_, body) in self.code.items() if "CloseClientSession(client)" in body]
+        self.assertEqual(closers, ["Event_PlayerDisconnect"])
 
     def test_the_id_is_read_without_waiting_for_the_client_to_be_in_game(self):
         """PulseStats_GetClientId needs IsClientInGame, and at player_connect nobody is: the core has its own."""

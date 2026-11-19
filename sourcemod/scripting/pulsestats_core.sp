@@ -988,11 +988,12 @@ public void OnClientPostAdminCheck(int client)
 }
 
 /**
- * And it ends at the game's own `player_disconnect`, however they left.
+ * And it ends at the game's own `player_disconnect`, however they left: it is the event that pairs with
+ * `player_connect`, and it fires only when somebody really leaves the server.
  *
- * OnClientDisconnect stays below as the net: `player_disconnect` is the event that pairs with `player_connect`,
- * but a session has to be closed even for a client the engine drops without firing it. Whichever runs first
- * clears `announced`, so the other one sends nothing.
+ * It is the only end. OnClientDisconnect would be the obvious net, but it also runs when the map ends and the
+ * clients are carried over to the next one, and those players never left: closing their session there would cut
+ * every visit at the map change and start a new one, which is the opposite of what a session is for.
  */
 public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
 {
@@ -1000,11 +1001,6 @@ public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroa
 	if (client < 1 || client > MaxClients)
 		return;
 
-	CloseClientSession(client);
-}
-
-public void OnClientDisconnect(int client)
-{
 	CloseClientSession(client);
 }
 
