@@ -446,6 +446,24 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
         self.assertIn("seconds", payload["items"][0])
 
+    async def test_a_bot_is_online_only_when_include_bots_players_counts_it(self):
+        """
+        Issue #119: a bot with IncludeBotsPlayers off has no player entity and nothing it does is recorded, so
+        it is not a player - and the scoreboard said "3 online" over a list of two humans and a bot.
+        """
+        await self.game_client.connect_player("BOT_Chicken", "Chicken", 3, bot=True)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["players_online"], 2)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
+
+        self.server.config.set_overrides({"IncludeBotsPlayers": True})
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["players_online"], 3)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B, "BOT_Chicken"})
+        bot = [player for player in payload["items"] if player["is_bot"]][0]
+        self.assertEqual(bot["name"], "Chicken")
+
     async def test_online_players_carry_their_team_and_the_teams_are_listed_once(self):
         """The overview draws a list per team, which needs each team's name, colour, score and headcount."""
         async def push(**fields):
