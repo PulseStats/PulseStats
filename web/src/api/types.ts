@@ -369,12 +369,14 @@ export interface OnlinePlayer {
   country?: OnlineCountry | null;
 }
 
-/** A player's country: the code that draws the flag, and the full name to label it with. */
+/** A player's country: the code, the full name to label it with, and the flag picture. */
 export interface OnlineCountry {
   entity_type: string;
   entity_id: number | null;
   code: string;
   name: string;
+  /** The country's picture (the country type's flags pattern, resolved). Null when nothing gives one. */
+  image?: string | null;
 }
 
 export interface LeaderboardRow {

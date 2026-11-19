@@ -3397,6 +3397,17 @@ th.center .th-sort {
   line-height: 1;
 }
 
+/* The flag picture (pulsestats_images/flags/h32, square-ish emoji art): the height of the text beside it, so a
+   row keeps its line height, and every dimension pinned so a wide or broken file cannot stretch the row. */
+.country-flag-image {
+  display: inline-block;
+  block-size: 1.15em;
+  inline-size: auto;
+  max-inline-size: 2em;
+  vertical-align: -0.2em;
+  object-fit: contain;
+}
+
 /* One award's own page: every time it was given, newest first. Each entry is the `award-given` card the
    per-period wall uses — the same anatomy, a head and a podium — stacked in a column rather than laid out in a
    grid, because this list is read in order (a history) and that one is browsed (a period's trophies). */
