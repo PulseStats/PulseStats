@@ -144,9 +144,18 @@ export default function AwardsPage() {
    * for its own periods when somebody opens it.
    */
   const periodChoice = Number(params.get("periods") ?? 5) || 5;
+  /**
+   * Issue #125: "the last periods" and "what each map last gave out" are different lists on a rotation, and
+   * only the second one answers "what happened on ze_bathroom" — five recent periods of a map kind are five
+   * runs of whatever came up tonight, not five maps.
+   *
+   * Only the kinds whose periods are *about* something have a per-scope reading, so that is what the page
+   * shows in this mode; a day is about no map, and its section would be empty rather than different.
+   */
+  const perScope = params.get("per") === "scope";
   const periods = useApi<AwardPeriodsPayload>(
     tab === "periods" ? serverPath(serverRef, "/awards/periods") : null,
-    { limit: periodChoice },
+    { limit: periodChoice, latest_per_scope: perScope || undefined },
   );
   const wall = useApi<{ items: AwardShowcase[]; history: number; period_kinds: PeriodKind[] }>(
     tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
@@ -261,7 +270,7 @@ export default function AwardsPage() {
               ? `What each ${
                   (periods.data?.period_kinds ?? []).find((entry) => entry.kind === periods.data?.kind)
                     ?.display_name.toLowerCase() ?? "period"
-                } gave out on ${serverRef}, newest first`
+                } gave out on ${serverRef}, ${perScope ? "the last one of each" : "newest first"}`
               : tab === "wall"
                 ? `${held} of ${(wall.data?.items ?? []).length} award(s) currently held on ${serverRef}`
                 : `${(log.data?.total ?? 0).toLocaleString()} award(s) ${
@@ -284,6 +293,22 @@ export default function AwardsPage() {
           label="How to show the awards"
           idPrefix="awards"
         />
+
+        {tab === "periods" && (periods.data?.period_kinds ?? []).some((kind) => kind.scope_role) && (
+          <select
+            className="input input-narrow"
+            aria-label="Read the periods newest first, or one per map"
+            value={perScope ? "scope" : "recent"}
+            onChange={(event) => update({ per: event.target.value === "scope" ? "scope" : undefined })}
+          >
+            <option value="recent">Newest first</option>
+            <option value="scope">
+              {`One per ${
+                (periods.data?.period_kinds ?? []).find((kind) => kind.scope_role)?.scope_role ?? "map"
+              }`}
+            </option>
+          </select>
+        )}
 
         {tab === "periods" && (
           <select
@@ -412,19 +437,26 @@ export default function AwardsPage() {
           <Spinner />
         ) : (periods.data?.period_kinds ?? []).length === 0 ? (
           <Empty>This server has no period types, so nothing can give an award yet.</Empty>
+        ) : perScope && !(periods.data?.period_kinds ?? []).some((kind) => kind.scope_role) ? (
+          <Empty>
+            None of this server&rsquo;s periods are about a map, so there is nothing to read one at a time.
+          </Empty>
         ) : (
           <div className="award-sections">
-            {(periods.data?.period_kinds ?? []).map((kind, index) => (
-              <AwardPeriodKind
-                key={kind.kind}
-                serverRef={serverRef}
-                kind={kind}
-                limit={periodChoice}
-                // the finest period is the one that just happened, and the only one already in hand
-                defaultOpen={index === 0}
-                preloaded={kind.kind === periods.data?.kind ? periods.data?.items : undefined}
-              />
-            ))}
+            {(periods.data?.period_kinds ?? [])
+              .filter((kind) => !perScope || kind.scope_role)
+              .map((kind, index) => (
+                <AwardPeriodKind
+                  key={kind.kind}
+                  serverRef={serverRef}
+                  kind={kind}
+                  limit={periodChoice}
+                  perScope={perScope}
+                  // the finest period is the one that just happened, and the only one already in hand
+                  defaultOpen={index === 0}
+                  preloaded={kind.kind === periods.data?.kind ? periods.data?.items : undefined}
+                />
+              ))}
           </div>
         ))}
 
@@ -607,12 +639,15 @@ function AwardPeriodKind({
   serverRef,
   kind,
   limit,
+  perScope,
   defaultOpen,
   preloaded,
 }: {
   serverRef: string;
   kind: PeriodKind;
   limit: number;
+  /** Read the last period of each scope — each map — instead of the last periods. */
+  perScope: boolean;
   defaultOpen: boolean;
   /** The periods the page already has for this kind, when it is the one the first request answered for. */
   preloaded?: AwardPeriodEntry[];
@@ -620,7 +655,7 @@ function AwardPeriodKind({
   const [open, setOpen] = useState(defaultOpen);
   const lazy = useApi<AwardPeriodsPayload>(
     open && !preloaded ? serverPath(serverRef, "/awards/periods") : null,
-    { kind: kind.kind, limit },
+    { kind: kind.kind, limit, latest_per_scope: perScope || undefined },
   );
   const items = preloaded ?? lazy.data?.items;
   const newest = items?.[0];

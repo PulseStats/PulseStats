@@ -281,7 +281,10 @@ def period_kinds(server: Server) -> list[dict[str, Any]]:
     """
     kinds = [
         {"kind": period_type.kind, "display_name": period_type.display_name,
-         "level": period_type.level, "is_active": bool(period_type.is_active)}
+         "level": period_type.level, "is_active": bool(period_type.is_active),
+         # what its periods are about, when they are about anything: a `map` role makes every period the map
+         # that was played, which is what lets a caller ask for the last period of each one
+         "scope_role": period_type.scope_role}
         for period_type in server.period_manager.types.values()
     ]
     kinds.sort(key=lambda entry: (entry["level"] is None, entry["level"] or 0, entry["kind"]))

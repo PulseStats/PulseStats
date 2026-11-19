@@ -411,6 +411,8 @@ export interface PeriodKind {
   display_name: string;
   level: number | null;
   is_active: boolean;
+  /** What its periods are about — a `map` role makes each period the map that was played. Null: about nothing. */
+  scope_role?: string | null;
 }
 
 /** One period of a server: how many players were in it. */
@@ -648,6 +650,8 @@ export interface AwardPeriodsPayload {
   kind: string | null;
   period_kinds: PeriodKind[];
   limit: number;
+  /** True when `items` is the last period of each scope — what every map gave out last — instead of the last periods. */
+  latest_per_scope?: boolean;
   items: AwardPeriodEntry[];
 }
 
