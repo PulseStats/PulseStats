@@ -165,6 +165,54 @@ class CoreLimitsTests(unittest.TestCase):
         self.assertEqual(re.findall(r"char encoded\[(\w+)\]", body), [str(core_int("PS_EVENT_DATA"))])
 
 
+class CoreSessionTests(unittest.TestCase):
+    """
+    A session is the whole time somebody was on the server, so the core opens it at the game's own
+    `player_connect` and closes it at `player_disconnect` - not at the SourceMod forwards around being fully
+    joined, which start counting after the download and the load and never count a player who gave up during
+    them. OnClientPostAdminCheck stays as a net at the opening end only; at the closing end there is no net,
+    because OnClientDisconnect also runs when the map ends and those players have not left.
+    """
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+
+    def test_the_core_hooks_the_games_own_connect_and_disconnect(self):
+        self.assertIn('HookEvent("player_connect", Event_PlayerConnect, EventHookMode_Post)', self.source)
+        # Pre: the client still has an index to look their stored id up by
+        self.assertIn('HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre)', self.source)
+
+    def test_the_session_opens_on_player_connect(self):
+        body = self.code["Event_PlayerConnect"][1]
+        self.assertIn('GetClientOfUserId(event.GetInt("userid"))', body)
+        # the name has to come off the event: a client who is still connecting has no GetClientName yet
+        self.assertIn('event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH)', body)
+        self.assertIn("AnnounceClient(client)", body)
+
+    def test_the_session_closes_on_player_disconnect(self):
+        self.assertIn("CloseClientSession(client)", self.code["Event_PlayerDisconnect"][1])
+        self.assertIn('PushPlayer("disconnect", player)', self.code["CloseClientSession"][1])
+
+    def test_the_forwards_stay_as_nets_at_the_opening_end_and_announce_only_once(self):
+        self.assertIn("AnnounceClient(client)", self.code["OnClientPostAdminCheck"][1])
+        self.assertIn("AnnounceClient(client)", self.code["OnClientAuthorized"][1])
+        self.assertIn("if (g_Clients[client].announced)", self.code["AnnounceClient"][1])
+
+    def test_nothing_but_player_disconnect_closes_a_session(self):
+        """OnClientDisconnect runs at the map end too, and a player carried to the next map has not left."""
+        self.assertNotIn("OnClientDisconnect", self.code)
+        closers = [name for name, (_, body) in self.code.items() if "CloseClientSession(client)" in body]
+        self.assertEqual(closers, ["Event_PlayerDisconnect"])
+
+    def test_the_id_is_read_without_waiting_for_the_client_to_be_in_game(self):
+        """PulseStats_GetClientId needs IsClientInGame, and at player_connect nobody is: the core has its own."""
+        body = self.code["GetConnectedClientId"][1]
+        self.assertIn("IsClientConnected(client)", body)
+        self.assertIn("GetClientAuthId(client, AuthId_SteamID64, buffer, maxlen)", body)
+        self.assertIn('FormatEx(buffer, maxlen, "BOT_%s", name)', body)
+        self.assertIn("GetConnectedClientId(client, g_Clients[client].id, PS_ID_SIZE)",
+                      self.code["AnnounceClient"][1])
+
+
 class GamePluginTests(unittest.TestCase):
     def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
         others = sorted(p.name for p in SCRIPTING.glob("*.sp")
