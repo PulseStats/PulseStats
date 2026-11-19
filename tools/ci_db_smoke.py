@@ -210,9 +210,18 @@ async def main() -> int:
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
     check("value_config award: variables and an if without else (Bob has no kills, no rank)",
           awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
-    # one award's own page, whose two queries no unit test sends to a real server: the holders one counts
-    # firsts with SUM(rank = 1) and reads the best winning value out of a CASE, which only MySQL can confirm
+    # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
+    # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
+    recent = web.award_periods(srv, "map", 5)
+    per_scope = web.award_periods(srv, "map", 5, latest_per_scope=True)
+    check("the awards of each period, newest first",
+          [r["id"] for r in recent] == [period["id"]] if period else False, recent)
+    check("one award period per map, the last one played on it",
+          [r["id"] for r in per_scope] == [period["id"]] and per_scope[0]["scope_target_name"] is not None,
+          per_scope)
+    # one award's own page, whose two queries no unit test sends to a real server either: the holders one
+    # counts firsts with SUM(rank = 1) and reads the best winning value out of a CASE
     history, periods_total = web.award_history_periods(srv, "best_killer", 20)
     holders = {row["target_name"]: row for row in web.award_holders(srv, "best_killer", 10)}
     check("one award's history is the periods that gave it",

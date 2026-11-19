@@ -3388,6 +3388,15 @@ th.center .th-sort {
   padding: 0.5rem 0.7rem;
 }
 
+/* Where a player is from, beside their name on the online scoreboard. A flag is recognised rather than read,
+   so it sits at the name's own size and never pushes the row around: no background, no border, just the
+   glyph, and never the thing that wraps. */
+.country-flag {
+  flex: none;
+  font-size: 1em;
+  line-height: 1;
+}
+
 /* One award's own page: every time it was given, newest first. Each entry is the `award-given` card the
    per-period wall uses — the same anatomy, a head and a podium — stacked in a column rather than laid out in a
    grid, because this list is read in order (a history) and that one is browsed (a period's trophies). */

@@ -446,6 +446,24 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
         self.assertIn("seconds", payload["items"][0])
 
+    async def test_a_bot_is_online_only_when_include_bots_players_counts_it(self):
+        """
+        Issue #119: a bot with IncludeBotsPlayers off has no player entity and nothing it does is recorded, so
+        it is not a player - and the scoreboard said "3 online" over a list of two humans and a bot.
+        """
+        await self.game_client.connect_player("BOT_Chicken", "Chicken", 3, bot=True)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["players_online"], 2)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B})
+
+        self.server.config.set_overrides({"IncludeBotsPlayers": True})
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        self.assertEqual(payload["players_online"], 3)
+        self.assertEqual({player["target_name"] for player in payload["items"]}, {A, B, "BOT_Chicken"})
+        bot = [player for player in payload["items"] if player["is_bot"]][0]
+        self.assertEqual(bot["name"], "Chicken")
+
     async def test_online_players_carry_their_team_and_the_teams_are_listed_once(self):
         """The overview draws a list per team, which needs each team's name, colour, score and headcount."""
         async def push(**fields):
@@ -475,6 +493,35 @@ class ReadRoutesTests(WebBase):
         self.assertEqual(teams["ct"]["score"], 0)                # defined but never pushed: the info's default
         self.assertEqual({player["target_name"]: player["team"]["target_name"] for player in payload["items"]},
                          {A: "t", B: "ct"})
+
+    async def test_an_online_player_carries_the_country_they_are_from(self):
+        """
+        Issue #124: the daemon places everybody from their address on the connect, and the scoreboard was the
+        one place that never said so. The code draws the flag, the name labels it.
+        """
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        await push(type="info", entity_type="player", target_name=A, info_key="country", value="FR")
+        await push(type="info", entity_type="country", target_name="FR", info_key="name", value="France")
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        players = {player["target_name"]: player for player in payload["items"]}
+        self.assertEqual(players[A]["country"]["code"], "FR")
+        self.assertEqual(players[A]["country"]["name"], "France")
+        self.assertEqual(players[A]["country"]["entity_type"], "country")
+        self.assertIsNone(players[B]["country"])                 # nobody placed Bob: no flag rather than a guess
+
+    async def test_a_country_nobody_named_keeps_its_code_as_its_name(self):
+        """A flag with the code as its label beats a flag with no label at all."""
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "info", "entity_type": "player", "target_name": A, "info_key": "country", "value": "JP"}})
+        self.assertTrue(reply["success"], reply)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        country = [player for player in payload["items"] if player["target_name"] == A][0]["country"]
+        self.assertEqual((country["code"], country["name"]), ("JP", "JP"))
 
     async def test_the_teams_are_ordered_by_their_order_info(self):
         """The two sides of a game hold the same two places on the overview, whoever happened to join first."""
@@ -2313,6 +2360,49 @@ class AwardShowcaseTests(PeriodBase):
         self.assertEqual([winner["rank"] for winner in best["winners"]], [1, 2])
         self.assertEqual(best["winners"][0]["target_name"], A)          # Alice took two of the three kills
         self.assertEqual(latest["awards_count"], sum(len(entry["winners"]) for entry in latest["awards"]))
+
+    async def test_the_last_awards_of_each_map_rather_than_the_last_awards(self):
+        """
+        Issue #125: on a rotation "the last periods" and "what each map last gave out" are different lists, and
+        only the second answers "what happened on ze_bathroom" - a map that was played twice tonight fills the
+        first one twice over and the map before it falls off the end.
+        """
+        first = await self.play_a_map("ze_bathroom")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_bathroom"}})
+        await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+        again = await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+
+        # the last two periods are both ze_mako, and ze_bathroom has no answer in that list
+        recent = (await self.web.get("/api/servers/test1/awards/periods", kind="map", limit=2)).json()
+        self.assertEqual([item["scope_target_name"] for item in recent["items"]], ["ze_mako", "ze_mako"])
+        self.assertFalse(recent["latest_per_scope"])
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods",
+                                      kind="map", latest_per_scope="true")).json()
+        self.assertTrue(payload["latest_per_scope"])
+        # one entry per map, each the last time that map was played, newest map first
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_mako", "ze_bathroom"])
+        self.assertEqual([item["period_id"] for item in payload["items"]], [again, first])
+        best = next(entry for entry in payload["items"][0]["awards"] if entry["award_key"] == "best_killer")
+        self.assertEqual(best["winners"][0]["target_name"], A)
+
+    async def test_per_scope_answers_for_the_finest_kind_that_is_about_something(self):
+        """A day is about no map: being answered for it would be an empty list, not an answer."""
+        await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods", latest_per_scope="true")).json()
+        scoped = {entry["kind"] for entry in payload["period_kinds"] if entry["scope_role"]}
+        self.assertEqual(scoped, {"map"})                        # the kinds say which of them are about a map
+        self.assertEqual(payload["kind"], "map")
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_a"])
+
+        # a kind that is about nothing has no per-scope reading: its periods are not about a map to group by
+        day = (await self.web.get("/api/servers/test1/awards/periods",
+                                  kind="day", latest_per_scope="true")).json()
+        self.assertEqual(day["items"], [])
 
     async def test_only_the_asked_kind_and_only_as_many_periods_as_asked(self):
         for name in ("ze_a", "ze_b"):

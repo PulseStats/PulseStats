@@ -360,6 +360,16 @@ export interface OnlinePlayer {
   deaths?: number | null;
   /** Null on a pack without teams, and for anybody who is on none. */
   team?: OnlineTeam | null;
+  /** Where they are from, looked up from their address on the connect. Null for anybody unplaced — a bot, a LAN address. */
+  country?: OnlineCountry | null;
+}
+
+/** A player's country: the code that draws the flag, and the full name to label it with. */
+export interface OnlineCountry {
+  entity_type: string;
+  entity_id: number | null;
+  code: string;
+  name: string;
 }
 
 export interface LeaderboardRow {
@@ -401,6 +411,8 @@ export interface PeriodKind {
   display_name: string;
   level: number | null;
   is_active: boolean;
+  /** What its periods are about — a `map` role makes each period the map that was played. Null: about nothing. */
+  scope_role?: string | null;
 }
 
 /** One period of a server: how many players were in it. */
@@ -638,6 +650,8 @@ export interface AwardPeriodsPayload {
   kind: string | null;
   period_kinds: PeriodKind[];
   limit: number;
+  /** True when `items` is the last period of each scope — what every map gave out last — instead of the last periods. */
+  latest_per_scope?: boolean;
   items: AwardPeriodEntry[];
 }
 

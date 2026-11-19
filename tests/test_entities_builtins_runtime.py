@@ -82,11 +82,11 @@ class NoJunkEntityTests(IntegrationBase):
         c = await self.client()
         await c.request({"method": "push", "push": {"type": "player", "action": "connect",
                                                     "player": {"unique_id": 76561198000000001, "name": "Alice"}}})
-        self.assertEqual(self.server.player_manager.human_count, 1)
+        self.assertEqual(self.server.player_manager.counted_count, 1)
         reply = await c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
                                                             "player": {"unique_id": 76561198000000001}}})
         self.assertEqual(reply["data"]["accepted"], 1, reply)
-        self.assertEqual(self.server.player_manager.human_count, 0)
+        self.assertEqual(self.server.player_manager.counted_count, 0)
 
     def test_normalize_unique_id(self):
         self.assertEqual(normalize_unique_id(" 76561198000000001 "), "76561198000000001")

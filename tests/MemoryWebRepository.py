@@ -836,7 +836,8 @@ class MemoryWebRepository:
                          "scope_target_name": scope_name})
         return rows[offset:offset + limit], len(rows)
 
-    def award_periods(self, server_id: int, kind: str, limit: int = 5) -> list[dict]:
+    def award_periods(self, server_id: int, kind: str, limit: int = 5,
+                      latest_per_scope: bool = False) -> list[dict]:
         names = self._entity_ids()
         counts: dict[int, tuple[int, set]] = {}
         for period_id, key, _entity, _rank, _value in self.repository.awards:
@@ -856,6 +857,16 @@ class MemoryWebRepository:
                           "scope_data": {}, "scope_type_id": names.get(scope_id, (None, None))[0],
                           "awards_count": rows, "awards": len(keys)})
         items.sort(key=lambda row: (row["ended_at"] is None, row["ended_at"] or 0, row["id"]), reverse=True)
+        if latest_per_scope:                     # the newest period of each scope, the scopeless ones dropped
+            seen = set()
+            kept = []
+            for row in items:
+                scope_id = row["scope_entity_id"]
+                if scope_id is None or scope_id in seen:
+                    continue
+                seen.add(scope_id)
+                kept.append(row)
+            items = kept
         return items[:int(limit)]
 
     def awards_of_periods(self, period_ids, award_key: str | None = None) -> list[dict]:
