@@ -115,6 +115,11 @@ PLAYER_DEATHS_INFO = "current_deaths"
 # the default - means "not a side", which is what the spectators and the no-team entity are, and what every team
 # of a pack that never sets it is: then nothing is ordered and the pack's own order is used, as it always was.
 TEAM_ORDER_INFO = "order"
+# Where a player is from, the same convention again: an `entity_country` info on the player (games/css_ze.json)
+# naming a country entity, which carries the country's full name under `name`. The daemon fills it in from GeoIP
+# on a connect (player/PlayerManager.py), so it is already in memory for everybody online.
+COUNTRY_INFO = "country"
+COUNTRY_NAME_INFO = "name"
 
 
 def player_team(player: Any) -> dict[str, Any] | None:
@@ -164,6 +169,40 @@ def player_team(player: Any) -> dict[str, Any] | None:
         if isinstance(order, (int, float)) and not isinstance(order, bool) and order > 0:
             payload["order"] = int(order)
     return payload
+
+
+def player_country(player: Any) -> dict[str, Any] | None:
+    """
+    Where a player is from, read exactly as `player_team` reads a team: their `country` info, resolved to the
+    country entity it names.
+
+    `code` is the two-letter ISO code the info holds, which is what draws a flag, and `name` is the country's
+    full name for everything that has to be read rather than recognised (a tooltip, a screen reader). A country
+    the daemon is not holding in memory keeps the code as its name, the way an unheld team keeps its target
+    name - a flag with no label beats no flag.
+
+    None when the pack declares no country info, when nothing points it at a country type, or when GeoIP never
+    placed this player - a bot, a LAN address, an installation with no GeoIP database. All of them mean the
+    same "we do not know", so they are not worth telling apart.
+    """
+    if player is None:
+        return None
+    definition = player.type.infos.get(COUNTRY_INFO)
+    if definition is None or definition.value_entity_type is None:
+        return None
+    code = player.get_info_value(COUNTRY_INFO)
+    if not isinstance(code, str) or not code.strip():
+        return None
+
+    code = code.strip()
+    entity = definition.value_entity_type.get_entity_by_targetname(code)
+    name = entity.get_info_value(COUNTRY_NAME_INFO) if entity is not None else None
+    return {
+        "entity_type": definition.value_entity_type.code,
+        "entity_id": entity.id if entity is not None else None,
+        "code": code,
+        "name": name.strip() if isinstance(name, str) and name.strip() else code,
+    }
 
 
 def entity_score(entity: Any) -> int | float | None:
@@ -732,6 +771,9 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
       a flush newer than anything a query would answer with.
     * `score` and `deaths` - their `current_score` and `current_deaths` infos, the two numbers the game's own
       scoreboard shows for them (the plugin pushes both with each team's score). Null until a pack counts them.
+
+    `country` is where they are from - the code that draws a flag and the country's full name - which the
+    daemon looked up from their address when they connected. Null for anybody it could not place.
     """
     now = time.monotonic()
     payload: dict[str, Any] = {
@@ -747,6 +789,7 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "image": (entity_image(session.player.data, session.player.type)
                   if session.player is not None else None),
         "team": player_team(session.player),
+        "country": player_country(session.player),
         "main_stat": player_main_stat(server, session.player),
         "score": entity_score(session.player),
         "deaths": entity_deaths(session.player),

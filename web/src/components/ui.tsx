@@ -664,6 +664,33 @@ export function Pager({
   );
 }
 
+/**
+ * A two-letter country code as its flag emoji. Null for anything else, which is how a code the daemon could
+ * not place, or an info holding something that is not a country at all, draws nothing instead of two boxes.
+ */
+export function flagOf(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[A-Za-z]{2}$/.test(value)) return null;
+  return String.fromCodePoint(...[...value.toUpperCase()].map((letter) => 0x1f1a5 + letter.charCodeAt(0)));
+}
+
+/**
+ * Where somebody is from, next to their name: the flag, with the country's name as its label.
+ *
+ * A flag is read at a glance and says nothing to a screen reader, so the name is the accessible text and the
+ * emoji is decoration. When there is no flag to draw - a code that is not two letters - the code itself is
+ * shown, because "where are they from" is still answered by "GB" and not by a blank.
+ */
+export function CountryFlag({ country }: { country?: { code: string; name: string } | null }) {
+  if (!country?.code) return null;
+  const flag = flagOf(country.code);
+  return (
+    <span className="country-flag" title={country.name || country.code}>
+      <span aria-hidden="true">{flag ?? country.code}</span>
+      <span className="visually-hidden">{country.name || country.code}</span>
+    </span>
+  );
+}
+
 /** Stat/info values: numbers get thousands separators, booleans read yes/no, nothing renders as a dash. */
 export function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";

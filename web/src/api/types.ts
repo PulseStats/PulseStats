@@ -360,6 +360,16 @@ export interface OnlinePlayer {
   deaths?: number | null;
   /** Null on a pack without teams, and for anybody who is on none. */
   team?: OnlineTeam | null;
+  /** Where they are from, looked up from their address on the connect. Null for anybody unplaced — a bot, a LAN address. */
+  country?: OnlineCountry | null;
+}
+
+/** A player's country: the code that draws the flag, and the full name to label it with. */
+export interface OnlineCountry {
+  entity_type: string;
+  entity_id: number | null;
+  code: string;
+  name: string;
 }
 
 export interface LeaderboardRow {

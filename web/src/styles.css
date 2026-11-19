@@ -3387,3 +3387,12 @@ th.center .th-sort {
   margin: 0;
   padding: 0.5rem 0.7rem;
 }
+
+/* Where a player is from, beside their name on the online scoreboard. A flag is recognised rather than read,
+   so it sits at the name's own size and never pushes the row around: no background, no border, just the
+   glyph, and never the thing that wraps. */
+.country-flag {
+  flex: none;
+  font-size: 1em;
+  line-height: 1;
+}
