@@ -279,7 +279,7 @@ async def leaderboard(
             "rank": paging.offset + index + 1,
             "target_name": row["target_name"],
             "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
-            "image": ser.entity_image(row.get("data"), entity_type),
+            "image": ser.entity_image(row.get("data"), entity_type, row["target_name"]),
             "value": value,
             "last_seen": ser.iso(row.get("last_seen")),
             "online": entity_type.is_player and server.player_manager.is_online(str(row["target_name"])),

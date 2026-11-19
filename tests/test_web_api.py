@@ -6,8 +6,11 @@ directly (tests/WebClient.py).
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from unittest import mock
 
+from pulsestats.Constants import COUNTRY_DEFAULT_IMAGE
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
@@ -1428,6 +1431,74 @@ class SchemaEditorTests(WebBase):
         response = await admin.get("/api/servers/test1/entities/boss/nemesis")
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(response.json()["image"], "/img/boss.png")
+
+    async def test_a_type_image_that_names_the_entity_is_one_picture_per_entity(self):
+        await self.add_type("boss", auto_create=True, image="/api/images/bosses/{target_name_lower}.png")
+        admin = await self.as_admin()
+        await admin.post("/api/servers/test1/entity-types/boss/entities", {"target_name": "Nemesis"})
+        await admin.post("/api/servers/test1/entity-types/boss/entities",
+                         {"target_name": "Mako", "image": "https://cdn.example/{target_name}.png"})
+
+        one = (await admin.get("/api/servers/test1/entities/boss/Nemesis")).json()
+        self.assertEqual(one["image"], "/api/images/bosses/nemesis.png")
+        own = (await admin.get("/api/servers/test1/entities/boss/Mako")).json()
+        self.assertEqual(own["image"], "https://cdn.example/Mako.png")      # its own image may name it too
+
+        listing = (await admin.get("/api/servers/test1/entity-types/boss/entities")).json()
+        images = {row["target_name"]: row["image"] for row in listing["items"]}
+        self.assertEqual(images["Nemesis"], "/api/images/bosses/nemesis.png")
+
+        # the type itself has no single picture, and its editor gets what is stored
+        detail = (await admin.get("/api/servers/test1/entity-types/boss")).json()
+        self.assertIsNone(detail["image"])
+        self.assertEqual(detail["image_setting"], "/api/images/bosses/{target_name_lower}.png")
+
+    async def test_a_country_draws_its_flag(self):
+        country_type = self.type_of("country")
+        self.assertEqual(country_type.data.get("image"), COUNTRY_DEFAULT_IMAGE)
+        await self.server.entity_manager.get_or_create_entity("country", "FR")
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/entities/country/FR")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image"], "/api/images/flags/h32/fr.png")
+
+    async def test_a_pack_registering_a_type_without_an_image_keeps_the_stored_one(self):
+        await self.add_type("boss", auto_create=True, image="/img/boss.png")
+        manager = self.server.entity_manager
+        await manager.manage_entity_type_registry(
+            {"code": "boss", "display_name": "Bosses", "data": {"auto_create": True}})
+        self.assertEqual(self.type_of("boss").data.get("image"), "/img/boss.png")
+        await manager.manage_entity_type_registry(
+            {"code": "boss", "display_name": "Bosses", "data": {"auto_create": True, "image": "/img/other.png"}})
+        self.assertEqual(self.type_of("boss").data.get("image"), "/img/other.png")    # a pack that names one wins
+
+        # clearing it in the panel is not undone by the same rule: that path is not a pack's
+        admin = await self.as_admin()
+        cleared = await admin.patch("/api/servers/test1/entity-types/boss", {"image": ""})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("image", self.type_of("boss").data)
+
+    async def test_the_images_folder_is_served(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "flags"))
+            with open(os.path.join(folder, "flags", "fr.png"), "wb") as file:   # noqa: ASYNC230 (a test fixture)
+                file.write(b"\x89PNG fake")
+            settings = self.handler.config.get("WebAPI")
+            with mock.patch.dict(settings, {"ImagesPath": folder}):
+                app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+            client = WebClient(app)
+            response = await client.get("/api/images/flags/fr.png")
+            # the body itself is not read: WebClient answers a disconnect as soon as the request is sent, and a
+            # file response stops streaming on one. The headers say which file it was.
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.header("content-type"), "image/png")
+            self.assertEqual(response.header("content-length"), "9")
+            self.assertEqual((await client.get("/api/images/flags/xx.png")).status, 404)
+            self.assertEqual((await client.get("/api/images/../flags/fr.png")).status, 404)
+
+        with mock.patch.dict(settings, {"ImagesPath": ""}):
+            app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        self.assertEqual((await WebClient(app).get("/api/images/flags/fr.png")).status, 404)
 
     # ---- event types ---------------------------------------------------------------------------
     async def test_an_event_type_is_created_and_can_be_pushed(self):
