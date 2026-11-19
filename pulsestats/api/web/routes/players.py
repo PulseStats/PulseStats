@@ -151,6 +151,106 @@ async def online_players(
     }
 
 
+DAILY_RANKING_DAYS = 28        # how far back the day picker goes: today and the 28 days before it
+
+
+@router.get("/{server_ref}/players/daily")
+async def daily_ranking(
+    day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                            description="YYYY-MM-DD (UTC); the most recent day with a period by default"),
+    stat: str | None = Query(None, description="Rank by what this stat gained; defaults to the server's own"),
+    search: str | None = Query(None, max_length=128, description="Name or SteamID"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    The players of one day, ranked by what they gained in it - today, or any of the 28 days before.
+
+    A profile already says what one player did day by day (`.../entities/player/{id}/daily`). This is the same
+    rows read across: one day, everybody, best first. They come from the pack's one-day period type (the kind
+    with `interval_days` 1, `ser.daily_kind`), and a day is a DATE rather than a period row - a day that was
+    closed by hand and opened again is two rows, and both count. Today is the open period, read from what the
+    last flush wrote (`PulseStats.FlushIntervalSeconds` behind the game at most).
+
+    `days` lists the dates there is a period for, newest first, so the panel offers only days that exist; a day
+    the daemon was not running is absent rather than an empty table. A pack with no daily window answers with a
+    null `daily_kind` and nothing in it.
+
+    The privacy and the columns are the leaderboard's: `hide_rank` and `hide_profile` keep a player out for
+    anyone without `players.view_sensitive`, the ranked stat leads, the type's other main stats follow - each
+    the value it GAINED that day. Derived stats are left out: nothing increments a formula, so no period has a
+    counter for one.
+    """
+    player_type = server.entity_manager.player_entity_type
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    daily = ser.daily_kind(server)
+    empty = {**ser.page([], 0, paging.limit, paging.offset), "daily_kind": daily, "day": None, "days": [],
+             "ranked_by": None, "stat": None, "stats": []}
+    if daily is None:
+        return empty
+
+    definitions = [definition for definition in ser.main_stat_definitions(player_type, server, include_hidden)
+                   if not definition.is_derived]
+    ranked = player_type.stats.get(stat) if stat else (definitions[0] if definitions else None)
+    if ranked is None or ranked.is_derived or (ranked.is_hidden and not include_hidden):
+        raise HTTPException(status.HTTP_404_NOT_FOUND if stat else status.HTTP_400_BAD_REQUEST,
+                            f"'{stat}' is not a stored stat of this server's players" if stat
+                            else "These players have no stat to rank by")
+    others = [definition for definition in definitions if definition.stat_key != ranked.stat_key]
+
+    today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    periods, _total = await context.run(repository.list_periods, server.id, kind=daily["kind"], limit=500,
+                                        since=today - timedelta(days=DAILY_RANKING_DAYS))
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for period in periods:
+        label = ser.period_day(period)["day"]
+        if label is not None:
+            by_day.setdefault(label, []).append(period)
+    days = [{"day": label, "is_open": any(period.get("ended_at") is None for period in rows),
+             "period_ids": sorted(int(period["id"]) for period in rows)}
+            for label, rows in sorted(by_day.items(), reverse=True)]
+    chosen = day or (days[0]["day"] if days else None)
+    selected = next((entry for entry in days if entry["day"] == chosen), None)
+    payload = {**empty, "days": days, "day": chosen, "ranked_by": ranked.stat_key,
+               "stat": ser.stat_definition(ranked), "stats": listings.stat_columns(others)}
+    if selected is None:
+        if day is not None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no day {day} to rank")
+        return payload
+
+    period_ids = selected["period_ids"]
+    rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
+                                    paging.limit, paging.offset, not _sensitive(viewer), search)
+    gains = await context.run(repository.period_gains_for, period_ids, [int(row["id"]) for row in rows],
+                              [definition.id for definition in others])
+    items = []
+    for index, row in enumerate(rows):
+        entity_id = int(row["id"])
+        items.append({
+            "rank": paging.offset + index + 1,
+            "id": entity_id,
+            "target_name": row["target_name"],
+            "name": row.get("current_name") or row["target_name"],
+            "image": ser.entity_image(row.get("data"), player_type),
+            "value": float(row.get("value") or 0.0),
+            "last_seen": ser.iso(row.get("last_seen")),
+            "is_online": server.player_manager.is_online(str(row["target_name"])),
+            "hide_rank": bool(row.get("hide_rank")),
+            "hide_profile": bool(row.get("hide_profile")),
+            "stats": [{"stat_key": definition.stat_key, "display_name": definition.display_name,
+                       "type": definition.stat_type.value, "is_main": definition.is_main,
+                       "is_leaderboard": definition.is_leaderboard, "is_derived": False, "trend": None,
+                       # a stat they never moved that day gained nothing on it, which is a zero, not a gap
+                       "value": (gains.get(entity_id) or {}).get(definition.id, 0.0)}
+                      for definition in others],
+        })
+    payload.update(ser.page(items, total, paging.limit, paging.offset))
+    return payload
+
+
 @router.get("/{server_ref}/players/{target_name}")
 async def get_player(
     target_name: str,

@@ -207,6 +207,14 @@ only channel — the arrow glyph and the amount are text, and the title says ove
 `?sort=stat` ranks a page of players by that stat; a server whose players have no rankable stat answers 400 and
 the page falls back to "last seen" rather than showing an error about a sort nobody chose.
 
+The players page also ranks **one day**. Its day picker lists "All time" and then the days `GET .../players/daily`
+says there is a daily period for — today and up to 28 days back, newest first, and only those: a day the daemon
+was not running is not offered as an empty table. Choosing one switches the table to that endpoint, where every
+column is what the stat *gained* that day (signed and coloured like a profile's Daily tab) instead of what it
+stands at. A header click picks the stat the day is ranked by, always best first. The advanced filters (last
+seen, sessions, online) describe a player's whole history, so they are hidden while a day is shown. The picker
+is absent on a server whose pack declares no daily window.
+
 ## Charts
 
 `src/components/Chart.tsx` draws them, and there is no charting library: every series here is one measure over

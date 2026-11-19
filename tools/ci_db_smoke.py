@@ -247,6 +247,15 @@ async def main() -> int:
     check("who owns the award: Alice took its only first, with the value she won on",
           A in holders and int(holders[A]["won"]) == 1 and int(holders[A]["podiums"]) >= 1
           and float(holders[A]["best_value"]) == 3.0 and holders[A]["last_won"] is not None, holders)
+    # the players page's ranking of one day: what a stat GAINED, summed in a derived table and joined after it,
+    # which the memory repository of the unit tests cannot say MySQL accepts
+    player_type = server.entity_manager.player_entity_type
+    gained, gained_total = web.period_ranking([period["id"]] if period else [], kills.id, player_type.id)
+    check("a period's ranking is who gained the most in it, Alice first",
+          gained_total >= 1 and gained[0]["target_name"] == A and float(gained[0]["value"]) == 3.0, gained)
+    columns = web.period_gains_for([period["id"]] if period else [], [int(row["id"]) for row in gained], [kills.id])
+    check("the other columns of that ranking are summed per player and stat",
+          columns.get(int(gained[0]["id"]) if gained else 0, {}).get(kills.id) == 3.0, columns)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

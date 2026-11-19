@@ -1550,6 +1550,60 @@ class WebRepository:
             row["end_value"] = json_loads_maybe(row["end_value"])
         return rows
 
+    def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
+                       offset: int = 0, exclude_hidden_players: bool = True,
+                       search: str | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day.
+
+        `leaderboard` ranks by the stored value, which is what somebody has ever done; this ranks by the
+        counters a period kept, which is what they did while it was open. Several periods are summed because a
+        day is a date and not a row: a day that was closed by hand and opened again is two rows of the same day.
+
+        The sum is taken first and joined afterwards, so the JSON `data` column is never part of a GROUP BY.
+        Somebody who played that day but never moved this stat has no row and is not ranked: they gained
+        nothing on it, and the page says who did.
+        """
+        if not period_ids:
+            return [], 0
+        conditions, params = ["e.type_id = %s"], [int(type_id)]
+        if search:
+            conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
+            params += [f"%{search}%", f"%{search}%"]
+        visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        gained = (f"SELECT ps.entity_id, SUM(ps.value) AS value FROM pulsestats_period_stats ps "
+                  f"WHERE ps.stat_id = %s AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.entity_id")
+        gained_params = [int(stat_id), *(int(period_id) for period_id in period_ids)]
+        source = (f"FROM ({gained}) t JOIN pulsestats_entities e ON e.id = t.entity_id "
+                  f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+                  f"WHERE {' AND '.join(conditions)} {visibility}")
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS total {source}", (*gained_params, *params))
+        rows = self.db.fetch_all(
+            f"SELECT e.id, e.target_name, e.data, p.current_name, p.last_seen, p.hide_rank, p.hide_profile, "
+            f"t.value {source} ORDER BY t.value DESC, e.id LIMIT %s OFFSET %s",
+            (*gained_params, *params, int(limit), int(offset)),
+        )
+        for row in rows:
+            row["data"] = json_loads_maybe(row["data"], {})
+        return rows, int(total["total"]) if total else 0
+
+    def period_gains_for(self, period_ids: Collection[int], entity_ids: Collection[int],
+                         stat_ids: Collection[int]) -> dict[int, dict[int, float]]:
+        """entity id -> stat id -> what it gained over those periods: the other columns of a page of `period_ranking`."""
+        if not period_ids or not entity_ids or not stat_ids:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS value FROM pulsestats_period_stats ps "
+            f"WHERE ps.period_id IN ({_placeholders(period_ids)}) AND ps.entity_id IN ({_placeholders(entity_ids)}) "
+            f"AND ps.stat_id IN ({_placeholders(stat_ids)}) GROUP BY ps.entity_id, ps.stat_id",
+            (*(int(value) for value in period_ids), *(int(value) for value in entity_ids),
+             *(int(value) for value in stat_ids)),
+        )
+        gains: dict[int, dict[int, float]] = {}
+        for row in rows:
+            gains.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["value"] or 0.0)
+        return gains
+
     def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
         """
         period kind -> how many rows this entity has under it.
