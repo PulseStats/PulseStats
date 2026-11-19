@@ -22,7 +22,6 @@ sys.path.insert(0, str(ROOT))
 
 import importlib.util                                                         # noqa: E402
 
-from pulsestats.Constants import ValueType                                    # noqa: E402
 from pulsestats.core.Config import Config                                     # noqa: E402
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
@@ -218,12 +217,11 @@ async def main() -> int:
     check("the awards one player has won, newest first, each with the map it was won on",
           won and len(won) == repo.count_entity_awards(alice)
           and all(row["scope_target"] is not None for row in won), won)
-    kills = db.fetch_one("SELECT d.id, d.value_type FROM pulsestats_stat_definitions d "
-                         "JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
-                         "WHERE d.stat_key = 'kills' AND t.code = 'player' LIMIT 1")
-    value_type = ValueType(kills["value_type"]) if kills else None
-    ranked = repo.stat_ranked_count(kills["id"], value_type) if kills else 0
-    position = repo.stat_rank(kills["id"], value_type, 3.0, alice) if kills else 0
+    # the loaded definition rather than a query of its own: the value type lives in value_config, and which
+    # column a stat is stored in is the server's answer, not something to re-derive here
+    kills = server.entity_manager.get_entity_type(code="player").stats["kills"]
+    ranked = repo.stat_ranked_count(kills.id, kills.stat_type)
+    position = repo.stat_rank(kills.id, kills.stat_type, 3.0, alice)
     # "#1" says nothing without how many there are to be first of, so the pair has to agree
     check("a player's rank and the size of the ranking agree", 1 <= position <= ranked, (position, ranked))
 
