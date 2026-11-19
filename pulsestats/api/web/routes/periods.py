@@ -516,7 +516,7 @@ async def award_history(
                 "target_name": row.get("target_name"),
                 "name": (row.get("current_name") or ser.json_data(row, "entity_data").get("display_name")
                          or row.get("target_name")),
-                "image": (ser.entity_image(ser.json_data(row, "entity_data"), entity_type)
+                "image": (ser.entity_image(ser.json_data(row, "entity_data"), entity_type, row.get("target_name"))
                           if entity_type is not None else None),
                 "entity_type": _type_code(server, row.get("type_id")),
                 "won": int(row.get("won") or 0),
@@ -621,7 +621,8 @@ def _showcase_entry(server: Any, definition: Any, rows: list[dict[str, Any]], to
                 "target_name": row.get("target_name"),
                 "name": (row.get("current_name") or ser.json_data(row).get("display_name")
                          or row.get("target_name")),
-                "image": ser.entity_image(ser.json_data(row), entity_type) if entity_type is not None else None,
+                "image": (ser.entity_image(ser.json_data(row), entity_type, row.get("target_name"))
+                          if entity_type is not None else None),
                 "value": row["value"],
                 "entity_type": _type_code(server, row.get("type_id")),
             }

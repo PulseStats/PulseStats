@@ -29,6 +29,10 @@ plus equipment `kevlar assaultsuit defuser nvgs` and a fallback `unknown` for an
 <img src="hitgroups/svg/head.svg" height="96">
 ```
 
+The daemon's web API serves this folder under `/api/images/` (`WebAPI.ImagesPath`), so from the panel the same files
+are `/api/images/flags/h32/ps.png`. An entity type's default image can name the entity, which is how every country
+gets its flag from one setting: `/api/images/flags/h32/{target_name_lower}.png` (see "Images" in the main README).
+
 ## Please read: what these images are
 
 * **Flags** were extracted from Google's Noto Color Emoji font (all 259 flag glyphs it contains, including territories,

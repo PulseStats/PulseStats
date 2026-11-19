@@ -13,6 +13,7 @@ import time
 from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import (
+    COUNTRY_DEFAULT_IMAGE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
     PLAYER_ENTITY_TYPE,
@@ -110,6 +111,10 @@ class EntityManager:
                 continue
             data = dict(existing.data) if existing is not None else {}
             data["auto_create"] = True
+            if existing is None and code == COUNTRY_ENTITY_TYPE:
+                # a new country type draws its flags (Constants.COUNTRY_DEFAULT_IMAGE); an existing one keeps
+                # whatever it has, which may be an admin's own choice - migrations/007 gave the older ones theirs
+                data["image"] = COUNTRY_DEFAULT_IMAGE
             type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, data)
             self._apply_entity_type(type_id, code, display_name, data)
 
@@ -180,10 +185,21 @@ class EntityManager:
         self.info_manager.rebuild_index()
 
     async def manage_entity_type_registry(self, data: Mapping[str, Any]) -> int:
+        """
+        A plugin registering a type, which it does on every connect with its pack's definition.
+
+        The pack's `data` replaces what is stored - it is the pack's - except for the default `image` when the
+        pack names none: a picture is set in the panel or by the daemon (a country's flags), and a pack written
+        before either knew about it would otherwise wipe it on every reconnect. A pack that does name one still
+        wins, exactly as it does for every other key.
+        """
         validate_data(EntityType.FIELDS, data)
-        entity_type = await self.register_entity_type(
-            data["code"], data["display_name"], data.get("data")
-        )
+        type_data = data.get("data")
+        existing = self._types_by_code.get(data["code"])
+        if isinstance(type_data, Mapping) and "image" not in type_data and existing is not None \
+                and existing.data.get("image"):
+            type_data = {**type_data, "image": existing.data["image"]}
+        entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 
     # ----------------------------------------------------------------------------------

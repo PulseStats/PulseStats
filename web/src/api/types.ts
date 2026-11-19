@@ -90,8 +90,13 @@ export interface EntityTypeSummary {
   auto_create: boolean;
   keep_in_memory: boolean;
   hidden: boolean;
-  /** The default image of this type's entities (an entity's own `image` wins). */
+  /**
+   * The default image of this type's entities (an entity's own `image` wins), and the type's own icon. Null
+   * when the stored one is a pattern naming the entity (`{target_name}`): that is a picture per entity.
+   */
   image: string | null;
+  /** What is stored, pattern included: the value the type's editor edits. */
+  image_setting?: string | null;
   is_player: boolean;
   /** The server's own type. One entity, which is the server being looked at: not something to browse. */
   is_server: boolean;
@@ -364,12 +369,14 @@ export interface OnlinePlayer {
   country?: OnlineCountry | null;
 }
 
-/** A player's country: the code that draws the flag, and the full name to label it with. */
+/** A player's country: the code, the full name to label it with, and the flag picture. */
 export interface OnlineCountry {
   entity_type: string;
   entity_id: number | null;
   code: string;
   name: string;
+  /** The country's picture (the country type's flags pattern, resolved). Null when nothing gives one. */
+  image?: string | null;
 }
 
 export interface LeaderboardRow {

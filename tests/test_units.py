@@ -420,3 +420,27 @@ class SteamIdTests(unittest.TestCase):
 
     def test_surrounding_space_is_tolerated(self):
         self.assertEqual(steam_account_id("  76561198261281541  "), 301015813)
+
+
+class ImagePatternTests(unittest.TestCase):
+    """api/web/serializers.image_for: a stored image that names its entity."""
+
+    def test_the_target_name_fills_the_pattern_in_every_case(self):
+        from pulsestats.api.web.serializers import image_for
+        self.assertEqual(image_for("/f/{target_name_lower}.png", "FR"), "/f/fr.png")
+        self.assertEqual(image_for("/f/{target_name_upper}.png", "fr"), "/f/FR.png")
+        self.assertEqual(image_for("https://x/{target_name}/{target_name}.png", "Mako"), "https://x/Mako/Mako.png")
+
+    def test_a_plain_image_is_left_alone_and_nothing_is_no_picture(self):
+        from pulsestats.api.web.serializers import image_for
+        self.assertEqual(image_for("/img/boss.png", "x"), "/img/boss.png")
+        self.assertEqual(image_for("/img/boss.png"), "/img/boss.png")
+        self.assertIsNone(image_for("/f/{target_name}.png"))       # nobody to fill it with
+        self.assertIsNone(image_for(""))
+        self.assertIsNone(image_for(None, "x"))
+        self.assertEqual(image_for("/f/{other}.png", "x"), "/f/{other}.png")   # not a placeholder of ours
+
+    def test_the_name_stays_one_path_segment(self):
+        from pulsestats.api.web.serializers import image_for
+        self.assertEqual(image_for("/f/{target_name}.png", "../../etc/passwd"), "/f/..%2F..%2Fetc%2Fpasswd.png")
+        self.assertEqual(image_for("/f/{target_name}.png", "STEAM_1:0:1?x"), "/f/STEAM_1%3A0%3A1%3Fx.png")
