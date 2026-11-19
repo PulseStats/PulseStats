@@ -28,6 +28,7 @@ import {
   Can,
   Card,
   ConnectButton,
+  CountryFlag,
   Empty,
   ErrorBox,
   LiveDuration,
@@ -379,6 +380,7 @@ export default function ServerPage() {
                       >
                         {player.name}
                       </Link>
+                      <CountryFlag country={player.country} />
                       {player.is_bot && <Badge>bot</Badge>}
                     </span>
                   </td>
@@ -642,6 +644,7 @@ function TeamList({
               >
                 {player.name}
               </Link>
+              <CountryFlag country={player.country} />
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <span className="spacer" />
