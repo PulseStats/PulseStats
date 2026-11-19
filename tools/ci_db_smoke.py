@@ -25,6 +25,7 @@ import importlib.util                                                         # 
 from pulsestats.core.Config import Config                                     # noqa: E402
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
+from pulsestats.api.web.repository import WebRepository                       # noqa: E402
 from pulsestats.core.Repository import Repository                             # noqa: E402
 from pulsestats.utils.common import hash_token                                # noqa: E402
 from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
@@ -209,6 +210,19 @@ async def main() -> int:
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
     check("value_config award: variables and an if without else (Bob has no kills, no rank)",
           awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
+    # one award's own page, whose two queries no unit test sends to a real server: the holders one counts
+    # firsts with SUM(rank = 1) and reads the best winning value out of a CASE, which only MySQL can confirm
+    web = WebRepository(db)
+    history, periods_total = web.award_history_periods(srv, "best_killer", 20)
+    holders = {row["target_name"]: row for row in web.award_holders(srv, "best_killer", 10)}
+    check("one award's history is the periods that gave it",
+          periods_total == 1 and [r["id"] for r in history] == [period["id"]] if period else False, history)
+    check("one award's rows alone are read for that history",
+          {r["award_key"] for r in web.awards_of_periods([period["id"]], "best_killer")} == {"best_killer"}
+          if period else False)
+    check("who owns the award: Alice took its only first, with the value she won on",
+          A in holders and int(holders[A]["won"]) == 1 and int(holders[A]["podiums"]) >= 1
+          and float(holders[A]["best_value"]) == 3.0 and holders[A]["last_won"] is not None, holders)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

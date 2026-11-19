@@ -3387,3 +3387,23 @@ th.center .th-sort {
   margin: 0;
   padding: 0.5rem 0.7rem;
 }
+
+/* One award's own page: every time it was given, newest first. Each entry is the `award-given` card the
+   per-period wall uses — the same anatomy, a head and a podium — stacked in a column rather than laid out in a
+   grid, because this list is read in order (a history) and that one is browsed (a period's trophies). */
+.award-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Where the trophy's name sits on the card this is borrowed from: here the trophy is already known, so that
+   place belongs to the map it was won on — quieter than the date, which is what the entry IS. */
+.award-given-scope {
+  font-size: var(--fs-sm);
+  max-width: 50%;
+  opacity: 0.85;
+}

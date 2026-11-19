@@ -641,6 +641,66 @@ export interface AwardPeriodsPayload {
   items: AwardPeriodEntry[];
 }
 
+/**
+ * One award's own page: `GET .../awards/{award_key}/history`.
+ *
+ * The other three award endpoints are each a list of something else — a page of awards, a page of periods, a
+ * flat log. This is the page of a *trophy*: what it is, whose it is, and every time it has been handed out.
+ */
+export interface AwardHistoryPayload extends Page<AwardHistoryEntry> {
+  award: AwardIdentity;
+  /** Who owns it: every entity that has ever placed, most firsts first. */
+  holders: AwardHolder[];
+  period_kinds: PeriodKind[];
+}
+
+/** What an award is, without a podium — the page has its own answer for that. */
+export interface AwardIdentity {
+  award_key: string;
+  display_name: string;
+  description: string | null;
+  /** The award's own picture — a trophy, a medal. */
+  image: string | null;
+  period_kind: string | null;
+  entity_type: string | null;
+  top_n: number | null;
+  scope_target: string | null;
+  sort_order: "asc" | "desc" | null;
+  is_active: boolean;
+  /** False for an award whose definition was deleted: its winners are still history. */
+  defined: boolean;
+  times_awarded: number;
+}
+
+/** One entity's record in an award: the firsts it has taken, and everything it has placed in. */
+export interface AwardHolder {
+  entity_id: number;
+  target_name: string | null;
+  name: string | null;
+  image: string | null;
+  entity_type: string | null;
+  /** Firsts taken. */
+  won: number;
+  /** Every placing, firsts included: second every week is a different story from never placing. */
+  podiums: number;
+  last_won: string | null;
+  /** The best value it has ever *won* with. Null for somebody who has only ever placed. */
+  best_value: number | null;
+}
+
+/** One time an award was given: the period that gave it, what that period was about, and the podium. */
+export interface AwardHistoryEntry {
+  period_id: number;
+  kind: string | null;
+  started_at: string | null;
+  /** When it was given: a period hands its awards out as it closes. */
+  ended_at: string | null;
+  scope_target_name: string | null;
+  scope_name: string | null;
+  scope_entity_type: string | null;
+  winners: AwardWinner[];
+}
+
 export interface AwardShowcase {
   award_key: string;
   display_name: string;

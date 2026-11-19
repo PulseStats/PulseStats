@@ -986,10 +986,12 @@ class WebRepository:
             (server_id, kind, int(limit)),
         )
 
-    def awards_of_periods(self, period_ids: Sequence[int]) -> list[dict[str, Any]]:
+    def awards_of_periods(self, period_ids: Sequence[int],
+                          award_key: str | None = None) -> list[dict[str, Any]]:
         """
         Every award row of those periods, winners resolved: the same shape `list_awards` returns, so one
-        serializer draws both.
+        serializer draws both. With `award_key`, only that one award's rows - one award's own history reads the
+        same periods but wants one trophy out of each.
 
         One query for the whole page rather than one per period: a wall of ten periods is ten rounds of
         latency, and the rows are a few dozen in total.
@@ -998,6 +1000,8 @@ class WebRepository:
         if not ids:
             return []
         placeholders = ", ".join(["%s"] * len(ids))
+        only_one = "AND a.award_key = %s " if award_key else ""
+        params: tuple[Any, ...] = (*ids, award_key) if award_key else tuple(ids)
         return self.db.fetch_all(
             f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, "
             f"pe.started_at, pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
@@ -1007,9 +1011,63 @@ class WebRepository:
             f"JOIN pulsestats_entities e ON e.id = a.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
-            f"WHERE a.period_id IN ({placeholders}) "
+            f"WHERE a.period_id IN ({placeholders}) {only_one}"
             f"ORDER BY a.period_id DESC, a.award_key, a.rank_position",
-            tuple(ids),
+            params,
+        )
+
+    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20,
+                              offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+        """
+        Every period that gave ONE award, newest first, with what it was scoped to: one award's whole history,
+        paged, so the page of a trophy is every time it has ever been handed out and when.
+
+        `award_periods` answers this for a kind of period and every award at once, which is the wall; this is
+        the other axis of the same table. A busy award has hundreds of these, hence the pager - and the count
+        is the same number `award_counts` puts on the card, so the page and the card never disagree.
+        """
+        total = self.db.fetch_one(
+            "SELECT COUNT(DISTINCT a.period_id) AS total FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "WHERE pe.server_id = %s AND a.award_key = %s",
+            (server_id, award_key),
+        )
+        rows = self.db.fetch_all(
+            "SELECT pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
+            "scope.target_name AS scope_target_name, scope.data AS scope_data, scope.type_id AS scope_type_id, "
+            "COUNT(*) AS awards_count "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
+            "WHERE pe.server_id = %s AND a.award_key = %s "
+            "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
+            "         scope.target_name, scope.data, scope.type_id "
+            "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s OFFSET %s",
+            (server_id, award_key, int(limit), int(offset)),
+        )
+        return rows, int(total["total"]) if total else 0
+
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10) -> list[dict[str, Any]]:
+        """
+        Who owns one award: every entity that has ever placed in it, by how many times they took first.
+
+        This is the question a trophy's own page is opened for, and it is not in any list of periods - "who
+        holds best killer" is one map's answer, while "whose trophy is it" is every map's. `podiums` counts
+        every placing and `won` only the firsts, because a name that is second every week is a different story
+        from one that never places.
+        """
+        return self.db.fetch_all(
+            "SELECT a.entity_id, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
+            "SUM(a.rank_position = 1) AS won, COUNT(*) AS podiums, "
+            "MAX(pe.ended_at) AS last_won, MAX(CASE WHEN a.rank_position = 1 THEN a.value END) AS best_value "
+            "FROM pulsestats_awards a "
+            "JOIN pulsestats_periods pe ON pe.id = a.period_id "
+            "JOIN pulsestats_entities e ON e.id = a.entity_id "
+            "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            "WHERE pe.server_id = %s AND a.award_key = %s "
+            "GROUP BY a.entity_id, e.target_name, e.data, e.type_id, p.current_name "
+            "ORDER BY won DESC, podiums DESC, last_won DESC LIMIT %s",
+            (server_id, award_key, int(limit)),
         )
 
     def award_scopes(self, server_id: int) -> list[dict[str, Any]]:

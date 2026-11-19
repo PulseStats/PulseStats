@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 import Layout from "./components/Layout";
 import RequirePermission from "./components/RequirePermission";
 import AuditPage from "./pages/AuditPage";
+import AwardPage from "./pages/AwardPage";
 import AwardsPage from "./pages/AwardsPage";
 import ConfigPage from "./pages/ConfigPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -60,6 +61,8 @@ export default function App() {
         <Route path="servers/:serverRef/periods" element={guarded(["periods.view"], <PeriodsPage />)} />
         <Route path="servers/:serverRef/periods/:periodId" element={guarded(["periods.view"], <PeriodPage />)} />
         <Route path="servers/:serverRef/awards" element={guarded(["periods.view"], <AwardsPage />)} />
+        {/* one trophy: whose it is and every time it was given, which no list of awards or periods answers */}
+        <Route path="servers/:serverRef/awards/:awardKey" element={guarded(["periods.view"], <AwardPage />)} />
         {/* the page serves a log-only role too: events.view without definitions.view */}
         <Route path="servers/:serverRef/events" element={guarded(["definitions.view", "events.view"], <EventsPage />)} />
         <Route path="servers/:serverRef/schedules" element={guarded(["schedules.view"], <SchedulesPage />)} />

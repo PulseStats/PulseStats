@@ -2326,6 +2326,68 @@ class AwardShowcaseTests(PeriodBase):
         self.assertEqual(day["items"], [])
         self.assertEqual((await self.web.get("/api/servers/test1/awards/periods", kind="fortnight")).status, 404)
 
+    async def test_one_awards_own_page_is_what_it_is_whose_it_is_and_every_time_it_was_given(self):
+        """
+        Issue #126: every award endpoint before this one is a list of something else - a page of awards, a page
+        of periods, a flat log - and none of them is the page of a trophy, which is "whose is it, and when has
+        it been handed out".
+        """
+        first = await self.play_a_map("ze_bathroom")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_bathroom"}})
+        second = await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/best_killer/history")).json()
+        self.assertEqual(payload["award"]["award_key"], "best_killer")
+        self.assertEqual(payload["award"]["period_kind"], "map")
+        self.assertTrue(payload["award"]["defined"])
+        self.assertEqual(payload["award"]["times_awarded"], 4)       # two maps, a podium of two on each
+        self.assertEqual(payload["total"], 2)                        # the pager counts periods, not placings
+
+        # the history: one entry per period that gave it, newest first, with the time it was given
+        self.assertEqual([item["period_id"] for item in payload["items"]], [second, first])
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_mako", "ze_bathroom"])
+        latest = payload["items"][0]
+        self.assertEqual(latest["scope_entity_type"], "map")         # so the page can link to the map
+        self.assertIsNotNone(latest["ended_at"])                     # when: a period gives its awards as it closes
+        self.assertEqual([winner["rank"] for winner in latest["winners"]], [1, 2])
+        self.assertEqual(latest["winners"][0]["target_name"], A)     # Alice took two of the three kills
+
+        # whose it is: Alice won both maps, Bob was second on both
+        holders = {holder["target_name"]: holder for holder in payload["holders"]}
+        self.assertEqual([holder["target_name"] for holder in payload["holders"]], [A, B])
+        self.assertEqual((holders[A]["won"], holders[A]["podiums"]), (2, 2))
+        self.assertEqual((holders[B]["won"], holders[B]["podiums"]), (0, 2))
+        self.assertIsNotNone(holders[A]["last_won"])
+        # her best winning value is the best of the values she actually won with
+        won_with = [item["winners"][0]["value"] for item in payload["items"]]
+        self.assertEqual(holders[A]["best_value"], max(won_with))
+
+    async def test_an_awards_page_pages_its_history_and_can_narrow_its_holders(self):
+        for name in ("ze_a", "ze_b", "ze_c"):
+            await self.play_a_map(name)
+            await self.c.push_events({"name": "map_end", "data": {"map": name}})
+
+        page = (await self.web.get("/api/servers/test1/awards/best_killer/history",
+                                   limit=2, offset=0, holders=1)).json()
+        self.assertEqual(page["total"], 3)
+        self.assertEqual([item["scope_target_name"] for item in page["items"]], ["ze_c", "ze_b"])
+        self.assertEqual(len(page["holders"]), 1)                    # only the most decorated one was asked for
+
+        rest = (await self.web.get("/api/servers/test1/awards/best_killer/history",
+                                   limit=2, offset=2)).json()
+        self.assertEqual([item["scope_target_name"] for item in rest["items"]], ["ze_a"])
+
+    async def test_an_award_that_exists_but_was_never_given_is_an_empty_page_not_a_404(self):
+        """A defined award nobody has won is a page saying so: the trophy exists, the cabinet is empty."""
+        payload = (await self.web.get("/api/servers/test1/awards/best_killer/history")).json()
+        self.assertEqual((payload["items"], payload["holders"]), ([], []))
+        self.assertEqual(payload["award"]["times_awarded"], 0)
+        self.assertTrue(payload["award"]["defined"])
+
+        unknown = await self.web.get("/api/servers/test1/awards/no_such_award/history")
+        self.assertEqual(unknown.status, 404, unknown.text)
+
     async def test_the_wall_carries_the_period_kinds_finest_first(self):
         """The wall groups awards by the kind of period that gives them, which needs the kinds and their order."""
         payload = (await self.web.get("/api/servers/test1/awards/showcase")).json()

@@ -65,6 +65,9 @@ MAX_AWARD_HISTORY = 12
 # How many of a kind's most recent periods the per-period wall may ask for at once. Each one carries its whole
 # podium, so this is a page of awards, not a page of rows; past it the log is the right tool.
 MAX_AWARD_PERIODS = 25
+# How many of one award's holders its own page may ask for. Ten is the list people read; past that the
+# question is "every winner ever", which is the log with a `?winner=` on it.
+MAX_AWARD_HOLDERS = 50
 
 
 @router.get("/{server_ref}/periods")
@@ -417,6 +420,124 @@ async def awards_by_period(
             "awards": list(awards.values()),
         })
     return {"kind": kind, "period_kinds": kinds, "limit": limit, "items": items}
+
+
+@router.get("/{server_ref}/awards/{award_key}/history")
+async def award_history(
+    award_key: str,
+    holders: int = Query(10, ge=1, le=MAX_AWARD_HOLDERS,
+                         description="How many of the award's most decorated entities to include"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    One award, everything about it: what it is, whose it is, and every time it has ever been given, with when.
+
+    The three award endpoints before this one are each a list of something else. `/awards/showcase` is a page
+    of every award with the last winner of each; `/awards/periods` is a page of periods; `/awards` is a flat
+    log that *can* be filtered to one award but has no identity - no name, no picture, no total, and no answer
+    to the question people actually open a trophy for, which is whose it is. This is that page.
+
+    * `award` is the definition as the wall knows it, plus `times_awarded`. An award whose definition was
+      deleted still answers here, named by the key, because its winners are history.
+    * `holders` is who owns it: every entity that has ever placed, by firsts taken, with the podiums they have
+      placed in at all, when they last won and their best winning value. "Who holds best killer" is one map's
+      answer; this is every map's.
+    * `items` is the history, newest first and paged: one entry per period that gave the award, with what the
+      period was about (the map) and the whole podium it gave - the time included, which is the closing of the
+      period, because that is when an award is given.
+
+    A `?limit=`/`?offset=` walks the history; `total` is the number of periods, which is not the number of
+    rows: one period hands out a podium.
+    """
+    definition = next((candidate
+                       for definitions_of_kind in server.period_manager.awards.values()
+                       for candidate in definitions_of_kind
+                       if candidate.award_key == award_key), None)
+    total_given = (await context.run(repository.award_counts, server.id)).get(award_key, 0)
+    if definition is None and not total_given:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"[{server.short_name}] has no award '{award_key}' and has never given one")
+
+    periods, total = await context.run(repository.award_history_periods, server.id, award_key,
+                                       paging.limit, paging.offset)
+    rows = await context.run(repository.awards_of_periods, [row["id"] for row in periods], award_key)
+    holder_rows = await context.run(repository.award_holders, server.id, award_key, holders)
+    definitions = {definition.award_key: definition} if definition is not None else {}
+    types_by_id = {entity_type.id: entity_type
+                   for entity_type in server.entity_manager.entity_types.values()}
+    entity_type = (server.entity_manager.get_entity_type(code=definition.entity_type_code)
+                   if definition is not None else None)
+
+    by_period: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_period.setdefault(int(row["period_id"]), []).append(ser.award_row(row, definitions, types_by_id))
+
+    items = []
+    for period in periods:
+        scope_data = ser.json_data(period, "scope_data")
+        winners = sorted(by_period.get(int(period["id"]), []), key=lambda award: award["rank"])
+        items.append({
+            "period_id": int(period["id"]),
+            "kind": period["kind"],
+            "started_at": ser.iso(period.get("started_at")),
+            # when the award was given: a period hands its awards out as it closes
+            "ended_at": ser.iso(period.get("ended_at")),
+            "scope_target_name": period.get("scope_target_name"),
+            "scope_name": (scope_data.get("display_name") or period.get("scope_target_name")),
+            "scope_entity_type": _type_code(server, period.get("scope_type_id")),
+            "winners": [{key: award[key] for key in
+                         ("rank", "value", "target_name", "name", "image", "entity_type")}
+                        for award in winners],
+        })
+
+    return {
+        **ser.page(items, total, paging.limit, paging.offset),
+        "award": _award_identity(server, definition, award_key, total_given),
+        "holders": [
+            {
+                "entity_id": int(row["entity_id"]),
+                "target_name": row.get("target_name"),
+                "name": (row.get("current_name") or ser.json_data(row, "entity_data").get("display_name")
+                         or row.get("target_name")),
+                "image": (ser.entity_image(ser.json_data(row, "entity_data"), entity_type)
+                          if entity_type is not None else None),
+                "entity_type": _type_code(server, row.get("type_id")),
+                "won": int(row.get("won") or 0),
+                "podiums": int(row.get("podiums") or 0),
+                "last_won": ser.iso(row.get("last_won")),
+                "best_value": row.get("best_value"),
+            }
+            for row in holder_rows
+        ],
+        "period_kinds": ser.period_kinds(server),
+    }
+
+
+def _award_identity(server: Any, definition: Any, award_key: str, times_awarded: int) -> dict[str, Any]:
+    """
+    What an award IS, the way the wall's card knows it - without a podium, which the page has its own answer for.
+
+    `defined` is false for an award whose definition was deleted: its winners are still history, and a page that
+    404'd on them would disagree with the log that still lists them.
+    """
+    return {
+        "award_key": award_key,
+        "display_name": getattr(definition, "display_name", None) or award_key,
+        "description": getattr(definition, "description", None),
+        "image": getattr(definition, "image", None),
+        "period_kind": getattr(definition, "period_kind", None),
+        "entity_type": getattr(definition, "entity_type_code", None),
+        "top_n": getattr(definition, "top_n", None),
+        "scope_target": getattr(definition, "scope_target", "") or None,
+        "sort_order": getattr(definition, "sort_order", None),
+        "is_active": bool(getattr(definition, "is_active", True)),
+        "defined": definition is not None,
+        "times_awarded": int(times_awarded),
+    }
 
 
 @router.patch("/{server_ref}/awards/{period_kind}/{award_key}")
