@@ -1,4 +1,5 @@
 """Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -77,6 +78,54 @@ class SessionTests(IntegrationBase):
         row = self.row()
         self.assertIsNone(row["disconnected_at"])
         self.assertEqual((row["server_id"], row["state"]), (1, "active"))
+
+    async def test_the_time_on_each_team_is_counted_and_announced(self):
+        """
+        Issue #131: a session counted active/afk/spec and could not say how long somebody was a human and how
+        long a zombie. The daemon times every span on a team - the plugin reports the change, the clock is
+        here - and each span leaves as a `player_team_time` event, so a pack keeps one stat per side.
+        """
+        pm = self.server.player_manager
+        session = pm.sessions[A]
+        # the events the daemon fires itself, in order: nothing stores a built-in unless a pack asks it to
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append((name, dict(data)))
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+
+        async def team(value):
+            reply = await self.c.request({"method": "push", "push": {
+                "type": "info", "entity_type": "player", "target_name": A,
+                "info_key": "current_team", "value": value}})
+            self.assertTrue(reply["success"], reply)
+
+        await team("ct")
+        session.team_since -= 120                                       # two minutes as a CT
+        await team("t")
+        session.team_since -= 30                                        # then thirty seconds as a T
+        await team("ct")
+        session.team_since -= 10
+
+        # the closed spans are final; the open one is counted as it runs, which is the point while they play
+        self.assertEqual({team: int(value) for team, value in session.team_seconds.items()},
+                         {"ct": 120, "t": 30})
+        self.assertEqual(session.team_totals(time.monotonic()), {"ct": 130, "t": 30})
+
+        spans = [data for name, data in fired if name == "player_team_time"]
+        self.assertEqual([(s["team"], s["seconds"]) for s in spans], [("ct", 120), ("t", 30)])
+
+        # leaving ends the span they are on: every team they were on is answered for, not all but the last
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                         "player": {"unique_id": A}}})
+        spans = [data for name, data in fired if name == "player_team_time"]
+        self.assertEqual([(s["team"], s["seconds"]) for s in spans], [("ct", 120), ("t", 30), ("ct", 10)])
+        # and the disconnect says which side they finished on, for a message that wants it in one line
+        left = next(data for name, data in fired if name == "player_disconnect")
+        self.assertEqual((left["team"], left["team_time"]), ("ct", 130))
 
     async def test_afk_and_spec_time_are_added_up_and_stored_on_disconnect(self):
         pm = self.server.player_manager

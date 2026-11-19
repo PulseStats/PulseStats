@@ -707,6 +707,46 @@
             }
         },
         {
+            "entity_type": "player",
+            "stat_key": "humans_time",
+            "display_name": "Time as a human (seconds)",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the humans",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'humans'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombies_time",
+            "display_name": "Time as a zombie (seconds)",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the zombies",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'zombies'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "weapon",
             "stat_key": "kills",
             "display_name": "Zombies killed with this weapon",

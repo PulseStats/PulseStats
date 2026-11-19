@@ -998,6 +998,46 @@
             }
         },
         {
+            "entity_type": "player",
+            "stat_key": "ct_time",
+            "display_name": "Time as a CT (seconds)",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the counter-terrorists",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'ct'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "t_time",
+            "display_name": "Time as a T (seconds)",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the terrorists",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 't'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "map",
             "stat_key": "played",
             "display_name": "Times played",
