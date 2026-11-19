@@ -3,10 +3,20 @@
  *
  * Player commands, for every game. Needs pulsestats_core.
  *   sm_stats [player]                  a player's stats (yours by default), in a menu
+ *   sm_rank [player]                   where they stand in the server's own ranking, and how big it is
  *   sm_top [stat]                      the best players, by the server's main stat by default, in a menu
  *   sm_getstats <type> [target]        an entity leaderboard or that entity's stats, in a menu
  *   sm_getserver                       this server's stats and main player stat, in a menu
+ *   sm_awards [player]                 the awards they have won, newest first, in a menu
+ *   sm_session [player]                what they have gained since the current map (or day) began
+ *   sm_periods                         the periods running now, and what each would give out if it ended here
  *   sm_ps_settings                     manage your public rank and profile visibility
+ *
+ * The first five read all-time totals. The last three are the three things the daemon knew and never told
+ * anybody in game: `!top` says who the best ten are, which answers nothing for the nine hundredth player;
+ * an award is announced once and then never mentioned again, so somebody who was away never learns they won;
+ * and the counters of the period being played are in the daemon's memory and nowhere else, so "what have I
+ * done this map" had no answer at all.
  *
  * Each command is one request to the daemon (a leaderboard also writes the unsaved stats first), so a player waits
  * sm_pulsestats_commands_cooldown seconds between two of them. Leaderboard entries open the entity detail menu.
@@ -35,6 +45,11 @@ ConVar g_cvCooldown;
 ConVar g_cvTopCount;
 float g_fNextCommand[MAXPLAYERS + 1];
 
+// The two `!stats` entries that are not a stat, sitting where an entity type code goes. A '#' starts no
+// valid entity type code, so neither can ever collide with a real one.
+#define PS_MENU_AWARDS "#awards"
+#define PS_MENU_PERIOD "#period"
+
 public void OnPluginStart()
 {
 	LoadTranslations("common.phrases");          // FindTarget's messages
@@ -44,9 +59,13 @@ public void OnPluginStart()
 	AutoExecConfig(true, "pulsestats_commands");
 
 	RegConsoleCmd("sm_stats", Command_Stats, "sm_stats [player] - a player's stats (yours by default)");
+	RegConsoleCmd("sm_rank", Command_Rank, "sm_rank [player] - where they stand in the server's ranking");
 	RegConsoleCmd("sm_top", Command_Top, "sm_top [stat] - the best players (default: server main stat)");
 	RegConsoleCmd("sm_getstats", Command_GetStats, "sm_getstats <type> [target] - an entity leaderboard or its stats");
 	RegConsoleCmd("sm_getserver", Command_GetServer, "sm_getserver - this server's stats, infos and config");
+	RegConsoleCmd("sm_awards", Command_Awards, "sm_awards [player] - the awards they have won");
+	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have gained this map");
+	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
 }
 
@@ -85,6 +104,75 @@ public Action Command_Stats(int client, int args)
 	char name[MAX_NAME_LENGTH];
 	GetClientName(target, name, sizeof(name));
 	RequestEntity(client, "player", id, name);
+	return Plugin_Handled;
+}
+
+/**
+ * A player id from the command's arguments: theirs by default, FindTarget for a name.
+ *
+ * Returns false once it has already told the caller why it could not (the usage, FindTarget's own message, or
+ * "not authenticated yet"), so every command that takes an optional player reads the same four lines.
+ */
+bool TargetId(int client, int args, char[] id, int maxlen, char[] name, int nameLength, const char[] usage)
+{
+	int target = client;
+	if (args > 0)
+	{
+		char pattern[MAX_NAME_LENGTH];
+		GetCmdArgString(pattern, sizeof(pattern));
+		StripQuotes(pattern);
+		TrimString(pattern);
+		target = FindTarget(client, pattern, true, false);
+		if (target == -1)
+			return false;                     // FindTarget told why
+	}
+	if (target == 0)
+	{
+		ReplyToCommand(client, "[PulseStats] Usage: %s", usage);
+		return false;
+	}
+	GetClientName(target, name, nameLength);
+	if (!PulseStats_GetClientId(target, id, maxlen))
+	{
+		Reply(client, "%s is not authenticated yet.", name);
+		return false;
+	}
+	return true;
+}
+
+public Action Command_Rank(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_rank <player>"))
+		return Plugin_Handled;
+	RequestRank(client, id);
+	return Plugin_Handled;
+}
+
+public Action Command_Awards(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_awards <player>"))
+		return Plugin_Handled;
+	RequestAwards(client, id, name);
+	return Plugin_Handled;
+}
+
+public Action Command_Session(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_session <player>"))
+		return Plugin_Handled;
+	RequestPeriod(client, "", id, name);
+	return Plugin_Handled;
+}
+
+public Action Command_Periods(int client, int args)
+{
+	RequestPeriod(client, "", "", "");
 	return Plugin_Handled;
 }
 
@@ -210,6 +298,62 @@ void RequestLeaderboard(int client, const char[] type, const char[] stat, bool e
 	Send(client, get, OnLeaderboard, NewReply(client));
 }
 
+/** get rank: {"type": "rank", "entity_type": "player", "target_name": id}. One number, answered in chat. */
+void RequestRank(int client, const char[] id)
+{
+	if (!CanRun(client))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "rank");
+	get.SetString("entity_type", "player");
+	get.SetString("target_name", id);
+	AddViewer(get, client);
+	Send(client, get, OnRank, NewReply(client));
+}
+
+/** get awards: {"type": "awards", "entity_type": "player", "target_name": id, "limit": n}. */
+void RequestAwards(int client, const char[] id, const char[] name, bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "awards");
+	get.SetString("entity_type", "player");
+	get.SetString("target_name", id);
+	get.SetInt("limit", g_cvTopCount.IntValue);
+	AddViewer(get, client);
+	DataPack pack = NewReply(client);
+	pack.WriteString(name);
+	Send(client, get, OnAwards, pack);
+}
+
+/**
+ * get period: the period running now, from the daemon's memory.
+ *
+ * With `id` it also carries what that player has gained since it opened (`!session`); without one it is the
+ * period itself and what it would give out (`!periods`). An empty `kind` is the finest open period, which on a
+ * pack that has maps is the map - the period a player notices.
+ */
+void RequestPeriod(int client, const char[] kind, const char[] id, const char[] name, bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "period");
+	if (kind[0] != '\0')
+		get.SetString("kind", kind);
+	if (id[0] != '\0')
+	{
+		get.SetString("entity_type", "player");
+		get.SetString("target_name", id);
+	}
+	get.SetInt("limit", g_cvTopCount.IntValue);
+	AddViewer(get, client);
+	DataPack pack = NewReply(client);
+	pack.WriteString(name);
+	Send(client, get, OnPeriod, pack);
+}
+
 void AddViewer(JSON_Object get, int client)
 {
 	get.SetBool("admin", IsStatsAdmin(client));
@@ -328,12 +472,18 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 				&& result.GetString("entity_type", entityType, sizeof(entityType)))
 				FormatEx(title, sizeof(title), "%s: %s", entityType, entityName);
 			bool showInfos = IsStatsAdmin(client);
-			ShowEntityMenu(client, title, entityType,
+			// the ENTITY's target name, so the awards entry under the stats is the awards of whoever is being
+			// read rather than of whoever is reading
+			char entityTarget[64];
+			if (!result.GetString("target_name", entityTarget, sizeof(entityTarget)))
+				entityTarget[0] = '\0';
+			ShowEntityMenu(client, title, entityType, entityTarget,
 				result.GetObject("stats"), names != null ? names.GetObject("stats") : null,
 				view_as<JSON_Array>(result.GetObject("stat_order")),
 				view_as<JSON_Array>(result.GetObject("leaderboard_stats")),
 				showInfos ? result.GetObject("infos") : null,
-				showInfos && names != null ? names.GetObject("infos") : null);
+				showInfos && names != null ? names.GetObject("infos") : null,
+				StrEqual(entityType, "player"));
 		}
 		else
 		{
@@ -393,6 +543,107 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 				Reply(client, "Nobody is ranked yet.");
 		}
 	}
+	if (reply != null)
+		json_cleanup_and_delete(reply);
+	SetCmdReplySource(previous);
+}
+
+/**
+ * A rank is one fact, so it goes in the chat rather than into a menu of one line.
+ *
+ * `position` is null for a player who hides their rank and for one whose stat has no value yet. Both mean
+ * "there is no position", which is not 0th place, so neither gets a number invented for it.
+ */
+public void OnRank(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	JSON_Object reply = json_decode(response);
+	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else
+	{
+		char name[MAX_NAME_LENGTH];
+		char stat[128];
+		char value[64];
+		GetJsonString(result, "name", name, sizeof(name));
+		GetJsonString(result, "display_name", stat, sizeof(stat));
+		FormatValue(result, "value", value, sizeof(value));
+		int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
+		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+		if (position > 0 && total > 0)
+			Reply(client, "%s: #%d of %d by %s (%s)", name, position, total, stat, value);
+		else if (result.GetBool("hidden"))
+			Reply(client, "%s keeps their rank private. %s: %s", name, stat, value);
+		else
+			Reply(client, "%s is not ranked yet. %s: %s", name, stat, value);
+	}
+	if (reply != null)
+		json_cleanup_and_delete(reply);
+	SetCmdReplySource(previous);
+}
+
+public void OnAwards(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char title[MAX_NAME_LENGTH * 2];
+	pack.ReadString(title, sizeof(title));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	JSON_Object reply = json_decode(response);
+	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else
+	{
+		char name[MAX_NAME_LENGTH];
+		GetJsonString(result, "name", name, sizeof(name));
+		if (name[0] != '\0' && !StrEqual(name, "-"))
+			strcopy(title, sizeof(title), name);
+		JSON_Array rows = view_as<JSON_Array>(result.GetObject("rows"));
+		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+		if (client > 0)
+			ShowAwardsMenu(client, title, rows, total);
+		else
+			PrintAwards(client, title, rows, total);
+	}
+	if (reply != null)
+		json_cleanup_and_delete(reply);
+	SetCmdReplySource(previous);
+}
+
+public void OnPeriod(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char title[MAX_NAME_LENGTH * 2];
+	pack.ReadString(title, sizeof(title));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	JSON_Object reply = json_decode(response);
+	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else if (client > 0)
+		ShowPeriodMenu(client, title, result);
+	else
+		PrintPeriod(client, title, result);
 	if (reply != null)
 		json_cleanup_and_delete(reply);
 	SetCmdReplySource(previous);
@@ -496,9 +747,241 @@ void ShowPrivacyMenu(int client, bool hideRank, bool hideProfile)
 		delete menu;
 }
 
-void ShowEntityMenu(int client, const char[] title, const char[] type,
+/**
+ * The awards somebody has won, newest first, with the period each was won in.
+ *
+ * A rank is part of the fact: second place in "best killer" is not "best killer". The scope is the other half
+ * - which map it was won on - because a map award means something different on every map.
+ */
+void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
+{
+	Menu menu = new Menu(MenuHandler_ReadOnly);
+	menu.SetTitle("PULSESTATS | AWARDS\n%s", title);
+	char line[PS_MENU_ITEM_LENGTH];
+	int shown = 0;
+	for (int i = 0; rows != null && i < rows.Length; i++)
+	{
+		JSON_Object row = rows.GetObject(i);
+		if (row == null)
+			continue;
+		AwardLine(row, line, sizeof(line));
+		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		shown++;
+	}
+	if (shown == 0)
+		menu.AddItem("", "No award yet.", ITEMDRAW_DISABLED);
+	else if (total > shown)
+	{
+		FormatEx(line, sizeof(line), "... and %d more", total - shown);
+		menu.AddItem("", line, ITEMDRAW_DISABLED);
+	}
+	DisplayReadOnlyMenu(client, menu);
+}
+
+/** "Best killer (2nd) | ze_mako | 14" - the award, the rank when it is not first, where, and the value. */
+void AwardLine(JSON_Object row, char[] buffer, int maxlen)
+{
+	char award[128];
+	char scope[128];
+	char value[64];
+	GetJsonString(row, "display_name", award, sizeof(award));
+	FormatValue(row, "value", value, sizeof(value));
+	int rank = row.GetType("rank_position") == JSON_Type_Int ? row.GetInt("rank_position") : 1;
+	if (row.GetType("scope_target") != JSON_Type_String || !row.GetString("scope_target", scope, sizeof(scope)))
+		scope[0] = '\0';
+	if (rank > 1)
+	{
+		char place[8];
+		RankSuffix(rank, place, sizeof(place));
+		Format(award, sizeof(award), "%s (%s)", award, place);
+	}
+	if (scope[0] != '\0')
+		FormatEx(buffer, maxlen, "%s  |  %s  |  %s", award, scope, value);
+	else
+		FormatEx(buffer, maxlen, "%s  |  %s", award, value);
+}
+
+/**
+ * The period running now: what the player has gained in it, and what it would give out if it ended here.
+ *
+ * Those are the two halves of "how is this map going". The gains come first because they are about whoever
+ * asked; the awards are what is at stake. Every other open period is an entry that opens the same menu for it
+ * - "this map" and "today" are the same question of a different window.
+ */
+void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
+{
+	char kind[128];
+	char scope[128];
+	GetJsonString(result, "display_name", kind, sizeof(kind));
+	if (result.GetType("scope_target") != JSON_Type_String || !result.GetString("scope_target", scope, sizeof(scope)))
+		scope[0] = '\0';
+
+	Menu menu = new Menu(MenuHandler_Period);
+	if (scope[0] != '\0')
+		menu.SetTitle("PULSESTATS | %s\n%s", kind, scope);
+	else
+		menu.SetTitle("PULSESTATS | %s", kind);
+
+	char line[PS_MENU_ITEM_LENGTH];
+	FormatEx(line, sizeof(line), "Running for %d minute(s), %d player(s)",
+		result.GetInt("seconds") / 60, result.GetInt("players"));
+	menu.AddItem("", line, ITEMDRAW_DISABLED);
+
+	JSON_Array gained = view_as<JSON_Array>(result.GetObject("gained"));
+	if (gained != null && gained.Length > 0)
+	{
+		if (title[0] != '\0')
+			FormatEx(line, sizeof(line), "GAINED | %s", title);
+		else
+			strcopy(line, sizeof(line), "GAINED | This period");
+		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		char stat[128];
+		char value[64];
+		for (int i = 0; i < gained.Length; i++)
+		{
+			JSON_Object entry = gained.GetObject(i);
+			if (entry == null)
+				continue;
+			GetJsonString(entry, "display_name", stat, sizeof(stat));
+			FormatValue(entry, "value", value, sizeof(value));
+			FormatEx(line, sizeof(line), "%s  |  %s", stat, value);
+			menu.AddItem("", line, ITEMDRAW_DISABLED);
+		}
+	}
+	else if (title[0] != '\0')
+		menu.AddItem("", "Nothing gained in this period yet.", ITEMDRAW_DISABLED);
+
+	JSON_Array awards = view_as<JSON_Array>(result.GetObject("awards"));
+	if (awards != null && awards.Length > 0)
+	{
+		menu.AddItem("", "WOULD WIN | If it ended now", ITEMDRAW_DISABLED);
+		AddPeriodAwards(menu, awards);
+	}
+
+	// the other windows that are open: today, this week. The same question of a wider period.
+	JSON_Array others = view_as<JSON_Array>(result.GetObject("open_kinds"));
+	char current[64];
+	GetJsonString(result, "kind", current, sizeof(current));
+	int offered = 0;
+	for (int i = 0; others != null && i < others.Length; i++)
+	{
+		JSON_Object entry = others.GetObject(i);
+		char other[64];
+		char otherName[128];
+		if (entry == null || !entry.GetString("kind", other, sizeof(other)) || StrEqual(other, current))
+			continue;
+		if (offered++ == 0)
+			menu.AddItem("", "ALSO RUNNING | Select one", ITEMDRAW_DISABLED);
+		GetJsonString(entry, "display_name", otherName, sizeof(otherName));
+		FormatEx(line, sizeof(line), "%s  >", otherName);
+		menu.AddItem(other, line);
+	}
+	menu.ExitButton = true;
+	if (!menu.Display(client, MENU_TIME_FOREVER))
+		delete menu;
+}
+
+void AddPeriodAwards(Menu menu, JSON_Array awards)
+{
+	char award[128];
+	char name[MAX_NAME_LENGTH];
+	char value[64];
+	char line[PS_MENU_ITEM_LENGTH];
+	for (int i = 0; i < awards.Length; i++)
+	{
+		JSON_Object entry = awards.GetObject(i);
+		if (entry == null)
+			continue;
+		GetJsonString(entry, "display_name", award, sizeof(award));
+		JSON_Array rows = view_as<JSON_Array>(entry.GetObject("rows"));
+		for (int r = 0; rows != null && r < rows.Length; r++)
+		{
+			JSON_Object row = rows.GetObject(r);
+			if (row == null)
+				continue;
+			if (row.GetType("name") != JSON_Type_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
+				GetJsonString(row, "target_name", name, sizeof(name));
+			FormatValue(row, "value", value, sizeof(value));
+			int rank = row.GetType("rank") == JSON_Type_Int ? row.GetInt("rank") : 1;
+			if (rank > 1)
+				FormatEx(line, sizeof(line), "   %d. %s  |  %s", rank, name, value);
+			else
+				FormatEx(line, sizeof(line), "%s: %s  |  %s", award, name, value);
+			menu.AddItem("", line, ITEMDRAW_DISABLED);
+		}
+	}
+}
+
+/** The console has no menus: the same two halves as lines. */
+void PrintAwards(int client, const char[] title, JSON_Array rows, int total)
+{
+	Reply(client, "Awards of %s (%d):", title, total);
+	char line[PS_MENU_ITEM_LENGTH];
+	for (int i = 0; rows != null && i < rows.Length; i++)
+	{
+		JSON_Object row = rows.GetObject(i);
+		if (row == null)
+			continue;
+		AwardLine(row, line, sizeof(line));
+		Reply(client, "%s", line);
+	}
+	if (rows == null || rows.Length == 0)
+		Reply(client, "No award yet.");
+}
+
+void PrintPeriod(int client, const char[] title, JSON_Object result)
+{
+	char kind[128];
+	char scope[128];
+	GetJsonString(result, "display_name", kind, sizeof(kind));
+	GetJsonString(result, "scope_target", scope, sizeof(scope));
+	Reply(client, "%s (%s): %d minute(s), %d player(s)", kind, scope,
+		result.GetInt("seconds") / 60, result.GetInt("players"));
+	JSON_Array gained = view_as<JSON_Array>(result.GetObject("gained"));
+	char stat[128];
+	char value[64];
+	for (int i = 0; gained != null && i < gained.Length; i++)
+	{
+		JSON_Object entry = gained.GetObject(i);
+		if (entry == null)
+			continue;
+		GetJsonString(entry, "display_name", stat, sizeof(stat));
+		FormatValue(entry, "value", value, sizeof(value));
+		Reply(client, "%s gained %s: %s", title, stat, value);
+	}
+	JSON_Array awards = view_as<JSON_Array>(result.GetObject("awards"));
+	char award[128];
+	char name[MAX_NAME_LENGTH];
+	for (int i = 0; awards != null && i < awards.Length; i++)
+	{
+		JSON_Object entry = awards.GetObject(i);
+		if (entry == null)
+			continue;
+		GetJsonString(entry, "display_name", award, sizeof(award));
+		JSON_Array rows = view_as<JSON_Array>(entry.GetObject("rows"));
+		JSON_Object first = rows != null && rows.Length > 0 ? rows.GetObject(0) : null;
+		if (first == null)
+			continue;
+		GetJsonString(first, "name", name, sizeof(name));
+		FormatValue(first, "value", value, sizeof(value));
+		Reply(client, "Would win %s: %s (%s)", award, name, value);
+	}
+}
+
+/**
+ * One entity's stats, with the two things an all-time total does not say.
+ *
+ * `!stats` used to be the totals and nothing else, which is the slowest-moving fact there is: the same list
+ * tomorrow as today. Underneath them now sit the two questions somebody asks next - what have they won, and
+ * how is the map going for them - as entries that open the very menus `!awards` and `!session` open. Only for
+ * a player, because a map wins nothing and plays no session.
+ *
+ * `target` is the ENTITY's target name, not the client's, so reading somebody else's stats and selecting
+ * their awards shows theirs. The menu step does not charge the cooldown: it is the same question.
+ */
+void ShowEntityMenu(int client, const char[] title, const char[] type, const char[] target,
 	JSON_Object stats, JSON_Object statNames, JSON_Array statOrder, JSON_Array leaderboardStats,
-	JSON_Object infos, JSON_Object infoNames)
+	JSON_Object infos, JSON_Object infoNames, bool isPlayer)
 {
 	Menu menu = new Menu(MenuHandler_Stats);
 	menu.SetTitle("PULSESTATS | %s\nSelect a stat for its top 10", title);
@@ -514,6 +997,16 @@ void ShowEntityMenu(int client, const char[] title, const char[] type,
 		AddValuesToMenu(menu, "INFO | ADMIN", infos, infoNames);
 	if ((stats == null || stats.Length == 0) && (infos == null || infos.Length == 0))
 		menu.AddItem("", "No visible stats or infos.", ITEMDRAW_DISABLED);
+
+	if (isPlayer && target[0] != '\0')
+	{
+		char item[192];
+		menu.AddItem("", "MORE | Select one", ITEMDRAW_DISABLED);
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);
+		menu.AddItem(item, "Awards they have won  >");
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target);
+		menu.AddItem(item, "This period, and what it would give  >");
+	}
 	DisplayReadOnlyMenu(client, menu);
 }
 
@@ -660,10 +1153,42 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 	menu.GetItem(item, info, sizeof(info), style, label, sizeof(label));
 	if (style == ITEMDRAW_DISABLED)
 		return 0;
-	char parts[2][80];
+	char parts[2][96];
 	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) != 2)
 		return 0;
-	RequestLeaderboard(client, parts[0], parts[1], false, 10);
+	// the two entries that are not a stat: the player's awards, and the period being played right now
+	if (StrEqual(parts[0], PS_MENU_AWARDS))
+		RequestAwards(client, parts[1], "", false);
+	else if (StrEqual(parts[0], PS_MENU_PERIOD))
+		RequestPeriod(client, "", parts[1], "", false);
+	else
+		RequestLeaderboard(client, parts[0], parts[1], false, 10);
+	return 0;
+}
+
+/** Selecting another open period opens the same menu for it; the cooldown is not charged for a menu step. */
+public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || client < 1)
+		return 0;
+
+	char kind[64];
+	char label[PS_MENU_ITEM_LENGTH];
+	int style;
+	menu.GetItem(item, kind, sizeof(kind), style, label, sizeof(label));
+	if (style == ITEMDRAW_DISABLED || kind[0] == '\0')
+		return 0;
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (!PulseStats_GetClientId(client, id, sizeof(id)))
+		id[0] = '\0';
+	GetClientName(client, name, sizeof(name));
+	RequestPeriod(client, kind, id, name, false);
 	return 0;
 }
 
@@ -843,6 +1368,24 @@ void Reply(int client, const char[] format, any ...)
 		PrintToChat(client, "\x04[PulseStats]\x01 %s", buffer);
 	else
 		ReplyToCommand(client, "[PulseStats] %s", buffer);
+}
+
+/** "1st", "2nd", "3rd", "4th": a rank reads as a place, not as a number in brackets. */
+void RankSuffix(int rank, char[] buffer, int maxlen)
+{
+	int last = rank % 100;
+	if (last >= 11 && last <= 13)                             // 11th, 12th, 13th, not 11st
+	{
+		FormatEx(buffer, maxlen, "%dth", rank);
+		return;
+	}
+	switch (rank % 10)
+	{
+		case 1:  FormatEx(buffer, maxlen, "%dst", rank);
+		case 2:  FormatEx(buffer, maxlen, "%dnd", rank);
+		case 3:  FormatEx(buffer, maxlen, "%drd", rank);
+		default: FormatEx(buffer, maxlen, "%dth", rank);
+	}
 }
 
 bool IsSteamId64(const char[] text)
