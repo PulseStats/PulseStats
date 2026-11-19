@@ -959,7 +959,8 @@ class WebRepository:
         )
         return rows, int(total["total"]) if total else 0
 
-    def award_periods(self, server_id: int, kind: str, limit: int = 5) -> list[dict[str, Any]]:
+    def award_periods(self, server_id: int, kind: str, limit: int = 5,
+                      latest_per_scope: bool = False) -> list[dict[str, Any]]:
         """
         The last `limit` periods of one kind that gave at least one award, newest first, with what each was
         scoped to.
@@ -970,8 +971,23 @@ class WebRepository:
         them all mixed together answers no question at all. One row per period, named by its scope (the map),
         is the list people are actually looking for.
 
+        With `latest_per_scope` it is one row per SCOPE instead: the most recent period played on each map,
+        rather than the most recent periods full stop. The difference matters on a rotation - five periods of a
+        map kind is five runs of the two maps that came up tonight, and the question "what did ze_bathroom last
+        give out" has no answer in that list unless ze_bathroom happens to be one of them. Periods with no
+        scope are left out, because "the last period of nothing in particular" is what the other mode already
+        answers.
+
         An open period is excluded by the join: awards are written when a period closes.
         """
+        scoped = (
+            "AND pe.scope_entity_id IS NOT NULL AND pe.id = ("
+            "  SELECT p2.id FROM pulsestats_periods p2"
+            "  JOIN pulsestats_awards a2 ON a2.period_id = p2.id"
+            "  WHERE p2.server_id = pe.server_id AND p2.kind = pe.kind"
+            "    AND p2.scope_entity_id = pe.scope_entity_id"
+            "  ORDER BY p2.ended_at IS NULL, p2.ended_at DESC, p2.id DESC LIMIT 1) "
+        ) if latest_per_scope else ""
         return self.db.fetch_all(
             "SELECT pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "scope.target_name AS scope_target_name, scope.data AS scope_data, scope.type_id AS scope_type_id, "
@@ -979,7 +995,7 @@ class WebRepository:
             "FROM pulsestats_awards a "
             "JOIN pulsestats_periods pe ON pe.id = a.period_id "
             "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
-            "WHERE pe.server_id = %s AND pe.kind = %s "
+            f"WHERE pe.server_id = %s AND pe.kind = %s {scoped}"
             "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "         scope.target_name, scope.data, scope.type_id "
             "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s",
