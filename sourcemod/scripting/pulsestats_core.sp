@@ -61,6 +61,7 @@ enum struct QueuedEvent
 enum struct ClientInfo
 {
 	bool announced;                       // the daemon has a session for this client (push player connect was sent)
+	bool counted;                         // the daemon was told about this visit once: announcing it again resumes it
 	bool connected;                       // player_connect fired for them and player_disconnect has not
 	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
@@ -76,7 +77,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.0",
+	version     = "1.0.1",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -173,6 +174,9 @@ public void OnPluginStart()
 		if (IsClientInGame(client) && IsClientAuthorized(client))
 		{
 			g_Clients[client].connected = true;
+			// they joined before this plugin was (re)loaded, so the previous instance already counted the visit:
+			// the push of the next handshake resumes it instead of counting a connection they never made
+			g_Clients[client].counted = true;
 			g_Clients[client].lastActive = GetGameTime();
 			AnnounceClient(client);
 		}
@@ -447,7 +451,9 @@ void HandleHandshake(JSON_Object reply)
 	// Get the main player stat of the server
 	reply.GetString("main_player_stat", g_szServerMainPlayerStat, sizeof(g_szServerMainPlayerStat));
 
-	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here
+	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here. Somebody
+	// it already heard about is pushed as `resumed` (see PushPlayerConnect), so the link going down and coming
+	// back - a daemon restart, a reconnection - is not a new connection for every player on the server.
 	PushServerInfo();
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -1034,6 +1040,7 @@ void CloseClientSession(int client)
 void ForgetClient(int client)
 {
 	g_Clients[client].announced = false;
+	g_Clients[client].counted = false;
 	g_Clients[client].connected = false;
 	g_Clients[client].id[0] = '\0';
 	g_Clients[client].name[0] = '\0';
@@ -1105,7 +1112,14 @@ public Action Timer_PlayerStates(Handle timer)
 	return Plugin_Continue;
 }
 
-/** The event's name is used while there is one: a client who is still loading has no GetClientName yet. */
+/**
+ * The event's name is used while there is one: a client who is still loading has no GetClientName yet.
+ *
+ * `resumed` says the daemon was told about this visit before: the connection dropped (or the plugin was
+ * reloaded) and the session is announced again. The daemon opens it without firing `player_connect`, so it is
+ * not counted as a connection nor announced in the chat a second time. A client who joined while the link was
+ * down was never pushed, so their first push is a real connect.
+ */
 void PushPlayerConnect(int client)
 {
 	char name[MAX_NAME_LENGTH];
@@ -1120,8 +1134,11 @@ void PushPlayerConnect(int client)
 	char ip[64];
 	if (!IsFakeClient(client) && GetClientIP(client, ip, sizeof(ip)))
 		player.SetString("ip", ip);
+	if (g_Clients[client].counted)
+		player.SetBool("resumed", true);
 	PushPlayer("connect", player);
 	g_Clients[client].announced = true;
+	g_Clients[client].counted = true;
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");    // a new session starts active; the state timer updates it
 }
 

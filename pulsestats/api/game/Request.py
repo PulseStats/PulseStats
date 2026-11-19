@@ -139,6 +139,7 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"event","events":[
             {"name":"player_death","seq":41,"time":1760000000.5,"data":{"attacker":"7656...","victim":"7656...","headshot":true}}]}}
       {"method":"push","push":{"type":"player","action":"connect","player":{"unique_id":"7656...","name":"x","ip":"1.2.3.4","userid":12}}}
+            (`"resumed": true` = announced again after a reconnection: a session, but no player_connect event)
       {"method":"push","push":{"type":"server","server":{"max_players":64}}}
       {"method":"push","push":{"type":"entity","entity_type":"boss","target_name":"ze_boss_mako","display_name":"Mako"}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
@@ -241,7 +242,8 @@ class PushRequest(Request):
                 raise RequestError("player entries must be objects")
             if action == "connect":
                 session = await pm.add_player(
-                    info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False))
+                    info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
+                    resumed=info.get("resumed") is True,
                 )
                 accepted += 1 if session else 0
             elif action == "name":

@@ -72,6 +72,48 @@ class BotNotificationTests(IntegrationBase):
         await self.c.request({"method": "ping"})
         self.assertEqual(self.announced(), [])
 
+    async def resume(self, unique_id, name, userid):
+        reply = await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "connect",
+            "player": {"unique_id": unique_id, "name": name, "ip": "1.2.3.4:27005", "userid": userid, "resumed": True}}})
+        self.assertTrue(reply["success"], reply)
+        return reply
+
+    async def test_a_resumed_session_is_not_a_new_connection(self):
+        """
+        Issue #134: after a daemon restart or a reconnection the plugin announces everybody who is still on the
+        server again. Those pushes say `resumed`, and nobody joined: the session opens, but `player_connect`
+        is not fired, so nothing counts a second connection or greets them a second time.
+        """
+        await self.c.connect_player(A, "Alice", userid=11)
+        pm = self.server.player_manager
+        player = pm.get_player(A)
+        self.assertEqual(player.get_stat_value("connections"), 1)
+
+        await pm.clear()                                                # the link to the game server went down
+        self.assertFalse(pm.is_online(A))
+        reply = await self.resume(A, "Alice", 11)
+        await self.c.request({"method": "ping"})
+
+        self.assertEqual(reply["data"]["accepted"], 1)
+        self.assertTrue(pm.is_online(A))
+        self.assertIsNotNone(pm.sessions[A].db_id)                      # a session row like any other
+        self.assertEqual(len(self.repo.sessions), 2)
+        self.assertEqual(pm.get_player(A).get_stat_value("connections"), 1)
+        self.assertEqual(self.announced(), ["Alice connected"])         # the real join only
+
+    async def test_a_player_who_really_joins_still_counts(self):
+        """`resumed` is opt-in: a connect without it (or with anything but true) is a join, as before."""
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                         "player": {"unique_id": A}}})
+        await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "connect",
+            "player": {"unique_id": A, "name": "Alice", "userid": 12, "resumed": "yes"}}})
+        await self.c.request({"method": "ping"})
+        self.assertEqual(self.server.player_manager.get_player(A).get_stat_value("connections"), 2)
+        self.assertEqual(self.announced(), ["Alice connected", "Alice connected"])
+
 
 class MissingRoleTests(IntegrationBase):
     """
