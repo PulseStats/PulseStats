@@ -349,6 +349,9 @@ class GamePluginTests(unittest.TestCase):
         The score a player sees in game is the game's own, and nothing but the plugin can read it: the website's
         online list shows it beside each team and each player, so both plugins have to send it.
 
+        A player's line carries their deaths too, in the same push: a score with no deaths beside it is not a
+        scoreboard, it is half of one.
+
         Not from inside round_end: the game increments the team score once the round has been counted, so the
         value read there is always one round behind.
         """
@@ -358,25 +361,32 @@ class GamePluginTests(unittest.TestCase):
                 self.assertIn("PushPlayerScore(", plugin.code["PushScores"][1])
                 self.assertIn("GetTeamScore(team)", plugin.code["PushTeamScore"][1])
                 self.assertIn("GetClientFrags(client)", plugin.code["PushPlayerScore"][1])
+                self.assertIn("GetClientDeaths(client)", plugin.code["PushPlayerScore"][1])
                 self.assertIn("PushScores();", plugin.code["Event_RoundStart"][1])
                 self.assertIn("PushScores();", plugin.code["PulseStats_OnStart"][1])
                 self.assertIn("CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE)",
                               plugin.code["Event_RoundEnd"][1])
                 pushed = plugin.pushed_events()
                 self.assertEqual(pushed["team_score"], {"team", "score"})
-                self.assertEqual(pushed["player_score"], {"player", "score"})
+                self.assertEqual(pushed["player_score"], {"player", "score", "deaths"})
 
     def test_the_packs_store_the_scoreboard_as_the_current_score_infos(self):
-        """What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player."""
+        """
+        What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player,
+        and `current_deaths` for the player's other number. Each one reads its own key of the same event.
+        """
         for plugin in PLUGINS:
             infos = by_key(plugin.pack, "infos")
-            for entity_type, event_name, role in (("team", "team_score", "team"),
-                                                  ("player", "player_score", "player")):
-                with self.subTest(plugin=plugin.name, info=entity_type):
-                    definition = infos[(entity_type, "current_score")]
+            for entity_type, info_key, event_name, role, source in (
+                ("team", "current_score", "team_score", "team", "event.score"),
+                ("player", "current_score", "player_score", "player", "event.score"),
+                ("player", "current_deaths", "player_score", "player", "event.deaths"),
+            ):
+                with self.subTest(plugin=plugin.name, info=f"{entity_type}.{info_key}"):
+                    definition = infos[(entity_type, info_key)]
                     config = definition["value_config"]
                     self.assertEqual(config["type"], "int")
-                    self.assertEqual(config["events"][event_name], {"role": role, "absolute": "event.score"})
+                    self.assertEqual(config["events"][event_name], {"role": role, "absolute": source})
 
     def test_both_css_plugins_push_player_name_changes(self):
         for plugin in PLUGINS:

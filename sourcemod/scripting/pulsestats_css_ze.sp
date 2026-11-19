@@ -7,8 +7,8 @@
  *   player_hurt     human -> zombie damage, added up per attacker/victim pair and sent once a second
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
  *   round_start / round_end    winner: "humans", "zombies" or "none"
- *   team_score / player_score  the game's own scoreboard: each team's score and each player's, at the start of
- *                   a round and once the round that just ended has been counted
+ *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
+ *                   deaths, at the start of a round and once the round that just ended has been counted
  *   map_start / map_end        opens and closes the "map" period
  *   boss_start / boss_damage / boss_dead / boss_fight_end    BossHP fights (optional: only fires while BossHP
  *                   is loaded; boss_fight_end also needs BossHud, which is what ranks the top hitters)
@@ -278,10 +278,13 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 }
 
 /**
- * The scoreboard as the game itself keeps it: each team's score (humans and zombies), and each player's.
+ * The scoreboard as the game itself keeps it: each team's score (humans and zombies), and each player's score
+ * and deaths.
  *
- * The daemon stores them as the `current_score` info of the team and of the player (games/css_ze.json), so the
- * website's online list shows the same numbers the players see in game.
+ * The daemon stores them as the team's `current_score` info and the player's `current_score` and
+ * `current_deaths` ones (games/css_ze.json), so the website's online list shows the same numbers the players
+ * see in game - and a score on its own says nothing: 30 kills is a good map with 5 deaths and a bad one with
+ * 40. A team's scoreboard line is its score and nothing else, so a team has no deaths.
  *
  * Pushed at the start of a round, and a second AFTER round_end rather than inside it: the game increments the
  * team score once the round has been counted, so reading it in the event itself is always one round behind.
@@ -323,6 +326,7 @@ void PushPlayerScore(int client)
 		return;
 	}
 	data.SetInt("score", GetClientFrags(client));
+	data.SetInt("deaths", GetClientDeaths(client));
 	PulseStats_PushJsonEvent("player_score", data);
 }
 
