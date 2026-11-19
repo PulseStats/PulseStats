@@ -461,6 +461,60 @@ export interface EntityHistory {
 }
 
 /**
+ * A period type as the editor reads it: the window itself, plus the two things only the running server knows.
+ *
+ * `is_open` is why a type cannot be deleted yet (close its period first, so the counters it holds are
+ * written), and `unknown_events` are the events it names that no plugin has registered. The second is a note,
+ * not an error: a pack is installed before the game server ever connects.
+ */
+export interface PeriodTypeDefinition {
+  kind: string;
+  display_name: string;
+  /** Null together with `close_event` on a fixed window, which opens on nothing. */
+  open_event: string | null;
+  close_event: string | null;
+  /** The role of `open_event` whose entity each period is about — 'map' makes a period the map played. */
+  scope_role: string | null;
+  /** Null on an event-driven type; 1 is a day, 7 a week. */
+  interval_days: number | null;
+  /** The nesting: higher is wider, and a period opens inside the nearest higher level. Null = not nested. */
+  level: number | null;
+  is_active: boolean;
+  is_open?: boolean;
+  open_period_id?: number | null;
+  unknown_events?: string[];
+  /** How many award definitions a period of this kind gives out — all of them go if the type does. */
+  awards?: number;
+}
+
+/**
+ * An award definition as stored: what a closing period ranks by, and how many entities it names.
+ *
+ * `value_expression` and `value_config` are the one-line and the full form of the same thing, and exactly one
+ * of the two is ever sent. `usable` says whether the daemon has it compiled right now — an award naming a stat
+ * nothing has registered is saved, reported in `problem`, and resolved again the moment that stat arrives.
+ */
+export interface AwardDefinition {
+  period_kind: string;
+  award_key: string;
+  display_name: string;
+  description: string | null;
+  entity_type: string;
+  value_expression: string | null;
+  value_config: { value?: unknown; variables?: Record<string, unknown> } | null;
+  image: string | null;
+  sort_order: "asc" | "desc";
+  min_value: number;
+  top_n: number;
+  /** '' applies to every period of the kind; a target name replaces it for that scope alone. */
+  scope_target: string;
+  is_active: boolean;
+  usable?: boolean;
+  /** Why it is not firing, in the daemon's own words. */
+  problem?: string | null;
+}
+
+/**
  * What one entity gained day by day, read off the daily period's counters.
  *
  * `daily_kind` is the period kind that is one day long (a pack says so with an interval of one day, not by

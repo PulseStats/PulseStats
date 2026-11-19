@@ -117,8 +117,10 @@ export const api = {
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>("GET", path, { query, signal }),
   post: <T>(path: string, body?: unknown, query?: Query) => request<T>("POST", path, { body, query }),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, { body }),
-  put: <T>(path: string, body?: unknown) => request<T>("PUT", path, { body }),
-  delete: <T>(path: string) => request<T>("DELETE", path),
+  put: <T>(path: string, body?: unknown, query?: Query) => request<T>("PUT", path, { body, query }),
+  // a query on a DELETE because some rows are identified by more than their path: an award definition's
+  // `scope_target` is part of its UNIQUE key and "" is a real value, not a missing one
+  delete: <T>(path: string, query?: Query) => request<T>("DELETE", path, { query }),
 };
 
 /** `/api/servers/css1/...` — the API accepts a short_name or an id as the reference. */

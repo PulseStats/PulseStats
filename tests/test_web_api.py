@@ -1802,6 +1802,253 @@ class ChartsTests(WebBase):
         self.assertEqual(len(server["new_players"]["points"]), 3)
 
 
+class PeriodAndAwardEditorTests(WebBase):
+    """
+    Adding, replacing and deleting period types and award definitions from the panel.
+
+    Both used to arrive one way only - a game pack, imported into a game's defaults and cloned into a server -
+    so a kind of period or what an award ranks could only be changed in SQL. Every write here also replaces the
+    period manager's live copy, which is what the tests check after each one: the edit is in effect, not merely
+    stored.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.append(period_type("map", "map_start", "map_end", "map", level=10))
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()            # the type was added after start(), like a pack's is
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        self.admin = await self.as_admin()
+
+    def types(self):
+        return self.server.period_manager.types
+
+    # ---- period types ---------------------------------------------------------------------------
+    async def test_a_period_type_can_be_added_and_is_live(self):
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "day", "display_name": "Day", "interval_days": 1, "level": 30,
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["interval_days"], 1)
+        self.assertEqual(self.types()["day"].level, 30)                      # the running manager has it
+        self.assertEqual([row for row in self.repo.period_types if row["kind"] == "day"][0]["level"], 30)
+
+    async def test_the_listing_is_widest_first_and_says_what_is_open(self):
+        await self.admin.post("/api/servers/test1/period-types",
+                              {"kind": "day", "display_name": "Day", "interval_days": 1, "level": 30})
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        payload = (await self.admin.get("/api/servers/test1/period-types")).json()
+        self.assertEqual([entry["kind"] for entry in payload["items"]], ["day", "map"])
+        rows = {entry["kind"]: entry for entry in payload["items"]}
+        self.assertTrue(rows["map"]["is_open"])
+        self.assertFalse(rows["day"]["is_open"])
+
+    async def test_a_type_that_never_opens_is_refused(self):
+        """Neither events nor an interval: it would sit in the list doing nothing."""
+        response = await self.admin.post("/api/servers/test1/period-types",
+                                         {"kind": "never", "display_name": "Never"})
+        self.assertEqual(response.status, 422, response.text)
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "both", "display_name": "Both", "interval_days": 1,
+            "open_event": "map_start", "close_event": "map_end",
+        })
+        self.assertEqual(response.status, 422, response.text)
+
+    async def test_an_unknown_event_is_reported_not_refused(self):
+        """A pack is installed before the plugin ever connects: its events do not exist yet."""
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "wave", "display_name": "Wave", "open_event": "wave_start", "close_event": "wave_end",
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["unknown_events"], ["wave_start", "wave_end"])
+
+    async def test_a_type_is_replaced_whole_but_never_renamed(self):
+        response = await self.admin.put("/api/servers/test1/period-types/map", {
+            "kind": "map", "display_name": "The map", "open_event": "map_start", "close_event": "map_end",
+            "scope_role": "map", "level": 15, "is_active": False,
+        })
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.types()["map"].display_name, "The map")
+        self.assertEqual((self.types()["map"].level, self.types()["map"].is_active), (15, False))
+
+        renamed = await self.admin.put("/api/servers/test1/period-types/map", {
+            "kind": "rounds", "display_name": "Rounds", "open_event": "map_start", "close_event": "map_end",
+        })
+        self.assertEqual(renamed.status, 400, renamed.text)
+
+    async def test_an_open_period_blocks_the_delete_until_it_is_closed(self):
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        response = await self.admin.delete("/api/servers/test1/period-types/map")
+        self.assertEqual(response.status, 409, response.text)
+
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+        # closed, but now it is history: still refused, and the answer says to deactivate it instead
+        held = await self.admin.delete("/api/servers/test1/period-types/map")
+        self.assertEqual(held.status, 409, held.text)
+        self.assertIn("is_active", held.json()["detail"])
+
+    async def test_a_type_with_no_periods_goes_and_takes_its_awards_with_it(self):
+        await self.admin.post("/api/servers/test1/period-types",
+                              {"kind": "day", "display_name": "Day", "interval_days": 1, "level": 30})
+        await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "day", "award_key": "best", "display_name": "Best",
+            "entity_type": "player", "value_expression": "kills",
+        })
+        response = await self.admin.delete("/api/servers/test1/period-types/day")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["deleted_awards"], ["best"])
+        self.assertNotIn("day", self.types())
+        self.assertEqual([row for row in self.repo.award_defs if row["period_kind"] == "day"], [])
+
+    # ---- award definitions ----------------------------------------------------------------------
+    async def test_an_award_can_be_added_and_the_next_period_gives_it(self):
+        response = await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "map", "award_key": "sharpest", "display_name": "Sharpest",
+            "entity_type": "player", "value_config": {"variables": {"kd": "kills"}, "value": "variables.kd"},
+            "top_n": 2, "min_value": 1,
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertTrue(response.json()["usable"])                   # the stats it reads are registered
+        definitions = self.server.period_manager.awards["map"]
+        self.assertEqual([d.award_key for d in definitions], ["sharpest"])
+        self.assertEqual(definitions[0].top_n, 2)
+
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+        given = (await self.web.get("/api/servers/test1/awards")).json()
+        self.assertIn("sharpest", {row["award_key"] for row in given["items"]})
+
+    async def test_an_award_naming_a_stat_nothing_registered_is_saved_and_says_why(self):
+        """
+        A pack's awards routinely name stats a plugin has not registered yet: refresh_awards resolves them
+        again on every registration, so "not usable yet" is a state the daemon already has.
+        """
+        response = await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "map", "award_key": "later", "display_name": "Later",
+            "entity_type": "player", "value_expression": "stat_nobody_registered",
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertFalse(response.json()["usable"])
+        self.assertIn("stat_nobody_registered", response.json()["problem"])
+        self.assertEqual([row["award_key"] for row in self.repo.award_defs if row["period_kind"] == "map"],
+                         ["later"])
+
+    async def test_a_value_that_cannot_be_parsed_is_refused(self):
+        response = await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "map", "award_key": "broken", "display_name": "Broken",
+            "entity_type": "player", "value_expression": "kills +",
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertEqual(self.repo.award_defs, [])
+
+    async def test_an_award_needs_a_period_that_gives_it_and_a_type_that_exists(self):
+        for body, where in (
+            ({"period_kind": "week", "award_key": "a", "display_name": "A", "entity_type": "player",
+              "value_expression": "kills"}, "week"),
+            ({"period_kind": "map", "award_key": "a", "display_name": "A", "entity_type": "dragon",
+              "value_expression": "kills"}, "dragon"),
+        ):
+            with self.subTest(missing=where):
+                response = await self.admin.post("/api/servers/test1/award-definitions", body)
+                self.assertEqual(response.status, 400, response.text)
+                self.assertIn(where, response.json()["detail"])
+
+    async def test_sending_exactly_one_of_the_two_value_forms(self):
+        for value in ({}, {"value_expression": "kills", "value_config": {"value": "kills"}}):
+            with self.subTest(value=value):
+                response = await self.admin.post("/api/servers/test1/award-definitions", {
+                    "period_kind": "map", "award_key": "a", "display_name": "A", "entity_type": "player", **value,
+                })
+                self.assertEqual(response.status, 422, response.text)
+
+    async def test_an_award_is_replaced_whole_and_its_identity_cannot_move(self):
+        await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "map", "award_key": "sharpest", "display_name": "Sharpest",
+            "entity_type": "player", "value_config": {"variables": {"kd": "kills"}, "value": "variables.kd"},
+        })
+        response = await self.admin.put("/api/servers/test1/award-definitions/map/sharpest", {
+            "period_kind": "map", "award_key": "sharpest", "display_name": "Sharpest shooter",
+            "entity_type": "player", "value_expression": "kills", "sort_order": "asc", "top_n": 3,
+        })
+        self.assertEqual(response.status, 200, response.text)
+        definition = self.server.period_manager.awards["map"][0]
+        self.assertEqual((definition.display_name, definition.sort_order, definition.top_n),
+                         ("Sharpest shooter", "asc", 3))
+        self.assertEqual(definition.variables, {})           # a PUT that drops a variable really drops it
+
+        moved = await self.admin.put("/api/servers/test1/award-definitions/map/sharpest", {
+            "period_kind": "map", "award_key": "other", "display_name": "Other",
+            "entity_type": "player", "value_expression": "kills",
+        })
+        self.assertEqual(moved.status, 400, moved.text)
+
+    async def test_a_scoped_variant_is_its_own_award(self):
+        """"" is the award of every period of the kind; a target name replaces it for that scope alone."""
+        for scope in ("", "ze_a"):
+            response = await self.admin.post("/api/servers/test1/award-definitions", {
+                "period_kind": "map", "award_key": "sharpest", "display_name": f"Sharpest {scope or 'anywhere'}",
+                "entity_type": "player", "value_expression": "kills", "scope_target": scope,
+            })
+            self.assertEqual(response.status, 201, response.text)
+        listing = (await self.admin.get("/api/servers/test1/award-definitions")).json()
+        self.assertEqual(sorted(row["scope_target"] for row in listing["items"]), ["", "ze_a"])
+
+        gone = await self.admin.delete("/api/servers/test1/award-definitions/map/sharpest", scope_target="ze_a")
+        self.assertEqual(gone.status, 200, gone.text)
+        left = (await self.admin.get("/api/servers/test1/award-definitions")).json()
+        self.assertEqual([row["scope_target"] for row in left["items"]], [""])
+
+    async def test_deleting_a_definition_keeps_the_awards_it_gave(self):
+        await self.admin.post("/api/servers/test1/award-definitions", {
+            "period_kind": "map", "award_key": "sharpest", "display_name": "Sharpest",
+            "entity_type": "player", "value_expression": "kills",
+        })
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+        response = await self.admin.delete("/api/servers/test1/award-definitions/map/sharpest")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.period_manager.awards.get("map", []), [])
+        # who won it is history, and the log still reads it
+        given = (await self.web.get("/api/servers/test1/awards")).json()
+        self.assertIn("sharpest", {row["award_key"] for row in given["items"]})
+
+    async def test_an_unknown_definition_is_a_404_for_both_writes(self):
+        self.assertEqual((await self.admin.delete("/api/servers/test1/award-definitions/map/nope")).status, 404)
+        response = await self.admin.put("/api/servers/test1/award-definitions/map/nope", {
+            "period_kind": "map", "award_key": "nope", "display_name": "Nope",
+            "entity_type": "player", "value_expression": "kills",
+        })
+        self.assertEqual(response.status, 404, response.text)
+        self.assertEqual((await self.admin.put("/api/servers/test1/period-types/nope", {
+            "kind": "nope", "display_name": "Nope", "interval_days": 1})).status, 404)
+        self.assertEqual((await self.admin.delete("/api/servers/test1/period-types/nope")).status, 404)
+
+    async def test_the_editor_needs_definitions_manage(self):
+        """
+        Reading the definitions is periods.view, which the public role has; writing them is the schema
+        permission, which nobody has without signing in.
+        """
+        anonymous = WebClient(self.app)                      # self.web is signed in as the admin
+        self.assertEqual((await anonymous.get("/api/servers/test1/period-types")).status, 200)
+        for response in (
+            await anonymous.post("/api/servers/test1/period-types",
+                                 {"kind": "day", "display_name": "Day", "interval_days": 1}),
+            await anonymous.post("/api/servers/test1/award-definitions",
+                                 {"period_kind": "map", "award_key": "a", "display_name": "A",
+                                  "entity_type": "player", "value_expression": "kills"}),
+        ):
+            self.assertIn(response.status, (401, 403), response.text)
+        self.assertEqual((self.repo.award_defs, list(self.types())), ([], ["map"]))
+
+
 class DailyStatsTests(WebBase):
     """
     What an entity gained on each of the last days, read off the daily period's own counters.

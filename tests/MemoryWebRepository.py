@@ -731,6 +731,49 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: (row["award_key"], row["recency"], row["rank_position"]))
         return rows
 
+    # ---- the period and award editor --------------------------------------------------------
+    def save_period_type(self, server_id: int, fields: Any) -> None:
+        row = {"server_id": int(server_id), **dict(fields)}
+        kept = [entry for entry in self.repository.period_types
+                if not (entry.get("server_id") == int(server_id) and entry.get("kind") == fields["kind"])]
+        self.repository.period_types[:] = [*kept, row]
+
+    def delete_period_type(self, server_id: int, kind: str) -> int:
+        self.repository.award_defs[:] = [
+            row for row in self.repository.award_defs
+            if not (row.get("server_id") == int(server_id) and row.get("period_kind") == kind)]
+        before = len(self.repository.period_types)
+        self.repository.period_types[:] = [
+            row for row in self.repository.period_types
+            if not (row.get("server_id") == int(server_id) and row.get("kind") == kind)]
+        return before - len(self.repository.period_types)
+
+    def count_periods_of_kind(self, server_id: int, kind: str) -> int:
+        return sum(1 for period in self.repository.periods.values()
+                   if period.get("server_id") == int(server_id) and period.get("kind") == kind)
+
+    def save_award_definition(self, server_id: int, entity_type_id: int, fields: Any) -> None:
+        # the stored row names the entity type by its code, the way load_award_definitions returns it; the id
+        # is what the real table's foreign key needs and it travels with the code in the same fields
+        sent = dict(fields)
+        row = {"server_id": int(server_id), **sent}
+        row.pop("entity_type", None)
+        kept = [entry for entry in self.repository.award_defs
+                if not (entry.get("server_id") == int(server_id)
+                        and entry.get("period_kind") == sent["period_kind"]
+                        and entry.get("award_key") == sent["award_key"]
+                        and (entry.get("scope_target") or "") == (sent.get("scope_target") or ""))]
+        self.repository.award_defs[:] = [*kept, row]
+
+    def delete_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str) -> int:
+        before = len(self.repository.award_defs)
+        self.repository.award_defs[:] = [
+            row for row in self.repository.award_defs
+            if not (row.get("server_id") == int(server_id) and row.get("period_kind") == period_kind
+                    and row.get("award_key") == award_key
+                    and (row.get("scope_target") or "") == scope_target)]
+        return before - len(self.repository.award_defs)
+
     def update_award_definition(self, server_id: int, period_kind: str, award_key: str, scope_target: str,
                                 fields: Any) -> int:
         changed = 0
