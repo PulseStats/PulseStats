@@ -514,6 +514,8 @@ class ReadRoutesTests(WebBase):
         self.assertEqual(players[A]["country"]["code"], "FR")
         self.assertEqual(players[A]["country"]["name"], "France")
         self.assertEqual(players[A]["country"]["entity_type"], "country")
+        # issue #135: the flag is a picture, since Windows draws a flag emoji as the two letters
+        self.assertEqual(players[A]["country"]["image"], "/api/images/flags/h32/fr.png")
         self.assertIsNone(players[B]["country"])                 # nobody placed Bob: no flag rather than a guess
 
     async def test_a_country_nobody_named_keeps_its_code_as_its_name(self):
@@ -525,6 +527,7 @@ class ReadRoutesTests(WebBase):
         payload = (await self.web.get("/api/servers/test1/players/online")).json()
         country = [player for player in payload["items"] if player["target_name"] == A][0]["country"]
         self.assertEqual((country["code"], country["name"]), ("JP", "JP"))
+        self.assertEqual(country["image"], "/api/images/flags/h32/jp.png")
 
     async def test_the_teams_are_ordered_by_their_order_info(self):
         """The two sides of a game hold the same two places on the overview, whoever happened to join first."""

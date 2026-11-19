@@ -183,6 +183,11 @@ def player_country(player: Any) -> dict[str, Any] | None:
     the daemon is not holding in memory keeps the code as its name, the way an unheld team keeps its target
     name - a flag with no label beats no flag.
 
+    `image` is the country's picture, resolved like any entity's (entity_image): the country type's default is
+    the flags pattern (Constants.COUNTRY_DEFAULT_IMAGE), so it is the flag file for this code. It is there
+    because a flag drawn from the code alone is an emoji, and Windows draws a flag emoji as the two letters - so
+    on most visitors' screens the scoreboard read "FR" where a flag was meant. Null when nothing gives one.
+
     None when the pack declares no country info, when nothing points it at a country type, or when GeoIP never
     placed this player - a bot, a LAN address, an installation with no GeoIP database. All of them mean the
     same "we do not know", so they are not worth telling apart.
@@ -197,13 +202,16 @@ def player_country(player: Any) -> dict[str, Any] | None:
         return None
 
     code = code.strip()
-    entity = definition.value_entity_type.get_entity_by_targetname(code)
+    country_type = definition.value_entity_type
+    entity = country_type.get_entity_by_targetname(code)
     name = entity.get_info_value(COUNTRY_NAME_INFO) if entity is not None else None
     return {
-        "entity_type": definition.value_entity_type.code,
+        "entity_type": country_type.code,
         "entity_id": entity.id if entity is not None else None,
         "code": code,
         "name": name.strip() if isinstance(name, str) and name.strip() else code,
+        # an unheld country still has the type's pattern to draw its flag from
+        "image": entity_image(entity.data if entity is not None else None, country_type, code),
     }
 
 
