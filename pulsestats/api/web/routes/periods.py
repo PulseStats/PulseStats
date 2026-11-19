@@ -347,6 +347,7 @@ async def awards_by_period(
     kind: str | None = Query(None, description="Which kind of period (map, day, week...); the finest by default"),
     limit: int = Query(5, ge=1, le=MAX_AWARD_PERIODS,
                        description="How many of that kind's most recent periods to include"),
+    latest_per_scope: bool = Query(False, description="One period per scope: what each map last gave out"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
@@ -364,18 +365,29 @@ async def awards_by_period(
     Each period carries what it was scoped to (the map, by target name and display name, with its type so the
     caller can link to it) and its awards, each with its own podium. `period_kinds` comes along so a caller can
     offer the other kinds without a second request - and `kind` defaults to the finest one, the period that
-    actually moves.
+    actually moves. A kind's `scope_role` says whether its periods are about anything, which is what makes the
+    next paragraph worth offering.
+
+    `latest_per_scope=true` answers the other half of the same question: not the last periods but the last
+    period of **each** scope - what every map has given out the last time it was played. On a rotation those
+    are different lists, and only one of them can answer "what happened on ze_bathroom": five recent periods
+    are five runs of whatever came up tonight, while five scoped ones are five maps. Periods about nothing are
+    left out of it, since the default already lists those. The payload is the same shape either way, so one
+    reader draws both.
     """
     kinds = ser.period_kinds(server)
     if kind:
         if not any(entry["kind"] == kind for entry in kinds):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no '{kind}' period")
     else:
-        kind = kinds[0]["kind"] if kinds else None
+        # the finest kind, and with latest_per_scope the finest kind that is ABOUT something: asking what each
+        # map last gave out and being answered for a kind with no map in it is an empty list, not an answer
+        offered = [entry for entry in kinds if entry["scope_role"]] if latest_per_scope else kinds
+        kind = offered[0]["kind"] if offered else None
     if kind is None:
-        return {"kind": None, "period_kinds": kinds, "items": []}
+        return {"kind": None, "period_kinds": kinds, "latest_per_scope": latest_per_scope, "items": []}
 
-    periods = await context.run(repository.award_periods, server.id, kind, limit)
+    periods = await context.run(repository.award_periods, server.id, kind, limit, latest_per_scope)
     rows = await context.run(repository.awards_of_periods, [row["id"] for row in periods])
     definitions = {definition.award_key: definition
                    for definitions_of_kind in server.period_manager.awards.values()
@@ -416,7 +428,8 @@ async def awards_by_period(
             "awards_count": int(period.get("awards_count") or 0),
             "awards": list(awards.values()),
         })
-    return {"kind": kind, "period_kinds": kinds, "limit": limit, "items": items}
+    return {"kind": kind, "period_kinds": kinds, "limit": limit,
+            "latest_per_scope": latest_per_scope, "items": items}
 
 
 @router.patch("/{server_ref}/awards/{period_kind}/{award_key}")

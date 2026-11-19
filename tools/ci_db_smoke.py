@@ -25,6 +25,7 @@ import importlib.util                                                         # 
 from pulsestats.core.Config import Config                                     # noqa: E402
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
+from pulsestats.api.web.repository import WebRepository                       # noqa: E402
 from pulsestats.core.Repository import Repository                             # noqa: E402
 from pulsestats.utils.common import hash_token                                # noqa: E402
 from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
@@ -209,6 +210,16 @@ async def main() -> int:
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
     check("value_config award: variables and an if without else (Bob has no kills, no rank)",
           awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
+    # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
+    # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
+    web = WebRepository(db)
+    recent = web.award_periods(srv, "map", 5)
+    per_scope = web.award_periods(srv, "map", 5, latest_per_scope=True)
+    check("the awards of each period, newest first",
+          [r["id"] for r in recent] == [period["id"]] if period else False, recent)
+    check("one award period per map, the last one played on it",
+          [r["id"] for r in per_scope] == [period["id"]] and per_scope[0]["scope_target_name"] is not None,
+          per_scope)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

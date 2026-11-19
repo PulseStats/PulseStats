@@ -2361,6 +2361,49 @@ class AwardShowcaseTests(PeriodBase):
         self.assertEqual(best["winners"][0]["target_name"], A)          # Alice took two of the three kills
         self.assertEqual(latest["awards_count"], sum(len(entry["winners"]) for entry in latest["awards"]))
 
+    async def test_the_last_awards_of_each_map_rather_than_the_last_awards(self):
+        """
+        Issue #125: on a rotation "the last periods" and "what each map last gave out" are different lists, and
+        only the second answers "what happened on ze_bathroom" - a map that was played twice tonight fills the
+        first one twice over and the map before it falls off the end.
+        """
+        first = await self.play_a_map("ze_bathroom")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_bathroom"}})
+        await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+        again = await self.play_a_map("ze_mako")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako"}})
+
+        # the last two periods are both ze_mako, and ze_bathroom has no answer in that list
+        recent = (await self.web.get("/api/servers/test1/awards/periods", kind="map", limit=2)).json()
+        self.assertEqual([item["scope_target_name"] for item in recent["items"]], ["ze_mako", "ze_mako"])
+        self.assertFalse(recent["latest_per_scope"])
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods",
+                                      kind="map", latest_per_scope="true")).json()
+        self.assertTrue(payload["latest_per_scope"])
+        # one entry per map, each the last time that map was played, newest map first
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_mako", "ze_bathroom"])
+        self.assertEqual([item["period_id"] for item in payload["items"]], [again, first])
+        best = next(entry for entry in payload["items"][0]["awards"] if entry["award_key"] == "best_killer")
+        self.assertEqual(best["winners"][0]["target_name"], A)
+
+    async def test_per_scope_answers_for_the_finest_kind_that_is_about_something(self):
+        """A day is about no map: being answered for it would be an empty list, not an answer."""
+        await self.play_a_map("ze_a")
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        payload = (await self.web.get("/api/servers/test1/awards/periods", latest_per_scope="true")).json()
+        scoped = {entry["kind"] for entry in payload["period_kinds"] if entry["scope_role"]}
+        self.assertEqual(scoped, {"map"})                        # the kinds say which of them are about a map
+        self.assertEqual(payload["kind"], "map")
+        self.assertEqual([item["scope_target_name"] for item in payload["items"]], ["ze_a"])
+
+        # a kind that is about nothing has no per-scope reading: its periods are not about a map to group by
+        day = (await self.web.get("/api/servers/test1/awards/periods",
+                                  kind="day", latest_per_scope="true")).json()
+        self.assertEqual(day["items"], [])
+
     async def test_only_the_asked_kind_and_only_as_many_periods_as_asked(self):
         for name in ("ze_a", "ze_b"):
             await self.play_a_map(name)
