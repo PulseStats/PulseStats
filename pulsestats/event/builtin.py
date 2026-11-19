@@ -21,7 +21,10 @@ shows) at the moment they joined or left, so a greeting can say "welcome back, #
 for a leaderboard first. **0 means there is no rank** - a bot nobody counts, or a player type with no rankable
 stat - so a notification tests `event.rank` before printing it. See PlayerManager.rank_of().
 
-They are fired from `push player connect/disconnect` (PlayerManager). A plugin cannot push them as plain
+They are fired from `push player connect/disconnect` (PlayerManager). A connect pushed with `"resumed": true` -
+the plugin announcing again the players who were already there, after the daemon restarted or the connection
+came back - opens their session without firing `player_connect`: nobody joined, so nothing counts a connection
+or greets them twice. A plugin cannot push them as plain
 events (that would count every join twice); a mod that wants different behaviour registers its own event
 with `event_override_name: "player_connect"` and the built-in one stops firing (see EventManager.is_overridden).
 

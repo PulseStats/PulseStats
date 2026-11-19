@@ -472,6 +472,13 @@ A stat that counts the awards a player won and tells the winner:
 pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
 `last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
 
+When the connection to a game server ends - the daemon restarts, the network drops, the plugin is reloaded - every
+session of that server is closed, and after the next handshake the plugin announces the players who are still
+there with `"resumed": true`. A resumed connect opens a new session row like any other but does not fire the
+built-in `player_connect`, so the `connections` stat, the "connected from" message and any rule that runs on
+joining only react to people who really joined. A player who joined while the link was down was never announced,
+so their push is a normal connect.
+
 ## Schedules
 
 `pulsestats_schedules` is periodic entity maintenance an operator sets up as rows (insert/edit them directly,
@@ -709,6 +716,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "event", "events": [
     {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true}}}
 {"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}

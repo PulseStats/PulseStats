@@ -131,9 +131,18 @@ class PlayerManager:
 
     # ----------------------------------------------------------------------------------
     async def add_player(
-        self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False
+        self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
+        resumed: bool = False,
     ) -> PlayerSession | None:
-        """Called when the plugin reports a client as connected+authorized. Returns None if rejected."""
+        """
+        Called when the plugin reports a client as connected+authorized. Returns None if rejected.
+
+        `resumed` is the plugin announcing again somebody it had already announced: the daemon restarted, the
+        connection dropped and came back, or the plugin was reloaded. Their session ended with the old connection
+        and a new one opens exactly as for a join - the session row, the open periods, the avatar - but nobody
+        connected, so the built-in `player_connect` is not fired: no connection is counted, no greeting is sent to
+        the chat again and no rule that resets a player on joining runs in the middle of their visit.
+        """
         raw_id, unique_id = unique_id, normalize_unique_id(unique_id)
         if unique_id is None:
             self.logger.debug("Ignoring untrackable player id %r", raw_id)
@@ -210,6 +219,8 @@ class PlayerManager:
             self._avatar_tasks.add(task)
             task.add_done_callback(self._avatar_tasks.discard)
 
+        if resumed:
+            return session
         # the built-in player_connect event (the session exists now, so the role resolves)
         await self.server.event_manager.fire_builtin(
             "player_connect",
