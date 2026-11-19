@@ -559,6 +559,37 @@ export interface DailyStats {
   totals: Record<string, number>;
 }
 
+/**
+ * The players of one day, ranked by what they gained in it (`GET .../players/daily`).
+ *
+ * `days` are the dates there is a daily period for, newest first, from today back 28 days: the only days a
+ * reader can pick. `day` is the one ranked — the newest by default — and is null when there is none at all.
+ * `value` is what the ranked stat (`stat`) gained that day; each of `stats` is another main stat's gain.
+ * `daily_kind` is null on a server whose pack declares no daily window, and then everything is empty.
+ */
+export interface DailyRanking extends Page<DailyRankingRow> {
+  daily_kind: PeriodKind | null;
+  day: string | null;
+  days: { day: string; is_open: boolean; period_ids: number[] }[];
+  ranked_by: string | null;
+  stat: { stat_key: string; display_name: string } | null;
+  stats: StatColumn[];
+}
+
+export interface DailyRankingRow {
+  rank: number;
+  id: number;
+  target_name: string;
+  name: string;
+  image: string | null;
+  value: number;
+  last_seen: string | null;
+  is_online: boolean;
+  hide_rank: boolean;
+  hide_profile: boolean;
+  stats: ListedStat[];
+}
+
 /** The dashboard's graphs: every server's attendance and its new players, in one request. */
 export interface OverviewCharts {
   kind: string | null;

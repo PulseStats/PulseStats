@@ -9,12 +9,17 @@
  *
  * Every filter is a query the API narrows, never a filter applied to the page after it arrived: otherwise the
  * pager would still offer pages the filter removed, and anything past the first page would be invisible to it.
+ *
+ * The day picker turns the same page into the ranking of one day — today, or any of the 28 before it that the
+ * daemon has a daily period for (`GET .../players/daily`): who gained the most on it, each column being what that
+ * stat gained that day rather than what it stands at. The advanced filters describe a player's whole history, so
+ * they belong to "All time" and are put away while a day is ranked.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
+import type { DailyRanking, ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import {
@@ -32,6 +37,7 @@ import {
   type SortState,
   Thumb,
   formatAgo,
+  formatValue,
 } from "../components/ui";
 
 interface Filters {
@@ -60,8 +66,34 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function statOf(player: PlayerRow, key: string): ListedStat | undefined {
+function statOf(player: { stats?: ListedStat[] }, key: string): ListedStat | undefined {
   return (player.stats ?? []).find((stat) => stat.stat_key === key);
+}
+
+/**
+ * A day of the picker as a reader says it. The dates are UTC days — a daily period opens at midnight UTC — so
+ * "Today" is today's UTC date, and the others are printed as that date in the reader's own format.
+ */
+function dayLabel(day: string): string {
+  const now = Date.now();
+  const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
+  if (day === iso(now)) return "Today";
+  if (day === iso(now - 86_400_000)) return "Yesterday";
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime())
+    ? day
+    : date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** A day's gain, signed and coloured the way a profile's Daily tab shows one. */
+function Gain({ value }: { value: unknown }) {
+  const amount = typeof value === "number" ? value : 0;
+  return (
+    <span className={amount > 0 ? "daily-gain up" : amount < 0 ? "daily-gain down" : "daily-gain"}>
+      {amount > 0 ? "+" : ""}
+      {formatValue(amount)}
+    </span>
+  );
 }
 
 export default function PlayersPage() {
@@ -74,9 +106,22 @@ export default function PlayersPage() {
   const [statKey, setStatKey] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [offset, setOffset] = useState(0);
+  // "" is all time; a YYYY-MM-DD ranks that day alone
+  const [day, setDay] = useState("");
   const debounced = useDebounced(search);
 
-  const { data, error, loading, reload } = useApi<PlayersPayload>(serverPath(serverRef, "/players"), {
+  // the days there is something to rank, for the picker: the same endpoint, asked for a single row
+  const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
+  const days = calendar.data?.days ?? [];
+  const daily = useApi<DailyRanking>(day ? serverPath(serverRef, "/players/daily") : null, {
+    day,
+    search: debounced || undefined,
+    stat: statKey || undefined,
+    limit: 50,
+    offset,
+  });
+
+  const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
     search: debounced || undefined,
     sort,
     stat: sort === "stat" ? statKey || undefined : undefined,
@@ -107,6 +152,11 @@ export default function PlayersPage() {
     if (sort === "stat" && error?.status === 400) setSort("last_seen");
   }, [sort, error]);
 
+  // another server's days are not this one's
+  useEffect(() => {
+    setDay("");
+  }, [serverRef]);
+
   const sensitive = can("players.view_sensitive");
   const columns = data?.stats ?? [];
   const trend = data?.trend;
@@ -136,21 +186,43 @@ export default function PlayersPage() {
     },
   };
 
+  // a day ranks by one stat at a time, best first: a header click picks the stat, there is no "lowest first"
+  const dailySort: SortState = {
+    by: daily.data?.ranked_by ?? null,
+    desc: true,
+    onSort: (by) => {
+      if (by) setStatKey(by);
+      setOffset(0);
+    },
+  };
+
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Players</h1>
-          <p>
-            {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
-            {serverRef}
-            {sort === "stat" && ranked && columns.length > 0 && (
-              <>
-                {" · ranked by "}
-                <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
-              </>
-            )}
-          </p>
+          {day ? (
+            <p>
+              {(daily.data?.total ?? 0).toLocaleString()} player(s) ranked for {dayLabel(day)}
+              {daily.data?.stat && (
+                <>
+                  {" · by what they gained in "}
+                  <strong>{daily.data.stat.display_name}</strong>
+                </>
+              )}
+            </p>
+          ) : (
+            <p>
+              {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
+              {serverRef}
+              {sort === "stat" && ranked && columns.length > 0 && (
+                <>
+                  {" · ranked by "}
+                  <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
+                </>
+              )}
+            </p>
+          )}
         </div>
       </header>
 
@@ -163,132 +235,217 @@ export default function PlayersPage() {
           }}
           placeholder="Name or SteamID"
         />
-        <select
-          className="input input-narrow"
-          aria-label="Sort by"
-          value={sort}
-          onChange={(event) => {
-            setSort(event.target.value as Sort);
-            setOffset(0);
-          }}
-        >
-          <option value="stat">Ranking</option>
-          <option value="last_seen">Last seen</option>
-          <option value="first_joined">First joined</option>
-          <option value="name">Name</option>
-        </select>
-        <AdvancedSearch
-          activeCount={activeFilters}
-          onClear={() => {
-            setFilters(NO_FILTERS);
-            setOffset(0);
-          }}
-        >
-          <Field label="Playing right now">
-            <select className="input" value={filters.online} onChange={(event) => change("online", event.target.value as Filters["online"])}>
-              <option value="">Anyone</option>
-              <option value="true">Only who is online</option>
-              <option value="false">Only who is not</option>
-            </select>
-          </Field>
-          <Field label="At least this many sessions" hint="Who actually plays here, rather than who connected once.">
-            <input
-              className="input"
-              type="number"
-              min={1}
-              value={filters.minSessions}
-              onChange={(event) => change("minSessions", event.target.value)}
-            />
-          </Field>
-          <Field label="Last seen after">
-            <input
-              className="input"
-              type="datetime-local"
-              value={filters.seenSince}
-              onChange={(event) => change("seenSince", event.target.value)}
-            />
-          </Field>
-          <Field label="Last seen before">
-            <input
-              className="input"
-              type="datetime-local"
-              value={filters.seenBefore}
-              onChange={(event) => change("seenBefore", event.target.value)}
-            />
-          </Field>
-          <Field label="Order">
-            <select className="input" value={filters.order} onChange={(event) => change("order", event.target.value as Filters["order"])}>
-              <option value="desc">Highest / newest first</option>
-              <option value="asc">Lowest / oldest first</option>
-            </select>
-          </Field>
-        </AdvancedSearch>
+        {days.length > 0 && (
+          <select
+            className="input input-narrow"
+            aria-label="Day"
+            value={day}
+            onChange={(event) => {
+              setDay(event.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All time</option>
+            {days.map((entry) => (
+              <option key={entry.day} value={entry.day}>
+                {dayLabel(entry.day)}
+              </option>
+            ))}
+          </select>
+        )}
+        {!day && (
+          <select
+            className="input input-narrow"
+            aria-label="Sort by"
+            value={sort}
+            onChange={(event) => {
+              setSort(event.target.value as Sort);
+              setOffset(0);
+            }}
+          >
+            <option value="stat">Ranking</option>
+            <option value="last_seen">Last seen</option>
+            <option value="first_joined">First joined</option>
+            <option value="name">Name</option>
+          </select>
+        )}
+        {!day && (
+          <AdvancedSearch
+            activeCount={activeFilters}
+            onClear={() => {
+              setFilters(NO_FILTERS);
+              setOffset(0);
+            }}
+          >
+            <Field label="Playing right now">
+              <select className="input" value={filters.online} onChange={(event) => change("online", event.target.value as Filters["online"])}>
+                <option value="">Anyone</option>
+                <option value="true">Only who is online</option>
+                <option value="false">Only who is not</option>
+              </select>
+            </Field>
+            <Field label="At least this many sessions" hint="Who actually plays here, rather than who connected once.">
+              <input
+                className="input"
+                type="number"
+                min={1}
+                value={filters.minSessions}
+                onChange={(event) => change("minSessions", event.target.value)}
+              />
+            </Field>
+            <Field label="Last seen after">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.seenSince}
+                onChange={(event) => change("seenSince", event.target.value)}
+              />
+            </Field>
+            <Field label="Last seen before">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.seenBefore}
+                onChange={(event) => change("seenBefore", event.target.value)}
+              />
+            </Field>
+            <Field label="Order">
+              <select className="input" value={filters.order} onChange={(event) => change("order", event.target.value as Filters["order"])}>
+                <option value="desc">Highest / newest first</option>
+                <option value="asc">Lowest / oldest first</option>
+              </select>
+            </Field>
+          </AdvancedSearch>
+        )}
         <span className="spacer" />
-        <button type="button" className="button ghost small" onClick={reload}>
+        <button type="button" className="button ghost small" onClick={day ? daily.reload : reload}>
           Refresh
         </button>
       </div>
 
-      <Card bodyClassName="flush">
-        {error ? (
-          <ErrorBox error={error} onRetry={reload} />
-        ) : loading && !data ? (
-          <Spinner />
-        ) : (
-          <>
-            <Table
-              columns={[
-                ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
-                { label: "Player", sort: "name", numeric: false },
-                ...columns.map((column) => ({
-                  label: column.display_name,
-                  align: "right" as const,
-                  // a derived stat is computed, so there is no column to order by in SQL
-                  sort: column.is_derived ? undefined : column.stat_key,
-                })),
-                { label: "Last seen", sort: "last_seen" },
-                { label: "Sessions", align: "right" as const },
-                ...(sensitive ? [{ label: "IP" }] : []),
-              ]}
-              sort={sortState}
-              empty={(data?.items ?? []).length === 0}
-            >
-              {(data?.items ?? []).map((player, index) => (
-                <tr key={player.id}>
-                  {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
-                  <td>
-                    <span className="cell-main">
-                      <Thumb src={player.image} name={player.name} size="xs" rounded />
-                      <Link
-                        to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                        className="truncate"
-                        title={player.target_name}
-                      >
-                        {player.name}
-                      </Link>
-                      {player.is_online && <OnlineDot online label="" />}
-                      {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
-                      {player.hide_rank && <Badge>unranked</Badge>}
-                    </span>
-                  </td>
-                  {columns.map((column) => {
-                    const stat = statOf(player, column.stat_key);
-                    return (
+      {day ? (
+        <Card bodyClassName="flush">
+          {daily.error ? (
+            <ErrorBox error={daily.error} onRetry={daily.reload} />
+          ) : daily.loading && !daily.data ? (
+            <Spinner />
+          ) : (
+            <>
+              <Table
+                columns={[
+                  { label: "#", align: "right" as const },
+                  { label: "Player" },
+                  ...(daily.data?.stat
+                    ? [{ label: daily.data.stat.display_name, align: "right" as const, sort: daily.data.stat.stat_key }]
+                    : []),
+                  ...(daily.data?.stats ?? []).map((column) => ({
+                    label: column.display_name,
+                    align: "right" as const,
+                    sort: column.stat_key,
+                  })),
+                  { label: "Last seen" },
+                ]}
+                sort={dailySort}
+                empty={(daily.data?.items ?? []).length === 0}
+              >
+                {(daily.data?.items ?? []).map((player) => (
+                  <tr key={player.id}>
+                    <td className="numeric muted">{player.rank}</td>
+                    <td>
+                      <span className="cell-main">
+                        <Thumb src={player.image} name={player.name} size="xs" rounded />
+                        <Link
+                          to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+                          className="truncate"
+                          title={player.target_name}
+                        >
+                          {player.name}
+                        </Link>
+                        {player.is_online && <OnlineDot online label="" />}
+                        {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
+                        {player.hide_rank && <Badge>unranked</Badge>}
+                      </span>
+                    </td>
+                    <td className="numeric">
+                      <strong>
+                        <Gain value={player.value} />
+                      </strong>
+                    </td>
+                    {(daily.data?.stats ?? []).map((column) => (
                       <td key={column.stat_key} className="numeric">
-                        {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
+                        <Gain value={statOf(player, column.stat_key)?.value} />
                       </td>
-                    );
-                  })}
-                  <td className="muted">{formatAgo(player.last_seen)}</td>
-                  <td className="numeric">{player.sessions_count}</td>
-                  {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
-                </tr>
-              ))}
-            </Table>
-            <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
-          </>
-        )}
-      </Card>
+                    ))}
+                    <td className="muted">{formatAgo(player.last_seen)}</td>
+                  </tr>
+                ))}
+              </Table>
+              <Pager total={daily.data?.total ?? 0} limit={daily.data?.limit ?? 50} offset={offset} onChange={setOffset} />
+            </>
+          )}
+        </Card>
+      ) : (
+        <Card bodyClassName="flush">
+          {error ? (
+            <ErrorBox error={error} onRetry={reload} />
+          ) : loading && !data ? (
+            <Spinner />
+          ) : (
+            <>
+              <Table
+                columns={[
+                  ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
+                  { label: "Player", sort: "name", numeric: false },
+                  ...columns.map((column) => ({
+                    label: column.display_name,
+                    align: "right" as const,
+                    // a derived stat is computed, so there is no column to order by in SQL
+                    sort: column.is_derived ? undefined : column.stat_key,
+                  })),
+                  { label: "Last seen", sort: "last_seen" },
+                  { label: "Sessions", align: "right" as const },
+                  ...(sensitive ? [{ label: "IP" }] : []),
+                ]}
+                sort={sortState}
+                empty={(data?.items ?? []).length === 0}
+              >
+                {(data?.items ?? []).map((player, index) => (
+                  <tr key={player.id}>
+                    {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
+                    <td>
+                      <span className="cell-main">
+                        <Thumb src={player.image} name={player.name} size="xs" rounded />
+                        <Link
+                          to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
+                          className="truncate"
+                          title={player.target_name}
+                        >
+                          {player.name}
+                        </Link>
+                        {player.is_online && <OnlineDot online label="" />}
+                        {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
+                        {player.hide_rank && <Badge>unranked</Badge>}
+                      </span>
+                    </td>
+                    {columns.map((column) => {
+                      const stat = statOf(player, column.stat_key);
+                      return (
+                        <td key={column.stat_key} className="numeric">
+                          {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
+                        </td>
+                      );
+                    })}
+                    <td className="muted">{formatAgo(player.last_seen)}</td>
+                    <td className="numeric">{player.sessions_count}</td>
+                    {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
+                  </tr>
+                ))}
+              </Table>
+              <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
+            </>
+          )}
+        </Card>
+      )}
     </>
   );
 }

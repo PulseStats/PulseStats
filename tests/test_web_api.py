@@ -2189,6 +2189,104 @@ class DailyStatsWithoutADayTests(WebBase):
         self.assertIn("map", {entry["kind"] for entry in payload["kinds"]})
 
 
+class DailyRankingTests(WebBase):
+    """
+    The same day read across: everybody's gains on one date, best first - the players page's "Today".
+
+    The day is DailyStatsTests' (Alice killed Bob once on today's period); the questions are the ones a
+    ranking asks: who leads, who is left out, and which days can be picked.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in DailyStatsTests.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        await self.server.period_manager.tick()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def ranking(self, client=None, **params):
+        response = await (client or self.web).get("/api/servers/test1/players/daily", **params)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    def entity_id(self, target):
+        return self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).id
+
+    async def test_today_is_offered_and_ranked_by_what_was_gained_on_it(self):
+        payload = await self.ranking(stat="kills")
+        today = utcnow().strftime("%Y-%m-%d")
+        self.assertEqual(payload["daily_kind"]["kind"], "today")
+        self.assertEqual(payload["day"], today)                      # the newest day is the default
+        self.assertEqual([entry["day"] for entry in payload["days"]], [today])
+        self.assertTrue(payload["days"][0]["is_open"])
+        self.assertEqual(payload["ranked_by"], "kills")
+        self.assertEqual(payload["items"][0]["target_name"], A)
+        self.assertEqual(payload["items"][0]["rank"], 1)
+        self.assertEqual(payload["items"][0]["value"], 1.0)
+        self.assertNotIn(B, [item["target_name"] for item in payload["items"]])   # Bob killed nobody today
+
+    async def test_the_other_columns_are_what_each_player_gained_too(self):
+        payload = await self.ranking(stat="kills")
+        keys = [column["stat_key"] for column in payload["stats"]]
+        self.assertNotIn("kills", keys)                              # the ranked stat leads, it is not repeated
+        for item in payload["items"]:
+            self.assertEqual([stat["stat_key"] for stat in item["stats"]], keys)
+
+    async def test_without_a_stat_it_ranks_by_the_servers_own(self):
+        payload = await self.ranking()
+        self.assertIsNotNone(payload["ranked_by"])
+        self.assertFalse(payload["stat"]["is_derived"])
+
+    async def test_a_hidden_rank_is_left_out_for_visitors_but_not_for_an_admin(self):
+        self.repo.players[self.entity_id(A)]["hide_rank"] = True
+        visitor = await self.ranking(stat="kills")
+        self.assertNotIn(A, [item["target_name"] for item in visitor["items"]])
+        admin = await self.ranking(await self.as_admin(), stat="kills")
+        self.assertIn(A, [item["target_name"] for item in admin["items"]])
+
+    async def test_a_day_with_no_period_is_a_404_and_a_bad_stat_too(self):
+        missing = await self.web.get("/api/servers/test1/players/daily", day="2000-01-01")
+        self.assertEqual(missing.status, 404, missing.text)
+        unknown = await self.web.get("/api/servers/test1/players/daily", stat="no_such_stat")
+        self.assertEqual(unknown.status, 404, unknown.text)
+
+    async def test_a_day_is_a_date_so_two_periods_of_it_are_summed(self):
+        """A day closed by hand and opened again is two rows of the same date, and both count."""
+        payload = await self.ranking(stat="kills")
+        period_id = payload["days"][0]["period_ids"][0]
+        first = self.repo.periods[period_id]
+        second_id = max(self.repo.periods) + 1
+        self.repo.periods[second_id] = {**first, "id": second_id, "ended_at": None}
+        stat_id = self.server.entity_manager.player_entity_type.stats["kills"].id
+        self.repo.period_stats[(second_id, self.entity_id(A), stat_id)] = 2.0
+        payload = await self.ranking(stat="kills")
+        self.assertEqual(len(payload["days"]), 1)
+        self.assertEqual(payload["days"][0]["period_ids"], sorted([period_id, second_id]))
+        self.assertEqual(payload["items"][0]["value"], 3.0)
+
+
+class DailyRankingWithoutADayTests(WebBase):
+    """A pack with no one-day window has no day to rank."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.append(period_type("map", "map_start", "map_end", "map", level=10))
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+
+    async def test_no_daily_period_type_ranks_nobody_and_says_why(self):
+        payload = (await self.web.get("/api/servers/test1/players/daily")).json()
+        self.assertIsNone(payload["daily_kind"])
+        self.assertEqual((payload["days"], payload["items"], payload["total"]), ([], [], 0))
+
+
 class AddSettingTests(WebBase):
     """
     `POST /api/settings` creates a row for a setting that has none. It is deliberately narrow: a known key the
