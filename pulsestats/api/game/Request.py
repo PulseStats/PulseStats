@@ -263,7 +263,7 @@ class PushRequest(Request):
             else:
                 session = await pm.remove_player(info.get("unique_id"), info.get("userid"))
                 accepted += 1 if session else 0
-        result = {"accepted": accepted, "online": pm.human_count}
+        result = {"accepted": accepted, "online": pm.counted_count}
         if privacy is not None:
             result["privacy"] = privacy
         return self.ok(result)

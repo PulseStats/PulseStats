@@ -204,7 +204,7 @@ class Server:
 
     @property
     def current_players_count(self) -> int:
-        return self.player_manager.human_count
+        return self.player_manager.counted_count
 
     def accept_seq(self, seq: Any) -> bool:
         """
@@ -290,7 +290,7 @@ class Server:
             "id": self.id,
             "name": self.name,
             "short_name": self.short_name,
-            "players": self.player_manager.human_count,
+            "players": self.player_manager.counted_count,
             "max_players": self.max_players_count,
         }
         if self.entity is not None:
