@@ -220,6 +220,18 @@ async def main() -> int:
     check("one award period per map, the last one played on it",
           [r["id"] for r in per_scope] == [period["id"]] and per_scope[0]["scope_target_name"] is not None,
           per_scope)
+    # one award's own page, whose two queries no unit test sends to a real server either: the holders one
+    # counts firsts with SUM(rank = 1) and reads the best winning value out of a CASE
+    history, periods_total = web.award_history_periods(srv, "best_killer", 20)
+    holders = {row["target_name"]: row for row in web.award_holders(srv, "best_killer", 10)}
+    check("one award's history is the periods that gave it",
+          periods_total == 1 and [r["id"] for r in history] == [period["id"]] if period else False, history)
+    check("one award's rows alone are read for that history",
+          {r["award_key"] for r in web.awards_of_periods([period["id"]], "best_killer")} == {"best_killer"}
+          if period else False)
+    check("who owns the award: Alice took its only first, with the value she won on",
+          A in holders and int(holders[A]["won"]) == 1 and int(holders[A]["podiums"]) >= 1
+          and float(holders[A]["best_value"]) == 3.0 and holders[A]["last_won"] is not None, holders)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "
