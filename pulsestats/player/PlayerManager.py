@@ -82,8 +82,22 @@ class PlayerManager:
 
     # ----------------------------------------------------------------------------------
     @property
-    def human_count(self) -> int:
-        return sum(1 for s in self.sessions.values() if not s.is_bot)
+    def counted_count(self) -> int:
+        """
+        How many players are on the server, which is not the same as how many sessions there are.
+
+        A bot counts only when `IncludeBotsPlayers` is on. With it off a bot has no player entity, nothing it
+        does is recorded and nobody can look it up afterwards, so counting it would announce "12/64 players" for
+        a server one person is alone on - and `counted_players` below leaves those bots out of who is online for
+        the same reason, so the number and the list always agree.
+        """
+        return sum(1 for s in self.counted_players())
+
+    def counted_players(self) -> list[PlayerSession]:
+        """The sessions `counted_count` counts, oldest connection first - who is on the server, in order."""
+        include_bots = bool(self.server.config.get("IncludeBotsPlayers", False))
+        sessions = [s for s in self.sessions.values() if not s.is_bot or include_bots]
+        return sorted(sessions, key=lambda session: session.connected_at)
 
     def find(self, raw: Any) -> PlayerSession | None:
         """`raw` is a unique_id (str) or a userid (int), as events may send either."""
