@@ -4,7 +4,7 @@ api/game/Request.py
 The requests a game server can send. Wire format: {"method": ..., "<method>": {...}, "request_id": n}.
     register   entity_type / info / stat / event / config / bundle (one object or a list)
     push       event / player / server / entity / entity_stat / info
-    get        entity / leaderboard / server
+    get        entity / leaderboard / server / rank / awards / period
     trigger    process one event now and return the stat changes
     ping       heartbeat
 Messages and examples are documented in README.md ("Protocol").
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import (
@@ -407,6 +407,9 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"leaderboard","entity_type":"player","stat_key":"kills","limit":10}}
       {"method":"get","get":{"type":"leaderboard","entity_type":"map"}}        (no stat_key: the type's main stat)
       {"method":"get","get":{"type":"server"}}
+      {"method":"get","get":{"type":"rank","entity_type":"player","target_name":"7656..."}}
+      {"method":"get","get":{"type":"awards","entity_type":"player","target_name":"7656...","limit":10}}
+      {"method":"get","get":{"type":"period","kind":"map","target_name":"7656..."}}
     """
 
     async def run(self) -> Response | None:
@@ -415,12 +418,188 @@ class GetRequest(Request):
         handlers = {
             "entity": self._get_entity,
             "leaderboard": self._get_leaderboard,
-            "server": self._get_server
+            "server": self._get_server,
+            "rank": self._get_rank,
+            "awards": self._get_awards,
+            "period": self._get_period,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
-            raise RequestError("'type' must be one of: entity, leaderboard, server")
+            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, awards, period")
         return await handler(get_data)
+
+    # ----------------------------------------------------------------------------------
+    # Shared by rank / awards / period
+    # ----------------------------------------------------------------------------------
+    def _viewer(self, get: dict[str, Any]) -> tuple[str | None, bool]:
+        """`viewer_id` and `admin`, validated the way _get_entity validates them."""
+        raw_viewer = get.get("viewer_id")
+        viewer_id = raw_viewer.strip() if isinstance(raw_viewer, str) else None
+        if raw_viewer is not None and (viewer_id is None or not viewer_id or len(viewer_id) > 64):
+            raise RequestError("'viewer_id' must be a valid player id")
+        is_admin = get.get("admin", False)
+        if not isinstance(is_admin, bool):
+            raise RequestError("'admin' must be a boolean")
+        return viewer_id, is_admin
+
+    async def _target(self, get: dict[str, Any]) -> tuple[Any, Any, str | None, bool]:
+        """
+        (entity type, entity, viewer_id, viewer is admin) for a request about one entity.
+
+        A player who hid their profile is "unknown target_name" to everybody but themselves and an admin - the
+        same answer `get entity` gives, because a different one would confirm they exist.
+        """
+        em = self.server.entity_manager
+        entity_type = em.get_entity_type(code=get.get("entity_type", PLAYER_ENTITY_TYPE))
+        if entity_type is None:
+            raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
+        viewer_id, is_admin = self._viewer(get)
+        if entity_type.code == SERVER_ENTITY_TYPE and get.get("target_name") is None:
+            entity = self.server.entity
+        else:
+            entity = await em.get_or_create_entity(entity_type, get.get("target_name"), create=False)
+        if entity is None:
+            raise RequestError("Unknown target_name")
+        if (entity_type.is_player and getattr(entity, "hide_profile", False)
+                and viewer_id != entity.target_name and not is_admin):
+            raise RequestError("This player has hidden their profile")
+        return entity_type, entity, viewer_id, is_admin
+
+    async def _get_rank(self, get: dict[str, Any]) -> Response:
+        """
+        Where one entity stands in a stat's leaderboard, and how many entities are in it.
+
+        `!top` says who the best ten are, which answers nothing for the nine hundredth player; this is the
+        number they actually want. Without `stat_key` it is the stat the server ranks by (`Server.main_stat`),
+        so it is the same ranking `!top` and the website show.
+
+        `position` is null for somebody who hides their rank (to anybody but themselves and an admin) and for
+        an entity whose stat has no value yet: both mean "there is no position", which is not 0th place.
+        """
+        entity_type, entity, viewer_id, is_admin = await self._target(get)
+        stat_key = get.get("stat_key")
+        if stat_key is None:
+            definition = self.server.main_stat(entity_type)
+            if definition is None:
+                raise RequestError(f"'{entity_type.code}' has no leaderboard stat")
+        else:
+            definition = entity_type.stats.get(stat_key) if isinstance(stat_key, str) else None
+        if definition is None or definition.is_derived or not definition.is_leaderboard:
+            raise RequestError("Unknown stat, or it is not a leaderboard stat")
+
+        value = self.server.entity_manager.stat_manager.read_value(
+            entity, definition.stat_key, self.server.config.to_context())
+        hidden = bool(entity_type.is_player and getattr(entity, "hide_rank", False)
+                      and viewer_id != entity.target_name and not is_admin)
+        position = None
+        total = await asyncio.to_thread(self.handler.repository.stat_ranked_count,
+                                        definition.id, definition.stat_type)
+        if value is not None and not hidden:
+            position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
+                                               definition.stat_type, value, entity.id)
+        return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
+                        "name": entity.display_name, "stat_key": definition.stat_key,
+                        "display_name": definition.display_name, "value": value,
+                        "position": position, "total": total, "hidden": hidden})
+
+    async def _get_awards(self, get: dict[str, Any]) -> Response:
+        """
+        The awards one entity has won, most recent first, with the period each was won in.
+
+        The daemon announces an award when it is given and then nothing ever mentions it again: a player who
+        was away that evening has no way to learn they won anything. `scope_target` is what the period was
+        about, which for a map period is the map - "best killer" on which map is half the fact.
+        """
+        _entity_type, entity, _viewer_id, _is_admin = await self._target(get)
+        limit = get.get("limit", 10)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50:
+            raise RequestError("limit must be 1-50")
+
+        rows = await asyncio.to_thread(self.handler.repository.entity_awards, entity.id, limit)
+        total = await asyncio.to_thread(self.handler.repository.count_entity_awards, entity.id)
+        names = self.server.period_manager
+        return self.ok({
+            "entity_type": entity.type.code, "target_name": entity.target_name, "name": entity.display_name,
+            "total": total,
+            "rows": [{
+                "award_key": row["award_key"],
+                # an award whose definition was deleted still has the awards it gave: its key is then its name
+                "display_name": _award_name(names, row["period_kind"], row["award_key"]),
+                "period_kind": row["period_kind"],
+                "period_id": row["period_id"],
+                "period_display_name": _period_name(names, row["period_kind"]),
+                "scope_target": row.get("scope_target"),
+                "rank_position": int(row["rank_position"]),
+                "value": float(row["value"]),
+                "won_at": _unix(row.get("ended_at") or row.get("started_at")),
+                "is_open": row.get("ended_at") is None,
+            } for row in rows],
+        })
+
+    async def _get_period(self, get: dict[str, Any]) -> Response:
+        """
+        The period running right now: what it has counted, and what it would give out if it ended here.
+
+        Entirely from memory - an open period's counters are not in the database yet, which is the whole
+        reason this exists. Two questions, one answer:
+
+        * with `target_name`, what that entity has gained since the period opened. "What have I done this map"
+          and "how am I doing today" are the same question asked of a different kind of period, and neither
+          could be asked at all before: every other `get` reads all-time totals.
+        * always, `awards` - the awards the period would give if it closed now, computed by the same
+          `compute_awards` that really gives them when it does. A map's top is not its leaderboard: it is
+          whoever is winning the award the map hands out.
+
+        Without `kind` it is the finest open period (the lowest `level`), which is the map on a pack that has
+        one - the period a player notices.
+        """
+        manager = self.server.period_manager
+        kind = get.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            raise RequestError("'kind' must be a period kind")
+        if kind:
+            period = manager.open.get(kind)
+            if kind not in manager.types:
+                raise RequestError(f"Unknown period '{kind}'")
+            if period is None:
+                raise RequestError(f"No '{kind}' period is open right now")
+        else:
+            # the finest open one: a type with no level is the widest thing there is, so it sorts last
+            candidates = sorted(manager.open.values(),
+                                key=lambda p: (manager.types[p.kind].level is None
+                                               if p.kind in manager.types else True,
+                                               (manager.types[p.kind].level or 0) if p.kind in manager.types else 0))
+            if not candidates:
+                raise RequestError("No period is open right now")
+            period = candidates[0]
+
+        limit = get.get("limit", 10)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50:
+            raise RequestError("limit must be 1-50")
+
+        gained: list[dict[str, Any]] = []
+        target_name = get.get("target_name")
+        if target_name is not None:
+            _entity_type, entity, _viewer_id, _is_admin = await self._target(get)
+            gained = _period_gains(self.server, period, entity.id)
+
+        return self.ok({
+            "kind": period.kind,
+            "display_name": _period_name(manager, period.kind),
+            "period_id": period.id,
+            "scope_target": period.scope_target,
+            "started_at": _unix(period.started_at),
+            "seconds": max(0, int(time.time() - period.started_at.timestamp())),
+            "players": len(period.players),
+            "entities": len(period.meta),
+            "target_name": target_name if gained or target_name is None else target_name,
+            "gained": gained,
+            "awards": _period_awards(self.server, period, limit),
+            # every kind that is open, so a menu can offer "this map" and "today" without asking again
+            "open_kinds": [{"kind": open_period.kind, "display_name": _period_name(manager, open_period.kind),
+                            "period_id": open_period.id, "scope_target": open_period.scope_target}
+                           for open_period in manager.open.values()],
+        })
 
     async def _get_entity(self, get: dict[str, Any]) -> Response:
         em = self.server.entity_manager
@@ -511,6 +690,83 @@ class GetRequest(Request):
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time(),
                         "main_player_stat": main.stat_key if main is not None else None})
+
+
+def _unix(moment: datetime | None) -> int | None:
+    """A naive-UTC datetime as unix seconds: the plugins have no date parser, only a clock."""
+    return None if moment is None else int(moment.replace(tzinfo=UTC).timestamp())
+
+
+def _period_name(manager: Any, kind: str | None) -> str | None:
+    period_type = manager.types.get(kind) if kind else None
+    return period_type.display_name if period_type is not None else kind
+
+
+def _award_name(manager: Any, kind: str | None, award_key: str) -> str:
+    """An award's name, or its key when the definition is gone: the award it gave is still history."""
+    for definition in manager.awards.get(kind, []):
+        if definition.award_key == award_key:
+            return definition.display_name
+    for row in manager._award_rows:
+        if row["period_kind"] == kind and row["award_key"] == award_key:
+            return row["display_name"]
+    return award_key
+
+
+def _stat_by_id(server: Server, stat_id: int) -> Any:
+    """A stat definition by its id: a period counter knows the id, not which type the stat belongs to."""
+    for entity_type in server.entity_manager.entity_types.values():
+        definition = entity_type.get_stat_by_id(int(stat_id))
+        if definition is not None:
+            return definition
+    return None
+
+
+def _period_gains(server: Server, period: Any, entity_id: int) -> list[dict[str, Any]]:
+    """What one entity's stats gained while this period has been open, the biggest move first."""
+    gains = []
+    for (counted_entity, stat_id), value in period.counters.items():
+        if counted_entity != entity_id or not value:
+            continue
+        definition = _stat_by_id(server, stat_id)
+        if definition is None or definition.is_hidden:
+            continue
+        gains.append({"stat_key": definition.stat_key, "display_name": definition.display_name,
+                      "value": value})
+    gains.sort(key=lambda gain: abs(gain["value"]), reverse=True)
+    return gains
+
+
+def _period_awards(server: Server, period: Any, limit: int) -> list[dict[str, Any]]:
+    """
+    The awards this period would give if it closed now, each with its ranks.
+
+    `compute_awards` is the function that really gives them when the period ends, so this cannot drift from
+    what will happen: it is the same ranking of the same counters, read a moment earlier.
+    """
+    try:
+        computed = server.period_manager.compute_awards(period)
+    except Exception:
+        return []
+    manager = server.period_manager
+    by_key: dict[str, list[dict[str, Any]]] = {}
+    for award_key, entity_id, rank, value in computed:
+        if rank > limit:
+            continue
+        type_code, target_name = period.meta.get(entity_id, (None, None))
+        entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
+        entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None
+        by_key.setdefault(award_key, []).append({
+            "rank": rank,
+            "entity_type": type_code,
+            "target_name": target_name,
+            "name": (getattr(entity, "display_name", None) if entity is not None else None) or target_name,
+            "value": value,
+        })
+    return [{"award_key": award_key,
+             "display_name": _award_name(manager, period.kind, award_key),
+             "rows": sorted(rows, key=lambda row: row["rank"])}
+            for award_key, rows in by_key.items()]
 
 
 # ======================================================================================

@@ -551,7 +551,8 @@ class GamePluginTests(unittest.TestCase):
 class CommandPluginTests(unittest.TestCase):
     def test_command_lookups_use_menus_and_gate_admin_infos(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
-        for command in ("sm_stats", "sm_top", "sm_getstats", "sm_getserver", "sm_ps_settings"):
+        for command in ("sm_stats", "sm_rank", "sm_top", "sm_getstats", "sm_getserver", "sm_awards",
+                        "sm_session", "sm_periods", "sm_ps_settings"):
             with self.subTest(command=command):
                 self.assertIn(f'RegConsoleCmd("{command}"', source)
         self.assertIn("ShowEntityMenu(client, title", source)
@@ -572,6 +573,50 @@ class CommandPluginTests(unittest.TestCase):
         self.assertLess(commands["AddViewer"][1].index("SetBool"), commands["AddViewer"][1].index("client < 1"))
         self.assertIn("client == 0 ||", commands["IsStatsAdmin"][1])
         self.assertIn('GetString("target_name", buffer, maxlen)', commands["FormatValue"][1])
+
+    def test_the_three_live_lookups_ask_the_daemon_for_what_only_it_knows(self):
+        """
+        Issue #114: a rank, an award and the period being played are three things the daemon knew and never
+        told anybody in game. Each is its own `get` type, and the period one is answered from memory.
+        """
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        for request, get_type in (("RequestRank", "rank"), ("RequestAwards", "awards"),
+                                  ("RequestPeriod", "period")):
+            with self.subTest(request=request):
+                self.assertIn(f'get.SetString("type", "{get_type}")', commands[request][1])
+                self.assertIn("AddViewer(get, client)", commands[request][1])
+        # !session is !periods with a player in it: one request, one menu, the player decides which
+        self.assertIn('RequestPeriod(client, "", id, name)', commands["Command_Session"][1])
+        self.assertIn('RequestPeriod(client, "", "", "")', commands["Command_Periods"][1])
+        # every command that takes an optional player resolves it the same way
+        for command in ("Command_Rank", "Command_Awards", "Command_Session"):
+            with self.subTest(command=command):
+                self.assertIn("TargetId(client, args, id, sizeof(id), name, sizeof(name)",
+                              commands[command][1])
+
+    def test_the_stats_menu_offers_the_awards_and_the_period_of_the_player_it_is_about(self):
+        """
+        The three live lookups are no use to somebody who does not know the commands exist, so `!stats` ends
+        in them - for a player only, and for the player the menu is about rather than the one reading it.
+        """
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        self.assertIn('#define PS_MENU_AWARDS "#awards"', source)       # a '#' starts no entity type code
+        self.assertIn('#define PS_MENU_PERIOD "#period"', source)
+        menu = commands["ShowEntityMenu"][1]
+        self.assertIn(r"if (isPlayer && target[0] != '\0')", menu)
+        self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target)', menu)
+        self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target)', menu)
+        # the entity's own target name goes in, so reading somebody else's stats shows THEIR awards
+        self.assertIn('result.GetString("target_name", entityTarget, sizeof(entityTarget))',
+                      commands["OnEntity"][1])
+        self.assertIn("ShowEntityMenu(client, title, entityType, entityTarget,", commands["OnEntity"][1])
+        self.assertIn('StrEqual(entityType, "player")', commands["OnEntity"][1])
+        # selecting one is a step inside an answer, so it does not charge the cooldown again
+        handler = commands["MenuHandler_Stats"][1]
+        self.assertIn('RequestAwards(client, parts[1], "", false)', handler)
+        self.assertIn('RequestPeriod(client, "", parts[1], "", false)', handler)
 
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")

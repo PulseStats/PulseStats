@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import importlib.util                                                         # noqa: E402
 
+from pulsestats.Constants import ValueType                                    # noqa: E402
 from pulsestats.core.Config import Config                                     # noqa: E402
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
@@ -210,6 +211,22 @@ async def main() -> int:
     check("the summary counts them", period is not None and json.loads(period["data"]).get("players") == 2, period)
     check("value_config award: variables and an if without else (Bob has no kills, no rank)",
           awards.get(("clean_killer", 1)) == (A, 3.0) and ("clean_killer", 2) not in awards, awards)
+    # what `!awards` and `!rank` read in game: a rank needs its denominator, and that query puts a column name
+    # from the value type's own enum into the SQL, which only a real server confirms
+    alice = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (A,)))
+    won = repo.entity_awards(alice, 10)
+    check("the awards one player has won, newest first, each with the map it was won on",
+          won and len(won) == repo.count_entity_awards(alice)
+          and all(row["scope_target"] is not None for row in won), won)
+    kills = db.fetch_one("SELECT d.id, d.value_type FROM pulsestats_stat_definitions d "
+                         "JOIN pulsestats_entity_types t ON t.id = d.entity_type_id "
+                         "WHERE d.stat_key = 'kills' AND t.code = 'player' LIMIT 1")
+    value_type = ValueType(kills["value_type"]) if kills else None
+    ranked = repo.stat_ranked_count(kills["id"], value_type) if kills else 0
+    position = repo.stat_rank(kills["id"], value_type, 3.0, alice) if kills else 0
+    # "#1" says nothing without how many there are to be first of, so the pair has to agree
+    check("a player's rank and the size of the ranking agree", 1 <= position <= ranked, (position, ranked))
+
     # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
     # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
