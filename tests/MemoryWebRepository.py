@@ -624,6 +624,46 @@ class MemoryWebRepository:
                 for (period_id, row_entity, stat_id), value in self.repository.period_stats.items()
                 if row_entity == int(entity_id) and period_id in wanted]
 
+    def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
+                       offset: int = 0, exclude_hidden_players: bool = True,
+                       search: str | None = None) -> tuple[list[dict], int]:
+        wanted = {int(period_id) for period_id in period_ids}
+        names = self._entity_ids()
+        gained: dict[int, float] = {}
+        for (period_id, entity_id, row_stat), value in self.repository.period_stats.items():
+            if period_id in wanted and row_stat == int(stat_id):
+                gained[entity_id] = gained.get(entity_id, 0.0) + float(value)
+        rows = []
+        for entity_id, value in gained.items():
+            row_type, target_name = names.get(entity_id, (None, None))
+            if row_type != int(type_id):
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                continue
+            if search and search.lower() not in target_name.lower() and search.lower() not in str(
+                    profile.get("current_name", "")).lower():
+                continue
+            rows.append({"id": entity_id, "target_name": target_name,
+                         "data": dict(self.repository.entity_data.get(entity_id) or {}),
+                         "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
+                         "hide_rank": bool(profile.get("hide_rank")), "hide_profile": bool(profile.get("hide_profile")),
+                         "value": value})
+        rows.sort(key=lambda row: (-row["value"], row["id"]))
+        return rows[offset:offset + limit], len(rows)
+
+    def period_gains_for(self, period_ids: Collection[int], entity_ids: Collection[int],
+                         stat_ids: Collection[int]) -> dict[int, dict[int, float]]:
+        periods = {int(value) for value in period_ids}
+        entities = {int(value) for value in entity_ids}
+        stats = {int(value) for value in stat_ids}
+        gains: dict[int, dict[int, float]] = {}
+        for (period_id, entity_id, stat_id), value in self.repository.period_stats.items():
+            if period_id in periods and entity_id in entities and stat_id in stats:
+                per_entity = gains.setdefault(entity_id, {})
+                per_entity[stat_id] = per_entity.get(stat_id, 0.0) + float(value)
+        return gains
+
     def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
         wanted = {int(stat_id) for stat_id in stat_ids}
         counts: dict[str, int] = {}
