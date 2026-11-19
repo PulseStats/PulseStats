@@ -249,6 +249,41 @@ def period_kinds(server: Server) -> list[dict[str, Any]]:
     return kinds
 
 
+def daily_kind(server: Server) -> dict[str, Any] | None:
+    """
+    The period kind that is one day long, or None when the server has none.
+
+    "A day" is data here, the way a team's colour is: a pack says a period is a day by giving its type
+    `interval_days` of 1, not by calling it "day", and a pack that calls its daily window "today" is still
+    answering the same question. The narrowest one wins when a pack somehow declares two.
+    """
+    candidates = [period_type for period_type in server.period_manager.types.values()
+                  if period_type.interval_days == 1]
+    if not candidates:
+        return None
+    chosen = min(candidates, key=lambda period_type: (period_type.level is None, period_type.level or 0))
+    return {"kind": chosen.kind, "display_name": chosen.display_name,
+            "level": chosen.level, "is_active": bool(chosen.is_active)}
+
+
+def period_day(row: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    One period as a day of a calendar: its date, and whether it is the one running now.
+
+    The label is the date alone, with no time of day, because that is the whole point of reading a period as a
+    day - a fixed window opens at midnight UTC, so the date it opened on IS the day.
+    """
+    started = row.get("started_at")
+    return {
+        "period_id": int(row["id"]),
+        "day": started.strftime("%Y-%m-%d") if isinstance(started, datetime) else None,
+        "started_at": iso(started),
+        "ended_at": iso(row.get("ended_at")),
+        "is_open": row.get("ended_at") is None,
+        "duration_seconds": json_data(row).get("duration_seconds") if row.get("data") is not None else None,
+    }
+
+
 def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any]:
     payload = server_summary(server)
     payload.update({

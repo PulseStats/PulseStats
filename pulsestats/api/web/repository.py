@@ -1368,6 +1368,47 @@ class WebRepository:
             (server_id, int(hours)),
         )
 
+    def entity_periods(self, server_id: int, entity_id: int, kind: str, limit: int = 30) -> list[dict[str, Any]]:
+        """
+        The last `limit` periods of a kind this entity was part of, newest first.
+
+        Part of, not "changed a stat in": a day somebody played and gained nothing is a day they played, and
+        leaving it out would make the list say they were away. For a player that is `period_players`; every
+        other entity type only ever appears through a stat it moved, so the second EXISTS never matches for one
+        and costs nothing.
+        """
+        return self.db.fetch_all(
+            "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name "
+            "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            "WHERE p.server_id = %s AND p.kind = %s AND ("
+            "  EXISTS (SELECT 1 FROM pulsestats_period_stats ps WHERE ps.period_id = p.id AND ps.entity_id = %s)"
+            "  OR EXISTS (SELECT 1 FROM pulsestats_period_players pp "
+            "             WHERE pp.period_id = p.id AND pp.player_id = %s)) "
+            "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
+            (server_id, kind, entity_id, entity_id, int(limit)),
+        )
+
+    def entity_period_stats(self, entity_id: int, period_ids: Collection[int]) -> list[dict[str, Any]]:
+        """
+        Every stat this entity moved in those periods - all of them, not a chosen few.
+
+        `entity_stat_history` asks for named stats because a chart draws named lines. A day is read the other
+        way round: the days are picked first (`entity_periods`) and then whatever moved in them, because which
+        stats a day is about is the answer, not the question.
+        """
+        if not period_ids:
+            return []
+        rows = self.db.fetch_all(
+            f"SELECT ps.period_id, ps.stat_id, ps.value, ps.start_value, ps.end_value "
+            f"FROM pulsestats_period_stats ps "
+            f"WHERE ps.entity_id = %s AND ps.period_id IN ({_placeholders(period_ids)})",
+            (entity_id, *(int(period_id) for period_id in period_ids)),
+        )
+        for row in rows:
+            row["start_value"] = json_loads_maybe(row["start_value"])
+            row["end_value"] = json_loads_maybe(row["end_value"])
+        return rows
+
     def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
         """
         period kind -> how many rows this entity has under it.

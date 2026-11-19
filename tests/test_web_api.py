@@ -1802,6 +1802,99 @@ class ChartsTests(WebBase):
         self.assertEqual(len(server["new_players"]["points"]), 3)
 
 
+class DailyStatsTests(WebBase):
+    """
+    What an entity gained on each of the last days, read off the daily period's own counters.
+
+    The pack declares a one-day window and a map inside it, the test plays a map, and the day is then asked
+    what moved in it - for a player and for the map itself, because a map is an entity with stats too.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map", level=10),
+                    period_type("today", interval_days=1, level=30)]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        # the daemon opens a fixed window on its own tick; nothing ticks in a test, so the day is opened here
+        await self.server.period_manager.tick()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def path(self, target, code="player", **params):
+        response = await self.web.get(f"/api/servers/test1/entities/{code}/{target}/daily", **params)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def test_the_daily_kind_is_the_one_day_window_whatever_it_is_called(self):
+        """A pack says "a day" with interval_days 1, not by naming the kind "day"."""
+        payload = await self.path(A)
+        self.assertEqual(payload["daily_kind"]["kind"], "today")
+        self.assertEqual(payload["kind"]["kind"], "today")
+
+    async def test_a_day_says_what_the_player_gained_in_it(self):
+        payload = await self.path(A)
+        self.assertEqual(len(payload["days"]), 1)
+        day = payload["days"][0]
+        self.assertTrue(day["is_open"])                              # today is still running
+        self.assertEqual(day["day"], day["started_at"][:10])
+        self.assertEqual(day["stats"]["kills"]["gained"], 1.0)
+        # the columns are the stats that actually moved, and the totals are the window's
+        self.assertIn("kills", {entry["stat_key"] for entry in payload["stats"]})
+        self.assertEqual(payload["totals"]["kills"], 1.0)
+
+    async def test_a_day_of_an_entity_that_is_not_a_player(self):
+        """"same goes for any entity": a map gains stats in a day exactly as a player does."""
+        payload = await self.path("ze_a", code="map")
+        self.assertEqual(payload["entity"]["type"], "map")
+        self.assertEqual(len(payload["days"]), 1)
+        self.assertTrue(payload["days"][0]["stats"])
+
+    async def test_a_day_somebody_played_and_gained_nothing_on_is_still_a_day(self):
+        """Bob was killed and gained nothing; leaving his day out would say he was not there."""
+        payload = await self.path(B)
+        self.assertEqual(len(payload["days"]), 1)
+
+    async def test_another_kind_can_be_asked_for_and_an_unknown_one_is_a_404(self):
+        payload = await self.path(A, kind="map")
+        self.assertEqual(payload["kind"]["kind"], "map")
+        self.assertEqual(payload["daily_kind"]["kind"], "today")     # still says which one is the day
+        self.assertEqual(payload["days"][0]["stats"]["kills"]["gained"], 1.0)
+
+        response = await self.web.get(f"/api/servers/test1/entities/player/{A}/daily", kind="fortnight")
+        self.assertEqual(response.status, 404, response.text)
+
+    async def test_nobody_has_days_who_is_not_there(self):
+        response = await self.web.get("/api/servers/test1/entities/player/STEAM_0:0:999/daily")
+        self.assertEqual(response.status, 404, response.text)
+
+
+class DailyStatsWithoutADayTests(WebBase):
+    """A pack with no one-day window: the rows do not exist, and the answer says so instead of guessing."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.append(period_type("map", "map_start", "map_end", "map", level=10))
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+
+    async def test_no_daily_period_type_is_an_empty_answer_not_an_error(self):
+        payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}/daily")).json()
+        self.assertIsNone(payload["daily_kind"])
+        self.assertIsNone(payload["kind"])
+        self.assertEqual((payload["days"], payload["stats"], payload["totals"]), ([], [], {}))
+        self.assertIn("map", {entry["kind"] for entry in payload["kinds"]})
+
+
 class AddSettingTests(WebBase):
     """
     `POST /api/settings` creates a row for a setting that has none. It is deliberately narrow: a known key the
