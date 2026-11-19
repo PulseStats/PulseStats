@@ -869,12 +869,12 @@ class MemoryWebRepository:
             items = kept
         return items[:int(limit)]
 
-    def awards_of_periods(self, period_ids) -> list[dict]:
+    def awards_of_periods(self, period_ids, award_key: str | None = None) -> list[dict]:
         wanted = {int(period_id) for period_id in period_ids}
         names = self._entity_ids()
         rows = []
         for period_id, key, awarded_entity, rank_position, value in self.repository.awards:
-            if period_id not in wanted:
+            if period_id not in wanted or (award_key is not None and key != award_key):
                 continue
             period = self.repository.periods.get(period_id, {})
             type_id, target_name = names.get(awarded_entity, (0, ""))
@@ -886,6 +886,52 @@ class MemoryWebRepository:
                          "scope_target_name": names.get(period.get("scope_entity_id"), (0, None))[1]})
         rows.sort(key=lambda row: (-int(row["period_id"]), row["award_key"], row["rank_position"]))
         return rows
+
+    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20,
+                              offset: int = 0) -> tuple[list[dict], int]:
+        names = self._entity_ids()
+        counts: dict[int, int] = {}
+        for period_id, key, _entity, _rank, _value in self.repository.awards:
+            period = self.repository.periods.get(period_id, {})
+            if period.get("server_id") != int(server_id) or key != award_key:
+                continue
+            counts[period_id] = counts.get(period_id, 0) + 1
+        items = []
+        for period_id, rows in counts.items():
+            period = self.repository.periods.get(period_id, {})
+            scope_id = period.get("scope_entity_id")
+            items.append({"id": period_id, "kind": period.get("kind"), "started_at": period.get("started_at"),
+                          "ended_at": period.get("ended_at"), "scope_entity_id": scope_id,
+                          "scope_target_name": names.get(scope_id, (0, None))[1],
+                          "scope_data": {}, "scope_type_id": names.get(scope_id, (None, None))[0],
+                          "awards_count": rows})
+        items.sort(key=lambda row: (row["ended_at"] is None, row["ended_at"] or 0, row["id"]), reverse=True)
+        return items[int(offset):int(offset) + int(limit)], len(items)
+
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10) -> list[dict]:
+        names = self._entity_ids()
+        tally: dict[int, dict] = {}
+        for period_id, key, awarded_entity, rank_position, value in self.repository.awards:
+            period = self.repository.periods.get(period_id, {})
+            if period.get("server_id") != int(server_id) or key != award_key:
+                continue
+            type_id, target_name = names.get(awarded_entity, (0, ""))
+            entry = tally.setdefault(awarded_entity, {
+                "entity_id": awarded_entity, "target_name": target_name, "entity_data": {},
+                "type_id": type_id, "won": 0, "podiums": 0, "last_won": None, "best_value": None,
+                "current_name": (self.repository.players.get(awarded_entity) or {}).get("current_name"),
+            })
+            entry["podiums"] += 1
+            if int(rank_position) == 1:
+                entry["won"] += 1
+                if entry["best_value"] is None or value > entry["best_value"]:
+                    entry["best_value"] = value
+            ended = period.get("ended_at")
+            if ended is not None and (entry["last_won"] is None or ended > entry["last_won"]):
+                entry["last_won"] = ended
+        holders = sorted(tally.values(),
+                         key=lambda row: (-row["won"], -row["podiums"], row["target_name"] or ""))
+        return holders[:int(limit)]
 
     def award_scopes(self, server_id: int) -> list[dict]:
         names = self._entity_ids()

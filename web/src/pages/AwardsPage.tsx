@@ -532,7 +532,10 @@ export default function AwardsPage() {
                         <span className="award-group-head">
                           <AwardMark src={group.image} name={group.name} size="sm" />
                           <span className="award-group-name truncate" title={group.description ?? group.name}>
-                            {group.name}
+                            {/* the group heading names a trophy, so it links to the trophy's page */}
+                            <Link to={`/servers/${serverRef}/awards/${encodeURIComponent(group.key)}`}>
+                              {group.name}
+                            </Link>
                           </span>
                           <code className="muted">{group.key}</code>
                           {group.kind && <Badge>per {kindName(group.kind)}</Badge>}
@@ -837,7 +840,10 @@ function AwardCard({
         <AwardMark src={entry.image} name={entry.display_name} size="md" />
         <div style={{ minWidth: 0, flex: 1 }}>
           <h3 className="truncate" title={entry.description ?? entry.display_name}>
-            {entry.display_name}
+            {/* the card is a snapshot; the trophy's own page is whose it is and every time it was given */}
+            <Link to={`/servers/${serverRef}/awards/${encodeURIComponent(entry.award_key)}`}>
+              {entry.display_name}
+            </Link>
           </h3>
           <p className="muted flush">
             {entry.period_kind ?? "—"}
