@@ -8,13 +8,19 @@
  * maps under it costs nothing until it is asked for.
  *
  * The open periods come from the daemon's memory and are still counting, so they lead.
+ *
+ * The second tab is the definitions: the period types themselves. They used to arrive one way only — a game
+ * pack, imported into a game's defaults and cloned into a server — so adding a kind of window to count in
+ * meant writing SQL. They are history and configuration in the same place for a reason: whether a type can be
+ * deleted at all is a question about the periods on the first tab.
  */
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { OpenPeriod, Page, Period } from "../api/types";
+import type { OpenPeriod, Page, Period, PeriodTypeDefinition } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import PeriodTypeEditor from "../components/PeriodTypeEditor";
 import { IconChevronDown } from "../components/icons";
 import {
   AdvancedSearch,
@@ -27,6 +33,7 @@ import {
   Pager,
   Spinner,
   Table,
+  Tabs,
   formatAgo,
   formatDate,
   formatDuration,
@@ -47,6 +54,13 @@ interface PeriodsPayload extends Page<Period> {
   kinds: PeriodKindRow[];
 }
 
+type View = "history" | "types";
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: "history", label: "History" },
+  { value: "types", label: "Period types" },
+];
+
 /** A date-time field gives a local moment; the API takes an instant and the daemon stores UTC. */
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -56,6 +70,8 @@ function asMoment(value: string): string | undefined {
 
 export default function PeriodsPage() {
   const { serverRef = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const view = (VIEWS.find((entry) => entry.value === params.get("view"))?.value ?? "history") as View;
   const [kind, setKind] = useState("");
   const [state, setState] = useState<"any" | "open" | "closed">("any");
   const [since, setSince] = useState("");
@@ -75,6 +91,9 @@ export default function PeriodsPage() {
     limit: 50,
     offset,
   });
+  const types = useApi<Page<PeriodTypeDefinition>>(
+    view === "types" ? serverPath(serverRef, "/period-types") : null,
+  );
   const activeFilters = [state === "any" ? "" : state, since, until].filter(Boolean).length;
   const kinds = data?.kinds ?? [];
 
@@ -104,6 +123,36 @@ export default function PeriodsPage() {
         </div>
       </header>
 
+      <div className="toolbar">
+        <Tabs
+          value={view}
+          onChange={(next) => setParams(next === "history" ? {} : { view: next }, { replace: true })}
+          options={VIEWS}
+          label="What to show"
+          idPrefix="periods"
+        />
+      </div>
+
+      {confirmDialog}
+
+      {view === "types" &&
+        (types.error ? (
+          <ErrorBox error={types.error} onRetry={types.reload} />
+        ) : types.loading && !types.data ? (
+          <Spinner />
+        ) : (
+          <PeriodTypeEditor
+            serverRef={serverRef}
+            items={types.data?.items ?? []}
+            onChanged={() => {
+              types.reload();
+              reload();            // the filter's list of kinds comes from the periods payload
+            }}
+          />
+        ))}
+
+      {view === "history" && (
+      <>
       <div className="toolbar">
         <select
           className="input input-filter"
@@ -173,8 +222,6 @@ export default function PeriodsPage() {
         </button>
       </div>
 
-      {confirmDialog}
-
       {(data?.open ?? []).length > 0 && (
         <Card title="Running now" bodyClassName="flush">
           <Table
@@ -223,6 +270,8 @@ export default function PeriodsPage() {
           </>
         )}
       </Card>
+      </>
+      )}
     </>
   );
 }

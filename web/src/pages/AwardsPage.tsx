@@ -21,6 +21,12 @@
  * won on. A select offering three hundred maps of which four ever gave an award is a worse control than one
  * offering the four.
  *
+ * **Definitions** is the fourth, and the only one that is not a question about what happened: it is what the
+ * awards *are*. They used to arrive one way only — a game pack, imported into a game's defaults and cloned
+ * into a server — so what an award ranked could only be changed in SQL. It leads with the ones that are not
+ * firing, because the other three tabs cannot show an award nobody has ever won and that is exactly the award
+ * somebody is looking for when they come here.
+ *
  * Filters live in the URL. An award log is something people link to each other ("look, you were second"), and
  * a filtered view that cannot be linked is a view nobody shares.
  */
@@ -30,13 +36,17 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, serverPath } from "../api/client";
 import type {
   Award,
+  AwardDefinition,
   AwardGiven,
   AwardPeriodEntry,
   AwardPeriodsPayload,
   AwardShowcase,
   AwardsPage as AwardsPayload,
+  EntityTypeSummary,
+  Page,
   PeriodKind,
 } from "../api/types";
+import AwardDefinitionEditor from "../components/AwardDefinitionEditor";
 import {
   AwardKindSection,
   AwardMark,
@@ -69,7 +79,7 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "periods" | "wall" | "log";
+type Tab = "periods" | "wall" | "log" | "definitions";
 
 /** The filters the log takes, each mirrored in the URL under the same name the API uses. */
 const FILTER_KEYS = ["award_key", "period_kind", "scope", "winner", "rank", "since", "until"] as const;
@@ -82,12 +92,23 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** The entity type codes of `GET .../entity-types`, whichever of its two shapes answered. */
+function entityTypeCodes(payload: { entity_types?: EntityTypeSummary[]; items?: EntityTypeSummary[] } | null): string[] {
+  const types = payload?.entity_types ?? payload?.items ?? [];
+  return types.map((entityType) => entityType.code).filter(Boolean);
+}
+
+
 export default function AwardsPage() {
   const { serverRef = "" } = useParams();
   const [params, setParams] = useSearchParams();
 
   const requested = params.get("tab");
-  const tab: Tab = requested === "log" ? "log" : requested === "wall" ? "wall" : "periods";
+  const tab: Tab =
+    requested === "log" ? "log"
+    : requested === "wall" ? "wall"
+    : requested === "definitions" ? "definitions"
+    : "periods";
   const offset = Number(params.get("offset") ?? 0) || 0;
   const search = params.get("q") ?? "";
   const filters = useMemo(
@@ -130,6 +151,13 @@ export default function AwardsPage() {
   const wall = useApi<{ items: AwardShowcase[]; history: number; period_kinds: PeriodKind[] }>(
     tab === "wall" ? serverPath(serverRef, "/awards/showcase") : null,
     { history: historyChoice },
+  );
+  const definitions = useApi<{ items: AwardDefinition[]; kinds: PeriodKind[] }>(
+    tab === "definitions" ? serverPath(serverRef, "/award-definitions") : null,
+  );
+  // what an award may rank: the server's own types, so the form offers them instead of taking a typed code
+  const schema = useApi<{ entity_types: EntityTypeSummary[] } | Page<EntityTypeSummary>>(
+    tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
   );
   const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
     award_key: filters.award_key || undefined,
@@ -251,6 +279,7 @@ export default function AwardsPage() {
             { value: "periods", label: "By period" },
             { value: "wall", label: "Who holds what" },
             { value: "log", label: "Search every award" },
+            { value: "definitions", label: "Definitions" },
           ]}
           label="How to show the awards"
           idPrefix="awards"
@@ -536,6 +565,21 @@ export default function AwardsPage() {
           )}
         </Card>
       )}
+
+      {tab === "definitions" &&
+        (definitions.error ? (
+          <ErrorBox error={definitions.error} onRetry={definitions.reload} />
+        ) : definitions.loading && !definitions.data ? (
+          <Spinner />
+        ) : (
+          <AwardDefinitionEditor
+            serverRef={serverRef}
+            items={definitions.data?.items ?? []}
+            kinds={definitions.data?.kinds ?? []}
+            entityTypes={entityTypeCodes(schema.data)}
+            onChanged={definitions.reload}
+          />
+        ))}
 
       {editing && (
         <AwardPresentationDialog
