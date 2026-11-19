@@ -4,8 +4,9 @@ event/builtin.py
 Events every server has by default, fired by the DAEMON (not pushed by the plugin):
 
     player_connect     {"player": <role>, name, is_bot, rank}
-    player_disconnect  {"player": <role>, name, playtime, rank}   playtime = seconds of that session
+    player_disconnect  {"player": <role>, name, playtime, rank, team, team_time}  playtime = session seconds
     player_changename  {"player": <role>, oldname, newname}
+    player_team_time   {"player": <role>, team, seconds}           they left a team after `seconds` on it
     period_start       {"srv": <role>, period_*}                       a period opened (PeriodManager)
     period_end         {"srv": <role>, period_*, period_ended_at ...}  a period closed, its awards written
     award_given        {"srv": <role>, "player": <role>, award_*, period_*}  one rank of an award of a closed period
@@ -55,8 +56,26 @@ BUILTIN_EVENTS: list[dict] = [
             "afk_time": {"type": "int", "default": 0},
             "spec_time": {"type": "int", "default": 0},
             "rank": {"type": "int", "default": 0},          # 0 = unranked, see the module docstring
+            # the side they finished on, and their seconds on it this session. Every team they were on has its
+            # own player_team_time event; this is the last one, for a message that wants it without a lookup.
+            "team": {"type": "string", "default": ""},
+            "team_time": {"type": "int", "default": 0},
         },
         "description": "Fired by the daemon when a player leaves (or the server connection drops).",
+    },
+    {
+        "event_name": "player_team_time",
+        "event_displayname": "Player left a team",
+        "event_entity_type": "player",
+        "roles": {"player": "player"},
+        "event_data": {
+            # the team's target_name, as the pack's own `current_team` info holds it ("humans", "ct", "spec")
+            "team": {"type": "string", "default": ""},
+            "seconds": {"type": "int", "default": 0},
+        },
+        "description": "Fired by the daemon when a player leaves a team, or leaves while on one: how long "
+                       "they were on it. A session already counts active/afk/spec seconds, and this is the "
+                       "same accounting per side of the game, so a pack can keep a stat per team.",
     },
     {
         "event_name": "player_changename",
