@@ -47,6 +47,11 @@ SERVER_ENTITY_TYPE: str = "server"
 # All games must contain the country entity type to specify where the players are from.
 COUNTRY_ENTITY_TYPE: str = "country"
 
+# Which team a player is on, as a game pack writes it: an `entity_<team type>` info on the player. The daemon
+# hard-codes no team - a game has whatever sides it has - but it does need to know where to look to time them,
+# so the key is a convention rather than a setting. The website reads the same one (api/web/serializers.py).
+PLAYER_TEAM_INFO: str = "current_team"
+
 # An offline player leaves the entity cache once everything it changed is written AND nothing used it for this long.
 # The delay keeps it while a late event or a connection that is still loading it has a reference to it.
 OFFLINE_PLAYER_TTL_SECONDS: float = 60.0

@@ -396,6 +396,7 @@ class PushRequest(Request):
         if not entity.set_info_value(definition.info_key, new):
             raise RequestError(f"Invalid value for info '{definition.info_key}'")
         self.server.period_manager.count_info_change(entity, definition.info_key, old, new)
+        await self.server.player_manager.note_info_change(entity, definition.info_key, new)
         return self.ok({"old": old, "new": new})
 
 # ======================================================================================

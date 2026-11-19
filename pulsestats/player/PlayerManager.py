@@ -16,7 +16,7 @@ from typing import Any, TYPE_CHECKING
 
 import geoip2
 
-from pulsestats.Constants import COUNTRY_ENTITY_TYPE
+from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_TEAM_INFO
 from pulsestats.player.Player import Player
 from pulsestats.utils.common import is_bot_id, utcnow
 
@@ -58,6 +58,18 @@ class PlayerSession:
     state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
     state_since: float = 0.0                                   # monotonic time the current state began
     seconds: dict = field(default_factory=lambda: {"active": 0.0, "afk": 0.0, "spec": 0.0})
+    # which side of the game they are on, and since when - the same accounting as `state` above, one level
+    # down: active/afk/spec is what they are doing, the team is who they are doing it for. Empty = on none.
+    team: str = ""
+    team_since: float = 0.0
+    team_seconds: dict = field(default_factory=dict)            # target_name -> seconds on it this session
+
+    def team_totals(self, now: float) -> dict[str, int]:
+        """Seconds per team INCLUDING the one they are on right now, which is the whole point while they play."""
+        seconds = dict(self.team_seconds)
+        if self.team:
+            seconds[self.team] = seconds.get(self.team, 0.0) + max(0.0, now - self.team_since)
+        return {team: int(value) for team, value in seconds.items()}
 
     def totals(self, now: float) -> dict[str, int]:
         """Seconds per state INCLUDING the state the player is in right now. `active` is whatever is not afk/spec."""
@@ -446,11 +458,21 @@ class PlayerManager:
 
         # the built-in player_disconnect event, fired while the session still exists. `playtime` is the
         # length of this session in seconds, so a "playtime" stat is just `increment: event.playtime`.
-        totals = session.totals(time.monotonic())
+        now = time.monotonic()
+        totals = session.totals(now)
+        team_totals = session.team_totals(now)
+        # the side they were on when they left is a span like any other: it ends here, and its own event
+        # carries it, so "how long was I a zombie" is answered for the last team too and not only the others.
+        # Read before closing, which is what clears it.
+        last_team = session.team
+        await self._close_team_span(session, now)
         await self.server.event_manager.fire_builtin(
             "player_disconnect",
             {"player": session.unique_id, "name": session.name, "playtime": totals["active"], "session_time": totals["total"],
-             "afk_time": totals["afk"], "spec_time": totals["spec"], "rank": await self.rank_of(session.player)},
+             "afk_time": totals["afk"], "spec_time": totals["spec"], "rank": await self.rank_of(session.player),
+             # the side they finished on and how long they were on it, for a message that wants it in one
+             # line. The per-team totals leave as player_team_time events, one per team they were on.
+             "team": last_team, "team_time": team_totals.get(last_team, 0)},
         )
         if self.sessions.get(session.unique_id) is not session:
             return session    # already removed by a concurrent call while the event was processed
@@ -485,6 +507,52 @@ class PlayerManager:
             if session.db_id is not None:
                 await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
         return True
+
+    async def set_team(self, session: PlayerSession, team: Any) -> bool:
+        """
+        They moved to another side of the game: close the span on the old one and open one on the new.
+
+        A session has always counted active/afk/spec seconds; what it could not say is how long somebody was a
+        human and how long a zombie, which on a game whose two sides play differently is the more interesting
+        half of the same question. Nothing but the daemon can count it: the plugin reports the change and the
+        clock belongs here, so a plugin reload or a missed message cannot lose the total.
+
+        The seconds leave as a `player_team_time` event rather than as a field on the disconnect, because the
+        number is final when the team is LEFT - somebody who is a human for two maps and a zombie for one has
+        three answers, not one - and a pack keeps the stat per team by reading `event.team`.
+        """
+        team = team.strip() if isinstance(team, str) else ""
+        if team == session.team:
+            return False
+        now = time.monotonic()
+        await self._close_team_span(session, now)
+        session.team, session.team_since = team, now
+        return True
+
+    async def _close_team_span(self, session: PlayerSession, now: float) -> None:
+        """Add the open span to the session's totals and announce it. Does nothing when they are on no team."""
+        if not session.team:
+            return
+        seconds = max(0.0, now - session.team_since)
+        session.team_seconds[session.team] = session.team_seconds.get(session.team, 0.0) + seconds
+        left, session.team = session.team, ""
+        await self.server.event_manager.fire_builtin(
+            "player_team_time",
+            {"player": session.unique_id, "team": left, "seconds": int(seconds)},
+        )
+
+    async def note_info_change(self, entity: Any, info_key: str, value: Any) -> None:
+        """
+        An info of an entity changed: if it is the one that says which team a player is on, time it.
+
+        Every write of it comes through here - the `push info` of a plugin and an info rule of a pack alike -
+        because a team change is a fact about the session, and which of the two wrote it is not.
+        """
+        if info_key != PLAYER_TEAM_INFO or entity is None or not entity.type.is_player:
+            return
+        session = self.sessions.get(entity.target_name)
+        if session is not None:
+            await self.set_team(session, value)
 
     async def heartbeat(self) -> None:
         """Refresh last_seen of every open session (one UPDATE). After a crash the sessions are closed at this time."""
