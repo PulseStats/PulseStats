@@ -107,6 +107,10 @@ def current_map(server: Server) -> str | None:
 TEAM_INFO = "current_team"
 TEAM_COLOR_INFO = "color"
 TEAM_SCORE_INFO = "current_score"
+# The other half of a scoreboard row. A score alone is not a performance: 30 kills is a good map with 5 deaths
+# and a bad one with 40, and the number the game shows beside the score is the one that says which. Only a
+# player has it - a team's scoreboard line in CS:S is its score and nothing else.
+PLAYER_DEATHS_INFO = "current_deaths"
 # Where a team belongs on a scoreboard: 1 is the first side, 2 the second (CT then T, Humans then Zombies). 0 -
 # the default - means "not a side", which is what the spectators and the no-team entity are, and what every team
 # of a pack that never sets it is: then nothing is ordered and the pack's own order is used, as it always was.
@@ -172,6 +176,19 @@ def entity_score(entity: Any) -> int | float | None:
     if entity is None:
         return None
     value = entity.get_info_value(TEAM_SCORE_INFO)
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def entity_deaths(entity: Any) -> int | float | None:
+    """
+    A player's `current_deaths` info: how many times the game's own scoreboard says they have died, right now.
+
+    Read exactly like `entity_score`, and null the same way for a pack that counts none, because the plugins
+    push the two together in one `player_score` event.
+    """
+    if entity is None:
+        return None
+    value = entity.get_info_value(PLAYER_DEATHS_INFO)
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
@@ -713,8 +730,8 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
     * `main_stat` - the stat this server ranks players by, with this player's live value. A list of names is a
       list of names; "who is online" is really "who is online and how good are they", and the value in memory is
       a flush newer than anything a query would answer with.
-    * `score` - their `current_score` info, the score the game's own scoreboard shows (the plugin pushes it with
-      each team's). Null until a pack counts one.
+    * `score` and `deaths` - their `current_score` and `current_deaths` infos, the two numbers the game's own
+      scoreboard shows for them (the plugin pushes both with each team's score). Null until a pack counts them.
     """
     now = time.monotonic()
     payload: dict[str, Any] = {
@@ -732,6 +749,7 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "team": player_team(session.player),
         "main_stat": player_main_stat(server, session.player),
         "score": entity_score(session.player),
+        "deaths": entity_deaths(session.player),
     }
     if include_sensitive:
         payload["ip"] = session.ip

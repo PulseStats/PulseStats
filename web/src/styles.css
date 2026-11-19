@@ -3367,6 +3367,13 @@ th.center .th-sort {
   padding: 0.05rem 0.35rem;
 }
 
+/* The deaths half of the score chip: inside it, so the pair reads as one number, but lighter, because the
+   score is the number the chip is there for. */
+.team-player-deaths {
+  font-weight: 500;
+  opacity: 0.7;
+}
+
 .team-player-stat {
   flex: none;
   font-size: var(--fs-sm);

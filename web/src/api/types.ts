@@ -356,6 +356,8 @@ export interface OnlinePlayer {
   main_stat?: StatValue | null;
   /** Their `current_score` info — the score the game's own scoreboard shows. Null without a pack that counts one. */
   score?: number | null;
+  /** Their `current_deaths` info — the other half of that scoreboard line, pushed with the score. */
+  deaths?: number | null;
   /** Null on a pack without teams, and for anybody who is on none. */
   team?: OnlineTeam | null;
 }

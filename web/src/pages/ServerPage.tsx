@@ -356,11 +356,12 @@ export default function ServerPage() {
             />
           ) : (
             <Table
-              align={[undefined, "right", "right", undefined, "right"]}
+              align={[undefined, "right", "right", "right", undefined, "right"]}
               head={[
                 "Player",
                 online.data?.items?.find((player) => player.main_stat)?.main_stat?.display_name ?? "Rank by",
                 "Score",
+                "Deaths",
                 "State",
                 "Session",
                 "SteamID",
@@ -386,6 +387,9 @@ export default function ServerPage() {
                   </td>
                   <td className="numeric">
                     {player.score != null ? formatValue(player.score) : <span className="muted">—</span>}
+                  </td>
+                  <td className="numeric">
+                    {player.deaths != null ? formatValue(player.deaths) : <span className="muted">—</span>}
                   </td>
                   <td>
                     <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
@@ -643,10 +647,23 @@ function TeamList({
               <span className="spacer" />
               {/* A scoreboard, not a list of names: what the game says they have scored this map, and what the
                   server ranks them by. The score comes first because that is the number changing while
-                  somebody watches; the ranked stat is who they are; the session time stays last and muted. */}
+                  somebody watches; the ranked stat is who they are; the session time stays last and muted.
+
+                  Score and deaths share one chip, written the way the game writes them — 24 / 7 — because
+                  that is one fact read as a ratio, and two chips side by side would read as two facts. */}
               {player.score != null && (
-                <span className="team-player-score" title="Their score on the game's scoreboard">
+                <span
+                  className="team-player-score"
+                  title={
+                    player.deaths != null
+                      ? "Their score and deaths on the game's scoreboard"
+                      : "Their score on the game's scoreboard"
+                  }
+                >
                   {formatValue(player.score)}
+                  {player.deaths != null && (
+                    <span className="team-player-deaths"> / {formatValue(player.deaths)}</span>
+                  )}
                 </span>
               )}
               {player.main_stat && (
