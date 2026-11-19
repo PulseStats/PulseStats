@@ -494,6 +494,35 @@ class ReadRoutesTests(WebBase):
         self.assertEqual({player["target_name"]: player["team"]["target_name"] for player in payload["items"]},
                          {A: "t", B: "ct"})
 
+    async def test_an_online_player_carries_the_country_they_are_from(self):
+        """
+        Issue #124: the daemon places everybody from their address on the connect, and the scoreboard was the
+        one place that never said so. The code draws the flag, the name labels it.
+        """
+        async def push(**fields):
+            reply = await self.game_client.request({"method": "push", "push": fields})
+            self.assertTrue(reply["success"], reply)
+
+        await push(type="info", entity_type="player", target_name=A, info_key="country", value="FR")
+        await push(type="info", entity_type="country", target_name="FR", info_key="name", value="France")
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        players = {player["target_name"]: player for player in payload["items"]}
+        self.assertEqual(players[A]["country"]["code"], "FR")
+        self.assertEqual(players[A]["country"]["name"], "France")
+        self.assertEqual(players[A]["country"]["entity_type"], "country")
+        self.assertIsNone(players[B]["country"])                 # nobody placed Bob: no flag rather than a guess
+
+    async def test_a_country_nobody_named_keeps_its_code_as_its_name(self):
+        """A flag with the code as its label beats a flag with no label at all."""
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "info", "entity_type": "player", "target_name": A, "info_key": "country", "value": "JP"}})
+        self.assertTrue(reply["success"], reply)
+
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        country = [player for player in payload["items"] if player["target_name"] == A][0]["country"]
+        self.assertEqual((country["code"], country["name"]), ("JP", "JP"))
+
     async def test_the_teams_are_ordered_by_their_order_info(self):
         """The two sides of a game hold the same two places on the overview, whoever happened to join first."""
         async def push(**fields):

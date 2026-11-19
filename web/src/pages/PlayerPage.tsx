@@ -41,6 +41,7 @@ import {
   Thumb,
   Trend,
   errorText,
+  flagOf,
   formatAgo,
   formatDate,
   formatValue,
@@ -56,12 +57,6 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "awards", label: "Awards" },
   { value: "about", label: "About" },
 ];
-
-/** Two-letter country codes become a flag; anything else is shown as it came. */
-function flagOf(value: unknown): string | null {
-  if (typeof value !== "string" || !/^[A-Za-z]{2}$/.test(value)) return null;
-  return String.fromCodePoint(...[...value.toUpperCase()].map((letter) => 0x1f1a5 + letter.charCodeAt(0)));
-}
 
 /** The infos that read as "where/who", shown first in the identity block. */
 const IDENTITY_FIRST = ["country", "region", "city", "clan", "team", "rank", "language"];
