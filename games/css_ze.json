@@ -46,6 +46,13 @@
                 "keep_in_memory": false,
                 "is_log": true
             }
+        },
+        {
+            "code": "hitgroup",
+            "display_name": "Hit Groups",
+            "data": {
+                "auto_create": false
+            }
         }
     ],
     "infos": [
