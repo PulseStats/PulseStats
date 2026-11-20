@@ -1,5 +1,5 @@
 {
- "_note": "Matches the info keys of games/css.json (display_name, category, slot, price, team, kill_award, image). Prices/awards are CS:S defaults written from memory: please double-check them.",
+ "_note": "Matches the info keys of games/css_default.json (display_name, category, slot, price, team, kill_award, image). Prices/awards are CS:S defaults written from memory: please double-check them.",
  "weapons": {
   "knife": {
    "display_name": "Knife",

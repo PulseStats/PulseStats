@@ -151,12 +151,12 @@ class EventReportTests(ReportBase):
 
     async def test_events_without_notifications_keep_the_old_reply(self):
         r = await self.c.push_events({
-            "name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "damage": 1},
+            "name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 1},
         })
         self.assertEqual(r["data"], {"processed": 1, "duplicates": 0, "errors": [], "stored_seq": 0})
 
     async def test_only_the_events_with_notifications_are_reported_when_processed(self):
-        hurt = lambda seq: {"name": "player_hurt", "seq": seq, "data": {"attacker": A, "victim": B, "damage": 1}}
+        hurt = lambda seq: {"name": "player_hurt", "seq": seq, "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 1}}
         r = await self.c.push_events(hurt(1), death(2, A, B), hurt(3))
         self.assertEqual([entry["seq"] for entry in r["data"]["reports"]], [2])
 
