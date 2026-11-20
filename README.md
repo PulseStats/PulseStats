@@ -15,7 +15,7 @@ them in MySQL with rankings, player sessions, periods (map, day, week...) and **
 ```
 
 Nothing about a game is hard-coded in the daemon. Entity types (players, weapons, maps...), stats, infos, events and
-periods are all **definitions** that a plugin registers or that you load from a game pack (`games/css.json`).
+periods are all **definitions** that a plugin registers or that you load from a game pack (`games/css_default.json`).
 
 ## Contents
 
@@ -156,7 +156,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 
 | | |
 |---|---|
-| **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). |
+| **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css_default.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
 | **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
@@ -205,7 +205,7 @@ A stat says what each event does to it:
   its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
   Names must be unique within that event, and values do not carry across events.
 - `role` says which participant the stat belongs to. It can be left out when the event has exactly one role of the
-  stat's entity type. A list of blocks lets a stat react once per role (`skill` in `games/css.json`: the attacker gains,
+  stat's entity type. A list of blocks lets a stat react once per role (`skill` in `games/css_default.json`: the attacker gains,
   the victim loses). `"role": "this"` applies the rule to every connected player, for events that have no player
   ([Events without a player](#events-without-a-player-role-this)).
 - All rules of an event are computed from the values **before** the event, then applied: `attacker.stats.skill` and
@@ -502,13 +502,13 @@ VALUES (1, 'weekly skill reset', 'player', 'reset_stats', '["skill"]', 168);
 
 ## Game packs and defaults
 
-A pack (`games/css.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
+A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
 `period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
 target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
 
 ```bash
-python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run   # validate only
-python tools/import_pack_to_defaults.py --pack games/css.json --game css             # write the *_defaults of game 'css'
+python tools/import_pack_to_defaults.py --pack games/css_default.json --game css --dry-run   # validate only
+python tools/import_pack_to_defaults.py --pack games/css_default.json --game css             # write the *_defaults of game 'css'
 mysql pulsestats < tools/clone_defaults.sql                                          # copy them into one server
 ```
 

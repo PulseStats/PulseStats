@@ -344,7 +344,7 @@ class ReadRoutesTests(WebBase):
         codes = {entity_type["code"] for entity_type in payload["entity_types"]}
         self.assertIn("player", codes)
         self.assertIn("server", codes)
-        self.assertIn("weapon", codes)                           # from games/css.json
+        self.assertIn("weapon", codes)                           # from games/css_default.json
         self.assertEqual(payload["short_name"], "test1")
         # the same server by id
         self.assertEqual((await self.web.get(f"/api/servers/{self.server.id}")).json()["short_name"], "test1")

@@ -69,7 +69,7 @@ def mini():
 
 class ValidationTests(unittest.TestCase):
     def test_the_users_css_pack_is_valid(self):
-        pack = json.loads((ROOT / "games" / "css.json").read_text(encoding="utf-8"))
+        pack = json.loads((ROOT / "games" / "css_default.json").read_text(encoding="utf-8"))
         self.assertEqual(imp.validate_pack(pack), [])
 
     def test_the_mini_pack_is_valid(self):
