@@ -301,6 +301,7 @@
                 "attacker": "player",
                 "victim": "player",
                 "weapon": "weapon",
+                "hitgroup": "hitgroup",
                 "srv": "server"
             },
             "event_data": {
