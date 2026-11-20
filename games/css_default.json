@@ -26,7 +26,8 @@
             "code": "country",
             "display_name": "Countries",
             "data": {
-                "auto_create": true
+                "auto_create": true,
+                "image": "/api/images/flags/h32/{target_name_lower}.png"
             }
         },
         {

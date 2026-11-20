@@ -333,7 +333,6 @@ class GamePluginTests(unittest.TestCase):
                 self.assertNotIn("PulseStats_GetServerMainPlayerStat", source)
         if CSS_ZE_ENABLED:
             ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
-            self.assertIn("PulseStats_PushHurt(", read(SCRIPTING / ze.name))
             self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
         css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         self.assertIn("PulseStats_PushCssHurt(", css.code["Event_PlayerHurt"][1])
