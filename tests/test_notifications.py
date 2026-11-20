@@ -1,7 +1,7 @@
 """How the values of a player or a stat are written in a notification."""
 from tests.test_integration import A, B, IntegrationBase
 
-HURT = {"name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "damage": 1}}
+HURT = {"name": "player_hurt", "seq": 1, "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 1}}
 
 
 class NotificationTextTests(IntegrationBase):

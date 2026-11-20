@@ -52,13 +52,20 @@ public Plugin myinfo =
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
+enum struct PlayerHurtData
+{
+	char victim_steamid[32];
+	char attacker_steamid[32];
+	char weapon[32];
+	int damage;
+	int hitgroup;
+}
+
+ArrayList g_arPlayerHurtData;
+
 ConVar g_cvSuperInfectWindow;
 char g_sMap[PLATFORM_MAX_PATH];
 bool g_bHasStartedMap;
-
-// damage of attacker -> victim not sent per hit (a ZE round has thousands of hits): one event per pair, per second
-int g_iDamage[MAXPLAYERS + 1][MAXPLAYERS + 1];
-char g_sLastWeapon[MAXPLAYERS + 1][MAXPLAYERS + 1][32];
 
 // who last infected this player, and when, for the super-infection chain (reset every round and on disconnect)
 int g_iInfectedBy[MAXPLAYERS + 1];
@@ -70,13 +77,15 @@ public void OnPluginStart()
 	g_cvSuperInfectWindow = CreateConVar("sm_pulsestats_ze_super_infect_window", "30.0",
 		"Seconds after being infected during which infecting someone else credits the original infector too.", _, true, 0.0);
 
+	g_arPlayerHurtData = new ArrayList(sizeof(PlayerHurtData));
+
 	HookEvent("player_death", Event_PlayerDeath);
 	HookEvent("player_hurt", Event_PlayerHurt);
 	HookEvent("round_start", Event_RoundStart);
 	HookEvent("round_end", Event_RoundEnd);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
-	CreateTimer(1.0, Timer_SendDamage, _, TIMER_REPEAT);
+	CreateTimer(2.0, Timer_SendDamage, _, TIMER_REPEAT);
 	PulseStats_HookChat();
 }
 
@@ -119,18 +128,11 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
-	SendDamage();
 	PulseStats_PushMapEvent("map_end", g_sMap);
 }
 
 public void OnClientDisconnect(int client)
 {
-	// the client's id is still known now, not after the disconnect
-	for (int other = 1; other <= MaxClients; other++)
-	{
-		SendPairDamage(client, other);
-		SendPairDamage(other, client);
-	}
 	g_iInfectedBy[client] = 0;
 	g_fInfectedAt[client] = 0.0;
 }
@@ -217,50 +219,43 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	if (!ZR_IsClientHuman(attacker) || !ZR_IsClientZombie(victim))
 		return;
 
-	char weapon[32];
-	event.GetString("weapon", weapon, sizeof(weapon));
-	g_iDamage[attacker][victim] += event.GetInt("dmg_health");
-	strcopy(g_sLastWeapon[attacker][victim], sizeof(g_sLastWeapon[]), weapon);
+	PlayerHurtData data;
+	// Unauthorized victim, ignore it.
+	if (!PulseStats_GetClientId(victim, data.victim_steamid, sizeof(PlayerHurtData::victim_steamid)))
+		return;
+
+	// Unauthorized attacker, ignore it.
+	if (!PulseStats_GetClientId(attacker, data.attacker_steamid, sizeof(PlayerHurtData::attacker_steamid)))
+		return;
+
+	event.GetString("weapon", data.weapon, sizeof(PlayerHurtData::weapon));
+	data.damage = event.GetInt("dmg_health");
+	data.hitgroup = event.GetInt("hitgroup");
+	g_arPlayerHurtData.PushArray(data, sizeof(data));
 }
 
 public Action Timer_SendDamage(Handle timer)
 {
-	SendDamage();
+	int len;
+	if (g_arPlayerHurtData == null || ((len = g_arPlayerHurtData.Length) == 0))
+		return Plugin_Continue;
+
+	for (int i = 0; i < len; i++)
+	{
+		PlayerHurtData hurt_data;
+		g_arPlayerHurtData.GetArray(i, hurt_data, sizeof(hurt_data));
+		JSON_Object data = new JSON_Object();
+
+		data.SetString("victim", hurt_data.victim_steamid);
+		data.SetString("attacker", hurt_data.attacker_steamid);
+		data.SetString("weapon", hurt_data.weapon);
+		data.SetInt("damage", hurt_data.damage);
+		data.SetInt("hitgroup", hurt_data.hitgroup);
+		PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+	}
+
+	g_arPlayerHurtData.Clear();
 	return Plugin_Continue;
-}
-
-void SendDamage()
-{
-	for (int attacker = 1; attacker <= MaxClients; attacker++)
-	{
-		for (int victim = 1; victim <= MaxClients; victim++)
-			SendPairDamage(attacker, victim);
-	}
-}
-
-void SendPairDamage(int attacker, int victim)
-{
-	int damage = g_iDamage[attacker][victim];
-	if (damage <= 0)
-		return;
-	g_iDamage[attacker][victim] = 0;
-	PulseStats_PushHurt(attacker, victim, damage, g_sLastWeapon[attacker][victim], PulseStats_ShowEventChanges, 0);
-	g_sLastWeapon[attacker][victim][0] = '\0';
-}
-
-bool PulseStats_PushHurt(int attacker, int victim, int damage, const char[] weapon,
-	PulseStats_EventCallback callback = INVALID_FUNCTION, any cbdata = 0)
-{
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "attacker", attacker) || !PulseStats_SetClient(data, "victim", victim))
-	{
-		json_cleanup_and_delete(data);
-		return false;
-	}
-	data.SetInt("damage", damage);
-	if (weapon[0] != '\0')
-		data.SetString("weapon", weapon);
-	return PulseStats_PushJsonEvent("player_hurt", data, callback, cbdata);
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -332,7 +327,6 @@ void PushPlayerScore(int client)
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
-	SendDamage();
 	int winner = event.GetInt("winner");
 	JSON_Object data = new JSON_Object();
 	data.SetString("map", g_sMap);

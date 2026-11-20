@@ -12,7 +12,7 @@ daemon and plugin already use, so `weapon = "ak47"` means `weapons/light/svg/ak4
 | `weapons/dark/` | the same set for LIGHT backgrounds. |
 | `flags/h128` `h64` `h32` | 259 country/territory flags as PNG, named by lower-case ISO 3166-1 alpha-2 code (`us.png`, `ps.png`, `xk.png`...), plus `unknown.png` for "no GeoIP result". Height is 128 / 64 / 32 px. |
 | `countries.json` | `[{"code": "us", "name": "United States"}, ...]` sorted by name (for dropdowns and filters). |
-| `weapons.json` | per weapon: display_name, category, slot, price, team, kill_award, image: the values for the weapon infos in `games/css.json`. |
+| `weapons.json` | per weapon: display_name, category, slot, price, team, kill_award, image: the values for the weapon infos in `games/css_default.json`. |
 | `hitgroups.json` | display name and damage multiplier per hit group. |
 | `previews/` | contact sheets so you can see everything at a glance. |
 | `tools/download_flat_flags.py` | optional: downloads rectangular flags (see below). |

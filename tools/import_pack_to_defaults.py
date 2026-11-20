@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-One-off: import a pack file (games/css.json) into the *_defaults tables of a game.
+One-off: import a pack file (games/css_default.json) into the *_defaults tables of a game.
 
-    python tools/import_pack_to_defaults.py --pack games/css.json --game css
+    python tools/import_pack_to_defaults.py --pack games/css_default.json --game css
     python tools/import_pack_to_defaults.py --pack games/cssze.json --game cssze --prune
-    python tools/import_pack_to_defaults.py --pack games/css.json --game css --dry-run
+    python tools/import_pack_to_defaults.py --pack games/css_default.json --game css --dry-run
 
 Run it from the repository folder (the one with pulsestats/ and schema.sql). It connects with the same environment
 variables as the daemon (PULSESTATS_DB_HOST / _PORT / _USER / _PASSWORD / _NAME) and needs the game row to exist already (pulsestats_games.short_name).
@@ -683,7 +683,7 @@ class MysqlStore:
 # =============================================================================================== command line
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pack", default="games/css.json")
+    ap.add_argument("--pack", default="games/css_default.json")
     ap.add_argument("--game", default="css", help="short_name of the game row in pulsestats_games")
     ap.add_argument("--prune", action="store_true", help="delete default stats/infos/entities/events missing from the file")
     ap.add_argument("--dry-run", action="store_true", help="validate and show what would be written, change nothing")

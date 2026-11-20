@@ -218,7 +218,7 @@ stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 }
 
 /**
- * Chat ("chat_message", entity type "chat", pack: games/css.json, games/css_default.json). Buffered locally and
+ * Chat ("chat_message", entity type "chat", pack: games/css_default.json, games/css_default.json). Buffered locally and
  * pushed in one batch every sm_pulsestats_chat_batch_interval seconds (default 5) instead of one push per line, so
  * a chat flood cannot spike the event rate. Call PulseStats_HookChat() once from OnPluginStart to enable it.
  */
