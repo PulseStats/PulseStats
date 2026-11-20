@@ -147,7 +147,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
-	PulseStats_PushCssHurt(attacker, victim, event.GetInt("dmg_health"),
+	PulseStats_PushCssHurt(attacker, victim, event.GetInt("dmg_health"), event.GetInt("hitgroup"),
 		PulseStats_ShowConfiguredEvent, 0);
 }
 
@@ -179,7 +179,7 @@ bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = IN
 	return PulseStats_PushJsonEvent("player_death", data);
 }
 
-bool PulseStats_PushCssHurt(int attacker, int victim, int damage,
+bool PulseStats_PushCssHurt(int attacker, int victim, int damage, int hitgroup,
 	PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0)
 {
 	JSON_Object data = new JSON_Object();
@@ -190,6 +190,7 @@ bool PulseStats_PushCssHurt(int attacker, int victim, int damage,
 		return false;
 	}
 	data.SetInt("damage", damage);
+	data.SetInt("hitgroup", hitgroup);
 	data.SetString("map", g_sMap);
 	return PulseStats_PushJsonEvent("player_hurt", data, callback, callbackData);
 }

@@ -26,8 +26,7 @@
             "code": "country",
             "display_name": "Countries",
             "data": {
-                "auto_create": true,
-                "image": "/api/images/flags/h32/{target_name_lower}.png"
+                "auto_create": true
             }
         },
         {
@@ -38,6 +37,13 @@
                 "auto_create": true,
                 "keep_in_memory": false,
                 "is_log": true
+            }
+        },
+        {
+            "code": "hitgroup",
+            "display_name": "Hit Groups",
+            "data": {
+                "auto_create": false
             }
         }
     ],
@@ -259,6 +265,7 @@
             "roles": {
                 "attacker": "player",
                 "victim": "player",
+                "hitgroup": "hitgroup",
                 "srv": "server",
                 "map": "map"
             },
@@ -2333,6 +2340,182 @@
             }
         },
         {
+            "entity_type": "player",
+            "stat_key": "generic_hits",
+            "display_name": "Generic Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '0'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "head_hits",
+            "display_name": "Head Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '1'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "chest_hits",
+            "display_name": "Chest Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '2'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "stomach_hits",
+            "display_name": "Stomach Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '3'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_arm_hits",
+            "display_name": "Left-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '4'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_arm_hits",
+            "display_name": "Right-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '5'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_leg_hits",
+            "display_name": "Left-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '6'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_leg_hits",
+            "display_name": "Right-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '7'",
+                                    "then": 1
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
             "entity_type": "server",
             "stat_key": "kills",
             "display_name": "Kills",
@@ -2981,6 +3164,21 @@
                                 "then": 1
                             }
                         ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "stat_key": "hits_count",
+            "display_name": "Total Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "hitgroup",
+                        "increment": 1
                     }
                 }
             }
@@ -4073,6 +4271,46 @@
                 "slot": "unknown",
                 "multiplier": 10.0
             }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "0",
+            "display_name": "Generic Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "1",
+            "display_name": "Head Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "2",
+            "display_name": "Chest Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "3",
+            "display_name": "Stomach Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "4",
+            "display_name": "Left-Arm Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "5",
+            "display_name": "Right-Arm Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "6",
+            "display_name": "Left-Leg Hit"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "7",
+            "display_name": "Right-Leg Hit"
         }
     ]
 }

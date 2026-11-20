@@ -335,15 +335,15 @@ class StatsTests(IntegrationBase):
     async def test_bad_events_are_reported_but_do_not_stop_the_batch(self):
         r = await self.c.push_events(
             {"name": "nope", "seq": 1, "data": {}},
-            {"name": "player_hurt", "seq": 2, "data": {"attacker": A, "victim": B}},     # missing required 'damage'
+            {"name": "player_hurt", "seq": 2, "data": {"attacker": A, "victim": B, "hitgroup": "1"}},     # missing required 'damage'
             death(3, A, B),
         )
         self.assertEqual(r["data"]["processed"], 1)
         self.assertEqual([e["seq"] for e in r["data"]["errors"]], [1, 2])
 
     async def test_derived_stat_and_config_in_expressions(self):
-        await self.c.push_events({"name": "player_hurt", "data": {"attacker": A, "victim": B, "damage": 600}},
-                                 {"name": "player_hurt", "data": {"attacker": A, "victim": B, "damage": 600}})
+        await self.c.push_events({"name": "player_hurt", "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 600}},
+                                 {"name": "player_hurt", "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 600}})
         reply = await self.c.get_entity("player", A)
         self.assertEqual(reply["data"]["stats"]["damage_total"], 1200)
         self.assertEqual(reply["data"]["stats"]["damage_points"], 1)     # 1200 // 1000 * 1
