@@ -12,7 +12,7 @@ from pulsestats.core.PulseStatsHandler import PulseStatsHandler
 from tests.MemoryRepository import MemoryRepository
 
 ROOT = Path(__file__).resolve().parent.parent
-PACK = json.loads((ROOT / "games" / "css.json").read_text(encoding="utf-8"))
+PACK = json.loads((ROOT / "games" / "css_default.json").read_text(encoding="utf-8"))
 ZE_CONFIG = {"css_zescape.zombie_infect_points_normal": 2, "css_zescape.zombie_infect_points_max_normal": 25,
              "css_zescape.zombie_infect_points_nemesis": 2, "css_zescape.zombie_infect_points_max_nemesis": 25,
              "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1,
