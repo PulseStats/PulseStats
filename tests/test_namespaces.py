@@ -200,10 +200,10 @@ class RuleTests(IntegrationBase):
         self.assertTrue(reply["success"], reply)     # the syntax is fine, the call is not possible
         player_type = self.server.entity_manager.player_entity_type
         entity = player_type.get_entity_by_targetname(A)
-        # reading it fails and is logged, instead of changing anything
+        # reading it fails and is logged, instead of changing anything: the stat reads as its `initial`
         value = self.server.entity_manager.stat_manager.read_value(
             entity, "sneaky", self.server.config.to_context())
-        self.assertIsNone(value)
+        self.assertEqual(value, 0)
         self.assertEqual(self.skill(A), 1000)      # the pack's initial: nothing was incremented
 
 
