@@ -188,7 +188,7 @@ def validate_pack(bundle: dict) -> list[str]:
     for item in bundle.get("entities") or []:
         label = f"entities[{item.get('entity_type')}.{item.get('target_name')}]"
         def check(item=item):
-            unknown = set(item) - {"entity_type", "target_name", "display_name", "infos"}
+            unknown = set(item) - {"entity_type", "target_name", "display_name", "data", "infos"}
             if unknown:
                 raise ValueError(f"unknown fields {sorted(unknown)}")
             entity_type = item.get("entity_type")
@@ -200,6 +200,11 @@ def validate_pack(bundle: dict) -> list[str]:
             display_name = item.get("display_name")
             if display_name is not None and (not isinstance(display_name, str) or not 0 < len(display_name) <= 128):
                 raise ValueError("display_name must be a non-empty string (max 128)")
+            data = item.get("data")
+            if data is not None and not isinstance(data, dict):
+                raise ValueError("data must be an object")
+            if isinstance(data, dict) and "image" in data and not isinstance(data["image"], str):
+                raise ValueError("data.image must be a path or a URL")
             key = (entity_type, target_name)
             if key in seen_entities:
                 raise ValueError("duplicate")
@@ -563,8 +568,7 @@ class MemoryStore:
     def upsert_entity(self, game_id, type_id, d):
         return self._up(self.entities, (type_id, d["target_name"]),
                         {"game_id": game_id, "entity_type_id": type_id, "target_name": d["target_name"],
-                         "data": {"display_name": d["display_name"]} if "display_name" in d else {},
-                         "infos": d.get("infos", {})})
+                         "data": entity_data(d), "infos": d.get("infos", {})})
     def upsert_event(self, game_id, d, type_id):
         return self._up(self.events, (game_id, d["event_name"]), {**d, "event_entity_type_id": type_id})
     def replace_roles(self, event_id, roles):
@@ -575,6 +579,21 @@ class MemoryStore:
         for k in drop:
             del table[k]
         return len(drop)
+
+
+def entity_data(item: dict) -> dict:
+    """
+    The `data` of a pack's default entity: its own `data` object, with `display_name` as the shorthand.
+
+    A pack used to be able to give a default entity nothing but a name, so an entity whose picture is not what
+    one pattern on its type can draw had no way to have one: the hit groups are numbered 0-7 and their pictures
+    are called `head.svg` and `chest.svg`, which `{target_name}` cannot produce. `data` is the same object the
+    panel and `push entity` already write, so `{"image": "/api/images/hitgroups/svg/head.svg"}` is all it takes.
+    """
+    data = dict(item.get("data") or {})
+    if "display_name" in item:
+        data["display_name"] = item["display_name"]
+    return data
 
 
 class MysqlStore:
@@ -645,8 +664,7 @@ class MysqlStore:
             "INSERT INTO pulsestats_entities_defaults (game_id, entity_type_id, target_name, data, infos) "
             "VALUES (%s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE data = VALUES(data), infos = VALUES(infos), "
             "id = LAST_INSERT_ID(id)",
-            (game_id, type_id, d["target_name"], json.dumps(
-                {"display_name": d["display_name"]} if "display_name" in d else {}), json.dumps(d.get("infos", {}))))
+            (game_id, type_id, d["target_name"], json.dumps(entity_data(d)), json.dumps(d.get("infos", {}))))
         return int(self.cur.lastrowid)
 
     def upsert_event(self, game_id, d, type_id):

@@ -139,7 +139,7 @@ export default function Layout() {
         { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view" },
         { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view",
           end: true, children: typeItems.map((type) => ({ to: `/servers/${current}/types/${type.code}`,
-                                                          label: type.display_name, image: type.image })) },
+                                                          label: type.display_name, image: type.type_image })) },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
