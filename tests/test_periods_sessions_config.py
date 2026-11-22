@@ -147,6 +147,57 @@ class SessionTests(IntegrationBase):
         # the built-in event carries them, and the stat counts ONLY active time
         self.assertEqual(self.stat("player", A, "playtime"), seconds["active"])
 
+    async def test_every_state_span_leaves_as_a_player_state_event(self):
+        """
+        Issue #148: the AFK tracking ended at the disconnect, so nothing could count time away until a player
+        left. Each span is announced as it CLOSES, the way `player_team_time` announces a side of the game, so
+        a pack keeps an `afk_time` / `spec_time` of its own (both packs do).
+        """
+        session = self.server.player_manager.sessions[A]
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append((name, dict(data)))
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+
+        async def state(value):
+            reply = await self.c.request({"method": "push", "push": {
+                "type": "player", "action": "state", "player": {"unique_id": A, "state": value}}})
+            self.assertTrue(reply["success"], reply)
+
+        await state("afk")                                   # closes the active span they arrived on
+        session.state_since -= 100
+        await state("spec")                                  # closes 100 seconds of afk
+        session.state_since -= 50
+        await state("active")                                # closes 50 seconds of spec
+
+        spans = [data for name, data in fired if name == "player_state"]
+        self.assertEqual([(s["previous"], s["state"], s["seconds"]) for s in spans][1:],
+                         [("afk", "spec", 100), ("spec", "active", 50)])
+        self.assertEqual(spans[0]["previous"], "active")     # the first one closes the state they connected on
+        self.assertEqual(spans[0]["state"], "afk")
+
+        # and the pack's own stats were fed by them, without waiting for the disconnect
+        self.assertEqual(self.stat("player", A, "afk_time"), 100)
+        self.assertEqual(self.stat("player", A, "spec_time"), 50)
+
+    async def test_a_state_that_does_not_change_announces_nothing(self):
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append(name)
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+        for _ in range(3):
+            await self.c.request({"method": "push", "push": {
+                "type": "player", "action": "state", "player": {"unique_id": A, "state": "active"}}})
+        self.assertNotIn("player_state", fired)
+
     async def test_invalid_state_is_rejected(self):
         r = await self.c.request({"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": A, "state": "sleeping"}}})
         self.assertEqual(r["data"]["accepted"], 0)

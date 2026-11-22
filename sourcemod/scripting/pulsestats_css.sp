@@ -120,6 +120,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 {
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	int victim = GetClientOfUserId(event.GetInt("userid"));
+	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
+	PulseStats_MarkPlaying(attacker);
 	PulseStats_PushCssDeath(event, PulseStats_ShowConfiguredEvent);
 
 	if (victim > 0)
@@ -147,6 +149,9 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
+	// a sniper holding +attack on one chokepoint changes neither a button nor an angle: hitting somebody is
+	// what says they are playing, and the core cannot see it (PulseStats_MarkPlaying)
+	PulseStats_MarkPlaying(attacker);
 	PulseStats_PushCssHurt(attacker, victim, event.GetInt("dmg_health"), event.GetInt("hitgroup"),
 		PulseStats_ShowConfiguredEvent, 0);
 }

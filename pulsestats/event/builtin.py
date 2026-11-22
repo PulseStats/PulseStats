@@ -81,6 +81,21 @@ BUILTIN_EVENTS: list[dict] = [
                        "same accounting per side of the game, so a pack can keep a stat per team.",
     },
     {
+        "event_name": "player_state",
+        "event_displayname": "Player stopped being active, AFK or spectating",
+        "event_entity_type": "player",
+        "roles": {"player": "player"},
+        "event_data": {
+            # what they are doing NOW, and what they were doing until this moment
+            "state": {"type": "string", "default": "active"},       # active | afk | spec
+            "previous": {"type": "string", "default": "active"},
+            "seconds": {"type": "int", "default": 0},               # how long the state they just left lasted
+        },
+        "description": "Fired by the daemon when a player's state changes: active, afk (no input) or spec. "
+                       "`seconds` is how long the state they just LEFT lasted, the same accounting "
+                       "player_team_time does per side of the game, so a pack keeps its own afk_time.",
+    },
+    {
         "event_name": "player_changename",
         "event_displayname": "Player changed name",
         "event_entity_type": "player",

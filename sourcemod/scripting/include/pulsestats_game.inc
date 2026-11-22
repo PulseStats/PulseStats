@@ -150,6 +150,24 @@ stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const
 }
 
 /** The client whose PulseStats id (PulseStats_GetClientId) is `id`, or 0. */
+/**
+ * Playing is being there: this client is not AFK, because the game just told you they did something.
+ *
+ * The core notices input by watching the buttons and the view angles CHANGE (pulsestats_core's
+ * OnPlayerRunCmdPost). A player holding +attack at a steady angle changes neither - a sniper watching one
+ * chokepoint, somebody being carried by a moving platform - so after sm_pulsestats_afk_time they were marked
+ * AFK while they were in the middle of playing, and their session stopped counting that time as active. A
+ * game plugin is the one being told that they hit somebody, so it is the one that can say otherwise.
+ *
+ * Call it for whatever in YOUR game proves a player is playing. Bots and clients who are not in game are
+ * ignored, so a handler does not have to check.
+ */
+stock void PulseStats_MarkPlaying(int client)
+{
+	if (client >= 1 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client))
+		PulseStats_MarkClientActive(client);
+}
+
 stock int PulseStats_FindClient(const char[] id)
 {
 	char other[32];

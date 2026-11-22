@@ -86,6 +86,42 @@ native int PulseStats_GetServerId();
 native bool PulseStats_GetServerMainPlayerStat(char[] buffer, int maxlen);
 
 /**
+ * ------------------------------------------------------------------------------------------------
+ * AFK
+ * ------------------------------------------------------------------------------------------------
+ * The core tracks what every player is doing - "active", "afk" (no input for sm_pulsestats_afk_time) or
+ * "spec" - because it is what it pushes to the daemon, and what a session's active/afk/spec seconds are added
+ * up from. It is therefore the one place that has the answer, and these are how a game plugin asks for it
+ * instead of timing input a second time with its own cvar, its own threshold and a different answer.
+ */
+
+/**
+ * What this client is doing: "active", "afk" or "spec". False (and an empty buffer) for a client the daemon
+ * has no session for yet - still loading, or not authorized.
+ */
+native bool PulseStats_GetClientState(int client, char[] buffer, int maxlen);
+
+/** True while this client counts as AFK. Never true for a bot, and never for somebody still loading. */
+native bool PulseStats_IsClientAfk(int client);
+
+/**
+ * Seconds since this client last did anything (moved, pressed a button, typed, used a menu).
+ *
+ * The raw number behind the state, for a plugin that wants its own threshold - "warn them at 60 seconds" on a
+ * server that counts AFK at 120. 0.0 for a bot and for a client with no session yet.
+ */
+native float PulseStats_GetClientIdleTime(int client);
+
+/**
+ * Count this moment as activity for this client: they are not AFK, whatever their mouse has been doing.
+ *
+ * Input alone is not the whole of being there. The core already counts chat and client commands (menus and
+ * votes among them); call this for whatever else your players do that the engine's buttons and view angles
+ * never see - a plugin's own menu, a shop purchase, a vote your plugin runs itself.
+ */
+native bool PulseStats_MarkClientActive(int client);
+
+/**
  * Connected and authenticated. Register your entity types / infos / stats / events here.
  * The core has already pushed every connected player and max_players when this is called. The map is up to the game
  * plugin: PulseStats_PushCurrentMap() (pulsestats_game.inc) sets the server's "current_map" info.
@@ -104,6 +140,16 @@ forward void PulseStats_OnStop();
  *                     what PulseStats_ShowConfiguredEvent (pulsestats_game.inc) reads.
  */
 forward void PulseStats_OnNotify(const char[] event_name, const char[] result);
+
+/**
+ * A client started or stopped being AFK (or spectating): fired when the core's own check changes its mind,
+ * just after it told the daemon.
+ *
+ * @param client     The client.
+ * @param oldState   What they were: "active", "afk" or "spec".
+ * @param newState   What they are now.
+ */
+forward void PulseStats_OnClientStateChanged(int client, const char[] oldState, const char[] newState);
 
 /**
  * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot.
@@ -150,6 +196,10 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_IsReady");
 	MarkNativeAsOptional("PulseStats_GetServerId");
 	MarkNativeAsOptional("PulseStats_GetServerMainPlayerStat");
+	MarkNativeAsOptional("PulseStats_GetClientState");
+	MarkNativeAsOptional("PulseStats_IsClientAfk");
+	MarkNativeAsOptional("PulseStats_GetClientIdleTime");
+	MarkNativeAsOptional("PulseStats_MarkClientActive");
 }
 #endif
 #endif

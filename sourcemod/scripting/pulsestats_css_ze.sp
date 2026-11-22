@@ -149,6 +149,7 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	int superClient = 0;
 	if (!motherInfect && attacker > 0 && attacker != client)
 	{
+		PulseStats_MarkPlaying(attacker);           // infecting somebody is being there (PulseStats_MarkPlaying)
 		PulseStats_SetClient(data, "attacker", attacker);
 		// g_iInfectedBy holds a userid (it survives a reconnect into another slot), so the chain is only
 		// credited once that userid still resolves to somebody in the game
@@ -180,6 +181,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 	// What's left: a suicide/fall death, or a human killing a zombie (attacker, when present, is a human: the
 	// zombie-attacker case above was already filtered out).
+	PulseStats_MarkPlaying(attacker);               // killing somebody is being there (PulseStats_MarkPlaying)
 	JSON_Object data = new JSON_Object();
 	if (!PulseStats_SetClient(data, "victim", victim))
 	{
@@ -228,6 +230,9 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	if (!PulseStats_GetClientId(attacker, data.attacker_steamid, sizeof(PlayerHurtData::attacker_steamid)))
 		return;
 
+	// a human holding +attack on one chokepoint changes neither a button nor an angle, so the core's input
+	// check calls them AFK while they are shooting: hitting a zombie is what says otherwise
+	PulseStats_MarkPlaying(attacker);
 	event.GetString("weapon", data.weapon, sizeof(PlayerHurtData::weapon));
 	data.damage = event.GetInt("dmg_health");
 	data.hitgroup = event.GetInt("hitgroup");
