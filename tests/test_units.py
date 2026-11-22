@@ -1,8 +1,9 @@
 """Small unit tests: utils, definitions, server config, sql splitter."""
+import time
 import unittest
 from datetime import datetime
 
-from pulsestats.Constants import Operation, ValueType
+from pulsestats.Constants import Operation, ValueType, format_duration, parse_duration_value, parse_time_value
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
@@ -232,6 +233,73 @@ class ValueTypeTests(unittest.TestCase):
     def test_columns(self):
         self.assertEqual(ValueType.BOOL.column, "value_int")
         self.assertEqual(ValueType.FLOAT.column, "value_real")
+        # both are whole seconds, so both sort as numbers in the leaderboards
+        self.assertEqual(ValueType.DURATION.column, "value_int")
+        self.assertEqual(ValueType.TIME.column, "value_int")
+
+    def test_numeric_and_cumulative(self):
+        for value_type in (ValueType.INT, ValueType.FLOAT, ValueType.DURATION, ValueType.TIME):
+            self.assertTrue(value_type.is_numeric, value_type)
+        for value_type in (ValueType.STRING, ValueType.BOOL, ValueType.ENTITY):
+            self.assertFalse(value_type.is_numeric, value_type)
+        # a duration adds up over a window; a point in time is a clock nobody "gained"
+        self.assertTrue(ValueType.DURATION.is_cumulative)
+        self.assertFalse(ValueType.TIME.is_cumulative)
+
+
+class DurationAndTimeTests(unittest.TestCase):
+    NOW = 1_000_000
+
+    def test_a_duration_is_whole_seconds_however_it_is_written(self):
+        self.assertEqual(parse_duration_value(3600), 3600)
+        self.assertEqual(parse_duration_value("3600"), 3600)
+        self.assertEqual(parse_duration_value("1 hour"), 3600)
+        self.assertEqual(parse_duration_value("90 minutes"), 5400)
+        self.assertEqual(parse_duration_value("1.5 hours"), 5400)
+        self.assertEqual(parse_duration_value("2d"), 172800)
+        self.assertEqual(parse_duration_value(90.9), 90)
+
+    def test_a_duration_never_runs_backwards(self):
+        # a stat that decrements more than it holds has no time left on it, it does not owe time
+        self.assertEqual(parse_duration_value(-5), 0)
+        self.assertEqual(ValueType.DURATION.coerce(-5), 0)
+
+    def test_a_duration_is_not_a_point_in_time(self):
+        for bad in ("2 hours ago", "in 2 days", "now", "never", None, True, "soon", ""):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                parse_duration_value(bad)
+
+    def test_a_point_in_time_from_every_way_one_is_written(self):
+        self.assertEqual(parse_time_value(1_764_547_200, self.NOW), 1_764_547_200)
+        self.assertEqual(parse_time_value("1764547200", self.NOW), 1_764_547_200)
+        self.assertEqual(parse_time_value("now", self.NOW), self.NOW)
+        self.assertEqual(parse_time_value("2 hours ago", self.NOW), self.NOW - 7200)
+        self.assertEqual(parse_time_value("30 minutes ago", self.NOW), self.NOW - 1800)
+        self.assertEqual(parse_time_value("in 2 days", self.NOW), self.NOW + 172800)
+        self.assertEqual(parse_time_value("2 days", self.NOW), self.NOW + 172800)
+
+    def test_a_negative_number_is_that_long_ago(self):
+        """What a rule can say, since an expression yields a number rather than a sentence."""
+        self.assertEqual(parse_time_value(-7200, self.NOW), self.NOW - 7200)
+        self.assertEqual(ValueType.TIME.coerce(0), 0)
+
+    def test_never_is_zero_rather_than_1970(self):
+        for nothing in (None, "never", "none", "", "  "):
+            with self.subTest(value=nothing):
+                self.assertEqual(parse_time_value(nothing, self.NOW), 0)
+
+    def test_a_point_in_time_refuses_what_is_not_one(self):
+        for bad in (True, "in 2 hours ago", "soon", "2 parsecs", [1]):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                parse_time_value(bad, self.NOW)
+
+    def test_format_duration_reads_as_time_not_as_a_count(self):
+        self.assertEqual(format_duration(45), "45s")
+        self.assertEqual(format_duration(130), "2m 10s")
+        self.assertEqual(format_duration(9742), "2h 42m")
+        self.assertEqual(format_duration(300000), "3d 11h")
+        self.assertEqual(format_duration(-5), "0s")
+        self.assertEqual(format_duration(None), "0s")
 
 
 class DefinitionTests(unittest.TestCase):
@@ -252,6 +320,25 @@ class DefinitionTests(unittest.TestCase):
             text.handle_operation(Operation.DECREMENT, "a", "b")
         flag = EntityStatDefinition(1, "f", "F", None, {"type": "bool", "initial": False})
         self.assertIs(flag.handle_operation(Operation.INCREMENT, False, 1), True)
+
+    def test_a_duration_stat_adds_up_and_stops_at_zero(self):
+        played = EntityStatDefinition(1, "playtime", "Play time", None, {"type": "duration", "initial": 0})
+        self.assertEqual(played.handle_operation(Operation.INCREMENT, 3540, 60), 3600)
+        self.assertEqual(played.handle_operation(Operation.INCREMENT, 0, "90 minutes"), 5400)
+        self.assertEqual(played.handle_operation(Operation.DECREMENT, 30, 60), 0)   # never negative
+        self.assertEqual(played.apply_limits(5, {}), 5)                             # numeric, so min/max work
+        capped = EntityStatDefinition(1, "p", "P", None, {"type": "duration", "initial": 0, "max": 60})
+        self.assertEqual(capped.apply_limits(90, {}), 60)
+
+    def test_a_time_stat_is_set_absolutely_and_accepts_what_a_human_writes(self):
+        last = EntityStatDefinition(1, "last_played", "Last played", None,
+                                    {"type": "time", "initial": "never", "events": {"map_end": {"absolute": "now"}}})
+        self.assertEqual(last.initial_value, 0)                                     # "never" is 0, not 1970
+        self.assertEqual(last.handle_operation(Operation.ABSOLUTE, 0, 1_764_547_200), 1_764_547_200)
+        # a rule yields a number, so a negative one is "that long ago"
+        shifted = last.handle_operation(Operation.ABSOLUTE, 0, -3600)
+        self.assertGreater(shifted, 0)
+        self.assertAlmostEqual(shifted, int(time.time()) - 3600, delta=5)
 
     def test_limits(self):
         s = self.stat(min=0, max="config.cap")

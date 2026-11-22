@@ -158,7 +158,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 |---|---|
 | **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css_default.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
-| **Stat** | A value that events change: `int`, `float`, `bool` or `string`, with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
+| **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect`, `player_disconnect`, `player_changename` and `player_team_time` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number; `player_changename` carries `oldname` and `newname`. `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
@@ -227,7 +227,9 @@ What an expression can read:
 
 Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **` (`%` on numbers only, no string formatting),
 `& |`, comparisons (also chained: `1 < x <= 10`), `in`, `not in`, `is`, `is not`, `and` / `or` / `not`, `a if cond else b`,
-lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`. Names and attributes
+lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`,
+`format_duration duration timestamp` ([durations and points in time](#durations-and-points-in-time)) and the string
+helpers `to_upper to_lower startswith endswith contains replace concat`. Names and attributes
 starting with `_` are refused, an expression is at most 512 characters, powers and products are size-limited (a product
 of strings or lists at 10,000 characters or items, nested lists included), and `round()` takes at most 64 digits.
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `'a' + 1`) skip that stat
@@ -238,6 +240,43 @@ ratio and it divides by zero for every player who has not killed anybody yet; a 
 `stats.headshots / stats.kills if stats.kills else 0` around every one of them. Only numbers divide: `'a' / 0` is still
 the type error it is. A derived stat whose formula fails for a real reason (an unknown name) reads as its `initial`
 rather than as nothing, and is logged once instead of on every read.
+
+### Durations and points in time
+
+Two of the value types are seconds with a meaning, for stats and infos alike:
+
+| type | is | written as |
+|---|---|---|
+| `duration` | a **length** of time that `increment` adds to | `3600`, `"1 hour"`, `"90 minutes"`, `"1.5 hours"` |
+| `time` | a **point** in time, as a unix timestamp | `1764547200`, `"now"`, `"never"`, `"2 hours ago"`, `"in 2 days"`, `-7200` |
+
+```json
+{"entity_type": "player", "stat_key": "humans_time", "display_name": "Time as a human", "value_config": {
+  "type": "duration", "initial": 0,
+  "events": {"player_team_time": {"role": "player", "increment": [
+    {"if": "team.target_name == 'humans'", "then": "event.seconds"}]}}}}
+
+{"entity_type": "map", "stat_key": "last_played", "display_name": "Last played", "value_config": {
+  "type": "time", "initial": "never",
+  "events": {"map_start": {"absolute": "now"}, "map_end": {"absolute": "now"}}}}
+```
+
+- Both are stored as whole seconds in the same numeric column as an `int`, so they rank, clamp with
+  `min` / `max` and sort in a leaderboard like any number. The website formats them from the type: a duration
+  reads `3d 4h`, a point in time reads `2 hours ago`.
+- A `time` of **0 is "never"** - a map nobody has played - rather than a date in 1970. `"initial": "never"`,
+  `"initial": null` and `"initial": 0` all say that.
+- A **negative** number given to a `time` means *that long ago*: `"absolute": "-config.MapCooldown"`. That is
+  how a rule says it, because an expression yields a number and not a sentence; a real timestamp is always
+  positive, so nothing is given up. `"absolute": "now"` works too - `now` is a name every rule context carries.
+- `increment` / `decrement` always take a **length** of time, on a `time` as much as on a `duration`:
+  `"increment": "2 hours"` moves a point in time two hours forward. Naming a moment is `absolute`'s job.
+- A duration never runs backwards: a `decrement` larger than the value leaves `0`, not a negative.
+- A period records what a `duration` **gained** (so "most time played today" is an award); a `time` is a clock
+  nobody gains, so it is not something a period or an award can rank.
+- Expressions get three functions for them: `format_duration(seconds)` for a notification
+  (`{format_duration(this.stats.humans_time)}` says `3h 12m`), and `duration("90 minutes")` /
+  `timestamp("2 hours ago")` to write one out in full.
 
 ### Events without a player (`"role": "this"`)
 

@@ -50,6 +50,7 @@ import {
   Trend,
   formatAgo,
   formatDate,
+  formatTypedValue,
   formatValue,
   useConfirm,
   useToast,
@@ -270,6 +271,8 @@ export default function EntityTypePage() {
   if (type.error) return <ErrorBox error={type.error} onRetry={type.reload} />;
   if (!type.data) return <Empty />;
   const detail = type.data;
+  // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
+  const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
   const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);
   const sortable = detail.stats.filter((definition) => !definition.is_derived);
   const entityHref = (targetName: string) =>
@@ -607,7 +610,7 @@ export default function EntityTypePage() {
                       </td>
                       <td className="numeric">
                         <span className="stat-cell">
-                          <span className="stat-cell-value">{formatValue(row.value)}</span>
+                          <span className="stat-cell-value">{formatTypedValue(row.value, ranking.data?.stat.type)}</span>
                           <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
                         </span>
                       </td>
@@ -673,10 +676,10 @@ export default function EntityTypePage() {
                                 // the name on screen, the target name in the link and the tooltip: a column of
                                 // SteamIDs is not a chat log anybody can read
                                 <Link to={href} title={String(info!.value)}>
-                                  {info!.display ?? formatValue(info!.value)}
+                                  {info!.display ?? formatTypedValue(info!.value, info!.type)}
                                 </Link>
                               ) : (
-                                formatValue(info!.value)
+                                formatTypedValue(info!.value, info!.type)
                               )}
                             </td>
                           );
@@ -748,15 +751,15 @@ export default function EntityTypePage() {
                                 "—"
                               ) : href ? (
                                 <Link to={href} title={String(info!.value)}>
-                                  {info!.display ?? formatValue(info!.value)}
+                                  {info!.display ?? formatTypedValue(info!.value, info!.type)}
                                 </Link>
                               ) : (
-                                formatValue(info!.value)
+                                formatTypedValue(info!.value, info!.type)
                               )}
                             </td>
                           );
                         })}
-                        <td className="numeric">{stat ? formatValue(row.value) : formatAgo(row.created_at)}</td>
+                        <td className="numeric">{stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}</td>
                         <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                         <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
                         {rowActions && (

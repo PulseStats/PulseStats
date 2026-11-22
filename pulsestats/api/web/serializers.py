@@ -618,7 +618,9 @@ def value_from_row(value_type: ValueType, row: Any) -> Any:
         return None
     if value_type is ValueType.BOOL:
         return bool(raw)
-    if value_type is ValueType.INT:
+    # a duration is seconds and a point in time is a unix timestamp: both are ints on the wire, and the panel
+    # formats them from the definition's `type` (web/src/components/ui.tsx formatTypedValue)
+    if value_type in (ValueType.INT, ValueType.DURATION, ValueType.TIME):
         return int(raw)
     if value_type is ValueType.FLOAT:
         return float(raw)
