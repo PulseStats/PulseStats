@@ -173,6 +173,23 @@ def player_team(player: Any) -> dict[str, Any] | None:
     return payload
 
 
+def country_info(player_type: Any) -> Any:
+    """
+    The `country` info definition of a type of players, when it points at a country type.
+
+    Where a player is from is an info ON THEM (`entity_country`), which is why "the players of one country"
+    needs this: the filter is that info holding the country's code, and the count of a country's people is the
+    number of players holding it. None when a pack declares no such info, and then a country has no people to
+    show rather than an error.
+    """
+    if player_type is None:
+        return None
+    definition = player_type.infos.get(COUNTRY_INFO)
+    if definition is None or definition.value_entity_type is None:
+        return None
+    return definition
+
+
 def player_country(player: Any) -> dict[str, Any] | None:
     """
     Where a player is from, read exactly as `player_team` reads a team: their `country` info, resolved to the

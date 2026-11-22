@@ -271,6 +271,8 @@ export default function EntityTypePage() {
   if (type.error) return <ErrorBox error={type.error} onRetry={type.reload} />;
   if (!type.data) return <Empty />;
   const detail = type.data;
+  // the one built-in type whose content is its PEOPLE rather than its own stats: see the Players column
+  const isCountry = code === "country";
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
   const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);
@@ -702,6 +704,9 @@ export default function EntityTypePage() {
                         sort: column.is_derived ? undefined : column.stat_key,
                       })),
                       ...infoColumns.map((column) => ({ label: column.display_name })),
+                      // A country counts no stat of its own: how many players are from it is the only thing
+                      // there is to rank it by, and the API already orders the page that way (#152).
+                      ...(isCountry ? [{ label: "Players", align: "right" as const }] : []),
                       { label: stat || "First seen", align: "right" as const, sort: "created" },
                       { label: "Last change" },
                       { label: "" },
@@ -759,6 +764,13 @@ export default function EntityTypePage() {
                             </td>
                           );
                         })}
+                        {isCountry && (
+                          <td className="numeric">
+                            <Link to={`${entityHref(row.target_name)}?tab=players`}>
+                              {(row.players_count ?? 0).toLocaleString()}
+                            </Link>
+                          </td>
+                        )}
                         <td className="numeric">{stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}</td>
                         <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                         <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>

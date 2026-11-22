@@ -305,6 +305,7 @@ class WebRepository:
                       created_before: datetime | None = None, search_info_ids: Collection[int] = (),
                       info_id: int | None = None, info_value: str | None = None,
                       search_info_targets: Mapping[int, Sequence[str]] | None = None,
+                      holders_info_id: int | None = None,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -324,6 +325,10 @@ class WebRepository:
         more than 100 kills), which only applies while one is being sorted by - the join is what holds the value -
         and `created_since`/`created_before` narrow when the entity first appeared. A value range turns the LEFT
         JOIN into a filter: an entity with no row for that stat has no value to compare, so it drops out.
+
+        `holders_info_id` orders the page by **how many other entities point at each row** through that info,
+        and puts the number in `holders`. It is how the listing of countries is ranked: a country counts no
+        stat of its own, so the only thing there is to rank it by is how many players are from it.
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
@@ -386,6 +391,15 @@ class WebRepository:
                 where_params.append(max_value)
         where = " AND ".join(conditions)
 
+        # "how many players are from this country": the entities whose `holders_info_id` info holds this row's
+        # target name. A correlated count rather than a join, so a country nobody is from still appears, at 0.
+        holders, holders_params = "", []
+        if holders_info_id is not None and sort_stat_id is None:
+            holders = (", (SELECT COUNT(*) FROM pulsestats_info_values hiv WHERE hiv.info_id = %s "
+                       "AND JSON_UNQUOTE(hiv.info_value) = e.target_name) AS holders")
+            holders_params = [int(holders_info_id)]
+            order = f"holders {'DESC' if descending else 'ASC'}, e.id"
+
         total = self.db.fetch_one(
             "SELECT COUNT(*) AS total FROM pulsestats_entities e "
             f"{join}"
@@ -394,12 +408,13 @@ class WebRepository:
             (*join_params, *where_params),
         )
         rows = self.db.fetch_all(
-            "SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.last_seen "
+            "SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at, p.current_name, p.last_seen"
+            f"{holders} "
             "FROM pulsestats_entities e "
             f"{join}"
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
-            (*join_params, *where_params, int(limit), int(offset)),
+            (*holders_params, *join_params, *where_params, int(limit), int(offset)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
@@ -549,7 +564,8 @@ class WebRepository:
                      include_hidden: bool = False, seen_since: datetime | None = None,
                      seen_before: datetime | None = None, online: bool | None = None,
                      min_sessions: int | None = None, sort_stat_id: int | None = None,
-                     sort_column: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                     sort_column: str | None = None, info_id: int | None = None,
+                     info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -557,6 +573,10 @@ class WebRepository:
 
         With `sort_stat_id` the page is ranked by that stat instead - the skill column of the players page - as a
         LEFT JOIN, so a player who has no row for it yet still appears, after the ones who do.
+
+        `info_id` + `info_value` is an exact match on one of their infos, the same filter list_entities() has.
+        It is how "the players of one country" is asked for: their country IS an info on them
+        (`entity_country`), so the country's own page is this listing with that filter and nothing else new.
         """
         conditions = ["e.server_id = %s", "e.type_id = %s"]
         params: list[Any] = [server_id, player_type_id]
@@ -578,6 +598,11 @@ class WebRepository:
         if min_sessions:
             conditions.append("(SELECT COUNT(*) FROM pulsestats_player_sessions s4 WHERE s4.player_id = e.id) >= %s")
             params.append(int(min_sessions))
+        if info_id is not None and info_value is not None:
+            # info_value is a JSON column, so a stored string is quoted inside it
+            conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                              "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
+            params += [int(info_id), str(info_value)]
         where = " AND ".join(conditions)
         direction = "DESC" if descending else "ASC"
 
@@ -607,6 +632,27 @@ class WebRepository:
             (*join_params, *params, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0
+
+    def players_per_info_value(self, info_id: int, values: Collection[str] | None = None) -> dict[str, int]:
+        """
+        How many players hold each value of one info: `{"FR": 31, "DE": 12}` for their country info.
+
+        This is what makes a country something to look at rather than an empty row. A country has no stat of
+        its own - nothing in a game ever increments one - so its content is its people, and their number is
+        what the listing of countries ranks by. `values` narrows it to the codes on the page being drawn.
+        """
+        conditions = ["iv.info_id = %s"]
+        params: list[Any] = [int(info_id)]
+        if values is not None:
+            if not values:
+                return {}
+            conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
+            params += [str(value) for value in values]
+        rows = self.db.fetch_all(
+            f"SELECT JSON_UNQUOTE(iv.info_value) AS value, COUNT(*) AS players "
+            f"FROM pulsestats_info_values iv WHERE {' AND '.join(conditions)} "
+            f"GROUP BY JSON_UNQUOTE(iv.info_value)", params)
+        return {str(row["value"]): int(row["players"]) for row in rows if row["value"] is not None}
 
     def get_player(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(

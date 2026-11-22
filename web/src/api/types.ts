@@ -232,6 +232,11 @@ export interface EntityDetail {
   infos: { info_key: string; display_name: string; type: string; value: unknown }[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
   favourites: Favourite[];
+  /**
+   * How many players are from here. Countries only: a country counts no stat of its own - nothing in a game
+   * increments one - so its people are its content, and this is how many of them there are.
+   */
+  players_count?: number;
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
@@ -428,6 +433,8 @@ export interface LeaderboardRow {
 }
 
 export interface EntityRow {
+  /** Countries only: how many players are from here. See EntityDetail.players_count. */
+  players_count?: number;
   id: number;
   target_name: string;
   name: string;
