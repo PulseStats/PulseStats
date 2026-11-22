@@ -1,0 +1,199 @@
+"""
+A country is ranked by what its players did together (#162).
+
+A country has no stat of its own; its players do. The listing of countries carries the players' main stats
+added up per country and can be ranked by one of them, and a country's page carries every player stat combined
+the way a profile carries one player's. Each value type combines the way its meaning allows: counters and
+durations add up, a point in time is the latest one, a derived stat is its formula over the totals, and a bool
+or a string is left out.
+"""
+import unittest
+from decimal import Decimal
+
+from pulsestats.api.web import serializers as ser
+from pulsestats.entity.EntityType import EntityType
+from tests import test_country_players
+from tests.test_integration import A, B, C, death
+from tests.test_web_api import WebBase
+
+COUNTRIES = "/api/servers/test1/entity-types/country/entities"
+
+
+class CountryCombinedStatsTests(WebBase):
+    """The CountryPlayerTests fixture - Alice and Bob from FR, Carol from DE - with Carol out-killing France."""
+
+    # borrowed rather than inherited, so the tests of #152 do not run a second time from this module
+    place = test_country_players.CountryPlayerTests.place
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.connect_player(C, "Carol", 3)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.place(A, "FR")
+        await self.place(B, "FR")
+        await self.place(C, "DE")
+        await self.game_client.push_events(death(3, C, B), death(4, C, A), death(5, C, A), death(6, C, A))
+        await self.server.flush()
+
+    def player_value(self, target, key):
+        return self.stat("player", target, key)
+
+    def together(self, key, *players):
+        return sum(self.player_value(player, key) for player in players)
+
+    @staticmethod
+    def combined(rows, key):
+        return {stat["stat_key"]: stat for stat in rows}[key]
+
+    # ---------------------------------------------------------------- the listing of countries
+    async def test_the_listing_carries_the_players_main_stats_added_up(self):
+        payload = (await self.web.get(COUNTRIES)).json()
+        everybody = (await self.web.get("/api/servers/test1/players")).json()
+        # the same columns the players page leads with, so the two pages read the same way
+        self.assertEqual([column["stat_key"] for column in payload["players_stats"]],
+                         [column["stat_key"] for column in everybody["stats"]])
+
+        rows = {row["target_name"]: row for row in payload["items"]}
+        for key in [column["stat_key"] for column in payload["players_stats"]]:
+            self.assertEqual(self.combined(rows["FR"]["players_stats"], key)["value"], self.together(key, A, B), key)
+            self.assertEqual(self.combined(rows["DE"]["players_stats"], key)["value"], self.together(key, C), key)
+        kills = self.combined(rows["FR"]["players_stats"], "kills")
+        self.assertEqual(kills["aggregate"], "sum")
+        self.assertEqual(kills["average"], self.together("kills", A, B) / 2)
+
+    async def test_a_country_nobody_is_from_adds_up_to_nothing(self):
+        admin = await self.as_admin()
+        created = await admin.post(f"{COUNTRIES}", {"target_name": "JP"})
+        self.assertEqual(created.status, 201, created.text)
+        payload = (await self.web.get(COUNTRIES)).json()
+        japan = next(row for row in payload["items"] if row["target_name"] == "JP")
+        self.assertEqual(japan["players_count"], 0)
+        self.assertTrue(all(stat["value"] == 0 and stat["average"] is None for stat in japan["players_stats"]))
+
+    async def test_countries_are_ranked_by_what_their_players_did_together(self):
+        # by people France leads (two against one); by kills Germany does (Carol's four against Alice's two)
+        by_people = [row["target_name"] for row in (await self.web.get(COUNTRIES)).json()["items"]]
+        self.assertEqual(by_people[:2], ["FR", "DE"])
+
+        payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
+        self.assertEqual(payload["players_sorted_by"], "kills")
+        self.assertEqual([row["target_name"] for row in payload["items"]][:2], ["DE", "FR"])
+        payload = (await self.web.get(COUNTRIES, players_stat="kills", order="asc")).json()
+        ranked = [row["target_name"] for row in payload["items"] if row["target_name"] in ("FR", "DE")]
+        self.assertEqual(ranked, ["FR", "DE"])
+
+    async def test_ranked_by_a_stat_of_its_own_a_country_still_counts_its_people(self):
+        """The head count is what the players with no row are counted from, even when the page did not rank by it."""
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/country/stats", {
+            "stat_key": "visits", "display_name": "Visits", "value_config": {"type": "int", "initial": 0}})
+        self.assertEqual(created.status, 201, created.text)
+        payload = (await self.web.get(COUNTRIES, stat="visits")).json()
+        rows = {row["target_name"]: row for row in payload["items"]}
+        self.assertEqual((rows["FR"]["players_count"], rows["DE"]["players_count"]), (2, 1))
+        self.assertEqual(self.combined(rows["FR"]["players_stats"], "kills")["value"], self.together("kills", A, B))
+
+    async def test_the_stat_ranked_by_is_a_column_even_when_it_is_not_a_main_one(self):
+        payload = (await self.web.get(COUNTRIES, players_stat="headshots")).json()
+        self.assertIn("headshots", [column["stat_key"] for column in payload["players_stats"]])
+
+    async def test_what_cannot_be_ranked_is_refused(self):
+        admin = await self.as_admin()
+        derived = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "kdr", "display_name": "K/D", "value_config": {
+                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths"}})
+        self.assertEqual(derived.status, 201, derived.text)
+        for params in ({"players_stat": "nope"}, {"players_stat": "kdr"},
+                       {"players_stat": "kills", "stat": "kills"}):
+            response = await self.web.get(COUNTRIES, **params)
+            self.assertEqual(response.status, 400, f"{params}: {response.text}")
+        # only a country has players
+        response = await self.web.get("/api/servers/test1/entity-types/weapon/entities", players_stat="kills")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_another_type_carries_no_players_stats(self):
+        payload = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
+        self.assertNotIn("players_stats", payload)
+        self.assertTrue(all("players_stats" not in row for row in payload["items"]))
+        payload = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
+        self.assertNotIn("players_stats", payload)
+
+    # ---------------------------------------------------------------- a country's own page
+    async def test_a_country_page_carries_every_player_stat_combined(self):
+        payload = (await self.web.get("/api/servers/test1/entities/country/FR")).json()
+        combined = {stat["stat_key"]: stat for stat in payload["players_stats"]}
+        player_type = self.server.entity_manager.player_entity_type
+        numeric = {definition.stat_key for definition in player_type.stats.values()
+                   if not definition.is_hidden and ser.combined_aggregate(definition) is not None}
+        self.assertEqual(set(combined), numeric)
+        for key in ("kills", "deaths", "playtime"):
+            self.assertEqual(combined[key]["value"], self.together(key, A, B), key)
+        self.assertEqual(combined["playtime"]["type"], "duration")       # formatted like a player's
+
+    async def test_a_derived_stat_is_its_formula_over_the_totals(self):
+        """K/D of France is France's kills over France's deaths, not Alice's ratio plus Bob's."""
+        admin = await self.as_admin()
+        derived = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "kdr", "display_name": "K/D", "value_config": {
+                "type": "float", "initial": 0.0, "formula": "stats.kills / stats.deaths"}})
+        self.assertEqual(derived.status, 201, derived.text)
+
+        payload = (await self.web.get("/api/servers/test1/entities/country/FR")).json()
+        kdr = {stat["stat_key"]: stat for stat in payload["players_stats"]}["kdr"]
+        kills, deaths = self.together("kills", A, B), self.together("deaths", A, B)
+        self.assertAlmostEqual(kdr["value"], kills / deaths)
+        # and not the ratios added up, which is what summing it would have said
+        ratios = sum(self.player_value(p, "kills") / max(self.player_value(p, "deaths"), 1) for p in (A, B))
+        self.assertNotAlmostEqual(kdr["value"], ratios)
+        self.assertEqual((kdr["aggregate"], kdr["average"]), ("formula", None))
+
+
+class CombinedStatsUnitTests(unittest.TestCase):
+    """ser.combined_stats on its own: the initial of the players with no row, and the types."""
+
+    def setUp(self):
+        self.player = EntityType(1, "player", "Players", {})
+        self.definitions = {}
+        for stat_id, (key, config) in enumerate({
+            "skill": {"type": "int", "initial": 1000},
+            "damage": {"type": "float", "initial": 0.0},
+            "last_seen_at": {"type": "time", "initial": 0},
+            "nickname_hits": {"type": "string", "initial": ""},
+            "per_round": {"type": "float", "initial": 0.0, "formula": "stats.damage / stats.skill"},
+        }.items(), start=1):
+            self.definitions[key] = self.player.add_or_modify_entity_stat(
+                id=stat_id, stat_key=key, display_name=key.title(), description=None, value_config=config)
+
+    def test_each_type_combines_the_way_its_meaning_allows(self):
+        self.assertEqual(ser.combined_aggregate(self.definitions["skill"]), "sum")
+        self.assertEqual(ser.combined_aggregate(self.definitions["last_seen_at"]), "max")
+        self.assertEqual(ser.combined_aggregate(self.definitions["per_round"]), "formula")
+        self.assertIsNone(ser.combined_aggregate(self.definitions["nickname_hits"]))
+
+    def test_a_player_with_no_row_counts_their_initial(self):
+        skill = self.definitions["skill"]
+        # three players, two with a row: SUM() of a BIGINT is a Decimal to the driver
+        totals = {skill.id: {"valued": 2, "sum_int": Decimal(2300), "max_int": 1400}}
+        combined = ser.combined_stats(self.player, [skill], 3, totals)
+        self.assertEqual(combined[0]["value"], 3300)
+        self.assertIsInstance(combined[0]["value"], int)
+        self.assertEqual(combined[0]["average"], 1100)
+
+    def test_a_point_in_time_is_the_latest_one(self):
+        seen = self.definitions["last_seen_at"]
+        combined = ser.combined_stats(self.player, [seen], 2, {seen.id: {"valued": 2, "max_int": 1700000000}})
+        self.assertEqual((combined[0]["value"], combined[0]["average"]), (1700000000, None))
+
+    def test_a_derived_stat_reads_the_totals(self):
+        skill, damage, per = self.definitions["skill"], self.definitions["damage"], self.definitions["per_round"]
+        inputs = ser.combined_inputs(self.player, [per])
+        self.assertEqual({one.stat_key for one in inputs}, {"skill", "damage"})
+        totals = {skill.id: {"valued": 2, "sum_int": 4000}, damage.id: {"valued": 2, "sum_real": 1000.0}}
+        combined = ser.combined_stats(self.player, [per], 2, totals, inputs)
+        self.assertAlmostEqual(combined[0]["value"], 0.25)
+
+    def test_a_string_is_left_out(self):
+        self.assertEqual(ser.combined_stats(self.player, [self.definitions["nickname_hits"]], 3, {}), [])

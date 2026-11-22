@@ -13,6 +13,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type {
+  CombinedStat,
   EntityRow,
   InfoColumn,
   EntityTypeDetail,
@@ -57,6 +58,18 @@ import {
 } from "../components/ui";
 
 /** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
+/** The sort key of a country listing's player-stat column: `players.<stat_key>`, sent as `?players_stat=`. */
+const PLAYERS_SORT = "players.";
+
+/** The tooltip of a combined value: how it was put together, and what it is per player when it is a sum. */
+function combinedTitle(combined: CombinedStat | undefined): string | undefined {
+  if (!combined) return undefined;
+  if (combined.aggregate === "formula") return `${combined.display_name}, computed from all of its players' totals`;
+  if (combined.aggregate === "max") return `${combined.display_name}: the latest of all of its players`;
+  const average = combined.average != null ? `, ${formatTypedValue(combined.average, combined.type)} per player` : "";
+  return `${combined.display_name}: all of its players together${average}`;
+}
+
 function statOf(row: { stats?: ListedStat[] }, key: string): ListedStat | undefined {
   return (row.stats ?? []).find((stat) => stat.stat_key === key);
 }
@@ -107,6 +120,8 @@ export default function EntityTypePage() {
   const [definitionSearch, setDefinitionSearch] = useState("");
   const debounced = useDebounced(search);
   const stat = params.get("stat") ?? "";
+  // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
+  const playersStat = params.get("players_stat") ?? "";
 
   const [editingStat, setEditingStat] = useState<StatDefinition | null>(null);
   const [addingStat, setAddingStat] = useState(false);
@@ -142,11 +157,14 @@ export default function EntityTypePage() {
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, limit: 50, offset },
   );
-  const entities = useApi<Page<EntityRow> & { stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }>(
+  const entities = useApi<
+    Page<EntityRow> & { stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta; players_stats?: StatColumn[] }
+  >(
     tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
       search: debounced || undefined,
       stat: stat || undefined,
+      players_stat: playersStat || undefined,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -173,10 +191,13 @@ export default function EntityTypePage() {
     [filters, stat],
   );
 
-  function setStat(next: string) {
+  function setStat(next: string, nextPlayersStat = "") {
     const query = new URLSearchParams(params);
     if (next) query.set("stat", next);
     else query.delete("stat");
+    // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up
+    if (nextPlayersStat) query.set("players_stat", nextPlayersStat);
+    else query.delete("players_stat");
     setParams(query, { replace: true });
     setOffset(0);
   }
@@ -353,10 +374,11 @@ export default function EntityTypePage() {
    * go through the same `order` the advanced search exposes, so the two controls cannot disagree.
    */
   const sortState: SortState = {
-    by: stat || "created",
+    by: playersStat ? `${PLAYERS_SORT}${playersStat}` : stat || "created",
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
-      setStat(by && by !== "created" ? by : "");
+      if (by?.startsWith(PLAYERS_SORT)) setStat("", by.slice(PLAYERS_SORT.length));
+      else setStat(by && by !== "created" ? by : "");
       setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
     },
@@ -707,6 +729,14 @@ export default function EntityTypePage() {
                       // A country counts no stat of its own: how many players are from it is the only thing
                       // there is to rank it by, and the API already orders the page that way (#152).
                       ...(isCountry ? [{ label: "Players", align: "right" as const }] : []),
+                      // ...and what those players did together: their main stats added up, each one a way to
+                      // rank the countries (#162). A derived one is computed from the totals, so there is no
+                      // stored total to order by.
+                      ...(entities.data?.players_stats ?? []).map((column) => ({
+                        label: column.display_name,
+                        align: "right" as const,
+                        sort: column.is_derived ? undefined : `${PLAYERS_SORT}${column.stat_key}`,
+                      })),
                       { label: stat || "First seen", align: "right" as const, sort: "created" },
                       { label: "Last change" },
                       { label: "" },
@@ -771,6 +801,18 @@ export default function EntityTypePage() {
                             </Link>
                           </td>
                         )}
+                        {(entities.data?.players_stats ?? []).map((column) => {
+                          const combined = (row.players_stats ?? []).find((one) => one.stat_key === column.stat_key);
+                          return (
+                            <td
+                              key={`players-${column.stat_key}`}
+                              className="numeric"
+                              title={combinedTitle(combined)}
+                            >
+                              {combined ? formatTypedValue(combined.value, combined.type) : "—"}
+                            </td>
+                          );
+                        })}
                         <td className="numeric">{stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}</td>
                         <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                         <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>

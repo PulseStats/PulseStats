@@ -306,6 +306,7 @@ class WebRepository:
                       info_id: int | None = None, info_value: str | None = None,
                       search_info_targets: Mapping[int, Sequence[str]] | None = None,
                       holders_info_id: int | None = None,
+                      holders_sort: tuple[int, str, Any, str] | None = None,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -329,6 +330,11 @@ class WebRepository:
         `holders_info_id` orders the page by **how many other entities point at each row** through that info,
         and puts the number in `holders`. It is how the listing of countries is ranked: a country counts no
         stat of its own, so the only thing there is to rank it by is how many players are from it.
+
+        `holders_sort` = `(stat_id, column, initial, "SUM" | "MAX")` ranks those rows by what their holders did
+        together instead: the players of each country, one of their stats added up (or the latest of a point in
+        time), in `holders_total`. One GROUP BY over the player -> country link, joined to the page - a holder
+        with no row for the stat counts its `initial`, the value they have before anything happened to them.
         """
         conditions: list[str] = ["e.type_id = %s"]
         where_params: list[Any] = [type_id]
@@ -394,11 +400,28 @@ class WebRepository:
         # "how many players are from this country": the entities whose `holders_info_id` info holds this row's
         # target name. A correlated count rather than a join, so a country nobody is from still appears, at 0.
         holders, holders_params = "", []
+        holders_join, holders_join_params = "", []
         if holders_info_id is not None and sort_stat_id is None:
             holders = (", (SELECT COUNT(*) FROM pulsestats_info_values hiv WHERE hiv.info_id = %s "
                        "AND JSON_UNQUOTE(hiv.info_value) = e.target_name) AS holders")
             holders_params = [int(holders_info_id)]
-            order = f"holders {'DESC' if descending else 'ASC'}, e.id"
+            direction = "DESC" if descending else "ASC"
+            order = f"holders {direction}, e.id"
+            if holders_sort is not None and holders_sort[1] in _VALUE_COLUMNS and holders_sort[3] in ("SUM", "MAX"):
+                stat_id, column, initial, aggregate = holders_sort
+                # a derived table rather than a correlated sum: the statement groups every holder once, instead
+                # of once per row of the page. A LEFT JOIN on the values, so a holder with no row still counts
+                # its initial value; and on the page, so a country nobody is from still appears, at 0.
+                holders += ", COALESCE(ht.total, 0) AS holders_total"
+                holders_join = (f"LEFT JOIN (SELECT JSON_UNQUOTE(hiv2.info_value) AS holder, "
+                                f"{aggregate}(COALESCE(hsv.{column}, %s)) AS total "
+                                "FROM pulsestats_info_values hiv2 "
+                                "LEFT JOIN pulsestats_stat_values hsv "
+                                "ON hsv.entity_id = hiv2.entity_id AND hsv.stat_id = %s "
+                                "WHERE hiv2.info_id = %s GROUP BY JSON_UNQUOTE(hiv2.info_value)) ht "
+                                "ON ht.holder = e.target_name ")
+                holders_join_params = [initial, int(stat_id), int(holders_info_id)]
+                order = f"holders_total {direction}, holders {direction}, e.id"
 
         total = self.db.fetch_one(
             "SELECT COUNT(*) AS total FROM pulsestats_entities e "
@@ -412,9 +435,10 @@ class WebRepository:
             f"{holders} "
             "FROM pulsestats_entities e "
             f"{join}"
+            f"{holders_join}"
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
-            (*holders_params, *join_params, *where_params, int(limit), int(offset)),
+            (*holders_params, *join_params, *holders_join_params, *where_params, int(limit), int(offset)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
@@ -653,6 +677,48 @@ class WebRepository:
             f"FROM pulsestats_info_values iv WHERE {' AND '.join(conditions)} "
             f"GROUP BY JSON_UNQUOTE(iv.info_value)", params)
         return {str(row["value"]): int(row["players"]) for row in rows if row["value"] is not None}
+
+    def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
+                            values: Collection[str] | None = None) -> dict[str, dict[int, dict[str, Any]]]:
+        """
+        What the players holding each value of one info did together: `{"FR": {stat_id: {...}}}`.
+
+        For every (value, stat) pair, `valued` is how many of those players have a row for the stat, `sum_int` /
+        `sum_real` their total in each numeric column and `max_int` / `max_real` the biggest one - the caller
+        picks the column of the stat's type and the aggregate its meaning allows, and adds the `initial` of the
+        players with no row (`players_per_info_value` says how many there are in all).
+
+        One GROUP BY over the player -> country link and the values, never a query per player: this is what
+        a country's combined stats and the columns of the listing of countries are made of. `values` narrows it
+        to the codes of the page being drawn.
+        """
+        if not stat_ids:
+            return {}
+        conditions = ["iv.info_id = %s", f"sv.stat_id IN ({_placeholders(stat_ids)})"]
+        params: list[Any] = [int(info_id), *(int(one) for one in stat_ids)]
+        if values is not None:
+            if not values:
+                return {}
+            conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
+            params += [str(value) for value in values]
+        rows = self.db.fetch_all(
+            "SELECT JSON_UNQUOTE(iv.info_value) AS holder, sv.stat_id, COUNT(*) AS valued, "
+            "SUM(sv.value_int) AS sum_int, SUM(sv.value_real) AS sum_real, "
+            "MAX(sv.value_int) AS max_int, MAX(sv.value_real) AS max_real "
+            "FROM pulsestats_info_values iv "
+            "JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id "
+            f"WHERE {' AND '.join(conditions)} "
+            "GROUP BY JSON_UNQUOTE(iv.info_value), sv.stat_id", params)
+        totals: dict[str, dict[int, dict[str, Any]]] = {}
+        for row in rows:
+            if row["holder"] is None:
+                continue
+            totals.setdefault(str(row["holder"]), {})[int(row["stat_id"])] = {
+                "valued": int(row["valued"] or 0),
+                "sum_int": row["sum_int"], "sum_real": row["sum_real"],
+                "max_int": row["max_int"], "max_real": row["max_real"],
+            }
+        return totals
 
     def get_player(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(

@@ -241,6 +241,8 @@ export interface EntityDetail {
    * increments one - so its people are its content, and this is how many of them there are.
    */
   players_count?: number;
+  /** Countries only: every stat of its players that adds up, for all of them together. See CombinedStat. */
+  players_stats?: CombinedStat[];
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
@@ -343,6 +345,26 @@ export interface InfoColumn {
 }
 
 /** The columns a listing's `stats` fill, in order: the ranked stat first. */
+/**
+ * One stat of a country's players, for all of them together (#162).
+ *
+ * `aggregate` says how: `sum` for a counter or an amount (kills, playtime), `max` for a point in time (the latest
+ * one), `formula` for a derived stat, which is its formula over the totals — a K/D of the whole country, never
+ * the players' ratios added up. `average` is the total per player, and only a sum has one.
+ */
+export interface CombinedStat {
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  type: string;
+  value: unknown;
+  average: number | null;
+  aggregate: "sum" | "max" | "formula";
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+}
+
 export interface StatColumn {
   stat_key: string;
   display_name: string;
@@ -458,6 +480,8 @@ export interface LeaderboardRow {
 export interface EntityRow {
   /** Countries only: how many players are from here. See EntityDetail.players_count. */
   players_count?: number;
+  /** Countries only: its players' main stats, all of them together — the listing's `players_stats` columns. */
+  players_stats?: CombinedStat[];
   id: number;
   target_name: string;
   name: string;
