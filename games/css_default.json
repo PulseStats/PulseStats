@@ -1009,6 +1009,48 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "afk_time",
+            "display_name": "Time AFK",
+            "description": "Uses the BUILT-IN player_state event: every span they spent away, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'afk'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spec_time",
+            "display_name": "Time spectating",
+            "description": "Uses the BUILT-IN player_state event: every span they spent in the spectators, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'spec'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "ct_time",
             "display_name": "Time as a CT",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the counter-terrorists",

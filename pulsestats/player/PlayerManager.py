@@ -513,10 +513,18 @@ class PlayerManager:
             return False
         if session.state != state:
             now = time.monotonic()
-            session.seconds[session.state] += max(0.0, now - session.state_since)
-            session.state, session.state_since = state, now
+            seconds = max(0.0, now - session.state_since)
+            session.seconds[session.state] += seconds
+            previous, session.state, session.state_since = session.state, state, now
             if session.db_id is not None:
                 await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
+            # The span that just closed, announced the way _close_team_span() announces a team's: the number is
+            # final when the state is LEFT, so a pack can keep an `afk_time` of its own instead of waiting for
+            # the disconnect to learn how long somebody was away.
+            await self.server.event_manager.fire_builtin(
+                "player_state",
+                {"player": session.unique_id, "state": state, "previous": previous, "seconds": int(seconds)},
+            )
         return True
 
     async def set_team(self, session: PlayerSession, team: Any) -> bool:
