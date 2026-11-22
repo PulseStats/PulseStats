@@ -3,7 +3,9 @@
  *
  * Counter-Strike: Source events for PulseStats. Needs pulsestats_core.
  *   player_death   attacker, victim, weapon, headshot
- *   player_hurt    attacker, victim, damage (health damage)
+ *   player_hurt    attacker, victim, hitgroup, damage (health damage): added up per attacker, victim and hitgroup,
+ *                  sent every sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
+ *   weapon_fire    attacker: added up per shooter and sent with the hits, `shots` saying how many
  *   bomb, hostage, MVP and kill events    individual CSS actions
  *   round_end      winner: "t", "ct" or "none", plus round outcome actions
  *   map_start / map_end    map (opens and closes the "map" period; map_start also sets server.current_map)
@@ -37,12 +39,16 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S)",
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
-	version     = "1.0.0",
+	version     = "1.1.0",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
 char g_sMap[PLATFORM_MAX_PATH];
 int g_iKillStreak[MAXPLAYERS + 1];
+// weapon_fire, added up per shooter like the hits: how many since the last flush, and the shooter's id from the
+// first of them (a player who leaves before the flush keeps their shots)
+int g_iShots[MAXPLAYERS + 1];
+char g_sShooterId[MAXPLAYERS + 1][32];
 bool g_bHasStartedMap;
 bool g_bTargetBombedRewardSent;
 
@@ -72,6 +78,22 @@ public void OnPluginStart()
 	HookEvent("vip_killed", Event_VipKilled);
 	HookEvent("round_mvp", Event_RoundMVP);
 	PulseStats_HookChat();
+	PulseStats_InitHits();
+	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
+}
+
+/** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
+public void OnPluginEnd()
+{
+	if (GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent") == FeatureStatus_Available)
+		FlushPending();
+}
+
+/** A player who leaves: their hits and shots go before the core closes their session. */
+public void OnClientDisconnect(int client)
+{
+	FlushHits(client);
+	FlushShots(client);
 }
 
 /** The notifications of the daemon's own events (an award at the end of a map, a period that ends). */
@@ -102,6 +124,8 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+	// the map's hits belong to the map period map_end closes
+	FlushPending();
 	PulseStats_PushMapEvent("map_end", g_sMap);
 }
 
@@ -122,6 +146,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
+	// the hits that killed them, before the kill: player_hurt fires before player_death, so they are pending
+	// (client 0 would be every line: a victim who is gone already had theirs sent when they left)
+	if (victim > 0)
+		FlushHits(victim);
 	PulseStats_PushCssDeath(event, PulseStats_ShowConfiguredEvent);
 
 	if (victim > 0)
@@ -152,8 +180,8 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	// a sniper holding +attack on one chokepoint changes neither a button nor an angle: hitting somebody is
 	// what says they are playing, and the core cannot see it (PulseStats_MarkPlaying)
 	PulseStats_MarkPlaying(attacker);
-	PulseStats_PushCssHurt(attacker, victim, event.GetInt("dmg_health"), event.GetInt("hitgroup"),
-		PulseStats_ShowConfiguredEvent, 0);
+	// css_default.json's player_hurt has no weapon role: a line is one attacker, victim and hitgroup
+	PulseStats_AddHit(attacker, victim, "", event.GetInt("hitgroup"), event.GetInt("dmg_health"));
 }
 
 bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0)
@@ -184,20 +212,46 @@ bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = IN
 	return PulseStats_PushJsonEvent("player_death", data);
 }
 
-bool PulseStats_PushCssHurt(int attacker, int victim, int damage, int hitgroup,
-	PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0)
+/** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all (no attacker for the world). */
+bool PulseStats_PushCssHurt(PulseStatsHits hit)
 {
 	JSON_Object data = new JSON_Object();
-	if (damage < 0 || (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
-		|| !PulseStats_SetClient(data, "victim", victim))
-	{
-		json_cleanup_and_delete(data);
-		return false;
-	}
-	data.SetInt("damage", damage);
-	data.SetInt("hitgroup", hitgroup);
+	if (hit.attackerId[0] != '\0')
+		data.SetString("attacker", hit.attackerId);
+	data.SetString("victim", hit.victimId);
+	data.SetInt("damage", hit.damage);
+	data.SetInt("hits", hit.hits);
+	data.SetInt("hitgroup", hit.hitgroup);
 	data.SetString("map", g_sMap);
-	return PulseStats_PushJsonEvent("player_hurt", data, callback, callbackData);
+	return PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+}
+
+/** Push the pending hits: all of them (client 0), or the ones this client is the attacker or the victim of. */
+void FlushHits(int client = 0)
+{
+	ArrayList hits = PulseStats_TakeHits(client);
+	PulseStatsHits hit;
+	for (int i = 0; i < hits.Length; i++)
+	{
+		hits.GetArray(i, hit);
+		PulseStats_PushCssHurt(hit);
+	}
+	delete hits;
+}
+
+/** Everything that is added up, before an event whose rules or period should see it first. */
+void FlushPending()
+{
+	FlushHits();
+	FlushShots();
+}
+
+public Action Timer_FlushHits(Handle timer)
+{
+	FlushPending();
+	// re-read every time: a changed sm_pulsestats_hits_interval takes effect on the next flush
+	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
+	return Plugin_Stop;
 }
 
 public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
@@ -206,13 +260,35 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 	if (client < 1 || g_sMap[0] == '\0')
 		return;
 
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "attacker", client))
+	// the id is read for the first shot only: the others of the second are an increment
+	if (g_iShots[client] == 0 && !PulseStats_GetClientId(client, g_sShooterId[client], sizeof(g_sShooterId[])))
+		return;
+	g_iShots[client]++;
+}
+
+/** Push the pending shots: every shooter's (client 0), or this client's. */
+void FlushShots(int client = 0)
+{
+	if (client > 0)
 	{
-		json_cleanup_and_delete(data);
+		PushCssShots(client);
 		return;
 	}
+	for (int shooter = 1; shooter <= MaxClients; shooter++)
+		PushCssShots(shooter);
+}
+
+/** A shooter's shots since the last flush as one weapon_fire with `shots`. */
+void PushCssShots(int client)
+{
+	if (client < 1 || client > MaxClients || g_iShots[client] == 0)
+		return;
+
+	JSON_Object data = new JSON_Object();
+	data.SetString("attacker", g_sShooterId[client]);
+	data.SetInt("shots", g_iShots[client]);
 	data.SetString("map", g_sMap);
+	g_iShots[client] = 0;
 	PulseStats_PushJsonEvent("weapon_fire", data);
 }
 
@@ -353,6 +429,8 @@ bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
+	// the round's hits and shots belong to the round period round_end closes
+	FlushPending();
 	int winner = event.GetInt("winner");
 	int reason = event.GetInt("reason");
 	if (winner == TEAM_T)
@@ -388,6 +466,8 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
+	// what was hit after round_end is not the next round's
+	FlushPending();
 	g_bTargetBombedRewardSent = false;
 	PulseStats_PushCssRoundStart();
 	PushScores();
@@ -489,8 +569,13 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	int oldteam = event.GetInt("oldteam");
-	if (client > 0)
-		PushClientTeam(client, event.GetInt("team"), oldteam);
+	if (client < 1)
+		return;
+	// ct_hits / ts_shots read the attacker's current_team when the event is processed: what they did on their
+	// old team goes before player_team changes it
+	FlushHits(client);
+	FlushShots(client);
+	PushClientTeam(client, event.GetInt("team"), oldteam);
 }
 
 void PushClientTeam(int client, int team = -1, int oldteam = -1)

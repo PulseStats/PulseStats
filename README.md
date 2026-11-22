@@ -938,6 +938,19 @@ out: it is always the server that sends the request, and another name is refused
   event is reported in `errors` without stopping the others. The reply is
   `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
   database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
+- **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
+  per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
+  `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
+  go the same way, one `weapon_fire` per shooter with `shots`. A pack counts them with the field, not with a
+  constant: `"increment": "event.hits"` where it used to say `1`, and `event.damage` is already the sum. Both fields
+  are declared with `"default": 1`, so a plugin that still sends one event per hit counts exactly as before. Every
+  counter, every sum and the ZE defending milestones (`(damage_total + event.damage) // required`, which telescopes)
+  end with the same values as one event per hit would give, in the stats, the periods and the awards
+  (`tests/test_hits_batching.py`). What an added-up event cannot express is a rule about **one** hit: a cap per hit
+  (`min(event.damage, 100)`) would cap the sum, and a condition on the victim's health at that hit has no single
+  value to read. Neither pack has one; such a rule needs the plugin to keep sending that event one by one. The
+  plugin sends a line early whenever an event should see it first: the victim's death (or infection), the end and
+  the start of a round, the end of the map, a team change and a disconnection.
 - **What an event changed**: a push carries many events under one `request_id`, so an event that wants its result says
   it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
   ```json

@@ -297,7 +297,7 @@
             "event_name": "player_hurt",
             "event_displayname": "Human damaged a zombie",
             "event_entity_type": "player",
-            "description": "Human -> zombie damage only (see pulsestats_css_ze.sp); aggregated per attacker/victim pair and sent once a second.",
+            "description": "Human -> zombie damage only (see pulsestats_css_ze.sp), added up per attacker, victim, weapon and hitgroup: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -309,6 +309,10 @@
                 "damage": {
                     "type": "int",
                     "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
                 }
             }
         },
@@ -1585,7 +1589,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '0'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1612,7 +1616,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '1'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1639,7 +1643,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '2'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1666,7 +1670,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '3'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1693,7 +1697,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '4'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1720,7 +1724,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '5'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1747,7 +1751,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '6'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1774,7 +1778,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '7'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -1903,7 +1907,7 @@
                 "events": {
                     "player_hurt": {
                         "role": "hitgroup",
-                        "increment": 1
+                        "increment": "event.hits"
                     }
                 }
             }
