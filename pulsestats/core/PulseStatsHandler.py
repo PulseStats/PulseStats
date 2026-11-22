@@ -78,6 +78,7 @@ class PulseStatsHandler:
         self.server_manager.fetch_servers()
 
         self._tasks: list[asyncio.Task] = []
+        self.stopping = False                                  # shutdown() has begun
         self._started = False
 
         self.geoip_reader: geoip2.database.Reader | None = None
@@ -142,6 +143,7 @@ class PulseStatsHandler:
     async def shutdown(self) -> None:
         """Before we shut down, we make sure that all data are written to the database."""
         self.logger.info("Shutting down...")
+        self.stopping = True                                   # the servers it disconnects are not going offline
         await self.server.stop()
         for task in self._tasks:
             task.cancel()
