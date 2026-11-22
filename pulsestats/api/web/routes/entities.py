@@ -44,6 +44,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes import breakdowns
+from pulsestats.entity import breakdown
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, ValueType
 from pulsestats.utils.common import valid_target_name
@@ -397,7 +398,9 @@ async def get_entity(
         }
     payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
     if entity_type.is_player:
-        payload["favourites"] += await breakdowns.player_favourites(context, server, int(entity_id))
+        payload["favourites"] = breakdown.order_favourites(
+            server.entity_manager.player_entity_type,
+            payload["favourites"] + await breakdowns.player_favourites(context, server, int(entity_id)))
     # which breakdown this entity is a scope of (a map: its page lists its players, GET .../players)
     payload["breakdown"] = (None if entity_type.breakdown_period is None or entity_type.is_player
                             else {"period": entity_type.breakdown_period})

@@ -2,6 +2,19 @@
     "_comment": "Counter-Strike: Source defaults. Player action rewards increment the main player stat, and team rewards increment team_points. Individual events require the game plugin to emit the named event.",
     "entity_types": [
         {
+            "code": "player",
+            "display_name": "Players",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; hitgroup: where they hit people most; map: the one they have played the most times",
+            "data": {
+                "auto_create": true,
+                "favourites": {
+                    "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
+                    "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
+                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"periods": 1}}
+                }
+            }
+        },
+        {
             "code": "weapon",
             "display_name": "Weapons",
             "data": {

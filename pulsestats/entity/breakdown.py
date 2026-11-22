@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import ValueType
+from pulsestats.entity.EntityType import FavouriteSpec
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -108,22 +109,73 @@ def describe(player_type: EntityType, presence: list[dict[str, Any]], stats: lis
     return out
 
 
-def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]]) -> dict[str, Any]:
+# What a breakdown favourite is scored by when the pack does not say: the entity played most (times played).
+DEFAULT_SCORE = {"periods": 1.0}
+
+
+def favourite_specs(player_type: EntityType, entity_manager: Any) -> list[tuple[EntityType, FavouriteSpec]]:
+    """
+    The breakdown favourites a player has, with the type each one is about: the `breakdown` entries of the
+    player type's `data.favourites` (EntityType.favourite_specs) whose type does keep a breakdown, or - when the
+    pack says nothing - one per breakdown type, named after it and scored by times played.
+    """
+    types = {scope_type.code: scope_type for scope_type in breakdown_types(entity_manager)}
+    specs = player_type.favourite_specs
+    if specs is None:
+        return [(scope_type, FavouriteSpec(code, breakdown=code)) for code, scope_type in types.items()]
+    return [(types[spec.breakdown], spec) for spec in specs if spec.breakdown in types]
+
+
+def order_favourites(player_type: EntityType, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every favourite in the order the pack declared them (`data.favourites`), or as they came without one."""
+    specs = player_type.favourite_specs
+    if specs is None:
+        return rows
+    order = {spec.key: index for index, spec in enumerate(specs)}
+    return sorted(rows, key=lambda row: order.get(row["group"], len(order)))
+
+
+def favourite(scope_type: EntityType, rows: dict[int, dict[str, Any]], spec: FavouriteSpec | None = None,
+              player_type: EntityType | None = None) -> dict[str, Any]:
     """
     A player's favourite entity of `scope_type` from their breakdown, in the shape of EntityType.favourites()
-    rows: the one they played the most periods of (their favourite map is the one they keep coming back to), the
-    longest time played breaking a tie. A player with no breakdown yet has no favourite rather than an arbitrary
-    one, the same rule as the categorised favourites.
+    rows: the one whose totals score highest by `spec.score` - a weight per column of the breakdown (`periods`,
+    `seconds`, a stat key) - or, without one, the one they played the most periods of (their favourite map is
+    the one they keep coming back to). The longest time played breaks a tie. A player with no breakdown yet has
+    no favourite rather than an arbitrary one, the same rule as the categorised favourites.
+
+    `player_type` names the stats in each ranked entry's `stats`; without it they carry only their keys.
     """
-    ranking = sorted(((row["scope_target"], float(row["periods"]), float(row["seconds"]))
-                      for row in rows.values() if row.get("scope_target") is not None),
-                     key=lambda item: (-item[1], -item[2], item[0]))
-    best = ranking[0] if ranking and ranking[0][1] > 0 else None
+    spec = spec or FavouriteSpec(scope_type.code, breakdown=scope_type.code)
+    score = dict(spec.score) if spec.score is not None else dict(DEFAULT_SCORE)
+    definitions = player_type.stats if player_type is not None else {}
+
+    def column(key: str) -> dict[str, Any]:
+        if key in COUNTS:
+            return {"display_name": COUNTS[key]["display_name"], "type": COUNTS[key]["type"]}
+        definition = definitions.get(key)
+        return ({"display_name": definition.display_name, "type": definition.stat_type.value}
+                if definition is not None else {"display_name": key, "type": ValueType.FLOAT.value})
+
+    ranked = []
+    for row in rows.values():
+        if row.get("scope_target") is None:
+            continue
+        values = row.get("values") or {"periods": row["periods"], "seconds": row["seconds"]}
+        stats = [{"stat_key": key, **column(key), "value": values.get(key, 0), "weight": weight}
+                 for key, weight in score.items()]
+        total = sum(float(stat["value"]) * stat["weight"] for stat in stats)
+        ranked.append((row["scope_target"], total, float(row["seconds"]), stats))
+    ranked.sort(key=lambda item: (-item[1], -item[2], item[0]))
+    best = ranked[0] if ranked and ranked[0][1] > 0 else None
     return {
-        "group": scope_type.code,
+        "group": spec.key,
+        "display_name": spec.display_name,
+        "source": {"breakdown": scope_type.code},
+        "score": score,
         "entity_type": scope_type.code,
         "target_name": best[0] if best else None,
         "value": best[1] if best else None,
-        "stat_keys": ["periods"] if best else [],
-        "ranking": [{"target_name": name, "value": periods} for name, periods, _seconds in ranking],
+        "stat_keys": [stat["stat_key"] for stat in best[3] if stat["value"]] if best else [],
+        "ranking": [{"target_name": name, "value": total, "stats": stats} for name, total, _seconds, stats in ranked],
     }

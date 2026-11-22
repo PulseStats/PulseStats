@@ -37,6 +37,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes import breakdowns
+from pulsestats.entity import breakdown
 from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
@@ -266,6 +267,30 @@ async def daily_ranking(
     return payload
 
 
+async def _player_entity(context: WebContext, repository: WebRepository, player_type: Any, row: dict[str, Any],
+                         profile: dict[str, Any] | None) -> tuple[Any, dict | None, dict | None]:
+    """
+    The player as an entity the serializers can read: the cached one while they are online (the values the game
+    server is working with), or a throw-away one filled with their stored values. Returns (entity, stat rows,
+    info rows); the rows are None for the cached one.
+    """
+    entity = player_type.get_entity_by_targetname(row["target_name"])
+    if entity is not None:
+        return entity, None, None
+    stat_rows = await context.run(repository.stat_values, int(row["id"]))
+    info_rows = await context.run(repository.info_values, int(row["id"]))
+    detached = player_type.entity_class(id=int(row["id"]), type=player_type, target_name=row["target_name"],
+                                        data=row["data"])
+    for definition in player_type.stats.values():
+        stored = stat_rows.get(definition.id)
+        if stored is not None and not definition.is_derived:
+            detached.set_stat_value(definition.stat_key, ser.value_from_row(definition.stat_type, stored),
+                                    mark_dirty=False)
+    if profile is not None and hasattr(detached, "apply_profile"):
+        detached.apply_profile(profile)
+    return detached, stat_rows, info_rows
+
+
 @router.get("/{server_ref}/players/{target_name}")
 async def get_player(
     target_name: str,
@@ -287,23 +312,12 @@ async def get_player(
     if profile and profile["hide_profile"] and not _sensitive(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
 
-    entity = player_type.get_entity_by_targetname(target_name)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    if entity is not None:
+    entity, stat_rows, info_rows = await _player_entity(context, repository, player_type, row, profile)
+    if stat_rows is None:
         payload = ser.entity(entity, include_hidden, entity_manager=server.entity_manager)
     else:
-        stat_rows = await context.run(repository.stat_values, int(row["id"]))
-        info_rows = await context.run(repository.info_values, int(row["id"]))
-        detached = player_type.entity_class(id=int(row["id"]), type=player_type, target_name=target_name,
-                                            data=row["data"])
-        for definition in player_type.stats.values():
-            stored = stat_rows.get(definition.id)
-            if stored is not None and not definition.is_derived:
-                detached.set_stat_value(definition.stat_key, ser.value_from_row(definition.stat_type, stored),
-                                        mark_dirty=False)
-        if profile is not None and hasattr(detached, "apply_profile"):
-            detached.apply_profile(profile)
-        payload = ser.entity(detached, include_hidden, stat_rows, info_rows, server.entity_manager)
+        payload = ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager)
         payload["cached"] = False
 
     payload["profile"] = {
@@ -379,11 +393,67 @@ async def get_player(
                                                                    main.stat_type.column, value, int(row["id"])),
         }
     # their favourite map, next to their favourite team and weapon, and the per-map sections the page can open
-    payload["favourites"] += await breakdowns.player_favourites(context, server, int(row["id"]))
+    payload["favourites"] = breakdown.order_favourites(
+        server.entity_manager.player_entity_type,
+        payload["favourites"] + await breakdowns.player_favourites(context, server, int(row["id"])))
     payload["breakdowns"] = breakdowns.describe_types(server)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
     return payload
+
+
+@router.get("/{server_ref}/players/{target_name}/favourites/{group}")
+async def player_favourite(
+    target_name: str,
+    group: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    One of a player's favourites in full: the winner, the podium and the whole ranking, each entry with the
+    stats its score was made of (`ranking[].stats`: value and weight), and how the favourite is decided
+    (`score`, `source`). The profile's tiles carry the answer; this is the page behind one of them.
+    """
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+
+    entity, stat_rows, _info_rows = await _player_entity(context, repository, player_type, row, profile)
+    # every stat, hidden ones included, exactly as the profile adds them up (serializers.entity)
+    context_values = entity.to_context()
+    values = {definition.stat_key: ser.stat_value(entity, definition, context_values, stat_rows)["value"]
+              for definition in player_type.stats.values()}
+    hidden = set() if viewer.can(perms.PERM_HIDDEN_VIEW) else {
+        definition.stat_key for definition in player_type.stats.values() if definition.is_hidden}
+    rows = ser.describe_favourites(player_type.favourites(lambda definition: values.get(definition.stat_key)),
+                                   server.entity_manager, with_stats=True, hidden=hidden)
+    rows += await breakdowns.player_favourites(context, server, int(row["id"]), with_stats=True, hidden=hidden)
+    favourite = next((one for one in rows if one["group"] == group), None)
+    if favourite is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Players of {server.short_name} have no favourite '{group}'")
+    favourite["others"] = [{"group": one["group"], "display_name": one["display_name"],
+                            "entity_type_display_name": one["entity_type_display_name"]}
+                           for one in breakdown.order_favourites(player_type, rows)]
+    favourite["player"] = {"target_name": target_name,
+                           "name": (profile or {}).get("current_name") or entity.display_name,
+                           "image": ser.entity_image(entity.data, player_type, target_name)}
+    # what the score is made of, as the page's columns: a breakdown's own counts, or the player's stats
+    def column(key: str) -> dict[str, Any]:
+        if "breakdown" in favourite["source"] and key in breakdown.COUNTS:
+            return dict(breakdown.COUNTS[key])
+        definition = player_type.stats.get(key)
+        return ({"display_name": definition.display_name, "type": definition.stat_type.value}
+                if definition is not None else {"display_name": key, "type": "float"})
+
+    favourite["score_columns"] = [{"stat_key": key, "weight": weight, **column(key)}
+                                  for key, weight in favourite["score"].items() if key not in hidden]
+    return favourite
 
 
 @router.get("/{server_ref}/players/{target_name}/events")

@@ -205,7 +205,14 @@ export interface StatValue {
  * is null when every total is zero: nothing has been played yet, which is not the same as the first team.
  */
 export interface Favourite {
+  /** The favourite's name: a key of the pack's `data.favourites`, or the category group / breakdown type without one. */
   group: string;
+  /** The pack's own title for it ("Favourite team"), null when it gave none. */
+  display_name: string | null;
+  /** What decides it: a category group of the player's stats, or the breakdown a type keeps (the maps). */
+  source: { group?: string; breakdown?: string };
+  /** The weight of each stat (or breakdown column) in the score. */
+  score: Record<string, number>;
   entity_type: string;
   entity_type_display_name: string | null;
   target_name: string | null;
@@ -214,7 +221,25 @@ export interface Favourite {
   value: number | null;
   /** The stats that added up to it, for a tooltip saying where the answer came from. */
   stat_keys: string[];
-  ranking: { target_name: string; name: string | null; image: string | null; value: number }[];
+  ranking: FavouriteRanked[];
+}
+
+/** One entity of a favourite's ranking. `stats` only on the favourite's own page: what its score was made of. */
+export interface FavouriteRanked {
+  target_name: string;
+  name: string | null;
+  image: string | null;
+  value: number;
+  stats?: { stat_key: string; display_name: string; type: string; value: number; weight: number }[];
+}
+
+/** One favourite in full: GET /players/{id}/favourites/{group}. */
+export interface FavouriteDetail extends Favourite {
+  player: { target_name: string; name: string; image: string | null };
+  /** The columns of the score, in the pack's order, with their labels: what the ranking table shows. */
+  score_columns: { stat_key: string; display_name: string; type: string; weight: number }[];
+  /** Every favourite this player has, for the links between their pages. */
+  others: { group: string; display_name: string | null; entity_type_display_name: string | null }[];
 }
 
 export interface EntityDetail {

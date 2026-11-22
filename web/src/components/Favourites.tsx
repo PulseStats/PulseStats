@@ -19,10 +19,17 @@ import { Link } from "react-router-dom";
 import type { Favourite } from "../api/types";
 import { Card, Empty, Thumb } from "./ui";
 
-/** A group name the pack did not choose is just the entity type, and then the type's own label reads better. */
-function label(favourite: Favourite): string {
-  if (favourite.group === favourite.entity_type) {
-    return favourite.entity_type_display_name ?? favourite.entity_type;
+/**
+ * The pack's own title when it gave one ("Favourite team"); otherwise a group name the pack did not choose is
+ * just the entity type, and then the type's own label reads better.
+ */
+export function favouriteLabel(favourite: Pick<Favourite, "display_name" | "group"> & {
+  entity_type?: string;
+  entity_type_display_name: string | null;
+}): string {
+  if (favourite.display_name) return favourite.display_name;
+  if (favourite.entity_type === undefined || favourite.group === favourite.entity_type) {
+    return favourite.entity_type_display_name ?? favourite.entity_type ?? favourite.group;
   }
   return favourite.group.replace(/_/g, " ");
 }
@@ -31,10 +38,13 @@ export default function Favourites({
   favourites,
   serverRef,
   title = "Favourites",
+  player,
 }: {
   favourites: Favourite[];
   serverRef: string;
   title?: string;
+  /** A player's SteamID: each tile's label then opens that favourite's own page (podium, whole ranking). */
+  player?: string;
 }) {
   if (favourites.length === 0) return null;
   return (
@@ -47,7 +57,17 @@ export default function Favourites({
               `/${encodeURIComponent(favourite.target_name)}`;
           return (
             <div className="favourite" key={favourite.group}>
-              <span className="muted favourite-label">{label(favourite)}</span>
+              {player ? (
+                <Link
+                  className="muted favourite-label"
+                  to={`/servers/${serverRef}/players/${encodeURIComponent(player)}/favourites/${encodeURIComponent(favourite.group)}`}
+                  title="The whole ranking"
+                >
+                  {favouriteLabel(favourite)} →
+                </Link>
+              ) : (
+                <span className="muted favourite-label">{favouriteLabel(favourite)}</span>
+              )}
               {favourite.target_name === null ? (
                 <Empty>Nothing yet</Empty>
               ) : (
