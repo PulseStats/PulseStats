@@ -81,6 +81,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "scoreboard": 1,
                 "events": {
                     "player_score": {
                         "role": "player",
@@ -97,6 +98,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "scoreboard": 2,
                 "events": {
                     "player_score": {
                         "role": "player",
@@ -120,6 +122,7 @@
             "description": "Whether the player is the Mother Zombie of the current round",
             "value_config": {
                 "initial": false,
+                "scoreboard": true,
                 "type": "bool",
                 "events": {
                     "player_infect": {
@@ -512,6 +515,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 1000,
+                "scoreboard": 3,
                 "min": 0,
                 "events": {
                     "player_infect": [
