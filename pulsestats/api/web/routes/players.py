@@ -59,6 +59,8 @@ async def list_players(
                            Query(description="Only players last seen at or before this moment")] = None,
     online: bool | None = Query(None, description="true: only players with an open session; false: only the rest"),
     min_sessions: int | None = Query(None, ge=1, description="Only players with at least this many sessions"),
+    country: str | None = Query(None, max_length=128,
+                                description="Only the players of this country (its ISO code, as GeoIP writes it)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -67,17 +69,27 @@ async def list_players(
 ) -> dict:
     """
     One page of the players of a server, from the database. Everything but `limit`/`offset` is the panel's search:
-    the name or SteamID, the column to sort by, a `last_seen` range, whether they are playing right now, and a
-    minimum number of sessions ("who actually plays here" rather than "who connected once").
+    the name or SteamID, the column to sort by, a `last_seen` range, whether they are playing right now, a
+    minimum number of sessions ("who actually plays here" rather than "who connected once"), and the country
+    they are from.
 
     Every row carries the player's main stats - their skill first, the one the server ranks by - each with what
     it did during that player's **last session**, so the listing says how their last sitting went instead of
     only saying who connected most recently. `trend` describes that window (`basis`, `period_kind`); `trend_days`
     does not apply to players and comes back null. `sort=stat` ranks the page by that stat (`?stat=` names one).
+
+    `?country=FR` is what a country's own page asks for. A country has no stat of its own - nothing in a game
+    increments one - so its content is its people, and showing them is this page with one filter rather than a
+    second listing that would have to repeat the columns, the trends, the privacy and the ranking.
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     definitions = ser.main_stat_definitions(player_type, server, include_hidden)
+
+    country_definition = ser.country_info(player_type)
+    if country is not None and country_definition is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "This server's players have no country: its pack declares no `entity_country` info")
 
     ranked = None
     if sort == "stat":
@@ -94,7 +106,8 @@ async def list_players(
                                     order == "desc", paging.limit, paging.offset, _sensitive(viewer),
                                     seen_since, seen_before, online, min_sessions,
                                     ranked.id if ranked else None,
-                                    ranked.stat_type.column if ranked else None)
+                                    ranked.stat_type.column if ranked else None,
+                                    country_definition.id if country is not None else None, country)
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
@@ -104,6 +117,7 @@ async def list_players(
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stats"] = listings.stat_columns(definitions)
     payload["ranked_by"] = ranked.stat_key if ranked else None
+    payload["country"] = country
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     return payload

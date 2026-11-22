@@ -767,6 +767,19 @@ country type gets the flags pattern, and migration `007_country_flags.sql` gives
 had no picture. A pack that registers a type without an `image` keeps the stored one, so an older copy of a
 pack on a game server does not wipe it on every reconnect.
 
+**A country's content is its people.** Nothing in a game ever increments a country's stat, so a country has
+nothing of its own to show. What it has is the players who are from it — a player's country is an
+`entity_country` info **on the player**, which the daemon fills in from GeoIP on their connect — so:
+
+* `GET /api/servers/<ref>/players?country=FR` is the players page narrowed to one country: the same columns,
+  the same trends, the same privacy and the same ranking, because it *is* that page rather than a second
+  listing that would have to repeat all of it. It combines with every other filter (`?country=FR&search=Al`).
+* A country carries `players_count`, and the listing of countries is **ordered by it** — the only thing there
+  is to rank a country by. The panel shows it as a `Players` column, and a country's page opens on its players.
+
+This is hard-coded on the `country` type, like its flags are: it is a built-in type, so what its entities are
+is not a pack's decision.
+
 **`Website.*` is the exception to "settings are read at startup".** Those ten rows — the site's name, its
 tagline, its logo, its browser-tab icon, its default theme, its accent colour, the dashboard notice and what the
 dashboard shows — are read by
