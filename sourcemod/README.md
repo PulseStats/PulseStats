@@ -3,8 +3,8 @@
 | Plugin | What it does |
 |---|---|
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. A session is opened on the game's own `player_connect` and closed on its `player_disconnect`, so it covers the download and the load too; after a reconnection to the daemon (or a reload of the plugin) the players already on the server are announced as `resumed`, which opens their session without counting a new connection; a client who is still loading keeps the `active` their session started with until they are in game. It is also the one place that decides who is away (see **AFK** below). Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
-| `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), the game's own scoreboard (`team_score` / `player_score`: each team's `GetTeamScore`, and each player's frags and deaths, at the start of a round and a second after one ends, stored as their `current_score` and the player's `current_deaths` infos), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
-| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_ze_super_infect_window`), human → zombie damage added up and sent once a second, optional boss-fight stats (`boss_damage`/`boss_dead`/`boss_fight_end`) while [BossHP](https://github.com/srcdslab/sm-plugin-BossHP) is loaded, and chat logging (below). Team entities use `humans`/`zombies` labels, and it pushes the same `team_score` / `player_score` scoreboard as `pulsestats_css`. Use it **instead of** `pulsestats_css`. |
+| `pulsestats_css` | Counter-Strike: Source: player death/hurt and weapon shots (added up, below), bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), the game's own scoreboard (`team_score` / `player_score`: each team's `GetTeamScore`, and each player's frags and deaths, at the start of a round and a second after one ends, stored as their `current_score` and the player's `current_deaths` infos), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
+| `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_ze_super_infect_window`), human → zombie damage added up per attacker, victim, weapon and hitgroup (below), optional boss-fight stats (`boss_damage`/`boss_dead`/`boss_fight_end`) while [BossHP](https://github.com/srcdslab/sm-plugin-BossHP) is loaded, and chat logging (below). Team entities use `humans`/`zombies` labels, and it pushes the same `team_score` / `player_score` scoreboard as `pulsestats_css`. Use it **instead of** `pulsestats_css`. |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` (below). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, and `!session` / `!periods` read the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards and the running period, so the three are reachable without knowing they exist. Optional. |
 
 ## Build
@@ -120,6 +120,22 @@ event rate the way `player_hurt` damage would without its own batching. Each mes
 (`entity_types` in the pack: `{"keep_in_memory": false}`) — the daemon writes it once and evicts it from the cache
 right after, it does not keep every chat message resident the way it does weapons or maps. `get entity chat <id>`
 still finds an evicted one; it is a database read instead of a cache hit.
+
+## Hits and shots
+
+A burst of a P90 is ten `player_hurt` a second, and each one used to be an event of its own: a seq in the core's
+queue, a row in the daemon's event log, a pass of every `player_hurt` rule. Both CS:S plugins add them up instead
+(`PulseStats_InitHits` / `PulseStats_AddHit` / `PulseStats_TakeHits` in `include/pulsestats_game.inc`): one line per
+attacker, victim and hitgroup - and weapon in ZE, whose pack counts damage per weapon - with the number of `hits` and
+the summed `damage`, sent as one `player_hurt` every `sm_pulsestats_hits_interval` seconds (default `1.0`, between
+`0.1` and `10`). `pulsestats_css` does the same with `weapon_fire`: one event per shooter with `shots`. The packs count
+`event.hits` and `event.shots`, so the totals are the ones one event per hit would give (main README, *Protocol*).
+
+A line is sent early when something should see it first: the victim's `player_death` (and in ZE the human's
+`player_infect`), `round_end` and `round_start` (the round period), `map_end` (the map period and its awards), a
+`player_team` (`ct_hits` / `ts_shots` read the attacker's team when the event is processed) and a disconnection. A
+line keeps the SteamIDs it started with, so the damage of a player who left still counts. Update the pack
+(`event.hits` / `event.shots`) **before** these plugins: an older pack counts one hit per line.
 
 ## Player commands (`pulsestats_commands`)
 

@@ -264,6 +264,7 @@
         {
             "event_name": "player_hurt",
             "event_displayname": "Player hurt",
+            "description": "Added up per attacker, victim and hitgroup by pulsestats_css: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -275,6 +276,10 @@
                 "damage": {
                     "type": "int",
                     "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
                 }
             }
         },
@@ -651,10 +656,17 @@
         {
             "event_name": "weapon_fire",
             "event_displayname": "Weapon fired",
+            "description": "Added up per shooter by pulsestats_css: `shots` is how many shots the event stands for, so a shot counter increments by event.shots.",
             "roles": {
                 "attacker": "player",
                 "srv": "server",
                 "map": "map"
+            },
+            "event_data": {
+                "shots": {
+                    "type": "int",
+                    "default": 1
+                }
             }
         }
     ],
@@ -2430,7 +2442,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '0'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2457,7 +2469,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '1'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2484,7 +2496,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '2'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2511,7 +2523,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '3'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2538,7 +2550,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '4'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2565,7 +2577,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '5'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2592,7 +2604,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '6'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2619,7 +2631,7 @@
                             "increment": [
                                 {
                                     "if": "hitgroup.target_name == '7'",
-                                    "then": 1
+                                    "then": "event.hits"
                                 }
                             ]
                         }
@@ -2889,7 +2901,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -2910,7 +2922,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -2931,7 +2943,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -2952,7 +2964,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -2973,7 +2985,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -2994,7 +3006,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -3015,7 +3027,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -3036,7 +3048,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -3210,7 +3222,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -3231,7 +3243,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -3252,7 +3264,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.shots"
                             }
                         ]
                     }
@@ -3273,7 +3285,7 @@
                         "increment": [
                             {
                                 "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
-                                "then": 1
+                                "then": "event.hits"
                             }
                         ]
                     }
@@ -3290,7 +3302,7 @@
                 "events": {
                     "player_hurt": {
                         "role": "hitgroup",
-                        "increment": 1
+                        "increment": "event.hits"
                     }
                 }
             }
