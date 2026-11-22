@@ -164,6 +164,9 @@ class EntityInfoManager:
             resolver.add_object(key, participant)
         resolver.add_object("server", self.entity_manager.server)
         resolver.add_object("config", self.entity_manager.server.config.to_context())
+        # an info rule may call the managers too, like a stat rule (Server.namespaces)
+        for namespace, functions in self.entity_manager.server.namespaces.items():
+            resolver.add_object(namespace, functions)
         context = {**resolver.build(), "variables": {}}
 
         pending: list[tuple[Entity, EntityInfoDefinition, Any, Any]] = []
