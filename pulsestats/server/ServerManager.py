@@ -135,6 +135,7 @@ class ServerManager:
         """Make `connection` THE connection of `server`, closing a previous one (reconnect)."""
         previous = server.connection
         server.connection = connection
+        server.offline_since = None                            # back within the grace: its event periods go on
         if previous is not None and previous is not connection:
             self.logger.warning("Server %s reconnected, closing its previous connection", server)
             await previous.close()
@@ -162,12 +163,19 @@ class ServerManager:
         if server.connection is not connection:
             return
         server.connection = None
+        went_offline = utcnow()
         await server.player_manager.clear()
         try:
             await server.flush()
             await server.save_runtime(is_online=0)             # nobody is online any more: the count is 0 too
         except Exception:
             self.logger.exception("Error while cleaning up server %s", server)
+        # Set once the players' disconnects are counted, so a period closed for it has them. A daemon that stops
+        # closes every connection too, but the game servers are still running their maps: that is not them going
+        # offline, and their periods are resumed by the next start (PeriodManager.load). Nor is a server that
+        # reconnected while this cleanup ran.
+        if not self.pulsestats_handler.stopping and server.connection is None:
+            server.offline_since = went_offline
 
     # ----------------------------------------------------------------------------------
     # Server config
