@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING, Mapping
 
-from pulsestats.Constants import ValueType
+from pulsestats.Constants import ValueType, parse_duration_value
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier, valid_target_name
@@ -194,6 +194,9 @@ class EntityInfoDefinition:
             return self.value_type.coerce(operation_value)
         if current_value is None:
             current_value = self.default_value
+        if self.value_type in (ValueType.DURATION, ValueType.TIME) and isinstance(operation_value, str)                 and operation is not Operation.ABSOLUTE:
+            # a length of time is what gets added, the same as for a stat (entity/stat/stat.py)
+            operation_value = parse_duration_value(operation_value)
         if operation is Operation.ABSOLUTE:
             result = operation_value
         elif operation is Operation.INCREMENT:

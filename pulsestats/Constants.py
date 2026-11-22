@@ -7,6 +7,8 @@ without creating an import cycle (keep it that way).
 from __future__ import annotations
 
 import math
+import re
+import time
 from enum import Enum
 from typing import Any
 
@@ -71,6 +73,135 @@ INT64_MAX: int = 2**63 - 1
 MAX_STRING_LENGTH: int = 255         # pulsestats_stat_values.value_text is a VARCHAR(255)
 
 
+# --------------------------------------------------------------------------------------
+# Durations and points in time
+# --------------------------------------------------------------------------------------
+# How long a unit of time is, in seconds, for a value written the way a human says it: `2 hours ago`,
+# `in 30 minutes`. Both spellings of each unit are here because a pack writes `1 day` and `2 days` alike.
+TIME_UNITS: dict[str, int] = {
+    "second": 1, "seconds": 1, "sec": 1, "secs": 1, "s": 1,
+    "minute": 60, "minutes": 60, "min": 60, "mins": 60, "m": 60,
+    "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600, "h": 3600,
+    "day": 86400, "days": 86400, "d": 86400,
+    "week": 604800, "weeks": 604800, "w": 604800,
+}
+
+# `2 hours ago`, `30 minutes ago`, `in 2 days`, `2 days` (the same as `in 2 days`). The number may be decimal
+# because `1.5 hours` is a thing a human writes; the result is whole seconds.
+_RELATIVE_TIME = re.compile(
+    r"^(?:(?P<in>in)\s+)?(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>[a-z]+)(?:\s+(?P<ago>ago))?$"
+)
+
+# A TIME written as "right now" / as "no point in time at all".
+TIME_NOW_WORDS = frozenset({"now", "today"})
+TIME_NEVER_WORDS = frozenset({"never", "none", ""})
+
+
+def parse_time_value(value: Any, now: float | None = None) -> int:
+    """
+    A point in time, as a unix timestamp in seconds, from any of the ways one is written.
+
+    | written | means |
+    |---|---|
+    | `1764547200`, `"1764547200"` | that timestamp |
+    | `"now"` | this moment |
+    | `"never"`, `"none"`, `null` | `0`: no point in time (what a `last_played` of a map nobody played is worth) |
+    | `"2 hours ago"`, `"30 minutes ago"` | this moment minus that long |
+    | `"in 2 days"`, `"2 days"` | this moment plus that long |
+    | `-7200` | `"2 hours ago"`: a **negative** number is relative to now, which is how a rule writes one |
+
+    A negative number being "ago" is what makes the type work in a rule: an expression yields a number, not a
+    sentence, so `"absolute": "-config.MapCooldown"` is the only way to say "that long ago" there. A real
+    timestamp is always positive (1970), so nothing ambiguous is given up. `"absolute": "now"` works too -
+    `now` is a name the rule context already carries - and goes through here as the number it evaluates to.
+    """
+    reference = time.time() if now is None else now
+    if value is None:
+        return 0
+    if isinstance(value, bool):
+        raise ValueError(f"cannot convert {value!r} to a point in time")
+    if isinstance(value, (int, float)):
+        if not _is_finite(value):
+            raise ValueError(f"cannot convert {value!r} to a point in time")
+        # negative: that long ago
+        seconds = int(value if value >= 0 else reference + value)
+        if not INT64_MIN <= seconds <= INT64_MAX:
+            raise ValueError(f"{seconds} does not fit in a 64-bit integer")
+        return seconds
+    if not isinstance(value, str):
+        raise ValueError(f"cannot convert {value!r} to a point in time")
+
+    text = value.strip().lower()
+    if text in TIME_NEVER_WORDS:
+        return 0
+    if text in TIME_NOW_WORDS:
+        return int(reference)
+    try:
+        return parse_time_value(float(text) if "." in text else int(text), reference)
+    except ValueError:
+        pass
+    match = _RELATIVE_TIME.match(text)
+    if match is None or match.group("unit") not in TIME_UNITS:
+        raise ValueError(
+            f"{value!r} is not a point in time (a timestamp, 'now', 'never', '2 hours ago' or 'in 2 days')"
+        )
+    if match.group("in") and match.group("ago"):
+        raise ValueError(f"{value!r} is both 'in' and 'ago'")
+    offset = float(match.group("amount")) * TIME_UNITS[match.group("unit")]
+    return int(reference - offset if match.group("ago") else reference + offset)
+
+
+def parse_duration_value(value: Any) -> int:
+    """
+    A length of time, in whole seconds.
+
+    `3600`, `"3600"`, `"1 hour"`, `"90 minutes"`, `"1.5 hours"`. A duration cannot run backwards, so a
+    negative result is `0`: a stat that decrements more than it holds has no time left on it, it does not owe
+    time. `"ago"` and `"in"` are points in time, not lengths, and are refused here.
+    """
+    if value is None:
+        raise ValueError("None is not a valid duration")
+    if isinstance(value, bool):
+        raise ValueError(f"cannot convert {value!r} to a duration")
+    if isinstance(value, (int, float)):
+        if not _is_finite(value):
+            raise ValueError(f"cannot convert {value!r} to a duration")
+        return max(0, min(int(value), INT64_MAX))
+    if not isinstance(value, str):
+        raise ValueError(f"cannot convert {value!r} to a duration")
+
+    text = value.strip().lower()
+    try:
+        return parse_duration_value(float(text) if "." in text else int(text))
+    except ValueError:
+        pass
+    match = _RELATIVE_TIME.match(text)
+    if match is None or match.group("unit") not in TIME_UNITS or match.group("in") or match.group("ago"):
+        raise ValueError(f"{value!r} is not a duration (seconds, or '90 minutes')")
+    return max(0, int(float(match.group("amount")) * TIME_UNITS[match.group("unit")]))
+
+
+def format_duration(seconds: Any) -> str:
+    """
+    A duration as the website writes it: `3d 4h`, `2h 06m`, `45s`. Used by notification templates
+    (`{format_duration(this.stats.humans_time)}`) so a chat message says hours rather than 9742.
+    """
+    try:
+        total = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "0s"
+    days, rest = divmod(total, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes, rest = divmod(rest, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    if minutes:
+        return f"{minutes}m {rest:02d}s"
+    return f"{rest}s"
+
+
 def _is_finite(value: int | float) -> bool:
     """False for inf / nan, and for an int too large to be a float."""
     try:
@@ -88,16 +219,46 @@ class ValueType(Enum):
     BOOL = "bool"
     ENTITY = "entity"
 
+    # A length of time in seconds, which `increment` adds to: how long a player was a human
+    # (`humans_time` in games/css_ze.json). Stored as an int, shown as `3d 4h`.
+    DURATION = "duration"
+
+    # A point in time as a unix timestamp: when a map was last played (`last_played`). `absolute` sets it
+    # (`"absolute": "now"`), and a negative number means that long ago - see parse_time_value().
+    TIME = "time"
+
     def check(self, value: Any) -> bool:
         """True when `value` already is the right python type for this ValueType."""
         # bool is a subclass of int in python, so it has to be excluded explicitly
         if self is ValueType.BOOL:
             return isinstance(value, bool)
-        if self is ValueType.INT:
+        if self in (ValueType.INT, ValueType.DURATION, ValueType.TIME):
+            # a duration and a point in time are whole seconds; what else they ACCEPT is coerce()'s business
             return isinstance(value, int) and not isinstance(value, bool) and INT64_MIN <= value <= INT64_MAX
         if self is ValueType.FLOAT:
             return isinstance(value, (int, float)) and not isinstance(value, bool) and _is_finite(value)
         return isinstance(value, str)
+
+    @property
+    def is_numeric(self) -> bool:
+        """
+        The value is a number: it sorts as one, it clamps with `min` / `max`, and a leaderboard can rank it.
+
+        A duration and a point in time are seconds, so they are numbers here - `max` on a duration is a cap in
+        seconds and the longest-played leaderboard is the duration sorted descending.
+        """
+        return self in (ValueType.INT, ValueType.FLOAT, ValueType.DURATION, ValueType.TIME)
+
+    @property
+    def is_cumulative(self) -> bool:
+        """
+        The value adds up over a window, which is what a period records a *change* of and an award ranks.
+
+        A duration does (an hour this map plus an hour the next is two hours); a point in time does not - the
+        difference between two timestamps is not something anybody "gained", so TIME is out, and a period that
+        tried to award "most last_played" would be ranking clocks.
+        """
+        return self in (ValueType.INT, ValueType.FLOAT, ValueType.DURATION)
 
     def coerce(self, value: Any) -> Any:
         """
@@ -130,6 +291,10 @@ class ValueType(Enum):
                     raise ValueError(f"{value!r} is not a finite number")
                 return float(value)
             raise ValueError(f"cannot convert {value!r} to float")
+        if self is ValueType.DURATION:
+            return parse_duration_value(value)
+        if self is ValueType.TIME:
+            return parse_time_value(value)
         # STRING
         if isinstance(value, (str, int, float, bool)):
             return str(value)
@@ -147,6 +312,8 @@ class ValueType(Enum):
             ValueType.FLOAT: "value_real",
             ValueType.STRING: "value_text",
             ValueType.ENTITY: "value_text",  # entity target_name is stored as text
+            ValueType.DURATION: "value_int",  # whole seconds
+            ValueType.TIME: "value_int",      # a unix timestamp in seconds
         }[self]
 
 

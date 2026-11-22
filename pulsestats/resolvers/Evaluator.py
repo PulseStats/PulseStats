@@ -14,6 +14,8 @@ import operator
 from functools import lru_cache
 from typing import Any, Mapping
 
+from pulsestats.Constants import format_duration, parse_duration_value, parse_time_value
+
 
 class EvaluationError(ValueError):
     """An expression is invalid, or failed on the given context (unknown name, wrong type, size guard...)."""
@@ -113,7 +115,13 @@ class Evaluator:
         "endswith": lambda x, suffix: str(x).endswith(str(suffix)) if x is not None and suffix is not None else False,
         "contains": lambda x, sub: str(sub) in str(x) if x is not None and sub is not None else False,
         "replace": lambda x, target, rep: str(x).replace(str(target or ""), str(rep or "")) if x is not None else "",
-        "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None)
+        "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None),
+        # Durations and points in time (ValueType.DURATION / ValueType.TIME). `format_duration` is what a chat
+        # message wants - `{format_duration(this.stats.humans_time)}` says "3h 12m" rather than 11520 - and
+        # `duration` / `timestamp` read the way a human writes one: `duration('90 minutes')`, `timestamp('2 hours ago')`.
+        "format_duration": format_duration,
+        "duration": parse_duration_value,
+        "timestamp": parse_time_value,
     }
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}

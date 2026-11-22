@@ -58,7 +58,8 @@ export interface StatDefinition {
   stat_key: string;
   display_name: string;
   description: string | null;
-  type: "int" | "float" | "string" | "bool";
+  /** `duration` is seconds that add up, `time` a unix timestamp: both format through formatTypedValue(). */
+  type: "int" | "float" | "string" | "bool" | "duration" | "time";
   initial: unknown;
   is_main: boolean;
   is_leaderboard: boolean;
