@@ -30,6 +30,7 @@ import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import DailyStats from "../components/DailyStats";
+import Favourites from "../components/Favourites";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconEdit, IconImage, IconTrash } from "../components/icons";
@@ -281,6 +282,7 @@ export default function EntityPage() {
             </div>
           )}
 
+          <Favourites favourites={data.favourites ?? []} serverRef={serverRef} />
           <Card
             title="How it has been going"
             action={

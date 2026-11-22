@@ -275,7 +275,7 @@ async def get_player(
     entity = player_type.get_entity_by_targetname(target_name)
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     if entity is not None:
-        payload = ser.entity(entity, include_hidden)
+        payload = ser.entity(entity, include_hidden, entity_manager=server.entity_manager)
     else:
         stat_rows = await context.run(repository.stat_values, int(row["id"]))
         info_rows = await context.run(repository.info_values, int(row["id"]))
@@ -288,7 +288,7 @@ async def get_player(
                                         mark_dirty=False)
         if profile is not None and hasattr(detached, "apply_profile"):
             detached.apply_profile(profile)
-        payload = ser.entity(detached, include_hidden, stat_rows, info_rows)
+        payload = ser.entity(detached, include_hidden, stat_rows, info_rows, server.entity_manager)
         payload["cached"] = False
 
     payload["profile"] = {
