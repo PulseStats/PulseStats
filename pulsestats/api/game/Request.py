@@ -644,11 +644,30 @@ class GetRequest(Request):
                         "display_names": {"stats": {key: d.display_name for key, d in stat_definitions.items()},
                                           "infos": {key: d.display_name for key, d in info_definitions.items()}}
                         }
+        if entity_type.favourites_available:
+            # "Favourite team: Zombies" without the plugin knowing what a team is: the pack tagged the stats
+            # with what they are about (value_config.category) and the daemon adds them up per group.
+            all_values = {key: em.stat_manager.read_value(entity, key, config_context)
+                          for key in entity_type.stats}
+            result["favourites"] = {
+                row["group"]: {"entity_type": row["entity_type"], "target_name": row["target_name"],
+                               "name": self._category_name(em, row["entity_type"], row["target_name"]),
+                               "value": row["value"]}
+                for row in entity_type.favourites(lambda d: all_values.get(d.stat_key))
+            }
         if entity_type.is_player and viewer_id == entity.target_name:
             result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
         elif entity_type.is_player and viewer_is_admin:
             result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
         return self.ok(result)
+
+    @staticmethod
+    def _category_name(entity_manager: Any, type_code: str, target_name: Any) -> Any:
+        """A favourite's display name, so a chat message says "Zombies" rather than "zombies"."""
+        category_type = entity_manager.get_entity_type(code=type_code)
+        entity = (category_type.get_entity_by_targetname(target_name)
+                  if category_type is not None and isinstance(target_name, str) else None)
+        return entity.display_name if entity is not None else target_name
 
     async def _get_leaderboard(self, get: dict[str, Any]) -> Response:
         """
