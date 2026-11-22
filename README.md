@@ -317,6 +317,42 @@ row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each l
 `games/css_ze.json` ships three groups for a player: `weapon` (from the 26 `damage_weapon_*` stats), `hitgroup`
 (from the eight `*_hits` stats - where this player actually shoots people) and `playtime` (humans vs zombies).
 
+### The online scoreboard's columns (`scoreboard`)
+
+A server's "Online now" list is a scoreboard, and which numbers it shows is the pack's choice: a **player** stat
+or info with `value_config.scoreboard` is one of its columns.
+
+```json
+{"entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+ "value_config": {"type": "int", "initial": 0, "scoreboard": 1, "events": {"...": "..."}}}
+
+{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother Zombie",
+ "value_config": {"type": "bool", "initial": false, "scoreboard": true, "events": {"...": "..."}}}
+```
+
+- `true` shows it; a number from 1 shows it **at that place** (1 is the first column). Numbered columns come
+  first, then the `true` ones; a tie keeps the pack's order (stats before infos, each in declaration order).
+  `false`, or no key at all, leaves it out; anything else is refused when the definition is registered.
+- It is in the `value_config` like `category`, so a pack, the definitions API (`PUT .../stats/<key>`,
+  `PUT .../infos/<key>`) and the panel's editor (an "On the online scoreboard" switch and a column number on a
+  player stat or info) all carry it without a column or a migration. An info with no `value_config` gets one by
+  writing `{"type": ..., "initial": ..., "scoreboard": true}`.
+- **A pack that flags nothing keeps the scoreboard every server had**: the `current_score` and
+  `current_deaths` infos when it has them, then the stat the server ranks players by (`Server.main_stat`). Once
+  any player stat or info is flagged, the scoreboard is exactly the flagged ones.
+- A hidden definition is a column only for a viewer with `hidden.view`, as everywhere else.
+
+`GET .../players/online` lists the columns as `scoreboard` - each with its `key` (`stats.kills`,
+`infos.is_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and
+value `type` - and each player's values as their own `scoreboard` object keyed the same way: live from memory,
+a derived stat computed like on a profile, an `entity_<type>` info as the named entity's name. The panel formats
+every column for its type (a duration reads `3h 12m`) and draws a `bool` column as a **badge beside the name**
+for the players it is true for ("Mother Zombie" on one player says more than a column of "no"); in the team
+blocks every column is a cell of the same width under one row of labels, the first one leading as a chip.
+
+`games/css_default.json` flags the game's score, deaths and `kills`; `games/css_ze.json` the score, deaths,
+`skill` and `is_mz`.
+
 ### Durations and points in time
 
 Two of the value types are seconds with a meaning, for stats and infos alike:
@@ -739,7 +775,7 @@ A few rules keep the permissions honest:
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
 | `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
-| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
 | `.../players/daily` | the players of ONE day, ranked by what they gained in it: today by default, or `?day=YYYY-MM-DD` for any of the 28 days before it. `days` lists the dates there is a daily period for (newest first), which is what the players page offers in its day picker; a day is a date, so two periods of the same date are summed. `?stat=` picks the stored stat to rank by (the server's own by default), the type's other main stats follow as what each of them gained that day, and `hide_rank` / `hide_profile` keep a player out exactly as on the leaderboard. Today is read from what the last flush wrote. No daily window: a null `daily_kind` and nobody ranked |
 | `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |

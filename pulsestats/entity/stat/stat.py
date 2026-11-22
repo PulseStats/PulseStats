@@ -11,7 +11,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
-from pulsestats.utils.common import is_identifier, valid_target_name
+from pulsestats.utils.common import is_identifier, parse_scoreboard, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -162,6 +162,8 @@ class EntityStatDefinition:
         self.max_expression: Any = None
         self.formula: str | None = None
         self.category: StatCategory | None = None
+        # `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else None
+        self.scoreboard: bool | int | None = None
 
         self._apply_compiled(self._compile(self.value_config))
 
@@ -213,7 +215,9 @@ class EntityStatDefinition:
             # the favourite is the biggest total in the group: a string or a bool has no biggest
             raise ValueError(f"'category' only makes sense for a numeric stat, not a {stat_type.value} one")
 
-        return stat_type, initial, resolver, limits[0], limits[1], formula, category
+        scoreboard = parse_scoreboard(value_config.get("scoreboard"), self.stat_key)
+
+        return stat_type, initial, resolver, limits[0], limits[1], formula, category, scoreboard
 
     def _apply_compiled(self, compiled: tuple) -> None:
         (
@@ -224,6 +228,7 @@ class EntityStatDefinition:
             self.max_expression,
             self.formula,
             self.category,
+            self.scoreboard,
         ) = compiled
 
     @staticmethod

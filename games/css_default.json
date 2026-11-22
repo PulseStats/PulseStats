@@ -74,6 +74,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "scoreboard": 1,
                 "events": {
                     "player_score": {
                         "role": "player",
@@ -90,6 +91,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "scoreboard": 2,
                 "events": {
                     "player_score": {
                         "role": "player",
@@ -681,6 +683,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "scoreboard": 3,
                 "events": {
                     "player_death": [
                         {

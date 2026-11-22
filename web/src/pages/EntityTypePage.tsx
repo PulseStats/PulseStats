@@ -853,6 +853,7 @@ export default function EntityTypePage() {
                             {definition.is_leaderboard && <Badge>leaderboard</Badge>}
                             {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
                             {definition.is_derived && <Badge tone="warn">derived</Badge>}
+                            {definition.scoreboard != null && <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>}
                           </>
                         }
                       />
@@ -922,7 +923,12 @@ export default function EntityTypePage() {
                         name={definition.display_name}
                         definitionKey={definition.info_key}
                         description={definition.description}
-                        badges={definition.is_hidden ? <Badge tone="warn">hidden</Badge> : null}
+                        badges={
+                          <>
+                            {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                            {definition.scoreboard != null && <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>}
+                          </>
+                        }
                       />
                     </td>
                     <td className="nowrap">
@@ -1137,4 +1143,9 @@ function RuleSummary({
       ))}
     </span>
   );
+}
+
+/** `value_config.scoreboard` as a badge: "scoreboard", or "scoreboard #2" when the pack gave the column a place. */
+function scoreboardBadge(scoreboard: boolean | number): string {
+  return typeof scoreboard === "number" ? `scoreboard #${scoreboard}` : "scoreboard";
 }
