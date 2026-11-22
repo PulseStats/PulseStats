@@ -18,7 +18,7 @@ import { useState } from "react";
 import { serverPath } from "../api/client";
 import type { DailyStats as DailyStatsPayload } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { Card, Empty, ErrorBox, Spinner, Table, Tabs, formatDate, formatDuration, formatValue } from "./ui";
+import { Card, Empty, ErrorBox, Spinner, Table, Tabs, formatDate, formatDuration, formatTypedValue } from "./ui";
 
 /** The windows a reader actually asks for: this week, this month, this quarter. */
 const RANGES = [7, 30, 90];
@@ -95,9 +95,9 @@ export default function DailyStats({
                     <>
                       <span className={entry.gained > 0 ? "daily-gain up" : entry.gained < 0 ? "daily-gain down" : "daily-gain"}>
                         {entry.gained > 0 ? "+" : ""}
-                        {formatValue(entry.gained)}
+                        {formatTypedValue(entry.gained, column.type)}
                       </span>
-                      {entry.total != null && <span className="muted daily-total">{formatValue(entry.total)}</span>}
+                      {entry.total != null && <span className="muted daily-total">{formatTypedValue(entry.total, column.type)}</span>}
                     </>
                   ) : (
                     <span className="muted">—</span>
@@ -115,7 +115,7 @@ export default function DailyStats({
             <td />
             {columns.map((column) => (
               <td key={column.stat_key} className="numeric">
-                <strong>{formatValue(data.totals[column.stat_key] ?? 0)}</strong>
+                <strong>{formatTypedValue(data.totals[column.stat_key] ?? 0, column.type)}</strong>
               </td>
             ))}
           </tr>

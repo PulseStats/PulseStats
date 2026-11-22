@@ -44,7 +44,7 @@ import {
   flagOf,
   formatAgo,
   formatDate,
-  formatValue,
+  formatTypedValue,
 } from "../components/ui";
 
 type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about";
@@ -143,7 +143,7 @@ export default function PlayerPage() {
                   <span key={info.info_key}>
                     {" · "}
                     {flag && <span aria-hidden="true">{flag} </span>}
-                    {formatValue(info.value)}
+                    {formatTypedValue(info.value, info.type)}
                   </span>
                 );
               })}
@@ -178,7 +178,7 @@ export default function PlayerPage() {
           <Stat
             key={stat.stat_key}
             label={stat.display_name}
-            value={formatValue(stat.value)}
+            value={formatTypedValue(stat.value, stat.type)}
             trend={stat.is_derived ? null : lastGain(stat.stat_key)}
             spark={sparkOf(stat.stat_key)}
             hint={stat.is_derived ? "computed" : undefined}
@@ -345,7 +345,7 @@ export default function PlayerPage() {
                 </td>
                 <td className="numeric">
                   <span className="stat-cell">
-                    <span className="stat-cell-value">{formatValue(stat.value)}</span>
+                    <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
                     {!stat.is_derived && <Trend value={lastGain(stat.stat_key)} />}
                   </span>
                 </td>
@@ -506,7 +506,7 @@ export default function PlayerPage() {
                     value={
                       <>
                         {flag && <span aria-hidden="true">{flag} </span>}
-                        {formatValue(info.value)}
+                        {formatTypedValue(info.value, info.type)}
                       </>
                     }
                   />

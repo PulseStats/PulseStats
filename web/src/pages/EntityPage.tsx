@@ -49,6 +49,7 @@ import {
   Thumb,
   formatAgo,
   formatDate,
+  formatTypedValue,
   formatValue,
   useConfirm,
   useToast,
@@ -272,7 +273,7 @@ export default function EntityPage() {
                 <Stat
                   key={stat.stat_key}
                   label={stat.display_name}
-                  value={formatValue(stat.value)}
+                  value={formatTypedValue(stat.value, stat.type)}
                   trend={stat.is_derived ? null : lastGain(stat.stat_key)}
                   hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
                 />
@@ -363,7 +364,7 @@ export default function EntityPage() {
                     {stat.is_main && <Badge tone="info">main</Badge>}
                     {stat.is_derived && <Badge tone="warn">derived</Badge>}
                   </td>
-                  <td className="numeric value-figure">{formatValue(stat.value)}</td>
+                  <td className="numeric value-figure">{formatTypedValue(stat.value, stat.type)}</td>
                   <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
                   {editable && (
                     <td>
@@ -432,7 +433,7 @@ export default function EntityPage() {
                     <code className="muted">{info.info_key}</code>
                   </td>
                   <td className="muted">{info.type}</td>
-                  <td className="value-figure">{formatValue(info.value)}</td>
+                  <td className="value-figure">{formatTypedValue(info.value, info.type)}</td>
                   {editable && (
                     <td>
                       {info.type === "bool" ? (

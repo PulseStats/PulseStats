@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
-from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType
+from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier
@@ -121,8 +121,8 @@ class EntityStatDefinition:
         for name in ("min", "max"):
             limit = value_config.get(name)
             if limit is not None:
-                if stat_type not in (ValueType.INT, ValueType.FLOAT):
-                    raise ValueError(f"'{name}' only makes sense for int/float stats")
+                if not stat_type.is_numeric:
+                    raise ValueError(f"'{name}' only makes sense for a numeric stat (int, float, duration, time)")
                 try:
                     Evaluator.check_syntax(limit)
                 except EvaluationError as e:
@@ -154,6 +154,14 @@ class EntityStatDefinition:
 
     @staticmethod
     def _check_initial(stat_type: ValueType, value: Any) -> Any:
+        if stat_type in (ValueType.DURATION, ValueType.TIME) and not stat_type.check(value):
+            # `"initial": "never"` for a point in time, `"initial": "90 minutes"` for a duration: these types
+            # accept what a human writes (Constants.parse_time_value), and an initial is written by a human.
+            # It is resolved when the definition is registered, so `"initial": "now"` is that moment.
+            try:
+                return stat_type.coerce(value)
+            except ValueError as e:
+                raise ValueError(f"Invalid initial value {value!r} for a {stat_type.value} stat: {e}") from None
         if not stat_type.check(value):
             raise ValueError(f"Invalid initial value {value!r} for a {stat_type.value} stat")
         if stat_type is ValueType.STRING and len(value) > MAX_STRING_LENGTH:
@@ -212,6 +220,12 @@ class EntityStatDefinition:
         if current_value is None:
             current_value = self.initial_value
 
+        if self.stat_type in (ValueType.DURATION, ValueType.TIME) and isinstance(operation_value, str)                 and operation is not Operation.ABSOLUTE:
+            # `"increment": "90 minutes"`. What is added to a duration OR to a point in time is a LENGTH of
+            # time, so both go through parse_duration_value: "2 hours ago" shifts nothing, it names a moment,
+            # and naming a moment is what `absolute` is for (where the type's own coerce() reads it).
+            operation_value = parse_duration_value(operation_value)
+
         if operation is Operation.ABSOLUTE:
             result = operation_value
         elif operation is Operation.INCREMENT:
@@ -232,7 +246,7 @@ class EntityStatDefinition:
         return result
 
     def apply_limits(self, value: Any, context: Mapping[str, Any]) -> Any:
-        if self.stat_type not in (ValueType.INT, ValueType.FLOAT):
+        if not self.stat_type.is_numeric:
             return value
         if self.min_expression is not None:
             low = Evaluator.evaluate(self.min_expression, context)

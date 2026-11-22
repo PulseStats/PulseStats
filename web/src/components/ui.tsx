@@ -721,6 +721,25 @@ export function formatValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * A stat or info value formatted for what it IS, not only for the JavaScript type it arrived as.
+ *
+ * A `duration` and a `time` (ValueType.DURATION / ValueType.TIME) are both whole seconds on the wire, so
+ * without the definition's `type` they would read as `11,520` and `1,764,547,200` - a number nobody can use.
+ * With it they read as `3h 12m` and as when that was. Every stat and info payload carries `type`, so pass it.
+ *
+ * A time of `0` is "never": that is what the daemon stores for a point in time nothing has set yet (a map
+ * nobody has played), and a date in 1970 would be a lie.
+ */
+export function formatTypedValue(value: unknown, type: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (type === "duration" && typeof value === "number") return formatDuration(value);
+  if (type === "time" && typeof value === "number") {
+    return value <= 0 ? "never" : formatAgo(new Date(value * 1000).toISOString());
+  }
+  return formatValue(value);
+}
+
 /** The API sends naive UTC with a Z (serializers.iso), so the browser shows it in the viewer's own timezone. */
 export function formatDate(value: string | null | undefined, withTime = true): string {
   if (!value) return "—";
@@ -1210,7 +1229,7 @@ export function Trend({
 export function StatCell({ stat, trend }: { stat: ListedStat; trend?: TrendMeta }) {
   return (
     <span className="stat-cell">
-      <span className="stat-cell-value">{formatValue(stat.value)}</span>
+      <span className="stat-cell-value">{formatTypedValue(stat.value, stat.type)}</span>
       <Trend value={stat.trend} days={trend?.days} basis={trend?.basis} />
     </span>
   );

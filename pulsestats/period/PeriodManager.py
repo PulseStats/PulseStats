@@ -49,7 +49,7 @@ from datetime import date, datetime, time as dtime, timedelta
 from itertools import pairwise
 from typing import Any, TYPE_CHECKING
 
-from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
+from pulsestats.Constants import PLAYER_ENTITY_TYPE
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.utils.common import is_identifier, utcnow
@@ -302,8 +302,9 @@ class PeriodManager:
         stat_ids = {}
         for name in names:
             stat = entity_type.stats.get(name)
-            if stat is None or stat.is_derived or stat.stat_type not in (ValueType.INT, ValueType.FLOAT):
-                raise ValueError(f"'{name}' is not a numeric stored stat of '{entity_type.code}'")
+            # a point in time is a clock, not something anybody gained over the period: ValueType.is_cumulative
+            if stat is None or stat.is_derived or not stat.stat_type.is_cumulative:
+                raise ValueError(f"'{name}' is not a stat of '{entity_type.code}' that adds up over a period")
             stat_ids[name] = stat.id
         if row["sort_order"] not in ("asc", "desc"):
             raise ValueError("sort_order must be asc or desc")
@@ -381,7 +382,7 @@ class PeriodManager:
             old = definition.initial_value
         if new == old:
             return
-        numeric = definition.stat_type in (ValueType.INT, ValueType.FLOAT)
+        numeric = definition.stat_type.is_cumulative
         delta = 0.0
         if numeric:
             try:

@@ -42,6 +42,7 @@ import {
   Tile,
   formatAgo,
   formatDate,
+  formatTypedValue,
   formatValue,
   teamColor,
   useConfirm,
@@ -215,7 +216,7 @@ export default function ServerPage() {
             <td className="numeric mono">{detail.port}</td>
             {serverInfos.map((info) => (
               <td key={info.info_key} className="muted">
-                {formatValue(info.value)}
+                {formatTypedValue(info.value, info.type)}
               </td>
             ))}
             <td className="shrink">
@@ -251,7 +252,7 @@ export default function ServerPage() {
               <Stat
                 key={stat.stat_key}
                 label={stat.display_name}
-                value={formatValue(stat.value)}
+                value={formatTypedValue(stat.value, stat.type)}
                 hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
               />
             ))}
@@ -385,7 +386,7 @@ export default function ServerPage() {
                     </span>
                   </td>
                   <td className="numeric">
-                    {player.main_stat ? formatValue(player.main_stat.value) : <span className="muted">—</span>}
+                    {player.main_stat ? formatTypedValue(player.main_stat.value, player.main_stat.type) : <span className="muted">—</span>}
                   </td>
                   <td className="numeric">
                     {player.score != null ? formatValue(player.score) : <span className="muted">—</span>}
@@ -672,9 +673,9 @@ function TeamList({
               {player.main_stat && (
                 <span
                   className="team-player-stat"
-                  title={`${player.main_stat.display_name}: ${formatValue(player.main_stat.value)}`}
+                  title={`${player.main_stat.display_name}: ${formatTypedValue(player.main_stat.value, player.main_stat.type)}`}
                 >
-                  {formatValue(player.main_stat.value)}
+                  {formatTypedValue(player.main_stat.value, player.main_stat.type)}
                 </span>
               )}
               <span className="muted team-player-time">

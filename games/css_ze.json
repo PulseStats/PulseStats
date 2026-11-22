@@ -703,10 +703,10 @@
         {
             "entity_type": "player",
             "stat_key": "playtime",
-            "display_name": "Play time (seconds)",
+            "display_name": "Play time",
             "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
             "value_config": {
-                "type": "int",
+                "type": "duration",
                 "initial": 0,
                 "events": {
                     "player_disconnect": {
@@ -718,10 +718,10 @@
         {
             "entity_type": "player",
             "stat_key": "humans_time",
-            "display_name": "Time as a human (seconds)",
+            "display_name": "Time as a human",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the humans",
             "value_config": {
-                "type": "int",
+                "type": "duration",
                 "initial": 0,
                 "events": {
                     "player_team_time": {
@@ -738,10 +738,10 @@
         {
             "entity_type": "player",
             "stat_key": "zombies_time",
-            "display_name": "Time as a zombie (seconds)",
+            "display_name": "Time as a zombie",
             "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the zombies",
             "value_config": {
-                "type": "int",
+                "type": "duration",
                 "initial": 0,
                 "events": {
                     "player_team_time": {
@@ -1570,6 +1570,24 @@
                 "events": {
                     "map_start": {
                         "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "last_played",
+            "display_name": "Last played",
+            "description": "When this map was last on, so a nomination menu can show the ones nobody has played lately",
+            "value_config": {
+                "type": "time",
+                "initial": "never",
+                "events": {
+                    "map_start": {
+                        "absolute": "now"
+                    },
+                    "map_end": {
+                        "absolute": "now"
                     }
                 }
             }
