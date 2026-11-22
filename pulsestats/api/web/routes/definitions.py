@@ -133,6 +133,27 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any]) -> None:
                             f"leaderboard flag on first")
 
 
+def _check_breakdown(server: Any, data: dict[str, Any], current: dict[str, Any]) -> None:
+    """
+    Refuse a breakdown (EntityType.breakdown_period) that could never count anything: the period kind it names
+    must exist on this server and be scoped to an entity, or no period would ever have a map to add itself to.
+    Only when it changes: renaming a type must not fail on a setting nobody touched.
+    """
+    config = data.get("breakdown")
+    if config == current.get("breakdown"):
+        return
+    period = config.get("period") if isinstance(config, dict) else None
+    if not isinstance(period, str):
+        return
+    ptype = server.period_manager.types.get(period)
+    if ptype is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{period}' is not a period type of this server")
+    if not ptype.scope_role:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{period}' periods are not scoped to an entity (no scope_role): there is "
+                            f"nothing to break a player's stats down by")
+
+
 @router.post("/{server_ref}/entity-types", status_code=status.HTTP_201_CREATED)
 async def create_entity_type(
     body: EntityTypeCreateBody,
@@ -149,6 +170,7 @@ async def create_entity_type(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"[{server.short_name}] already has an entity type '{body.code}'")
     data = _merged_type_data(body, {})
+    _check_breakdown(server, data, {})
     try:
         entity_type = await server.entity_manager.register_entity_type(body.code, body.display_name, data)
     except ValueError as error:
@@ -186,6 +208,7 @@ async def update_entity_type(
         if not data.get("keep_in_memory", True):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' is a built-in type: it must stay in memory")
     _check_main_stat(entity_type, data)
+    _check_breakdown(server, data, entity_type.data)
     display_name = sent.get("display_name") or entity_type.display_name
     try:
         updated = await server.entity_manager.register_entity_type(entity_type.code, display_name, data)

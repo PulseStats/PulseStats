@@ -238,7 +238,8 @@ class PeriodManager:
             # ended when the next one started; the newest is the one still running.
             for older, newer in pairwise(periods):
                 try:
-                    self.repository.close_period(older.id, newer.started_at, *self._close_rows(older, newer.started_at, True))
+                    self.repository.close_period(older.id, newer.started_at, *self._close_rows(older, newer.started_at, True),
+                                                 self.breakdown_type_id(older))
                 except Exception:
                     self.logger.exception("[%s] could not close the stale period #%d", self.server.short_name, older.id)
             self.open[kind] = periods[-1]
@@ -621,11 +622,26 @@ class PeriodManager:
                 "replaced": replaced}
         return data, stats, infos, players, awards
 
+    def breakdown_type_id(self, period: Period) -> int | None:
+        """
+        The player type's id when closing this period adds it to its scope entity's breakdown, None otherwise: the
+        scope type names this period's kind in `{"breakdown": {"period": ...}}` (EntityType.breakdown_period).
+        Read at the close, not at the open, so a breakdown turned on in the panel counts the map being played.
+        """
+        if period.scope_entity_id is None or period.scope_type is None:
+            return None
+        em = self.server.entity_manager
+        scope_type = em.get_entity_type(code=period.scope_type)
+        if scope_type is None or scope_type.breakdown_period != period.kind:
+            return None
+        return em.player_entity_type.id
+
     async def _write_close(self, period: Period, ended_at: datetime, replaced: bool) -> bool:
         async with self.server._flush_lock:        # no older flush may overwrite the final counters
             rows = self._close_rows(period, ended_at, replaced)
             try:
-                await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows)
+                await asyncio.to_thread(self.repository.close_period, period.id, ended_at, *rows,
+                                        self.breakdown_type_id(period))
             except Exception:
                 # its counters stay dirty, so the normal flush still saves them until the close works
                 self.logger.exception("[%s] could not close period #%d (%s), retrying on the next tick",

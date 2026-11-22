@@ -476,6 +476,39 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_players (
     FOREIGN KEY (player_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Breakdowns: a player's totals per scope entity - what they did on each map, for as long as the map exists. A type
+-- says it keeps one with {"breakdown": {"period": "map"}} in its `data` (EntityType.breakdown_period): when a period of
+-- that kind closes, its players' counters (pulsestats_period_stats) are added here, in the same transaction as the
+-- close, along with one more period played and the seconds their sessions overlapped it. Nothing cleans these:
+-- PeriodCleanupTimeDays deletes the per-period rows, which is exactly why the totals are kept apart. A period still
+-- open is read from its own rows instead (Repository.breakdown_*), so the map being played is never missing.
+CREATE TABLE IF NOT EXISTS pulsestats_breakdown_stats (
+    scope_entity_id BIGINT UNSIGNED NOT NULL,                -- the map
+    player_id       BIGINT UNSIGNED NOT NULL,
+    stat_id         INT NOT NULL,                            -- a player stat that adds up (int, float, duration)
+    value           DOUBLE NOT NULL,                         -- the sum of its changes over every closed period of the map
+
+    PRIMARY KEY (scope_entity_id, player_id, stat_id),
+    INDEX idx_breakdown_stats_player (player_id, stat_id),
+    INDEX idx_breakdown_stats_rank (scope_entity_id, stat_id, value),
+    FOREIGN KEY (scope_entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (player_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (stat_id) REFERENCES pulsestats_stat_definitions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pulsestats_breakdown_players (
+    scope_entity_id BIGINT UNSIGNED NOT NULL,
+    player_id       BIGINT UNSIGNED NOT NULL,
+    periods         INT UNSIGNED NOT NULL DEFAULT 0,         -- how many closed periods of the map they played in
+    seconds         BIGINT UNSIGNED NOT NULL DEFAULT 0,      -- how long they were connected during those periods
+    last_at         DATETIME NULL,                           -- when the last of them ended
+
+    PRIMARY KEY (scope_entity_id, player_id),
+    INDEX idx_breakdown_players_player (player_id),
+    FOREIGN KEY (scope_entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (player_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS pulsestats_awards (
     id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     period_id     BIGINT UNSIGNED NOT NULL,

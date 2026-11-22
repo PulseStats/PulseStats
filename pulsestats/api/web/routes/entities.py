@@ -43,6 +43,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.routes import breakdowns
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, ValueType
 from pulsestats.utils.common import valid_target_name
@@ -395,6 +396,11 @@ async def get_entity(
             "value": value,
         }
     payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
+    if entity_type.is_player:
+        payload["favourites"] += await breakdowns.player_favourites(context, server, int(entity_id))
+    # which breakdown this entity is a scope of (a map: its page lists its players, GET .../players)
+    payload["breakdown"] = (None if entity_type.breakdown_period is None or entity_type.is_player
+                            else {"period": entity_type.breakdown_period})
     # a country's content is its people: how many, so its page can say so before listing them (?country=)
     await _attach_player_count(context, repository, server, entity_type, payload)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}

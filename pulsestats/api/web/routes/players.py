@@ -36,6 +36,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.routes import breakdowns
 from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
@@ -377,6 +378,9 @@ async def get_player(
             "position": None if hidden_rank else await context.run(repository.stat_rank, main.id,
                                                                    main.stat_type.column, value, int(row["id"])),
         }
+    # their favourite map, next to their favourite team and weapon, and the per-map sections the page can open
+    payload["favourites"] += await breakdowns.player_favourites(context, server, int(row["id"]))
+    payload["breakdowns"] = breakdowns.describe_types(server)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
     return payload

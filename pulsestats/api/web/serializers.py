@@ -628,6 +628,15 @@ def entity_favourites(entity_object: Entity, values: Mapping[str, Any],
     `entity_manager` is what turns a target name into something a page can show (the team's display name, the
     weapon's icon). Without it the rows still name the entity, which is all a game server needs.
     """
+    return describe_favourites(entity_object.type.favourites(lambda definition: values.get(definition.stat_key)),
+                               entity_manager)
+
+
+def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None) -> list[dict[str, Any]]:
+    """
+    Favourite rows (EntityType.favourites, entity/breakdown.py favourite) as a page shows them: each winner and
+    each ranked entity with its display name and picture, and the type's own label.
+    """
     def described(category_type: Any, target_name: Any) -> dict[str, Any]:
         """A target name as a page shows it: the entity's own name and picture when its type is at hand."""
         if not isinstance(target_name, str) or category_type is None:
@@ -638,7 +647,6 @@ def entity_favourites(entity_object: Entity, values: Mapping[str, Any],
             "image": entity_image(cached.data if cached is not None else None, category_type, target_name),
         }
 
-    rows = entity_object.type.favourites(lambda definition: values.get(definition.stat_key))
     for row in rows:
         category_type = (entity_manager.get_entity_type_by_code(row["entity_type"])
                          if entity_manager is not None else None)

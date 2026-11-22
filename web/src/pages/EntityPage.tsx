@@ -29,6 +29,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import PlayersPage from "./PlayersPage";
@@ -204,6 +205,8 @@ export default function EntityPage() {
       ? [{ value: "players" as Tab, label: "Players", count: data.players_count ?? undefined }]
       : []),
     { value: "overview", label: "Overview" },
+    // a map keeps what each player did on it (a breakdown): who plays it, ranked by any of those columns
+    ...(!isCountry && data.breakdown ? [{ value: "players" as Tab, label: "Players" }] : []),
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
     { value: "infos", label: "Infos", count: data.infos.length },
@@ -425,7 +428,10 @@ export default function EntityPage() {
       {/* What it gained each day, the same panel a player's profile has: a map has days too. */}
       {/* Exactly the players page, narrowed to this country: the same columns, trends, privacy and ranking,
           rather than a second listing that would have to repeat all of it and then drift from it. */}
-      {tab === "players" && <PlayersPage country={targetName} heading={null} />}
+      {tab === "players" && isCountry && <PlayersPage country={targetName} heading={null} />}
+      {tab === "players" && !isCountry && data.breakdown && (
+        <ScopePlayersTable serverRef={serverRef} code={code} targetName={targetName} />
+      )}
 
       {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
 
