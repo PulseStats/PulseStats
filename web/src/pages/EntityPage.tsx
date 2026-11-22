@@ -26,7 +26,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
-import type { EntityDetail, EntityHistory } from "../api/types";
+import type { CombinedStat, EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import DailyStats from "../components/DailyStats";
@@ -57,7 +57,7 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "overview" | "players" | "stats" | "daily" | "infos" | "about";
+type Tab = "overview" | "players" | "together" | "stats" | "daily" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -70,6 +70,29 @@ function parseStat(type: string, raw: string): { value: unknown } | { error: str
   if (!Number.isFinite(number)) return { error: "Not a finite number." };
   if (type === "int" && !Number.isSafeInteger(number)) return { error: "A whole number is required." };
   return { value: number };
+}
+
+/** How a country's combined value was put together, in words (see CombinedStat). */
+const COMBINED_HOW: Record<CombinedStat["aggregate"], string> = {
+  sum: "added up",
+  max: "the latest",
+  formula: "computed from the totals",
+};
+
+/** The main ones first, then the rest in the pack's order: the order a player's "Every stat" table uses. */
+function orderedCombined(stats: CombinedStat[]): CombinedStat[] {
+  const headline = (stat: CombinedStat) => stat.is_main || stat.is_leaderboard;
+  return [...stats.filter(headline), ...stats.filter((stat) => !headline(stat))];
+}
+
+/** The tiles of a country's head: its players' main stats, as a profile's head shows one player's. */
+function headlineCombined(stats: CombinedStat[]): CombinedStat[] {
+  return orderedCombined(stats).slice(0, 4);
+}
+
+function combinedHint(stat: CombinedStat): string {
+  if (stat.aggregate === "sum" && stat.average != null) return `${formatTypedValue(stat.average, stat.type)} per player`;
+  return COMBINED_HOW[stat.aggregate];
 }
 
 export default function EntityPage() {
@@ -201,7 +224,11 @@ export default function EntityPage() {
 
   const TABS: { value: Tab; label: string; count?: number }[] = [
     ...(isCountry
-      ? [{ value: "players" as Tab, label: "Players", count: data.players_count ?? undefined }]
+      ? [
+          { value: "players" as Tab, label: "Players", count: data.players_count ?? undefined },
+          // what those players did, all of them together: the country's answer to a profile's stats (#162)
+          { value: "together" as Tab, label: "Their stats", count: data.players_stats?.length ?? undefined },
+        ]
       : []),
     { value: "overview", label: "Overview" },
     { value: "stats", label: "Stats", count: data.stats.length },
@@ -425,7 +452,50 @@ export default function EntityPage() {
       {/* What it gained each day, the same panel a player's profile has: a map has days too. */}
       {/* Exactly the players page, narrowed to this country: the same columns, trends, privacy and ranking,
           rather than a second listing that would have to repeat all of it and then drift from it. */}
-      {tab === "players" && <PlayersPage country={targetName} heading={null} />}
+      {tab === "players" && (
+        <>
+          {/* The head of a profile, for a whole country: how many people, then their main stats added up. */}
+          {(data.players_stats ?? []).length > 0 && (
+            <div className="stats-row">
+              <Stat label="Players" value={formatValue(data.players_count ?? 0)} />
+              {headlineCombined(data.players_stats ?? []).map((stat) => (
+                <Stat
+                  key={stat.stat_key}
+                  label={stat.display_name}
+                  value={formatTypedValue(stat.value, stat.type)}
+                  hint={combinedHint(stat)}
+                />
+              ))}
+            </div>
+          )}
+          <PlayersPage country={targetName} heading={null} />
+        </>
+      )}
+
+      {tab === "together" && (
+        <Card title="Every stat of its players, all of them together" bodyClassName="flush">
+          <Table
+            align={[undefined, "right", "right", undefined]}
+            head={["Stat", "Together", "Per player", "How"]}
+            empty={(data.players_stats ?? []).length === 0}
+          >
+            {orderedCombined(data.players_stats ?? []).map((stat) => (
+              <tr key={stat.stat_key}>
+                <td className="wrap" title={stat.description ?? undefined}>
+                  {stat.display_name} <span className="muted">({stat.stat_key})</span>
+                  {stat.is_main && <Badge tone="info">main</Badge>}
+                  {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                </td>
+                <td className="numeric">{formatTypedValue(stat.value, stat.type)}</td>
+                <td className="numeric muted">
+                  {stat.average != null ? formatTypedValue(stat.average, stat.type) : "—"}
+                </td>
+                <td className="muted">{COMBINED_HOW[stat.aggregate]}</td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
 
       {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
 
