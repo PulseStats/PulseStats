@@ -66,7 +66,10 @@ enum struct ClientInfo
 	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
-	float lastActive;                     // GetGameTime() of the last input
+	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
+	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
+	// could ever be AFK again until their next button press.
+	float lastActive;
 	int lastButtons;
 	float lastYaw;
 	float lastPitch;
@@ -91,6 +94,7 @@ ConVar g_cvAfkTime;
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
 GlobalForward g_fwdOnNotify;
+GlobalForward g_fwdOnClientState;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -134,10 +138,16 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_IsReady", Native_IsReady);
 	CreateNative("PulseStats_GetServerId", Native_GetServerId);
 	CreateNative("PulseStats_GetServerMainPlayerStat", Native_GetMainPlayerStat);
+	CreateNative("PulseStats_GetClientState", Native_GetClientState);
+	CreateNative("PulseStats_IsClientAfk", Native_IsClientAfk);
+	CreateNative("PulseStats_GetClientIdleTime", Native_GetClientIdleTime);
+	CreateNative("PulseStats_MarkClientActive", Native_MarkClientActive);
 
 	g_fwdOnStart = new GlobalForward("PulseStats_OnStart", ET_Ignore, Param_Cell);
 	g_fwdOnStop = new GlobalForward("PulseStats_OnStop", ET_Ignore);
 	g_fwdOnNotify = new GlobalForward("PulseStats_OnNotify", ET_Ignore, Param_String, Param_String);
+	g_fwdOnClientState = new GlobalForward("PulseStats_OnClientStateChanged", ET_Ignore,
+	                                       Param_Cell, Param_String, Param_String);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -177,7 +187,7 @@ public void OnPluginStart()
 			// they joined before this plugin was (re)loaded, so the previous instance already counted the visit:
 			// the push of the next handshake resumes it instead of counting a connection they never made
 			g_Clients[client].counted = true;
-			g_Clients[client].lastActive = GetGameTime();
+			g_Clients[client].lastActive = GetEngineTime();
 			AnnounceClient(client);
 		}
 	}
@@ -238,6 +248,15 @@ public Action Command_Status(int client, int args)
 	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection, %d pending request(s), %d event callback(s)",
 		host, g_cvPort.IntValue, g_bReady ? "ready" : (g_bConnected ? "authenticating" : "disconnected"),
 		g_iServerId, g_alEvents.Length, g_iSentEvents, g_smCallbacks.Size, g_smEventCallbacks.Size);
+	// and what every player is doing, which is the only way to see the AFK tracking from the server console
+	float now = GetEngineTime();
+	for (int target = 1; target <= MaxClients; target++)
+	{
+		if (!g_Clients[target].announced || !IsClientInGame(target))
+			continue;
+		float idle = IsFakeClient(target) ? 0.0 : now - g_Clients[target].lastActive;
+		ReplyToCommand(client, "[PulseStats]   %N: %s (idle %.0fs)", target, g_Clients[target].state, idle);
+	}
 	return Plugin_Handled;
 }
 
@@ -675,6 +694,75 @@ public any Native_GetMainPlayerStat(Handle plugin, int numParams)
 	return 1;
 }
 
+/**
+ * What a client is doing right now, as the daemon knows it: "active", "afk" or "spec" (PS_STATE_SIZE).
+ *
+ * The core is already the one place that decides this - it is what it pushes, and what a session's seconds are
+ * added up from - so a game plugin asks instead of timing input a second time with its own cvar and its own
+ * answer. Empty and false for a client with no session yet (still loading, not authorized).
+ */
+public any Native_GetClientState(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int len = GetNativeCell(3);
+	if (client < 1 || client > MaxClients || len <= 0)
+		return 0;
+
+	char[] buff = new char[len];
+	if (g_Clients[client].announced)
+		strcopy(buff, len, g_Clients[client].state);
+	else
+		buff[0] = '\0';
+	SetNativeString(2, buff, len);
+	return g_Clients[client].announced;
+}
+
+/** True while the client counts as AFK: no input for sm_pulsestats_afk_time. Never true for a bot. */
+public any Native_IsClientAfk(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client < 1 || client > MaxClients)
+		return false;
+
+	return StrEqual(g_Clients[client].state, "afk");
+}
+
+/**
+ * Seconds since this client last did anything (moved, pressed a button, typed, used a menu).
+ *
+ * This is the raw number behind the state, for a plugin that wants its own threshold - "warn at 60 seconds"
+ * when the server counts AFK at 120. 0.0 for a bot and for a client with no session yet.
+ */
+public any Native_GetClientIdleTime(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client < 1 || client > MaxClients || !g_Clients[client].announced || IsFakeClient(client))
+		return view_as<any>(0.0);
+
+	float idle = GetEngineTime() - g_Clients[client].lastActive;
+	if (idle < 0.0)
+		idle = 0.0;
+	return view_as<any>(idle);
+}
+
+/**
+ * Count this moment as activity: the client is not AFK, whatever their mouse has been doing.
+ *
+ * Input alone is not the whole of "being there". Somebody reading the `!top` menu, typing in chat or voting is
+ * doing something the engine's buttons and view angles never see, and marking them AFK at that moment is
+ * simply wrong - their session would stop counting as active while they use the server. The core calls this
+ * for chat and menus it knows about; a game plugin calls it for whatever else its own players do.
+ */
+public any Native_MarkClientActive(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client < 1 || client > MaxClients || !IsClientConnected(client))
+		return false;
+
+	MarkClientActive(client);
+	return true;
+}
+
 // ==================================================================================================
 // Events
 // ==================================================================================================
@@ -971,7 +1059,7 @@ public void Event_PlayerConnect(Event event, const char[] name, bool dontBroadca
 	ForgetClient(client);
 	g_Clients[client].connected = true;
 	event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH);
-	g_Clients[client].lastActive = GetGameTime();
+	g_Clients[client].lastActive = GetEngineTime();
 	AnnounceClient(client);
 }
 
@@ -1045,6 +1133,18 @@ void ForgetClient(int client)
 	g_Clients[client].id[0] = '\0';
 	g_Clients[client].name[0] = '\0';
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
+	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
+	// previous occupant's last input and is AFK from the moment they arrive
+	g_Clients[client].lastActive = GetEngineTime();
+	g_Clients[client].lastButtons = 0;
+	g_Clients[client].lastYaw = 0.0;
+	g_Clients[client].lastPitch = 0.0;
+}
+
+/** This moment counts as activity (input, chat, a menu, whatever a game plugin reports). */
+void MarkClientActive(int client)
+{
+	g_Clients[client].lastActive = GetEngineTime();
 }
 
 /**
@@ -1077,15 +1177,35 @@ public void OnPlayerRunCmdPost(int client, int buttons, int impulse, const float
 		g_Clients[client].lastButtons = buttons;
 		g_Clients[client].lastPitch = angles[0];
 		g_Clients[client].lastYaw = angles[1];
-		g_Clients[client].lastActive = GetGameTime();
+		MarkClientActive(client);
 	}
+}
+
+/**
+ * Typing is being there. A player writing in chat presses no button the engine reports and does not move their
+ * view, so input alone called them AFK in the middle of a sentence - and their session stopped counting that
+ * time as active. Any client command counts too, which covers the menus: picking an item in a `!top` menu is a
+ * `menuselect` command, and voting is a `vote` one.
+ */
+public Action OnClientSayCommand(int client, const char[] command, const char[] args)
+{
+	if (client >= 1 && client <= MaxClients)
+		MarkClientActive(client);
+	return Plugin_Continue;
+}
+
+public Action OnClientCommand(int client, int argc)
+{
+	if (client >= 1 && client <= MaxClients)
+		MarkClientActive(client);
+	return Plugin_Continue;
 }
 
 public Action Timer_PlayerStates(Handle timer)
 {
 	if (!g_bReady)
 		return Plugin_Continue;
-	float now = GetGameTime();
+	float now = GetEngineTime();
 	float afkTime = g_cvAfkTime.FloatValue;
 	char state[PS_STATE_SIZE];
 	for (int client = 1; client <= MaxClients; client++)
@@ -1102,11 +1222,20 @@ public Action Timer_PlayerStates(Handle timer)
 			strcopy(state, sizeof(state), "active");
 		if (!StrEqual(state, g_Clients[client].state))
 		{
+			char previous[PS_STATE_SIZE];
+			strcopy(previous, sizeof(previous), g_Clients[client].state);
 			strcopy(g_Clients[client].state, PS_STATE_SIZE, state);
 			JSON_Object player = new JSON_Object();
 			player.SetString("unique_id", g_Clients[client].id);
 			player.SetString("state", state);
 			PushPlayer("state", player);
+
+			// and tell the game plugins, so none of them has to time input again to learn the same thing
+			Call_StartForward(g_fwdOnClientState);
+			Call_PushCell(client);
+			Call_PushString(previous);
+			Call_PushString(state);
+			Call_Finish();
 		}
 	}
 	return Plugin_Continue;

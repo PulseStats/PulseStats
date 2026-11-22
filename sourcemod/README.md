@@ -2,7 +2,7 @@
 
 | Plugin | What it does |
 |---|---|
-| `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. A session is opened on the game's own `player_connect` and closed on its `player_disconnect`, so it covers the download and the load too; after a reconnection to the daemon (or a reload of the plugin) the players already on the server are announced as `resumed`, which opens their session without counting a new connection; a client who is still loading keeps the `active` their session started with until they are in game. Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
+| `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. A session is opened on the game's own `player_connect` and closed on its `player_disconnect`, so it covers the download and the load too; after a reconnection to the daemon (or a reload of the plugin) the players already on the server are announced as `resumed`, which opens their session without counting a new connection; a client who is still loading keeps the `active` their session started with until they are in game. It is also the one place that decides who is away (see **AFK** below). Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
 | `pulsestats_css` | Counter-Strike: Source: player death/hurt, weapon shots, bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), the game's own scoreboard (`team_score` / `player_score`: each team's `GetTeamScore`, and each player's frags and deaths, at the start of a round and a second after one ends, stored as their `current_score` and the player's `current_deaths` infos), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_ze_super_infect_window`), human → zombie damage added up and sent once a second, optional boss-fight stats (`boss_damage`/`boss_dead`/`boss_fight_end`) while [BossHP](https://github.com/srcdslab/sm-plugin-BossHP) is loaded, and chat logging (below). Team entities use `humans`/`zombies` labels, and it pushes the same `team_score` / `player_score` scoreboard as `pulsestats_css`. Use it **instead of** `pulsestats_css`. |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` (below). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, and `!session` / `!periods` read the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards and the running period, so the three are reachable without knowing they exist. Optional. |
@@ -61,9 +61,40 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 | `sm_pulsestats_token` | empty | This server's token; the daemon stores its SHA-256 (`pulsestats_servers.token_hash`). |
 | `sm_pulsestats_reconnect_delay` | `10` | Seconds before reconnecting (60 after a refused token). |
 | `sm_pulsestats_queue_size` | `5000` | Events kept while the daemon is unreachable, sent when it is back. |
-| `sm_pulsestats_afk_time` | `120` | Seconds without input before a player is `afk` (0 = never). Spectators are `spec`. |
+| `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
 
 Admin commands (RCON flag): `sm_pulsestats_status`, `sm_pulsestats_reconnect`.
+
+## AFK
+
+`pulsestats_core` is the one place that decides what a player is doing, because it is what it pushes to the
+daemon and what a session's `active` / `afk` / `spec` seconds are added up from. No activity for
+`sm_pulsestats_afk_time` is `afk`; being in no team or in the spectators is `spec`; everything else is
+`active`.
+
+**What counts as activity.** Moving the view or changing the buttons pressed (the engine's own input), typing
+in chat, and any client command — which covers menus (`menuselect`) and votes. Input alone was not enough: the
+check watches the buttons and the angles *change*, so somebody writing a sentence or holding `+attack` at one
+angle looked idle while they were plainly there, and their session stopped counting that time as active.
+
+**What a game plugin adds.** Whatever in *its* game proves a player is playing, with
+`PulseStats_MarkPlaying()` ([`include/pulsestats_game.inc`](scripting/include/pulsestats_game.inc)). Both CS:S
+plugins call it when a player damages, kills or infects somebody — a sniper watching one chokepoint is the
+case the engine's input check cannot see.
+
+**What a game plugin reads**, instead of timing input a second time with its own cvar and a different answer:
+
+| | |
+|---|---|
+| `PulseStats_IsClientAfk(client)` | True while they count as AFK. Never for a bot. |
+| `PulseStats_GetClientState(client, buffer, maxlen)` | `"active"`, `"afk"` or `"spec"`. |
+| `PulseStats_GetClientIdleTime(client)` | Seconds since they last did anything, for a plugin that wants its own threshold. |
+| `PulseStats_MarkClientActive(client)` | "This counts as activity" (what `PulseStats_MarkPlaying` calls). |
+| `PulseStats_OnClientStateChanged(client, oldState, newState)` | Fired when the core changes its mind, just after it tells the daemon. |
+
+`sm_pulsestats_status` prints every player's state and idle time. On the daemon side each span leaves as the
+built-in `player_state` event when it closes, which is what a pack counts an `afk_time` with (see the main
+README, *Player sessions*).
 
 ## Stat changes in chat
 
