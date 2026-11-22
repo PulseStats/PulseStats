@@ -247,6 +247,21 @@ class EntityStatDefinition:
     def compute_formula(self, context: Mapping[str, Any]) -> Any:
         return self.stat_type.coerce(Evaluator.evaluate(self.formula, context))
 
+    def formula_value(self, context: Mapping[str, Any]) -> Any:
+        """
+        `compute_formula()`, with the stat's `initial` for a formula that cannot be computed.
+
+        A derived stat is read on every profile, listing and leaderboard, so a formula that fails has to give
+        a value rather than a hole: `initial` is what the stat is worth before anything happened to it, which
+        is what a formula naming a stat an entity has never had is worth too. A zero divisor is not a failure
+        any more (see Evaluator._divide()), so what is left here is a real mistake in the formula - an unknown
+        name, a string where a number belongs - and the caller logs it.
+        """
+        try:
+            return self.compute_formula(context)
+        except (ValueError, TypeError, ArithmeticError):
+            return self.initial_value
+
     def __repr__(self) -> str:
         return f"EntityStatDefinition(#{self.id} {self.stat_key} {self.stat_type.value})"
 

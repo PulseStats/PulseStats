@@ -593,10 +593,8 @@ def stat_value(entity_object: Entity, definition: EntityStatDefinition, context:
         "updated_at": None,
     }
     if definition.is_derived:
-        try:
-            payload["value"] = definition.compute_formula(context or entity_object.to_context())
-        except Exception:
-            payload["value"] = None            # a formula that cannot be computed must not break the page
+        # a formula that cannot be computed is the stat's `initial`, not a hole in the page (formula_value())
+        payload["value"] = definition.formula_value(context or entity_object.to_context())
         return payload
 
     if stat_rows is not None and definition.id in stat_rows:
@@ -763,10 +761,8 @@ def listed_stats(definitions: Sequence[EntityStatDefinition], entity_id: int,
     for definition in definitions:
         trend = None
         if definition.is_derived:
-            try:
-                value = definition.compute_formula(context) if context is not None else None
-            except Exception:
-                value = None                      # a formula that cannot be computed must not break the listing
+            # as on a profile: the stat's `initial` when the formula cannot be computed (formula_value())
+            value = definition.formula_value(context) if context is not None else None
         elif entity is not None:
             value = entity.get_stat_value(definition.stat_key)
             trend = (trends or {}).get(entity_id, {}).get(definition.id)
