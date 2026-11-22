@@ -94,8 +94,13 @@ class AwardsWaitForStatsTests(PeriodBase):
 
 
 class RankingTests(PeriodBase):
+    # `kills * deaths ** -1` is the kill/death ratio written the one way that still FAILS on a zero: a
+    # division by zero is 0 (Evaluator._divide), `0 ** -1` is not a number at all. Which is what this test
+    # needs - an entity the award's value cannot be worked out for, while the others are ranked anyway.
+    AWARDS = [*PeriodBase.AWARDS[:-1], award("kd", "kills * deaths ** -1", minimum=0.1)]
+
     async def test_one_failing_entity_does_not_stop_the_ranking(self):
-        # Bob kills first (so he is the first entity of the period), with 0 deaths: kills / deaths fails for him only
+        # Bob kills first (so he is the first entity of the period), with 0 deaths: the value fails for him only
         pid = await self.play_a_map(kills=((B, A), (A, C), (A, C)))
         with self.assertLogs("PeriodManager", logging.WARNING):
             await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})

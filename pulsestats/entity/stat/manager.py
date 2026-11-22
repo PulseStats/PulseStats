@@ -24,6 +24,8 @@ class EntityStatManager:
         self.entity_manager = entity_manager
         # event_name -> [(definition, that definition's rule for the event)]
         self.event_index: dict[str, list[tuple[EntityStatDefinition, EventValueRule]]] = {}
+        # a formula is read on every profile and every listing: one mistake in it is logged once, not per read
+        self._warned_formulas: set[tuple[str, str]] = set()
 
     # ----------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -156,8 +158,16 @@ class EntityStatManager:
                 "config": dict(config_context or {})
             })
         except ValueError as e:     # EvaluationError, or a result that does not fit the stat's type
-            self.logger.warning("Formula of '%s' failed: %s", stat_key, e)
-            return None
+            # A mistake in the formula is a definition that stays wrong until somebody fixes it, and the stat
+            # is read on every profile and every listing, so log it once instead of on every read. The value
+            # is the stat's `initial`: what it is worth before anything happened to it (see formula_value()).
+            key = (stat_key, str(e))
+            if key not in self._warned_formulas:
+                if len(self._warned_formulas) > 5000:
+                    self._warned_formulas.clear()
+                self._warned_formulas.add(key)
+                self.logger.warning("Formula of '%s' failed: %s", stat_key, e)
+            return definition.initial_value
 
     # ----------------------------------------------------------------------------------
     # Event index

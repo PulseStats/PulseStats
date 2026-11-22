@@ -5,6 +5,8 @@ The expression language of the rules (`attacker.stats.kills < 10`, `2 if event.h
 parsed with `ast` and walked by hand: only the syntax and the functions listed below exist, names and attributes
 starting with "_" are refused, and size guards stop huge powers, products (of nested lists too) and round() digits.
 `%` is the modulo of numbers only: string formatting could build a string of any size.
+
+A division by zero is `0`, not an error: see `_divide()`.
 """
 from __future__ import annotations
 
@@ -41,6 +43,26 @@ def _round(number: Any, ndigits: Any = None) -> Any:
     return round(number, ndigits)
 
 
+def _divide(op: Any, left: Any, right: Any) -> Any:
+    """
+    `/`, `//` and `%` with a zero divisor, which in a stats system is a ratio nobody has played yet.
+
+    `stats.headshots / stats.kills` is the normal shape of a derived stat, and it divides by zero for every
+    player with no kill. Raising there made the stat unreadable - the formula failed, the website showed no
+    value and the daemon logged it on every read - and asking each pack to write
+    `stats.headshots / stats.kills if stats.kills else 0` means every ratio in every pack carries the same
+    guard. So a zero divisor gives `0`: a player with no kill has no headshot ratio, and `0` is what a
+    leaderboard should sort them by.
+
+    The result keeps the type the operation would have had, so a float formula stays a float. Only numbers
+    divide: `'a' / 0` is still the type error it is, rather than 0.
+    """
+    numbers = (int, float)
+    if isinstance(left, numbers) and isinstance(right, numbers) and right == 0:
+        return 0.0 if isinstance(left, float) or isinstance(right, float) else 0
+    return op(left, right)
+
+
 def _size(value: Any) -> int:
     """What a string or a list/tuple holds: its characters, or its items each counted with what it holds (at least 1)."""
     if isinstance(value, str):
@@ -65,9 +87,10 @@ class Evaluator:
         ast.Add: operator.add,
         ast.Sub: operator.sub,
         ast.Mult: operator.mul,
-        ast.Div: operator.truediv,
-        ast.FloorDiv: operator.floordiv,
-        ast.Mod: operator.mod,
+        # a zero divisor is 0 rather than an error, see _divide()
+        ast.Div: lambda a, b: _divide(operator.truediv, a, b),
+        ast.FloorDiv: lambda a, b: _divide(operator.floordiv, a, b),
+        ast.Mod: lambda a, b: _divide(operator.mod, a, b),
         ast.Pow: operator.pow,
         ast.BitAnd: operator.and_,
         ast.BitOr: operator.or_,
@@ -148,7 +171,7 @@ class Evaluator:
         except EvaluationError:
             raise
         except (TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError) as e:
-            # e.g. `None > 5`, `1 / 0`, `int("abc")` -> one consistent error type
+            # e.g. `None > 5`, `0 ** -1`, `int("abc")` -> one consistent error type
             raise EvaluationError(f"Error evaluating {expression!r}: {e}") from e
 
     @staticmethod

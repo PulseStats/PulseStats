@@ -45,7 +45,7 @@ class EvaluatorTests(unittest.TestCase):
         self.assertTrue(self.ev("event.weapon in ('ak47', 'm4a1')"))
 
     def test_undefined_names_and_keys_raise_evaluation_error(self):
-        for bad in ("nope + 1", "a.stats.missing", "event.damage / 0", "None > 5"):
+        for bad in ("nope + 1", "a.stats.missing", "event.damage + 'x'", "None > 5"):
             with self.assertRaises(EvaluationError, msg=bad):
                 self.ev(bad)
 
@@ -144,9 +144,20 @@ class SemanticsTests(unittest.TestCase):
         self.assertEqual(self.ev("+event.damage"), 25)
         self.assertEqual(self.ev("'a' + 'b'"), "ab")
         self.assertEqual(self.ev("[1] + [2]"), [1, 2])
-        for bad in ("1 % 0", "1 // 0", "1.0 / 0", "0 ** -1", "'a' + 1", "-'a'", "(10.0 ** 60) ** 60"):
+        for bad in ("0 ** -1", "'a' + 1", "-'a'", "(10.0 ** 60) ** 60"):
             with self.assertRaises(EvaluationError, msg=bad):
                 self.ev(bad)
+
+    def test_a_zero_divisor_is_zero_rather_than_an_error(self):
+        """A ratio of a player who has not played yet, see Evaluator._divide()."""
+        for expression in ("1 / 0", "1.0 / 0", "1 // 0", "1 % 0", "0 / 0", "a.stats.kills / 0"):
+            self.assertEqual(self.ev(expression), 0, msg=expression)
+        self.assertIsInstance(self.ev("1.0 / 0"), float)
+        self.assertIsInstance(self.ev("1 // 0"), int)
+        # a divisor that is not zero still divides, and the guard does not swallow a bad operand
+        self.assertEqual(self.ev("7 // 2"), 3)
+        with self.assertRaises(EvaluationError):
+            self.ev("'a' / 0")
 
     def test_evaluate_condition_is_the_truth_of_the_value(self):
         self.assertIs(Evaluator.evaluate_condition("event.damage > 20", CTX), True)
