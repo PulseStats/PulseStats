@@ -127,7 +127,7 @@ export default function EntityTypesPage() {
           {types.map((type) => (
             <Tile key={type.id}>
               <div className="tile-head">
-                <Thumb src={type.image} name={type.display_name} size="md" />
+                <Thumb src={type.type_image} name={type.display_name} size="md" />
                 <div style={{ minWidth: 0 }}>
                   <div className="tile-title">
                     <Link to={`/servers/${serverRef}/types/${type.code}`}>{type.display_name}</Link>

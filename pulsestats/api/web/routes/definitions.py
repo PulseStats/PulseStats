@@ -90,12 +90,16 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
     for field in ("auto_create", "keep_in_memory", "hidden"):
         if sent.get(field) is not None:
             data[field] = bool(sent[field])
-    if "image" in sent:
-        image = (sent["image"] or "").strip()
-        if image:
-            data["image"] = image
-        else:
-            data.pop("image", None)       # an empty image clears it instead of storing ""
+    # `image` is the default picture of the type's ENTITIES; `type_image` is the type's own icon. They are two
+    # different pictures: "/api/images/weapons/{target_name}.svg" draws every weapon and nothing for the type,
+    # and a crossed-pistols icon for "Weapons" is not a weapon. Either may be set without the other.
+    for field in ("image", "type_image"):
+        if field in sent:
+            value = (sent[field] or "").strip()
+            if value:
+                data[field] = value
+            else:
+                data.pop(field, None)     # an empty image clears it instead of storing ""
     if "main_stat" in sent:
         main_stat = (sent["main_stat"] or "").strip()
         if main_stat:

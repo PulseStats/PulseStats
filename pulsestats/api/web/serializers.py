@@ -416,11 +416,18 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # and a type wrongly read as a log loses its names, its links and its editing.
         "is_log": entity_type.is_log,
         "hidden": bool(entity_type.data.get("hidden")),
-        # the default image of this type's entities (an entity's own data.image wins); the panel shows it as a fallback
-        # and as the type's own icon. A pattern that names the entity (`{target_name}`) is one picture per entity
+        # the default image of this type's ENTITIES (an entity's own data.image wins); the panel shows it as a
+        # fallback behind each row. A pattern that names the entity (`{target_name}`) is one picture per entity
         # and none for the type, so it is null here; `image_setting` is what is stored, for the type's editor.
         "image": image_for(entity_type.data.get("image")),
         "image_setting": entity_type.data.get("image") or None,
+        # The picture of the TYPE ITSELF - the icon beside "Weapons" in the listing and at the top of its page.
+        # It is its own setting because the two are not the same picture: a pattern drawing every weapon draws
+        # nothing for the type, and an icon for "Weapons" is not a weapon. It falls back to the entities'
+        # default when that one IS a single picture, which is what the panel drew before there was a field for
+        # it, so a type that set only `image` keeps the icon it had.
+        "type_image": image_for(entity_type.data.get("type_image")) or image_for(entity_type.data.get("image")),
+        "type_image_setting": entity_type.data.get("type_image") or None,
         "stats_count": len(entity_type.stats),
         "infos_count": len(entity_type.infos),
         "cached_entities": len(entity_type.entities),

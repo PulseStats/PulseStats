@@ -94,12 +94,21 @@ export interface EntityTypeSummary {
   keep_in_memory: boolean;
   hidden: boolean;
   /**
-   * The default image of this type's entities (an entity's own `image` wins), and the type's own icon. Null
-   * when the stored one is a pattern naming the entity (`{target_name}`): that is a picture per entity.
+   * The default image of this type's **entities** (an entity's own `image` wins). Null when the stored one is
+   * a pattern naming the entity (`{target_name}`): that is a picture per entity, not one for the type.
    */
   image: string | null;
   /** What is stored, pattern included: the value the type's editor edits. */
   image_setting?: string | null;
+  /**
+   * The picture of the **type itself**: the icon beside "Weapons" in a listing, in the sidebar and at the top
+   * of its page. Its own setting, because the two are not the same picture - a pattern that draws every weapon
+   * draws nothing for the type, and an icon for "Weapons" is not a weapon. Falls back to `image` when that one
+   * is a single picture, so a type that only ever set a default keeps the icon it had.
+   */
+  type_image: string | null;
+  /** What is stored for the type's own icon: the value its editor edits. */
+  type_image_setting?: string | null;
   is_player: boolean;
   /** The server's own type. One entity, which is the server being looked at: not something to browse. */
   is_server: boolean;

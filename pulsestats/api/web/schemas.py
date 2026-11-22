@@ -240,6 +240,8 @@ class EntityTypeCreateBody(Body):
     keep_in_memory: bool = Field(True, description="False for write-once types (chat messages): not cached")
     hidden: bool = Field(False, description="Only visible to a viewer with 'hidden.view'")
     image: str | None = Field(None, max_length=256, description="Default image of the type's entities")
+    type_image: str | None = Field(None, max_length=256,
+                                   description="The TYPE's own icon, separate from its entities' default")
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
     data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
@@ -251,6 +253,8 @@ class EntityTypeUpdateBody(Body):
     keep_in_memory: bool | None = None
     hidden: bool | None = None
     image: str | None = Field(None, max_length=256)
+    type_image: str | None = Field(None, max_length=256,
+                                   description="The TYPE's own icon, separate from its entities' default")
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
     data: dict[str, Any] | None = None

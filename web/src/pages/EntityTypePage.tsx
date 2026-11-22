@@ -376,7 +376,7 @@ export default function EntityTypePage() {
     <>
       <header className="page-head">
         <div className="row">
-          <Thumb src={detail.image} name={detail.display_name} size="lg" />
+          <Thumb src={detail.type_image} name={detail.display_name} size="lg" />
           <div style={{ minWidth: 0 }}>
             <h1>{detail.display_name}</h1>
             <p>

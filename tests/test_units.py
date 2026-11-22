@@ -531,3 +531,33 @@ class ImagePatternTests(unittest.TestCase):
         from pulsestats.api.web.serializers import image_for
         self.assertEqual(image_for("/f/{target_name}.png", "../../etc/passwd"), "/f/..%2F..%2Fetc%2Fpasswd.png")
         self.assertEqual(image_for("/f/{target_name}.png", "STEAM_1:0:1?x"), "/f/STEAM_1%3A0%3A1%3Fx.png")
+
+
+class TypeImageTests(unittest.TestCase):
+    """
+    A type's own icon is its own setting, separate from the default picture of its entities: a pattern that
+    draws every weapon draws nothing for "Weapons", and an icon for "Weapons" is not a weapon (#149).
+    """
+
+    def summary(self, **data):
+        from pulsestats.api.web.serializers import entity_type_summary
+        return entity_type_summary(EntityType(1, "weapon", "Weapons", data))
+
+    def test_the_two_pictures_are_separate(self):
+        payload = self.summary(image="/api/images/weapons/light/svg/{target_name_lower}.svg",
+                               type_image="/api/images/icons/weapons.svg")
+        self.assertIsNone(payload["image"])                        # one picture per entity, none for the type
+        self.assertEqual(payload["type_image"], "/api/images/icons/weapons.svg")
+        self.assertEqual(payload["image_setting"], "/api/images/weapons/light/svg/{target_name_lower}.svg")
+        self.assertEqual(payload["type_image_setting"], "/api/images/icons/weapons.svg")
+
+    def test_a_type_that_set_only_a_default_keeps_the_icon_it_had(self):
+        # what the panel drew before there was a field for it: the entities' default, when it IS one picture
+        payload = self.summary(image="/img/weapon.png")
+        self.assertEqual(payload["type_image"], "/img/weapon.png")
+        self.assertIsNone(payload["type_image_setting"])
+
+    def test_a_type_with_neither_has_no_picture(self):
+        payload = self.summary()
+        self.assertIsNone(payload["image"])
+        self.assertIsNone(payload["type_image"])

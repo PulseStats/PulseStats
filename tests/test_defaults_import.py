@@ -26,6 +26,7 @@ MINI = {
     "infos": [{"entity_type": "weapon", "info_key": "slot", "display_name": "Slot", "value_type": "string", "default_value": "unknown"},
               {"entity_type": "weapon", "info_key": "image", "display_name": "Image", "value_type": "string", "default_value": "", "web_only": True}],
     "entities": [{"entity_type": "weapon", "target_name": "ak47", "display_name": "AK-47",
+                  "data": {"image": "/api/images/weapons/light/svg/ak47.svg"},
                   "infos": {"slot": "primary", "image": "ak47.png"}}],
     "events": [
         {"event_name": "player_death", "event_displayname": "Death", "roles": {"attacker": "player", "victim": "player", "weapon": "weapon"},
@@ -298,7 +299,9 @@ class MemoryImportTests(unittest.TestCase):
         imp.import_pack(store, 1, mini())
         self.assertEqual(ids, {k: v["id"] for k, v in store.stats.items()})
         entity = next(row for row in store.entities.values() if row["target_name"] == "ak47")
-        self.assertEqual(entity["data"], {"display_name": "AK-47"})
+        # a pack's entity keeps its own `data` (its picture) with `display_name` as the shorthand on top
+        self.assertEqual(entity["data"], {"image": "/api/images/weapons/light/svg/ak47.svg",
+                                          "display_name": "AK-47"})
         smaller = mini(); smaller["stats"] = [s for s in smaller["stats"] if s["stat_key"] != "deaths"]
         imp.import_pack(store, 1, smaller)
         self.assertEqual(len(store.stats), 5)
@@ -363,8 +366,7 @@ class SqliteStore:
 
     def upsert_entity(self, game_id, type_id, d):
         return self._upsert("pulsestats_entities_defaults", ["entity_type_id", "target_name"], [type_id, d["target_name"]],
-                            {"game_id": game_id, "data": json.dumps(
-                                {"display_name": d["display_name"]} if "display_name" in d else {}),
+                            {"game_id": game_id, "data": json.dumps(imp.entity_data(d)),
                              "infos": json.dumps(d.get("infos", {}))})
 
     def upsert_event(self, game_id, d, type_id):

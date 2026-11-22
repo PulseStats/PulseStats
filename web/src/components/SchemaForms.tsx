@@ -100,6 +100,7 @@ export function EntityTypeDialog({
   const [keepInMemory, setKeepInMemory] = useState(existing?.keep_in_memory ?? true);
   const [hidden, setHidden] = useState(existing?.hidden ?? false);
   const [image, setImage] = useState(existing?.image_setting ?? existing?.image ?? "");
+  const [typeImage, setTypeImage] = useState(existing?.type_image_setting ?? "");
   const [mainStat, setMainStat] = useState(existing?.main_stat_choice ?? "");
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
@@ -121,6 +122,7 @@ export function EntityTypeDialog({
     keep_in_memory: keepInMemory,
     hidden,
     image: image || null,
+    type_image: typeImage || null,
     main_stat: mainStat || null,
   };
 
@@ -201,7 +203,7 @@ export function EntityTypeDialog({
             </div>
 
             <Field
-              label="Default image"
+              label="Default image of its entities"
               htmlFor="type-image"
               hint="A path or a URL shown for every entity of this type that has none of its own. {target_name} (or {target_name_lower}, {target_name_upper}) is replaced by each entity's name, so one pattern gives every entity its own picture. The daemon only stores the text."
             >
@@ -212,6 +214,21 @@ export function EntityTypeDialog({
                 placeholder="/api/images/weapons/light/svg/{target_name_lower}.svg"
                 value={image}
                 onChange={(event) => setImage(event.target.value)}
+              />
+            </Field>
+
+            <Field
+              label="Icon of the type itself"
+              htmlFor="type-own-image"
+              hint="The picture beside this type's name — in the sidebar, in the listing, at the top of its page. A separate setting from the one above, because the two are not the same picture: a pattern that draws every weapon draws nothing for “Weapons”. Left empty, it falls back to the default above when that is a single picture."
+            >
+              <input
+                id="type-own-image"
+                className="input"
+                maxLength={256}
+                placeholder="/api/images/icons/weapons.svg"
+                value={typeImage}
+                onChange={(event) => setTypeImage(event.target.value)}
               />
             </Field>
 

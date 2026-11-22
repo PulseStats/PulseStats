@@ -746,8 +746,20 @@ Either image may name the entity: `{target_name}` is replaced by its target name
 entity its own picture — the country type's is `/api/images/flags/h32/{target_name_lower}.png`, which turns the
 GeoIP code `FR` into the flag `fr.png`, and `https://flagcdn.com/h40/{target_name_lower}.png` works the same
 way from a CDN. The API returns the resolved picture on every entity, player, leaderboard and award row; an
-entity type's own `image` is null when its default is such a pattern (it is a picture per entity, not one for
-the type) and `image_setting` is what is stored.
+entity type's `image` is null when its default is such a pattern (it is a picture per entity, not one for the
+type) and `image_setting` is what is stored.
+
+An entity type also has **a picture of its own**, `data.type_image`, served as `type_image` (with
+`type_image_setting` for its editor). It is the icon beside the type's name — in the sidebar, in the listing of
+types, at the top of its page — and it is a separate setting because the two are not the same picture: a
+pattern that draws every weapon draws nothing for "Weapons", and an icon for "Weapons" is not a weapon. Left
+unset, `type_image` falls back to the entities' default when that one *is* a single picture, so a type that
+only ever set `image` keeps the icon it had. `games/css_default.json` and `games/css_ze.json` give the
+`hitgroup` type the body overview (`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its
+own body part — which a pattern could not do, since the groups are numbered `0`-`7` and the files are named.
+
+A pack's default entity can carry its own `data` for exactly that reason:
+`{"entity_type": "hitgroup", "target_name": "1", "display_name": "Head Hit", "data": {"image": "/api/images/hitgroups/svg/head.svg"}}`.
 
 The daemon serves the repository's `pulsestats_images/` (flags, weapons, hit groups) under `/api/images/`
 (`WebAPI.ImagesPath`), so `/api/images/weapons/light/svg/ak47.svg` works with nothing else hosted. A new
