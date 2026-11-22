@@ -27,6 +27,7 @@ from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
 from pulsestats.period.PeriodManager import PeriodManager
 from pulsestats.player.PlayerManager import PlayerManager
+from pulsestats.resolvers.ContextResolver import LazyView
 from pulsestats.schedule.ScheduleManager import ScheduleManager
 from pulsestats.server.Connection import Connection
 from pulsestats.server.ServerConfig import ServerConfig
@@ -318,11 +319,16 @@ class Server:
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:
         """`server.infos.current_map`, `server.players`, `server.stats.rounds` ... in expressions."""
+        online = self.player_manager.counted_players()
         context: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "short_name": self.short_name,
-            "players": self.player_manager.counted_count,
+            # how many: `server.players >= 10`, which packs already compare as a number
+            "players": len(online),
+            # who: `{"for": "player in server.online_players", ...}`, each one read like a role
+            # (`player.infos.current_team.target_name`), and built only when something reads it (LazyView)
+            "online_players": [LazyView(session.player.to_context) for session in online if session.player is not None],
             "max_players": self.max_players_count,
         }
         if self.entity is not None:

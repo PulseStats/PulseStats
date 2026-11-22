@@ -197,6 +197,10 @@ class EntityStatManager:
                 for rule in rules:
                     event = self.entity_manager.server.event_manager.get_event_by_name(event_name)
                     if event is not None:
+                        for name in rule.loop_variables():
+                            if name in event.roles:
+                                raise ValueError(f"Stat '{definition.stat_key}': the loop variable '{name}' would "
+                                                 f"hide the role '{name}' of event '{event_name}'")
                         for recipient in rule.notification:
                             if recipient == "broadcast":
                                 continue
