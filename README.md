@@ -230,8 +230,14 @@ Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **` (`%` on n
 lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`. Names and attributes
 starting with `_` are refused, an expression is at most 512 characters, powers and products are size-limited (a product
 of strings or lists at 10,000 characters or items, nested lists included), and `round()` takes at most 64 digits.
-Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and
-are logged once.
+Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `'a' + 1`) skip that stat
+and are logged once.
+
+**A division by zero is `0`**, for `/`, `//` and `%` alike. `stats.headshots / stats.kills` is the normal shape of a
+ratio and it divides by zero for every player who has not killed anybody yet; a pack would otherwise have to write
+`stats.headshots / stats.kills if stats.kills else 0` around every one of them. Only numbers divide: `'a' / 0` is still
+the type error it is. A derived stat whose formula fails for a real reason (an unknown name) reads as its `initial`
+rather than as nothing, and is logged once instead of on every read.
 
 ### Events without a player (`"role": "this"`)
 

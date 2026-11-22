@@ -67,7 +67,7 @@ class StatLimitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             definition.handle_operation(Operation.INCREMENT, value, "x")
 
-    def test_a_formula_that_overflows_reads_as_none(self):
+    def test_a_formula_that_overflows_reads_as_the_stats_initial(self):
         from pulsestats.entity.EntityType import EntityType
         from pulsestats.entity.stat.manager import EntityStatManager
         entity_type = EntityType(1, "player", "Players")
@@ -76,7 +76,9 @@ class StatLimitTests(unittest.TestCase):
         entity_type.add_or_modify_entity_stat(id=2, stat_key="double", display_name="D", description=None,
                                               value_config={"type": "int", "initial": 0, "formula": "stats.k * 2"})
         entity = entity_type.create_entity(1, "76561198000000001")
-        self.assertIsNone(EntityStatManager(None).read_value(entity, "double"))
+        # a derived stat is read on every profile and every listing, so a formula that cannot be computed has
+        # to give a value rather than a hole: `initial` is what the stat is worth before anything happened
+        self.assertEqual(EntityStatManager(None).read_value(entity, "double"), 0)
 
 
 class RuleEngineLimitTests(IntegrationBase):
