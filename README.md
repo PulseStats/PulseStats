@@ -79,6 +79,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
 | `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
 | `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
+| `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](#periods-and-awards)). A reconnection sooner keeps them open. `0` closes them at the next flush tick, a daemon restart included. |
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
@@ -532,6 +533,21 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
 - Open periods survive a restart, with their super, counters, values and players. A new `open_event` closes a period
   whose close event was missed. A close that cannot be written is retried; if the daemon stops first, the restart
   closes the older period and resumes the newest.
+- **A server that goes offline closes its event periods.** When a game server's connection ends (it shut down,
+  crashed, or was silent for `PulseStats.IdleTimeoutSeconds`) and it does not reconnect within
+  `PulseStats.OfflineGraceSeconds` (120 s), every open period an event opened (`map`, `round`, `event`: any type
+  without `interval_days`) is closed, ended at the moment the server went offline, awards included, narrowest first.
+  Their close event will never come, and otherwise the map would stay open until the next `map_start`, counting the
+  downtime in its duration. The calendar periods (`day`, `week`) go on: they end with the clock. The period's `data`
+  says `"offline": true` and its `period_end` carries `period_offline`.
+  - A reconnection within the grace (the network dropped, the plugin was reloaded, the daemon restarted while the
+    game server kept its map) keeps them open: the plugin reconnects within `sm_pulsestats_reconnect_delay` (10 s)
+    and the map it is running is the same one. The players' sessions still end and start again
+    ([Player sessions](#player-sessions)); the periods count the players who come back as before.
+  - A daemon that stops does not mark its servers offline for this: the periods are resumed by the next start. If a
+    game server never reconnects to the new daemon, its event periods are closed one grace after the daemon started,
+    ended at that start (the daemon does not know when the game server went away while it was down).
+  - A server that comes back after the grace has lost its map period: the next `map_start` opens a new one.
 - Period types and award definitions are read at startup, and the panel can change them while the daemon runs
   (`POST/PUT/DELETE .../period-types` and `.../award-definitions`, below): the write replaces the period
   manager's live copy in the same request, so the next period that opens or closes uses the new definition
@@ -558,7 +574,7 @@ Each one carries its period in flat fields, with the same names in all three:
   `period_scope_type` (the scope entity, `ze_mako_reactor` / `map`), `period_started_at` (unix time);
 - `period_end` and `award_given`: `period_ended_at`, `period_duration` (seconds);
 - `period_end`: `period_participants`, `period_players`, `period_awards` (ranks given), `period_replaced` (closed by
-  the next open event because its close event was missed);
+  the next open event because its close event was missed), `period_offline` (closed because the server went offline);
 - `award_given`: `award_key`, `award_name`, `award_entity_type`, `award_target` (the winner's target name),
   `award_rank` (`1` = the winner), `award_value`.
 

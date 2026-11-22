@@ -28,6 +28,10 @@ Safety:
   * A close that cannot be written is kept and retried on the next tick. If the daemon stops first, the restart finds
     several open periods of that kind: the older ones are closed (each ended when the next one started), the newest resumes.
   * Periods whose kind no longer exists are aborted at startup.
+  * A server that goes OFFLINE (its connection ends and no new one comes within PulseStats.OfflineGraceSeconds) gets
+    the periods its events opened (map, round, event...) closed, ended when it went offline: nothing would ever send
+    their close event. The calendar windows (interval_days) go on, they end with the clock. A quick reconnection (a
+    network drop, a daemon restart) is not offline, so a map keeps its period.
 
 Events: opening a period fires the built-in `period_start`, closing it `period_end` and then one `award_given` per award
 rank (event/builtin.py), once the close is written. They carry the period as flat `period_*` fields. The stale periods
@@ -113,6 +117,7 @@ class Period:
     dirty: set[tuple[int, int]] = field(default_factory=set)                 # (entity_id, stat_id) not written yet
     dirty_infos: set[tuple[int, int]] = field(default_factory=set)           # (entity_id, info_id) not written yet
     dirty_players: set[int] = field(default_factory=set)
+    offline: bool = False                                                    # closed because its server went offline (data.offline)
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -618,7 +623,7 @@ class PeriodManager:
         players = [(period.id, player_id) for player_id in period.players]
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
-                "replaced": replaced}
+                "replaced": replaced, "offline": period.offline}
         return data, stats, infos, players, awards
 
     async def _write_close(self, period: Period, ended_at: datetime, replaced: bool) -> bool:
@@ -665,7 +670,7 @@ class PeriodManager:
         fields = self.period_fields(period, ended_at)
         await events.fire_builtin("period_end", {
             **fields, "period_participants": data["participants"], "period_players": data["players"],
-            "period_awards": len(awards), "period_replaced": data["replaced"],
+            "period_awards": len(awards), "period_replaced": data["replaced"], "period_offline": data["offline"],
         }, ended_at)
         definitions = {d.award_key: d for d in self.applicable_awards(period)}
         for award_key, entity_id, rank, value in awards:
@@ -682,10 +687,44 @@ class PeriodManager:
         for period, ended_at, replaced in pending:
             await self._write_close(period, ended_at, replaced)      # queued again if it fails again
 
+    async def close_offline_periods(self, now: datetime) -> list[Period]:
+        """
+        The server went offline: close every period an EVENT opened (map, round, event... any type without
+        interval_days), ended when it went offline. Its close event will never come - the game server that would send
+        it is gone - and a period left open would run until the next map, hours or days later, its duration and
+        awards counting the downtime. The calendar windows stay open: a day ends at midnight whether anybody plays.
+
+        "Offline" is server.offline_since, set when its connection ends for good and cleared by a new handshake, once
+        PulseStats.OfflineGraceSeconds have passed. The grace is what keeps a map period through a network drop or a
+        daemon restart: the plugin reconnects within seconds and the map is still the same one. A daemon that stops
+        does not set offline_since at all (ServerManager.disconnect): its periods are resumed by the next start.
+
+        Narrowest first, so a map's period_end comes before the end of the event it is part of.
+        """
+        since = self.server.offline_since
+        if since is None or self.server.is_online:
+            return []
+        grace = float(self.server.pulsestats_handler.config.get("PulseStats.OfflineGraceSeconds", 120) or 0)
+        if (now - since).total_seconds() < grace:
+            return []
+        order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
+        kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
+        closed = []
+        for kind in sorted(kinds, key=lambda k: order.get(k, -1)):     # a type deleted meanwhile is an event period too
+            period = self.open[kind]
+            period.offline = True
+            self.logger.info("[%s] the server is offline: closing the '%s' period #%d", self.server.short_name, kind, period.id)
+            closed.append(await self.close_period(kind, max(since, period.started_at)))
+        return closed
+
     async def tick(self, now: datetime | None = None) -> None:
-        """Fixed-window periods (interval_days): close the finished window and open the current one."""
+        """
+        Fixed-window periods (interval_days): close the finished window and open the current one. The periods of a
+        server that went offline are closed first (close_offline_periods).
+        """
         now = now or utcnow()
         await self.retry_closes()
+        await self.close_offline_periods(now)
         for ptype in widest_first(self.types.values()):          # the week opens before the day that nests in it
             if not ptype.is_active or not ptype.interval_days:
                 continue
