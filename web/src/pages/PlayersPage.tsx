@@ -15,7 +15,7 @@
  * stat gained that day rather than what it stands at. The advanced filters describe a player's whole history, so
  * they belong to "All time" and are put away while a day is ranked.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
@@ -96,7 +96,7 @@ function Gain({ value }: { value: unknown }) {
   );
 }
 
-export default function PlayersPage() {
+export default function PlayersPage({ country, heading }: { country?: string; heading?: ReactNode } = {}) {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
   const [search, setSearch] = useState("");
@@ -121,7 +121,11 @@ export default function PlayersPage() {
     offset,
   });
 
+  // `country` turns this page into a country's own: the same columns, trends, privacy and ranking, narrowed
+  // to its people. A country has no stat of its own, so its people ARE its content (#152).
+
   const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
+    country: country || undefined,
     search: debounced || undefined,
     sort,
     stat: sort === "stat" ? statKey || undefined : undefined,
@@ -198,33 +202,37 @@ export default function PlayersPage() {
 
   return (
     <>
-      <header className="page-head">
-        <div>
-          <h1>Players</h1>
-          {day ? (
-            <p>
-              {(daily.data?.total ?? 0).toLocaleString()} player(s) ranked for {dayLabel(day)}
-              {daily.data?.stat && (
-                <>
-                  {" · by what they gained in "}
-                  <strong>{daily.data.stat.display_name}</strong>
-                </>
-              )}
-            </p>
-          ) : (
-            <p>
-              {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
-              {serverRef}
-              {sort === "stat" && ranked && columns.length > 0 && (
-                <>
-                  {" · ranked by "}
-                  <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
-                </>
-              )}
-            </p>
-          )}
-        </div>
-      </header>
+      {heading !== undefined ? (
+        heading
+      ) : (
+        <header className="page-head">
+          <div>
+            <h1>Players</h1>
+            {day ? (
+              <p>
+                {(daily.data?.total ?? 0).toLocaleString()} player(s) ranked for {dayLabel(day)}
+                {daily.data?.stat && (
+                  <>
+                    {" · by what they gained in "}
+                    <strong>{daily.data.stat.display_name}</strong>
+                  </>
+                )}
+              </p>
+            ) : (
+              <p>
+                {(data?.total ?? 0).toLocaleString()} player(s){activeFilters || debounced ? " match" : " known"} on{" "}
+                {serverRef}
+                {sort === "stat" && ranked && columns.length > 0 && (
+                  <>
+                    {" · ranked by "}
+                    <strong>{columns.find((column) => column.stat_key === ranked)?.display_name ?? ranked}</strong>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        </header>
+      )}
 
       <div className="toolbar">
         <SearchInput

@@ -215,7 +215,8 @@ class MemoryWebRepository:
                       max_value: Any = None, created_since: Any = None,
                       created_before: Any = None, search_info_ids: Collection[int] = (),
                       info_id: int | None = None, info_value: str | None = None,
-                      search_info_targets: Any = None) -> tuple[list[dict], int]:
+                      search_info_targets: Any = None,
+                      holders_info_id: int | None = None) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
@@ -245,6 +246,11 @@ class MemoryWebRepository:
             row = {"id": entity_id, "target_name": name, "data": self._data_of(entity_id),
                    "created_at": utcnow(), "updated_at": None,
                    "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
+            if holders_info_id is not None and sort_stat_id is None:
+                # like the SQL: how many entities point at this row through that info (the players of a country)
+                row["holders"] = sum(1 for (eid, iid), value in self.repository.info_values.items()
+                                     if iid == int(holders_info_id) and str(value) == name
+                                     and eid in self.repository.players)
             if sort_stat_id is not None and sort_column:
                 value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
                 row[sort_column] = value
@@ -265,6 +271,9 @@ class MemoryWebRepository:
             valued = sorted((r for r in rows if r.get(sort_column) is not None), key=lambda r: r["id"])
             valued.sort(key=lambda r: r[sort_column], reverse=descending)
             rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
+        elif holders_info_id is not None:
+            rows.sort(key=lambda r: r["id"])
+            rows.sort(key=lambda r: r["holders"], reverse=descending)
         else:
             rows.sort(key=lambda r: r["id"], reverse=descending)
         return rows[offset:offset + limit], len(rows)
@@ -440,7 +449,8 @@ class MemoryWebRepository:
                      descending: bool = True, limit: int = 50, offset: int = 0,
                      include_hidden: bool = False, seen_since: Any = None, seen_before: Any = None,
                      online: bool | None = None, min_sessions: int | None = None,
-                     sort_stat_id: int | None = None, sort_column: str | None = None) -> tuple[list[dict], int]:
+                     sort_stat_id: int | None = None, sort_column: str | None = None,
+                     info_id: int | None = None, info_value: str | None = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id):
@@ -467,7 +477,9 @@ class MemoryWebRepository:
             drop = ((seen_since is not None and (last["last_seen"] or seen_since) < seen_since)
                     or (seen_before is not None and (last["last_seen"] or seen_before) > seen_before)
                     or (online is not None and bool(last["is_online"]) is not online)
-                    or (min_sessions is not None and last["sessions_count"] < int(min_sessions)))
+                    or (min_sessions is not None and last["sessions_count"] < int(min_sessions))
+                    or (info_id is not None and info_value is not None
+                        and self.repository.info_values.get((entity_id, int(info_id))) != info_value))
             if drop:
                 rows.pop()
         rows.sort(key=lambda r: r["id"])
@@ -483,6 +495,19 @@ class MemoryWebRepository:
                       "name": "current_name"}.get(sort, "last_seen")
             rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows)
+
+    def players_per_info_value(self, info_id: int, values: Any = None) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        wanted = None if values is None else {str(value) for value in values}
+        for (entity_id, held_info), value in self.repository.info_values.items():
+            if held_info != int(info_id) or not isinstance(value, str) or not value:
+                continue
+            if entity_id not in self.repository.players:
+                continue
+            if wanted is not None and value not in wanted:
+                continue
+            counts[value] = counts.get(value, 0) + 1
+        return counts
 
     def get_player(self, entity_id: int) -> dict | None:
         profile = self.repository.players.get(int(entity_id))

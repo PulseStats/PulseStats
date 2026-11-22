@@ -44,7 +44,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
-from pulsestats.Constants import ValueType
+from pulsestats.Constants import COUNTRY_ENTITY_TYPE, ValueType
 from pulsestats.utils.common import valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
@@ -64,6 +64,25 @@ def _require(viewer: Viewer, permission: str) -> None:
         if not viewer.is_authenticated:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in to use this ({permission})")
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({viewer.role_name}) is missing '{permission}'")
+
+
+async def _attach_player_count(context: WebContext, repository: WebRepository, server: Any,
+                               entity_type: Any, payload: dict[str, Any]) -> None:
+    """
+    `players_count` on one country.
+
+    A country is the one built-in type whose content is not its own stats: nothing in a game ever increments a
+    country's anything. Its people are what it has - a player's country is an info on the player - so how many
+    of them there are is its number, and its page then lists them (`GET .../players?country=`). Hard-coded on
+    the country type on purpose: it is a built-in type, so what its entities are is not a pack's decision.
+    """
+    if entity_type.code != COUNTRY_ENTITY_TYPE:
+        return
+    definition = ser.country_info(server.entity_manager.player_entity_type)
+    if definition is None:
+        return
+    counts = await context.run(repository.players_per_info_value, definition.id, [payload["target_name"]])
+    payload["players_count"] = int(counts.get(payload["target_name"], 0))
 
 
 @router.get("/{server_ref}/entity-types/{code}/entities")
@@ -148,10 +167,17 @@ async def list_entities(
         sort_stat_id, sort_column = definition.id, definition.stat_type.column
 
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    # A country counts no stat of its own, so the only thing there is to rank it by is how many players are
+    # from it: the listing orders by that and carries the number (#152). Hard-coded on the country type on
+    # purpose - it is a built-in type, so what its entities are is not a pack's decision.
+    holders_info_id = None
+    if entity_type.code == COUNTRY_ENTITY_TYPE:
+        country_definition = ser.country_info(server.entity_manager.player_entity_type)
+        holders_info_id = country_definition.id if country_definition is not None else None
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_value, search_info_targets)
+                                    filter_info_id, info_value, search_info_targets, holders_info_id)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -159,6 +185,8 @@ async def list_entities(
             cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
             item["value"] = (cached.get_stat_value(stat) if cached is not None
                              else ser.value_from_row(entity_type.stats[stat].stat_type, row))
+        if "holders" in row:
+            item["players_count"] = int(row["holders"] or 0)
         items.append(item)
 
     definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
@@ -367,6 +395,8 @@ async def get_entity(
             "value": value,
         }
     payload["online"] = entity_type.is_player and server.player_manager.is_online(target_name)
+    # a country's content is its people: how many, so its page can say so before listing them (?country=)
+    await _attach_player_count(context, repository, server, entity_type, payload)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     return payload

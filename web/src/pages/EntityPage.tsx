@@ -31,6 +31,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import PlayersPage from "./PlayersPage";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconEdit, IconImage, IconTrash } from "../components/icons";
@@ -56,7 +57,7 @@ import {
   useToast,
 } from "../components/ui";
 
-type Tab = "overview" | "stats" | "daily" | "infos" | "about";
+type Tab = "overview" | "players" | "stats" | "daily" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -76,8 +77,12 @@ export default function EntityPage() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") ?? "overview") as Tab;
-  const setTab = (next: Tab) => setParams(next === "overview" ? {} : { tab: next }, { replace: true });
+  // A country's people ARE its content - nothing in a game increments a country's stat - so its page opens on
+  // them rather than on an overview of the nothing it counts (#152).
+  const isCountry = code === "country";
+  const tab = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
+  const setTab = (next: Tab) =>
+    setParams(next === (isCountry ? "players" : "overview") ? {} : { tab: next }, { replace: true });
 
   const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path);
@@ -195,6 +200,9 @@ export default function EntityPage() {
     : data.stats;
 
   const TABS: { value: Tab; label: string; count?: number }[] = [
+    ...(isCountry
+      ? [{ value: "players" as Tab, label: "Players", count: data.players_count ?? undefined }]
+      : []),
     { value: "overview", label: "Overview" },
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
@@ -415,6 +423,10 @@ export default function EntityPage() {
           map's display name, whatever a pack keeps here is state somebody eventually has to correct by hand.
           An `entity_<code>` info names another entity, so its field takes that entity's target name. */}
       {/* What it gained each day, the same panel a player's profile has: a map has days too. */}
+      {/* Exactly the players page, narrowed to this country: the same columns, trends, privacy and ranking,
+          rather than a second listing that would have to repeat all of it and then drift from it. */}
+      {tab === "players" && <PlayersPage country={targetName} heading={null} />}
+
       {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
 
       {tab === "infos" && (
