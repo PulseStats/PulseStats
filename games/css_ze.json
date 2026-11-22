@@ -709,6 +709,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "events": {
                     "player_disconnect": {
                         "increment": "event.playtime"

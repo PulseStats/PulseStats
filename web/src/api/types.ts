@@ -68,6 +68,11 @@ export interface StatDefinition {
   formula: string | null;
   /** What this stat is ABOUT, when the pack said so: the entity of another type it counts for. */
   category: { entity_type: string; target_name: string; group: string; weight: number } | null;
+  /**
+   * `value_config.period_tracked`: whether the periods keep what this stat gains. Null is the default - kept when
+   * it is a main or ranked stat - and a stat an award reads is kept whatever this says.
+   */
+  period_tracked: boolean | null;
   /** The whole rule. What the editor edits and a PUT sends back. */
   value_config: ValueConfig;
 }
@@ -1010,6 +1015,8 @@ export interface ValueConfig {
   formula?: string;
   /** event name -> one rule block, or a list of them. */
   events?: Record<string, unknown>;
+  /** A stat only: whether the periods keep it (absent = the default, main and rankable stats). */
+  period_tracked?: boolean;
   [key: string]: unknown;
 }
 

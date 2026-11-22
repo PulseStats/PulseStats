@@ -478,6 +478,8 @@ def stat_definition(definition: EntityStatDefinition) -> dict[str, Any]:
         "formula": definition.formula,
         # what the stat is ABOUT, when the pack said so: {"entity_type": "team", "target_name": "zombies", ...}
         "category": definition.category.to_json() if definition.category is not None else None,
+        # value_config.period_tracked: true / false, or null for the default (main and ranked stats are kept)
+        "period_tracked": definition.period_tracked,
         "value_config": definition.value_config,
     }
 
