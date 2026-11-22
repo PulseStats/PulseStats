@@ -51,7 +51,8 @@
             "code": "hitgroup",
             "display_name": "Hit Groups",
             "data": {
-                "auto_create": false
+                "auto_create": false,
+                "type_image": "/api/images/hitgroups/svg/overview.svg"
             }
         }
     ],
@@ -2136,42 +2137,66 @@
         {
             "entity_type": "hitgroup",
             "target_name": "0",
-            "display_name": "Generic Hit"
+            "display_name": "Generic Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/generic.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "1",
-            "display_name": "Head Hit"
+            "display_name": "Head Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/head.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "2",
-            "display_name": "Chest Hit"
+            "display_name": "Chest Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/chest.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "3",
-            "display_name": "Stomach Hit"
+            "display_name": "Stomach Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/stomach.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "4",
-            "display_name": "Left-Arm Hit"
+            "display_name": "Left-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_arm.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "5",
-            "display_name": "Right-Arm Hit"
+            "display_name": "Right-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_arm.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "6",
-            "display_name": "Left-Leg Hit"
+            "display_name": "Left-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_leg.svg"
+            }
         },
         {
             "entity_type": "hitgroup",
             "target_name": "7",
-            "display_name": "Right-Leg Hit"
+            "display_name": "Right-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_leg.svg"
+            }
         }
     ]
 }
