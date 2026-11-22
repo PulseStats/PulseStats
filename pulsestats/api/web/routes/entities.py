@@ -232,7 +232,7 @@ async def create_entity(
     await context.audit(viewer, "entity.create", f"server:{server.short_name}/{code}:{target_name}",
                         {"entity_id": entity_id, "data": data, "stats": body.stats, "infos": body.infos},
                         client_ip(request))
-    payload = ser.entity(entity, _hidden_allowed(viewer))
+    payload = ser.entity(entity, _hidden_allowed(viewer), entity_manager=server.entity_manager)
     payload["entity_id"] = entity_id
     return payload
 
@@ -328,7 +328,7 @@ async def get_entity(
         if profile and profile.get("hide_profile") and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
     if cached is not None:
-        payload = ser.entity(cached, include_hidden)
+        payload = ser.entity(cached, include_hidden, entity_manager=server.entity_manager)
         entity_id = cached.id
     else:
         # a throw-away object of the right type, filled with the stored values: the serializer then behaves
@@ -349,7 +349,7 @@ async def get_entity(
         for definition in entity_type.infos.values():
             if definition.id in info_rows:
                 detached.set_info_value(definition.info_key, info_rows[definition.id], mark_dirty=False)
-        payload = ser.entity(detached, include_hidden, stat_rows, info_rows)
+        payload = ser.entity(detached, include_hidden, stat_rows, info_rows, server.entity_manager)
         payload["cached"] = False
         payload["created_at"] = ser.iso(row.get("created_at"))
         payload["updated_at"] = ser.iso(row.get("updated_at"))
@@ -534,7 +534,7 @@ async def edit_entity_values(
                         {"stats": body.stats, "infos": body.infos,
                          **{field: sent[field] for field in media}, "reason": body.reason}, client_ip(request))
     if entity is not None:
-        return ser.entity(entity, _hidden_allowed(viewer))
+        return ser.entity(entity, _hidden_allowed(viewer), entity_manager=server.entity_manager)
     # not cached (a type with keep_in_memory = false): answer with what is stored, like GET does
     return await get_entity(code, target_name, context, server, viewer, repository)
 

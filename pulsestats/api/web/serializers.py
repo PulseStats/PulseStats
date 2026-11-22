@@ -452,6 +452,8 @@ def stat_definition(definition: EntityStatDefinition) -> dict[str, Any]:
         "is_hidden": definition.is_hidden,
         "is_derived": definition.is_derived,
         "formula": definition.formula,
+        # what the stat is ABOUT, when the pack said so: {"entity_type": "team", "target_name": "zombies", ...}
+        "category": definition.category.to_json() if definition.category is not None else None,
         "value_config": definition.value_config,
     }
 
@@ -539,20 +541,27 @@ def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType, target
 
 
 def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mapping[int, Any] | None = None,
-           info_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
+           info_rows: Mapping[int, Any] | None = None, entity_manager: Any = None) -> dict[str, Any]:
     """
     One entity with every stat and info of its type. Values come from the object when it is cached; `stat_rows` /
     `info_rows` (from the database, keyed by definition id) fill in for an entity that is not in memory.
 
     Derived stats (`formula`) are computed here, the same way a `get` request computes them, so the website shows
     the same number as the game server.
+
+    `favourites` is what its categorised stats add up to (entity_favourites); `entity_manager` is only needed to
+    name and picture the favourite, so a caller without one still gets the target names.
     """
     context = entity_object.to_context()
     stats = []
+    # every stat, hidden ones included: a favourite is the sum of a group and leaving one out would change it
+    all_values: dict[str, Any] = {}
     for definition in entity_object.type.stats.values():
+        payload_stat = stat_value(entity_object, definition, context, stat_rows)
+        all_values[definition.stat_key] = payload_stat["value"]
         if definition.is_hidden and not include_hidden:
             continue
-        stats.append(stat_value(entity_object, definition, context, stat_rows))
+        stats.append(payload_stat)
     infos = []
     for definition in entity_object.type.infos.values():
         if definition.is_hidden and not include_hidden:
@@ -577,8 +586,43 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
         "cached": True,
         "stats": stats,
         "infos": infos,
+        "favourites": entity_favourites(entity_object, all_values, entity_manager),
     }
     return payload
+
+
+def entity_favourites(entity_object: Entity, values: Mapping[str, Any],
+                      entity_manager: Any = None) -> list[dict[str, Any]]:
+    """
+    What this entity's categorised stats say it prefers: its favourite team, its favourite weapon, its
+    favourite map (see entity/stat/stat.py StatCategory and EntityType.favourites).
+
+    One row per category group, each naming the category entity whose stats in that group add up highest.
+    `target_name` is null when every total is zero - a player who has never played has no favourite anything,
+    and the alphabetically first team would be a made-up answer.
+
+    `entity_manager` is what turns a target name into something a page can show (the team's display name, the
+    weapon's icon). Without it the rows still name the entity, which is all a game server needs.
+    """
+    def described(category_type: Any, target_name: Any) -> dict[str, Any]:
+        """A target name as a page shows it: the entity's own name and picture when its type is at hand."""
+        if not isinstance(target_name, str) or category_type is None:
+            return {"name": target_name, "image": None}
+        cached = category_type.get_entity_by_targetname(target_name)
+        return {
+            "name": cached.display_name if cached is not None else target_name,
+            "image": entity_image(cached.data if cached is not None else None, category_type, target_name),
+        }
+
+    rows = entity_object.type.favourites(lambda definition: values.get(definition.stat_key))
+    for row in rows:
+        category_type = (entity_manager.get_entity_type_by_code(row["entity_type"])
+                         if entity_manager is not None else None)
+        row["entity_type_display_name"] = category_type.display_name if category_type is not None else None
+        row.update(described(category_type, row["target_name"]))
+        for ranked in row["ranking"]:
+            ranked.update(described(category_type, ranked["target_name"]))
+    return rows
 
 
 def stat_value(entity_object: Entity, definition: EntityStatDefinition, context: Mapping[str, Any] | None = None,

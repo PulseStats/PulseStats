@@ -21,6 +21,7 @@ import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import DailyStats from "../components/DailyStats";
+import Favourites from "../components/Favourites";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
@@ -210,6 +211,7 @@ export default function PlayerPage() {
 
       {tab === "overview" && (
         <>
+          <Favourites favourites={data.favourites ?? []} serverRef={serverRef} title="What they play" />
           <Card
             title="How they are doing"
             action={

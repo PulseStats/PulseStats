@@ -235,6 +235,43 @@ of strings or lists at 10,000 characters or items, nested lists included), and `
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `1 / 0`) skip that stat and
 are logged once.
 
+### What a stat is about (`category`) and the favourites it answers
+
+A pack has many stats on one type that are each really about **one entity of another type**: `infections` is
+about the zombies, `humans_time` about the humans, `damage_weapon_ak47` about the ak47, `head_hits` about the
+head. Say so with `value_config.category`, and the daemon can answer "which is this player's favourite?"
+without a line of it knowing that a team or a weapon exists:
+
+```json
+{"entity_type": "player", "stat_key": "damage_weapon_ak47", "display_name": "Damage with the AK-47",
+ "value_config": {"type": "int", "initial": 0, "category": "weapon:ak47", "events": {"...": "..."}}}
+
+{"entity_type": "player", "stat_key": "humans_time", "display_name": "Time as a human", "value_config": {
+  "type": "duration", "initial": 0,
+  "category": {"entity_type": "team", "target_name": "humans", "group": "playtime", "weight": 1},
+  "events": {"...": "..."}}}
+```
+
+- `"category": "<type>:<entity>"` is the short form of `{"entity_type": "<type>", "target_name": "<entity>"}`.
+- `group` is what the stat is comparable **within**, and it defaults to the category's entity type - which is
+  the whole answer for the usual case, since every `damage_weapon_*` is one weapon's damage in the same unit.
+  Name one when a pack counts the same type two ways at once: `humans_time` / `zombies_time` are seconds and
+  `defending` / `infections` are counts, both about `team`, and adding seconds to counts would rank nothing.
+  Two groups, two favourites, one question each.
+- `weight` scales a stat inside its group, for a group that mixes stats of different worth. It is 1 otherwise.
+- Only a numeric stat (`int`, `float`, `duration`, `time`) can be categorised: the favourite is the biggest
+  total in the group, and a string has no biggest.
+
+The favourite of each group is then on the entity: in `GET /api/servers/<ref>/entities/<type>/<name>` and on a
+player's profile as `favourites` (the group, the entity type, the winner with its name and picture, the total,
+the stats it came from and the full ranking), and in the game plugin's `get entity` response as
+`favourites.<group>`. A group where **every** total is zero names nobody: a player who has never played has no
+favourite team, and the alphabetically first one would be an answer nobody asked for. The panel shows them as a
+row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each linking to that entity's page.
+
+`games/css_ze.json` ships three groups for a player: `weapon` (from the 26 `damage_weapon_*` stats), `hitgroup`
+(from the eight `*_hits` stats - where this player actually shoots people) and `playtime` (humans vs zombies).
+
 ### Durations and points in time
 
 Two of the value types are seconds with a meaning, for stats and infos alike:
