@@ -11,10 +11,77 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
-from pulsestats.utils.common import is_identifier
+from pulsestats.utils.common import is_identifier, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
+
+
+@dataclass(frozen=True)
+class StatCategory:
+    """
+    What a stat is ABOUT: the entity of another type it counts for.
+
+    A pack has many stats on `player` that are each really about one `team`, one `weapon` or one `map`:
+    `infections` is about the zombies, `humans_time` about the humans, `damage_weapon_ak47` about the ak47.
+    Tagging each one says so, and that is all the daemon needs to answer "which is this player's favourite?"
+    without a line of code knowing that a team or a weapon exists.
+
+    `group` is what the stat is comparable WITHIN. It defaults to the category's entity type, which is the
+    whole answer for the usual case - every `damage_weapon_*` is one weapon's damage, in the same unit, so the
+    biggest one is the favourite weapon. It has to be settable because a pack can count the same type two ways
+    at once: `humans_time` / `zombies_time` are seconds and `defending` / `infections` are counts, both about
+    `team`, and adding seconds to counts would rank nothing. Two groups, two favourites, one per question.
+
+    `weight` scales a stat inside its group, for a group that deliberately mixes stats of different worth
+    (a kill counting for more than an assist). It is 1 unless a pack says otherwise.
+    """
+
+    entity_type: str
+    target_name: str
+    group: str
+    weight: float = 1.0
+
+    @staticmethod
+    def parse(raw: Any, stat_key: str) -> StatCategory | None:
+        """
+        `value_config.category`, as a pack writes it:
+
+            "category": "team:zombies"
+            "category": {"entity_type": "team", "target_name": "humans", "group": "playtime", "weight": 1}
+
+        None when there is none. Raises ValueError with a precise message on anything else, like every other
+        part of a value_config, so a typo is refused when the stat is registered.
+        """
+        if raw is None:
+            return None
+        if isinstance(raw, str):
+            entity_type, _, target_name = raw.partition(":")
+            raw = {"entity_type": entity_type, "target_name": target_name}
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"'category' of '{stat_key}' must be \"<type>:<entity>\" or an object")
+        unknown = set(raw) - {"entity_type", "target_name", "group", "weight"}
+        if unknown:
+            raise ValueError(f"'category' of '{stat_key}' has unknown keys: {', '.join(sorted(unknown))}")
+
+        entity_type = raw.get("entity_type")
+        if not is_identifier(entity_type):
+            raise ValueError(f"'category.entity_type' of '{stat_key}' must be an entity type code")
+        target_name = raw.get("target_name")
+        if not isinstance(target_name, str) or valid_target_name(target_name) != target_name:
+            raise ValueError(f"'category.target_name' of '{stat_key}' must be the target name of an entity")
+
+        group = raw.get("group", entity_type)
+        if not is_identifier(group):
+            raise ValueError(f"'category.group' of '{stat_key}' must be an identifier")
+        weight = raw.get("weight", 1.0)
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or not -1e9 < weight < 1e9:
+            raise ValueError(f"'category.weight' of '{stat_key}' must be a number")
+        return StatCategory(entity_type, target_name, group, float(weight))
+
+    def to_json(self) -> dict[str, Any]:
+        return {"entity_type": self.entity_type, "target_name": self.target_name,
+                "group": self.group, "weight": self.weight}
 
 
 class EntityStatDefinition:
@@ -94,6 +161,7 @@ class EntityStatDefinition:
         self.min_expression: Any = None
         self.max_expression: Any = None
         self.formula: str | None = None
+        self.category: StatCategory | None = None
 
         self._apply_compiled(self._compile(self.value_config))
 
@@ -140,7 +208,12 @@ class EntityStatDefinition:
             if resolver.event_rules:
                 raise ValueError("A derived stat ('formula') cannot also have 'events'")
 
-        return stat_type, initial, resolver, limits[0], limits[1], formula
+        category = StatCategory.parse(value_config.get("category"), self.stat_key)
+        if category is not None and not stat_type.is_numeric:
+            # the favourite is the biggest total in the group: a string or a bool has no biggest
+            raise ValueError(f"'category' only makes sense for a numeric stat, not a {stat_type.value} one")
+
+        return stat_type, initial, resolver, limits[0], limits[1], formula, category
 
     def _apply_compiled(self, compiled: tuple) -> None:
         (
@@ -150,6 +223,7 @@ class EntityStatDefinition:
             self.min_expression,
             self.max_expression,
             self.formula,
+            self.category,
         ) = compiled
 
     @staticmethod

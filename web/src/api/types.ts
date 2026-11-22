@@ -66,6 +66,8 @@ export interface StatDefinition {
   is_hidden: boolean;
   is_derived: boolean;
   formula: string | null;
+  /** What this stat is ABOUT, when the pack said so: the entity of another type it counts for. */
+  category: { entity_type: string; target_name: string; group: string; weight: number } | null;
   /** The whole rule. What the editor edits and a PUT sends back. */
   value_config: ValueConfig;
 }
@@ -185,6 +187,27 @@ export interface StatValue {
   updated_at: string | null;
 }
 
+/**
+ * One answer to "which <type> does this entity prefer?", from the stats a pack tagged with
+ * `value_config.category` (see the daemon's entity/stat/stat.py StatCategory).
+ *
+ * `group` is what the stats were comparable within - the category's entity type unless the pack named one, so
+ * a zombie pack can ask "which team by time played" and "which team by kills" and get two rows. `target_name`
+ * is null when every total is zero: nothing has been played yet, which is not the same as the first team.
+ */
+export interface Favourite {
+  group: string;
+  entity_type: string;
+  entity_type_display_name: string | null;
+  target_name: string | null;
+  name: string | null;
+  image: string | null;
+  value: number | null;
+  /** The stats that added up to it, for a tooltip saying where the answer came from. */
+  stat_keys: string[];
+  ranking: { target_name: string; name: string | null; image: string | null; value: number }[];
+}
+
 export interface EntityDetail {
   id: number;
   type: string;
@@ -198,6 +221,8 @@ export interface EntityDetail {
   online: boolean;
   stats: StatValue[];
   infos: { info_key: string; display_name: string; type: string; value: unknown }[];
+  /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
+  favourites: Favourite[];
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;

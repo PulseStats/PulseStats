@@ -131,6 +131,64 @@ class EntityType:
         """
         return bool(self.data.get("keep_in_memory", True))
 
+    @property
+    def category_groups(self) -> dict[str, list[EntityStatDefinition]]:
+        """
+        This type's categorised stats, grouped by what they are comparable within (StatCategory.group).
+
+        `{"team": [infections, defending], "playtime": [humans_time, zombies_time]}` for a player of a zombie
+        pack. Each group answers one question - "which team does this player play?" - and the answer is the
+        category entity whose stats in that group add up highest: see favourites().
+        """
+        groups: dict[str, list[EntityStatDefinition]] = {}
+        for definition in self.stats.values():
+            if definition.category is not None:
+                groups.setdefault(definition.category.group, []).append(definition)
+        return groups
+
+    @property
+    def favourites_available(self) -> bool:
+        """Whether any stat of this type is categorised at all: nothing is computed for a type with none."""
+        return any(definition.category is not None for definition in self.stats.values())
+
+    def favourites(self, values: Callable[[EntityStatDefinition], Any]) -> list[dict[str, Any]]:
+        """
+        One entity's favourite in each of its type's category groups: its favourite team, its favourite weapon.
+
+        `values` reads one stat of the entity being asked about - `entity.get_stat_value` for a cached entity,
+        a lookup in a row for one that is not. Each group's totals are the weighted sum of its stats per
+        category entity, and the favourite is the largest; everything at zero means there is no favourite yet
+        rather than an arbitrary one, so a player who has never played reads as nothing instead of as the
+        alphabetically first team.
+
+        The daemon does not know what a team is here. It knows that these stats were tagged as being about one,
+        which is the whole point of #147: the pack decides what the groups are and the answer follows.
+        """
+        results = []
+        for group, definitions in sorted(self.category_groups.items()):
+            entity_type_code = definitions[0].category.entity_type       # type: ignore[union-attr]
+            totals: dict[str, float] = {}
+            contributors: dict[str, list[str]] = {}
+            for definition in definitions:
+                category = definition.category
+                assert category is not None
+                value = values(definition)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    continue
+                totals[category.target_name] = totals.get(category.target_name, 0.0) + value * category.weight
+                contributors.setdefault(category.target_name, []).append(definition.stat_key)
+            ranking = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+            best = ranking[0] if ranking and ranking[0][1] > 0 else None
+            results.append({
+                "group": group,
+                "entity_type": entity_type_code,
+                "target_name": best[0] if best else None,
+                "value": best[1] if best else None,
+                "stat_keys": contributors.get(best[0], []) if best else [],
+                "ranking": [{"target_name": name, "value": total} for name, total in ranking],
+            })
+        return results
+
     def mark_dirty(self, entity: Entity) -> None:
         if entity.id not in self.entities_by_id and entity.target_name not in self.entities:
             # it was evicted (EntityManager.evict_offline_players) while something still used it: keep it, so the next
