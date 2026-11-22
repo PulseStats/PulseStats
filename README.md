@@ -721,7 +721,7 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent" |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - see "And what those people did together" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
@@ -828,6 +828,33 @@ nothing of its own to show. What it has is the players who are from it — a pla
   listing that would have to repeat all of it. It combines with every other filter (`?country=FR&search=Al`).
 * A country carries `players_count`, and the listing of countries is **ordered by it** — the only thing there
   is to rank a country by. The panel shows it as a `Players` column, and a country's page opens on its players.
+
+**And what those people did together** (#162). A country carries its players' stats **combined**, so it can
+be compared with another country the way a player is compared with another player:
+
+* The listing of countries (`GET .../entity-types/country/entities`) lists the players' main stats as
+  `players_stats` columns - the same ones the players page leads with - and each row's `players_stats` holds the
+  country's value of each. `?players_stat=<player stat>` ranks the countries by one of them instead of by their
+  head count (with `order=asc|desc`); the panel makes every such column a sortable header.
+* A country's own page (`GET .../entities/country/FR`) carries every player stat that combines as
+  `players_stats`, which the panel shows the way a profile shows one player's: the headline stats over the
+  country's players, and a "Their stats" tab with all of them, each with its value per player.
+
+How a stat combines depends on what its value **is**, not on its name:
+
+| value | combined as | why |
+|---|---|---|
+| `int`, `float`, `duration` | the **sum**, plus `average` = sum / players | kills and hours add up |
+| `time` | the **latest** | adding timestamps together is a date in the year 3000 |
+| a derived stat (`formula`) | its **formula over the totals** | a K/D of a country is its kills over its deaths; the players' ratios added up would be thirty times a ratio |
+| `bool`, `string` | left out | there is no total of a name |
+
+A player with no row for a stat counts its `initial` - what a profile shows them with - so a pack whose skill
+starts at 1000 does not rank a country of newcomers at 0; `average` is what reads well for a level like that.
+The sums are one `GROUP BY` over the player -> country link and the stored values
+(`WebRepository.holders_stat_totals`, and a derived table in the listing's ranking), never a query per player,
+so they are the stored values - a flush behind the live ones of the players online. A derived stat has no stored
+total to rank by, so it is a column but not a ranking.
 
 This is hard-coded on the `country` type, like its flags are: it is a built-in type, so what its entities are
 is not a pack's decision.
