@@ -149,6 +149,28 @@ class Evaluator:
 
     NAME_CONSTANTS = {"true": True, "false": False, "null": None}
 
+    # ----------------------------------------------------------------------------------
+    # Namespaces: the server's own managers, callable from a rule
+    # ----------------------------------------------------------------------------------
+    # A rule changes the stat it belongs to, and nothing else. That is the right default and it is also a wall:
+    # a chain infection cannot give the player who started it anything, a player event cannot touch the map's
+    # counters, and a pack that needs either had to ask for a daemon change.
+    #
+    # These are the way through it. `entity_manager.set_entity_stat('player', '7656...', 'skill', 'increment', 10)`
+    # in a rule does what it says. Which functions exist is fixed HERE, by name, so a mistake is caught when the
+    # stat is registered rather than on the event; the functions themselves are bound per server
+    # (Server.namespaces) and reach an expression through its context.
+    #
+    # That last part is the safety: only the context of an EVENT RULE carries them. A formula is read on every
+    # page, a `min` / `max` on every change and a notification template after the fact - none of those contexts
+    # has the namespace in it, so none of them can call one, whatever a pack writes.
+    NAMESPACE_FUNCTIONS: dict[str, frozenset[str]] = {
+        "entity_manager": frozenset({
+            "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
+        }),
+        "player_manager": frozenset({"is_online", "players_online"}),
+    }
+
     ALLOWED_NODES: tuple[type, ...] = (
         ast.Constant, ast.Name, ast.Load, ast.Attribute, ast.Subscript,
         ast.UnaryOp, ast.UAdd, ast.USub, ast.Not,
@@ -163,6 +185,24 @@ class Evaluator:
     # ----------------------------------------------------------------------------------
     # Public API
     # ----------------------------------------------------------------------------------
+    @staticmethod
+    def namespace_call(func: ast.expr) -> tuple[str, str] | None:
+        """(namespace, function) when `func` names one of NAMESPACE_FUNCTIONS, else None."""
+        if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
+            return None
+        namespace = func.value.id
+        if func.attr in Evaluator.NAMESPACE_FUNCTIONS.get(namespace, ()):
+            return namespace, func.attr
+        return None
+
+    @staticmethod
+    def callable_names() -> list[str]:
+        """Everything an expression may call, as the error messages and the panel's help list it."""
+        return sorted(Evaluator.FUNCTIONS) + sorted(
+            f"{namespace}.{function}"
+            for namespace, functions in Evaluator.NAMESPACE_FUNCTIONS.items() for function in functions
+        )
+
     @staticmethod
     def evaluate(expression: Any, context: Mapping[str, Any] | None = None) -> Any:
         """
@@ -209,12 +249,9 @@ class Evaluator:
             if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
                 raise EvaluationError(f"Attributes starting with '_' are not allowed: {node.attr}")
             if isinstance(node, ast.Call):
-                if (
-                    not isinstance(node.func, ast.Name)
-                    or node.func.id not in Evaluator.FUNCTIONS
-                    or node.keywords
-                ):
-                    raise EvaluationError(f"Only these functions can be called: {sorted(Evaluator.FUNCTIONS)}")
+                named = isinstance(node.func, ast.Name) and node.func.id in Evaluator.FUNCTIONS
+                if node.keywords or not (named or Evaluator.namespace_call(node.func) is not None):
+                    raise EvaluationError(f"Only these functions can be called: {Evaluator.callable_names()}")
             if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, str, bool, type(None))):
                 raise EvaluationError(f"Unsupported literal in expression {expression!r}")
 
@@ -315,15 +352,26 @@ class Evaluator:
             return Evaluator._eval_node(node.orelse, context)
 
         # ---- whitelisted function calls: min(a, b), floor(x / 10) -------------------
+        # ...and the namespace functions, which come from the context rather than from this class: see
+        # NAMESPACE_FUNCTIONS. A context that does not carry one cannot call it, which is what keeps a formula
+        # or a notification template from having side effects.
         if isinstance(node, ast.Call):
-            if (
-                not isinstance(node.func, ast.Name)
-                or node.func.id not in Evaluator.FUNCTIONS
-                or node.keywords
-            ):
-                raise EvaluationError(f"Only these functions can be called: {sorted(Evaluator.FUNCTIONS)}")
+            named = isinstance(node.func, ast.Name) and node.func.id in Evaluator.FUNCTIONS
+            namespaced = Evaluator.namespace_call(node.func)
+            if node.keywords or not (named or namespaced is not None):
+                raise EvaluationError(f"Only these functions can be called: {Evaluator.callable_names()}")
             args = [Evaluator._eval_node(arg, context) for arg in node.args]
-            return Evaluator.FUNCTIONS[node.func.id](*args)
+            if named:
+                return Evaluator.FUNCTIONS[node.func.id](*args)        # type: ignore[union-attr]
+            namespace, function = namespaced                           # type: ignore[misc]
+            bound = context.get(namespace)
+            bound = bound.get(function) if isinstance(bound, Mapping) else None
+            if not callable(bound):
+                raise EvaluationError(
+                    f"'{namespace}.{function}' cannot be called here: it changes the server, so only a stat "
+                    f"or info rule of an event may call it"
+                )
+            return bound(*args)
 
         # ---- list / tuple literals so `x in ("a", "b")` works --------------------------
         if isinstance(node, ast.List):

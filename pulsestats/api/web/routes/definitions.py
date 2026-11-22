@@ -568,6 +568,13 @@ CONTEXT_SCOPES: tuple[tuple[str, str], ...] = (
     ("server.players_online", "The server: players_online, max_players, short_name, name, current_map."),
     ("variables.<name>", "A value an earlier rule of this same event stored."),
     ("now", "The unix timestamp of the event."),
+    ("entity_manager.set_entity_stat(type, name, stat, operation, value)",
+     "Change a stat of ANOTHER entity: ('player', '7656...', 'skill', 'increment', 10). Only in an event rule."),
+    ("entity_manager.set_entity_info(type, name, info, operation, value)", "The same, for an info."),
+    ("entity_manager.get_entity_stat(type, name, stat)",
+     "Read a stat of another entity; null when the daemon is not holding it. `get_entity_info` likewise."),
+    ("entity_manager.entity_exists(type, name)", "Whether the daemon is holding that entity."),
+    ("player_manager.is_online(steamid)", "Whether that player is on the server; `players_online()` is how many."),
 )
 
 # The change variables EventManager._change_variables builds for a notification template.
@@ -601,7 +608,8 @@ async def rule_reference(
         "operations": [operation.value for operation in Operation],
         "stat_types": scalar_types,
         "info_types": [*scalar_types, *[f"entity_{entity_type.code}" for entity_type in types]],
-        "functions": sorted(Evaluator.FUNCTIONS),
+        # the built-ins and the namespace functions a rule may call (Evaluator.NAMESPACE_FUNCTIONS)
+        "functions": Evaluator.callable_names(),
         "color_tags": sorted(COLOR_TAGS),
         "trusted_prefixes": list(TRUSTED_PREFIXES),
         "reserved_names": sorted(RESERVED_NAMES),

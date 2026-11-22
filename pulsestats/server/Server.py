@@ -107,6 +107,38 @@ class Server:
         self._runtime_saved: dict[str, int] = {}             # the player counts as last written to pulsestats_servers
 
     # ----------------------------------------------------------------------------------
+    # Namespaces: this server's managers, callable from a rule
+    # ----------------------------------------------------------------------------------
+    @property
+    def namespaces(self) -> dict[str, dict[str, Any]]:
+        """
+        The functions a rule of THIS server may call, bound to it:
+        `entity_manager.set_entity_stat('player', '7656...', 'skill', 'increment', 10)`.
+
+        Which names exist is fixed in Evaluator.NAMESPACE_FUNCTIONS; this is where they get something to do.
+        Only an event rule's context is given them (EventManager._apply_rules and the info manager's), so a
+        formula, a `min` / `max` or a notification template cannot call one - they are read on every page, on
+        every change and after the fact, and none of those is a place to change the server from.
+
+        Every one of them is synchronous and works on an entity the daemon already holds; see
+        EntityManager.set_entity_stat for why that is the right limit rather than a missing feature.
+        """
+        entity_manager = self.entity_manager
+        return {
+            "entity_manager": {
+                "set_entity_stat": entity_manager.set_entity_stat,
+                "set_entity_info": entity_manager.set_entity_info,
+                "get_entity_stat": entity_manager.get_entity_stat,
+                "get_entity_info": entity_manager.get_entity_info,
+                "entity_exists": entity_manager.entity_exists,
+            },
+            "player_manager": {
+                "is_online": self.player_manager.is_online,
+                "players_online": lambda: self.player_manager.counted_count,
+            },
+        }
+
+    # ----------------------------------------------------------------------------------
     # Schema
     # ----------------------------------------------------------------------------------
     def load(self) -> None:

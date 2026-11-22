@@ -465,3 +465,112 @@ class EntityManager:
     @property
     def cached_entity_count(self) -> int:
         return sum(len(t.entities) for t in self.entity_types.values())
+
+    # ----------------------------------------------------------------------------------
+    # Namespace functions: what a rule may do to an entity that is not its own
+    # ----------------------------------------------------------------------------------
+    # A rule changes the stat it belongs to, and nothing else. These are the way past that, called from a rule
+    # as `entity_manager.set_entity_stat('player', '7656...', 'skill', 'increment', 10)`: the chain infection
+    # that rewards whoever started it, the player event that moves the map's counter.
+    #
+    # They are SYNCHRONOUS, because an expression is, and that is what fixes their one limit: they work on an
+    # entity the daemon is already holding. Every entity but a player is loaded at startup and stays, and a
+    # player is held while they are online, so in practice that is "anything a rule has any business touching".
+    # An entity that is not there is `false`, not an error: a player who left mid-round must not fail the event
+    # for everybody else. A MISTAKE - an unknown type, an unknown stat, a value of the wrong kind - does raise,
+    # because that is a pack to fix and the rule engine logs it once against the stat.
+    def _namespace_entity(self, entity_type_code: Any, target_name: Any) -> tuple[Any, Entity | None]:
+        entity_type = self.get_entity_type(code=entity_type_code)
+        if entity_type is None:
+            raise ValueError(f"unknown entity type '{entity_type_code}'")
+        if entity_type.code == SERVER_ENTITY_TYPE and target_name in (None, "", self.server.short_name):
+            return entity_type, self.server.entity
+        if not isinstance(target_name, str):
+            raise ValueError(f"'{entity_type.code}' target_name must be a string")
+        return entity_type, entity_type.get_entity_by_targetname(target_name)
+
+    def entity_exists(self, entity_type_code: Any, target_name: Any) -> bool:
+        """Whether the daemon is holding that entity, which is what the other functions need to work on one."""
+        return self._namespace_entity(entity_type_code, target_name)[1] is not None
+
+    def set_entity_stat(self, entity_type_code: Any, target_name: Any, stat_key: Any,
+                        operation: Any = "absolute", value: Any = None) -> bool:
+        """
+        Change one stat of one entity: `('player', '7656...', 'skill', 'increment', 10)` adds 10 to their skill.
+
+        `operation` is `increment`, `decrement` or `absolute` - the same three a rule has, and the reason this
+        takes it rather than only setting a value: a rule that wants to give points would otherwise have to
+        read the stat, add to it and write it back, which is three expressions and a race with the rules of the
+        same event.
+
+        The stat's `min` / `max` are applied and the period counters are told, so a change made this way is the
+        same kind of change as one a rule makes to its own stat. False when the entity is not held; True when
+        the value changed (False too when it was already what it would become).
+        """
+        entity_type, entity = self._namespace_entity(entity_type_code, target_name)
+        if entity is None:
+            return False
+        definition = entity_type.stats.get(stat_key) if isinstance(stat_key, str) else None
+        if definition is None:
+            raise ValueError(f"unknown stat '{stat_key}' of '{entity_type.code}'")
+        if definition.is_derived:
+            raise ValueError(f"'{stat_key}' is computed from other stats, it cannot be set")
+
+        old = entity.get_stat_value(definition.stat_key)
+        new = definition.handle_operation(operation, old, value)
+        new = definition.apply_limits(new, {"config": self.server.config.to_context()})
+        if new == old and definition.stat_key in entity.stats:
+            return False
+        entity.set_stat_value(definition.stat_key, new)
+        self.server.period_manager.count_change(entity, definition.stat_key, old, new)
+        return True
+
+    def set_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any,
+                        operation: Any = "absolute", value: Any = None) -> bool:
+        """
+        Change one info of one entity, the same way as set_entity_stat.
+
+        An info that names another entity (`entity_<type>`) can only be set to one the daemon already holds,
+        for the same reason these functions are synchronous: loading it would mean waiting. `absolute` is the
+        only operation such an info has, as everywhere else.
+        """
+        entity_type, entity = self._namespace_entity(entity_type_code, target_name)
+        if entity is None:
+            return False
+        definition = entity_type.infos.get(info_key) if isinstance(info_key, str) else None
+        if definition is None:
+            raise ValueError(f"unknown info '{info_key}' of '{entity_type.code}'")
+
+        if definition.value_type is ValueType.ENTITY:
+            target = self._valid_target_name(value)
+            referenced = definition.value_entity_type
+            if target is None or referenced is None or referenced.get_entity_by_targetname(target) is None:
+                raise ValueError(f"info '{definition.info_key}': '{value}' is not a "
+                                 f"{definition.value_entity_type_code} the daemon is holding")
+            new = definition.handle_operation(operation, entity.get_info_value(definition.info_key), target)
+        else:
+            new = definition.handle_operation(operation, entity.get_info_value(definition.info_key), value)
+        return entity.set_info_value(definition.info_key, new)
+
+    def get_entity_stat(self, entity_type_code: Any, target_name: Any, stat_key: Any) -> Any:
+        """
+        One stat of one entity, a derived one computed: how a rule reads something its roles do not name.
+
+        `null` when the entity is not held, so `entity_manager.get_entity_stat(...) or 0` is the shape of a
+        rule that wants a number whatever happens.
+        """
+        entity_type, entity = self._namespace_entity(entity_type_code, target_name)
+        if entity is None:
+            return None
+        if not isinstance(stat_key, str) or stat_key not in entity_type.stats:
+            raise ValueError(f"unknown stat '{stat_key}' of '{entity_type.code}'")
+        return self.stat_manager.read_value(entity, stat_key, self.server.config.to_context())
+
+    def get_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any) -> Any:
+        """One info of one entity; `null` when the entity is not held."""
+        entity_type, entity = self._namespace_entity(entity_type_code, target_name)
+        if entity is None:
+            return None
+        if not isinstance(info_key, str) or info_key not in entity_type.infos:
+            raise ValueError(f"unknown info '{info_key}' of '{entity_type.code}'")
+        return entity.get_info_value(info_key)

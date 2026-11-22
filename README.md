@@ -241,6 +241,44 @@ ratio and it divides by zero for every player who has not killed anybody yet; a 
 the type error it is. A derived stat whose formula fails for a real reason (an unknown name) reads as its `initial`
 rather than as nothing, and is logged once instead of on every read.
 
+### Changing another entity from a rule (`entity_manager.*`)
+
+A rule changes the stat it belongs to, and nothing else. That is the right default and it is also a wall: a
+chain infection cannot reward the player who started it, a player event cannot move the map's own counter, and
+a pack that needs either had to ask for a daemon change.
+
+The server's managers are callable from a rule for exactly that:
+
+```json
+{"entity_type": "player", "stat_key": "infections_super", "display_name": "Chain infections",
+ "value_config": {"type": "int", "initial": 0, "events": {"player_infect": {
+   "role": "super",
+   "increment": "1 if entity_manager.set_entity_stat('player', super.target_name, 'skill', 'increment', config.css_zescape.chain_points) else 0"}}}}
+```
+
+| | |
+|---|---|
+| `entity_manager.set_entity_stat(type, name, stat, operation, value)` | `operation` is `increment`, `decrement` or `absolute` — the same three a rule has. The stat's `min` / `max` are applied and the period counters are told, so it is the same kind of change a rule makes to its own stat. |
+| `entity_manager.set_entity_info(type, name, info, operation, value)` | The same for an info. An `entity_<type>` info can only name an entity the daemon is already holding. |
+| `entity_manager.get_entity_stat(type, name, stat)` | Read a stat the rule's roles do not name (a derived one is computed). `null` when the entity is not held, so `... or 0` is the usual shape. |
+| `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
+| `entity_manager.entity_exists(type, name)` | Whether the daemon is holding it. |
+| `player_manager.is_online(steamid)` / `player_manager.players_online()` | Who is on the server, and how many. |
+
+- They return **`false` / `null` for an entity the daemon is not holding**, rather than failing: a player who
+  left mid-round must not break the event for everybody else. Every entity but a player is loaded at startup
+  and stays; a player is held while they are online. A *mistake* — an unknown type, an unknown stat, an
+  operation that is not one of the three — does fail, and the engine logs it once against that stat.
+- They can only be called from a **stat or info rule of an event**: its `variables`, its conditions and its
+  operands. A `formula` is read on every page, a `min` / `max` on every change and a notification template
+  after the fact, and none of those contexts carries them — a pack that calls one there is refused when it is
+  read, not silently given side effects. The names are fixed in the daemon
+  (`Evaluator.NAMESPACE_FUNCTIONS`), so a typo is reported when the stat is **registered**.
+- `entity_manager` and `player_manager` are reserved: a role or a payload field cannot be called one.
+- The call happens while the rule's value is worked out, and a rule's value is worked out from the values
+  **before** the event (see above). So a stat changed this way is not what the other rules of the same event
+  read — use it to reach somebody the event does not name, not to chain two rules together.
+
 ### What a stat is about (`category`) and the favourites it answers
 
 A pack has many stats on one type that are each really about **one entity of another type**: `infections` is

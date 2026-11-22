@@ -640,6 +640,10 @@ class EventManager:
             resolver.add_object(key, participants.get(key))
         resolver.add_object("server", server)
         resolver.add_object("config", server.config.to_context())
+        # the server's own managers, callable from this rule and from nowhere a value is merely READ:
+        # see Server.namespaces and Evaluator.NAMESPACE_FUNCTIONS
+        for namespace, functions in server.namespaces.items():
+            resolver.add_object(namespace, functions)
         context = {**resolver.build(), "variables": {}}
 
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------

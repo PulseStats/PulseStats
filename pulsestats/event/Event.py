@@ -19,14 +19,18 @@ from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, ValueType
+from pulsestats.resolvers.Evaluator import Evaluator
 from pulsestats.utils.common import is_identifier
 
 if TYPE_CHECKING:
     from pulsestats.entity.Entity import Entity
     from pulsestats.entity.EntityType import EntityType
 
-# Role names are exposed to expressions next to these objects, so they can't be used as role keys.
-RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this", "variables"}
+# Role names are exposed to expressions next to these objects, so they can't be used as role keys. The
+# namespaces are in the same place in a rule's context (`entity_manager.set_entity_stat(...)`), so a role or a
+# payload field called `entity_manager` would shadow the functions and is refused with the rest.
+RESERVED_NAMES = {"event", "server", "config", "now", "stats", "infos", "this", "variables",
+                  *Evaluator.NAMESPACE_FUNCTIONS}
 
 _MAX_STRING_VALUE = MAX_STRING_LENGTH       # a payload string must fit in a string stat
 _MAX_PAYLOAD_FIELDS = 64
