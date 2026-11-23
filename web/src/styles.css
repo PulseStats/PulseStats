@@ -3569,6 +3569,13 @@ th.center .th-sort {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------------------------------------------
    Stats by category (#166)
 
    A pack puts a damage counter per weapon and a hit counter per body part on a player, so an entity's
@@ -3642,6 +3649,7 @@ th.center .th-sort {
 
 .period-stat-foot {
   border-top: 1px solid var(--border);
+  margin-top: auto;
   padding: 0.35rem 0.6rem;
 }
 
@@ -3710,6 +3718,8 @@ th.center .th-sort {
   border-top: 1px solid var(--border);
   margin-top: auto;
   padding: 0.35rem 0.6rem;
+}
+
 .stat-group > summary {
   align-items: center;
   cursor: pointer;
