@@ -719,6 +719,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "events": {
                     "player_disconnect": {
                         "increment": "event.playtime"
@@ -776,6 +777,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "category": {
                     "entity_type": "team",
                     "target_name": "humans",
@@ -801,6 +803,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "category": {
                     "entity_type": "team",
                     "target_name": "zombies",

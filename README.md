@@ -159,7 +159,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 |---|---|
 | **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css_default.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). `data.breakdown` (`{"period": "map"}`) keeps every player's stats **per entity of this type** - what they did on each map - see [A player's stats on each map](#a-players-stats-on-each-map-breakdown). |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
-| **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. A stat with a `formula` is **derived**: computed when it is read, never stored. |
+| **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. `value_config.period_tracked` says whether the periods keep what it gains ([Which stats a period keeps](#which-stats-a-period-keeps)). A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time` and `player_state` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in both packs - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
@@ -561,11 +561,12 @@ day it started in, and a map of the running event, or of the day when no event i
 
 ### What a period keeps
 
-While a period is open, everything that changes in the game is kept for it, not only what awards use:
+While a period is open, what changes in the game is kept for it: the stats it tracks (below), every info, and who
+played:
 
 | table | one row per | columns |
 |---|---|---|
-| `pulsestats_period_stats` | entity and stat it changed | `value` = the sum of the changes (numeric stats, `0` for text and bool), `start_value` / `end_value` = the stat before its first change in the period and after its last one (JSON, any type) |
+| `pulsestats_period_stats` | entity and **tracked** stat it changed | `value` = the sum of the changes (numeric stats, `0` for text and bool), `start_value` / `end_value` = the stat before its first change in the period and after its last one (JSON, any type) |
 | `pulsestats_period_infos` | entity and info it changed | `start_value` / `end_value` |
 | `pulsestats_period_players` | player who played in it | online when it opened, connected while it was open, or changed by an event |
 
@@ -582,6 +583,41 @@ LEFT JOIN pulsestats_period_stats s ON s.period_id = pp.period_id AND s.entity_i
 LEFT JOIN pulsestats_stat_definitions d ON d.id = s.stat_id
 WHERE pp.period_id = 42;                              -- the sub-periods of 42: WHERE parent_id = 42
 ```
+
+#### Which stats a period keeps
+
+A row per entity, stat and period adds up fast: a pack with a damage counter per weapon writes one per weapon per
+player per map, day and week, for figures nobody reads per period. So a stat says whether the periods keep it, in its
+`value_config`:
+
+| `period_tracked` | the periods keep it |
+|---|---|
+| absent (the default) | when it is `is_main` or `is_leaderboard`: what the leaderboards, the daily ranking, a profile's day by day and the charts read first |
+| `true` | always (a stat that is not ranked but is worth following per map or per day: `playtime`, a team's `round_wins`) |
+| `false` | never (a ranked stat nobody follows per period) |
+
+```json
+{"entity_type": "player", "stat_key": "playtime", "display_name": "Play time",
+ "value_config": {"type": "duration", "initial": 0, "period_tracked": true,
+                  "events": {"player_disconnect": {"increment": "event.playtime"}}}}
+```
+
+- **A stat an award reads is always kept**, whatever it says: an award ranks the period's counters, and one with no
+  counter would silently rank nobody. `period_tracked: false` on such a stat is logged once and overruled. The awards
+  are checked again whenever stats change, like their own definitions.
+- A change to a stat that is not kept still makes the entity a participant of the period (`data.participants`) and a
+  player one who played in it: only the counter row is skipped. Infos are always kept (they rarely change).
+- A derived stat is never counted (nothing increments a formula): `period_tracked: true` on one is refused.
+- Changing the flag (re-importing the pack, the panel's stat editor) applies to the next change: the open periods
+  keep what they already counted, and a stat that stops being kept has no rows in the periods after it.
+- A database from before this flag has no `period_tracked` anywhere, so only the main, ranked and award stats are
+  kept from then on. `tools/clone_defaults.sql` does not overwrite a server's existing stats, so the pack's opt-ins
+  reach a running server through the panel's stat editor (**Kept in periods**, live) or by SQL before a restart:
+
+  ```sql
+  UPDATE pulsestats_stat_definitions SET value_config = JSON_SET(value_config, '$.period_tracked', TRUE)
+  WHERE server_id = 1 AND stat_key = 'playtime';
+  ```
 
 ### A player's stats on each map (`breakdown`)
 
@@ -611,6 +647,9 @@ totals to be kept:
 - The daemon does not know what a map is here either: any type a period is scoped to can keep one (a boss fight
   period scoped to the boss gives a player's stats against each boss). Admin `edit` corrections are not counted,
   as they are not counted in periods.
+- **Only the stats the periods keep are broken down** ([which stats a period keeps](#which-stats-a-period-keeps)): the totals are rolled up from the period
+  counters, so a stat with `period_tracked: false`, or an unflagged one that is neither main nor ranked, has
+  no per-map total either. A stat worth following per map is opted in with `"period_tracked": true`.
 
 Both packs ship it on `map`. A database from before it existed gets it from `migrations/008_player_breakdowns.sql`:
 the two tables, `breakdown` set on every server's `map` type that has a scoped `map` period (once, like the
