@@ -43,29 +43,24 @@ class EventReportTests(ReportBase):
             notification for notification in reported(reply)[1]["notifications"]
             if notification["recipient"] == "attacker"
         )
-        self.assertIn("Your skill: {olive}12,350 (5).", notification["message"])
+        # the pack's message gives both skills after the kill: 12345 + 5, and 12345 - 3 (SkillMode 1)
+        self.assertIn("Alice{default} (12,350) got {olive}5 point(s)", notification["message"])
+        self.assertIn("{lightgreen}Bob{default} (12,342).", notification["message"])
 
     async def test_stat_rule_notifications_render_post_event_values_and_stat_deltas(self):
         reply = await self.c.push_events(death(1, A, B))
         entry = reported(reply)[1]
         self.assertEqual(changed(entry)[(A, "skill")], (1000, 1005))
         self.assertEqual(changed(entry)[(B, "skill")], (1000, 997))
+        # games/css_default.json tells both players the same line: the skills after the kill and what the attacker
+        # gained (Alice has no team yet, so her name gets the default color)
+        message = ("{green}[PulseStats]{default} {default}Alice{default} (1,005) got {olive}5 point(s){default} "
+                   "for killing {lightgreen}Bob{default} (997).")
         self.assertEqual(
             entry["notifications"],
             [
-                {
-                    "recipient": "attacker",
-                    "target_name": A,
-                    "message": (
-                        "{green}[PulseStats]{default} You gained {olive}5 skill point(s){default} "
-                        "for killing {lightgreen}Bob{default}. Your skill: {olive}1,005 (5)."
-                    ),
-                },
-                {
-                    "recipient": "victim",
-                    "target_name": B,
-                    "message": "{green}[PulseStats]{default} You died. Your skill is now {olive}997 (-3).",
-                },
+                {"recipient": "attacker", "target_name": A, "message": message},
+                {"recipient": "victim", "target_name": B, "message": message},
             ],
         )
 
@@ -237,7 +232,7 @@ class MainStatTests(ReportBase):
         self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [("ze_test", 2), ("de_dust2", 1)])
 
     async def test_a_type_without_leaderboard_stat_is_an_error(self):
-        r = await self.leaderboard(entity_type="team")         # round_wins is not a leaderboard stat
+        r = await self.leaderboard(entity_type="hitgroup")     # hits_count is not a leaderboard stat
         self.assertFalse(r["success"])
         self.assertIn("no leaderboard stat", r["error"]["message"])
         r = await self.leaderboard(entity_type=["player"])

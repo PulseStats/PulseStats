@@ -240,10 +240,12 @@ class EditEventTests(EditBase):
         self.assertEqual(event.validate_payload({"attacker": A, "noscope": 1})["noscope"], True)
 
     async def test_add_and_remove_a_role(self):
+        roles = sorted(self.server.event_manager.get_event_by_name("player_hurt").roles)
+        self.assertNotIn("weapon", roles)                   # the pack's player_hurt has no weapon role to start with
         reply = await self.edit(type="event", event_name="player_hurt", fields={"roles": {"weapon": "weapon"}})
-        self.assertEqual(sorted(reply["data"]["fields"]["roles"]), ["attacker", "victim", "weapon"])
+        self.assertEqual(sorted(reply["data"]["fields"]["roles"]), sorted([*roles, "weapon"]))
         reply = await self.edit(type="event", event_name="player_hurt", fields={"roles": {"weapon": None}})
-        self.assertEqual(sorted(reply["data"]["fields"]["roles"]), ["attacker", "victim"])
+        self.assertEqual(sorted(reply["data"]["fields"]["roles"]), roles)
 
     async def test_deactivate_an_event(self):
         await self.edit(type="event", event_name="player_death", fields={"is_active": False})

@@ -94,8 +94,11 @@ class PeriodEventTests(PeriodEventBase):
             {"event": "period_end", "notifications": [
                 {"recipient": "broadcast", "target_name": "", "message": f"map over after {self.fired[1][1]['period_duration']}s"}]},
             {"event": "award_given", "notifications": [
+                # the pack's own skill reward for a first place (games/css_default.json), then the rule above
+                {"recipient": "player", "target_name": A, "message":
+                    "{green}[PulseStats]{default} Alice earned 10 skill points for receiving the award 'best_killer'."},
                 {"recipient": "player", "target_name": A, "message": "You won best_killer on ze_a (2 kills)"}]},
-        ])                                                                   # Bob is second: his rule did not change a stat
+        ])                                                                   # Bob is second: no rule changed a stat of his
 
     async def test_they_ignore_min_players(self):
         self.server.config.set_overrides({"MinPlayers": 64})
