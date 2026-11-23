@@ -15,8 +15,8 @@
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
- * Schema: copy games/css_default.json to addons/sourcemod/configs/pulsestats/css_default.json. The plugin registers
- * the whole pack (stats, events, config defaults) on every connection.
+ * Schema: the plugin does not register its pack. Load games/css_default.json into the server from the panel ("Load a
+ * pack") or import it into the game's defaults (tools/import_pack_to_defaults.py --pack games/css_default.json --game css).
  */
 
 #pragma semicolon 1

@@ -148,9 +148,13 @@ Both are read live: turning `IncludeBotsPlayers` on while the server is running 
 their player entity on the next event, so the change needs no map change and no daemon restart.
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
-- the CS:S plugin registers the pack on connect: copy `games/css_default.json` to
-  `addons/sourcemod/configs/pulsestats/css_default.json` (see [SourceMod plugins](#sourcemod-plugins));
-- or clone the game's defaults into the server: [Game packs and defaults](#game-packs-and-defaults).
+- from the panel: the server's *Load a pack* (`POST /api/servers/<ref>/apply-pack`) loads `games/css_default.json`
+  (or `css_ze.json`) into it, its `server_config` included;
+- or import the pack into the game's defaults and clone them into the server: [Game packs and
+  defaults](#game-packs-and-defaults).
+
+The game plugins do not register a pack themselves (they stopped in #83): a file copied to the game server's
+`configs/pulsestats/` is not read by anything.
 
 ## Concepts
 

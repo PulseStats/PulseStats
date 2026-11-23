@@ -11,8 +11,8 @@
 
 CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.
 The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin may keep its schema in
-an optional `#define FALLBACK_SCHEMA "..."`; its pack file is the default of a `sm_<name>_pack` cvar, and every
-event and info it sends must be registered with the pack. Plugins with a fallback are also checked without it.
+an optional `#define FALLBACK_SCHEMA "..."`; its pack is listed in the test's `PACKS`, and every event and info it
+sends must be registered with the pack. Plugins with a fallback are also checked without it.
 
 To build them yourself with SourceMod 1.12, put these includes next to SourceMod's:
 - [sm-json](https://github.com/clugg/sm-json) v5.0.2 (`json.inc` and `json/`),
@@ -37,12 +37,12 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 2. **The game server.** Install the [socket extension](https://github.com/srcdslab/sm-ext-socket/releases), then copy
    `pulsestats_core.smx` and `pulsestats_css.smx` (or `pulsestats_css_ze.smx`) into `addons/sourcemod/plugins/`, and
    `pulsestats_commands.smx` for the player commands.
-3. **The pack.** For standard CS:S, copy `games/css_default.json` to
-   `addons/sourcemod/configs/pulsestats/css_default.json`. The plugin registers the stats and named action events from the pack
-   on every connection. It does not use a fallback schema when the file is missing or invalid. The pack's `entities` section
-   lists suggested default team and weapon entities, including each weapon's `multiplier` info; add those entities and infos
-   to your database separately if you want to seed them. The plugin and daemon can still auto-create entities at runtime.
-   For Zombie Escape, import `games/css_ze.json` and use `pulsestats_css_ze` instead.
+3. **The pack.** The plugins do not register a pack (they stopped in #83, and nothing reads a file in
+   `configs/pulsestats/`): the daemon must have it. In the panel, open the server and *Load a pack*
+   `css_default.json` (`POST /api/servers/<ref>/apply-pack`): its types, stats, events, periods, awards, named entities
+   (teams, weapons with their `multiplier`, hit groups) and its `server_config` (the values its rules read, stored as
+   the game's defaults). Without the panel, `tools/import_pack_to_defaults.py` and `tools/clone_defaults.sql` (main
+   README, "Game packs and defaults"). For Zombie Escape, load `css_ze.json` and use `pulsestats_css_ze` instead.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"
