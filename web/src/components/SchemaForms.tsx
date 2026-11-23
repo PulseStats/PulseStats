@@ -28,6 +28,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import ValueConfigEditor from "./RuleBuilder";
+import { ImageInput } from "./ImageInput";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
 import { Field, KeyInput, Modal, SwitchRow, Tabs, Thumb, errorText, freeKey, useToast } from "./ui";
@@ -207,13 +208,13 @@ export function EntityTypeDialog({
               htmlFor="type-image"
               hint="A path or a URL shown for every entity of this type that has none of its own. {target_name} (or {target_name_lower}, {target_name_upper}) is replaced by each entity's name, so one pattern gives every entity its own picture. The daemon only stores the text."
             >
-              <input
+              <ImageInput
                 id="type-image"
-                className="input"
-                maxLength={256}
                 placeholder="/api/images/weapons/light/svg/{target_name_lower}.svg"
                 value={image}
-                onChange={(event) => setImage(event.target.value)}
+                onChange={setImage}
+                previewName={displayName || code}
+                preview={!image.includes("{")}
               />
             </Field>
 
@@ -222,13 +223,12 @@ export function EntityTypeDialog({
               htmlFor="type-own-image"
               hint="The picture beside this type's name — in the sidebar, in the listing, at the top of its page. A separate setting from the one above, because the two are not the same picture: a pattern that draws every weapon draws nothing for “Weapons”. Left empty, it falls back to the default above when that is a single picture."
             >
-              <input
+              <ImageInput
                 id="type-own-image"
-                className="input"
-                maxLength={256}
                 placeholder="/api/images/icons/weapons.svg"
                 value={typeImage}
-                onChange={(event) => setTypeImage(event.target.value)}
+                onChange={setTypeImage}
+                previewName={displayName || code}
               />
             </Field>
 
@@ -721,13 +721,12 @@ export function EntityDialog({
           htmlFor="entity-image"
           hint="A path or a URL. Empty falls back to the type's default image."
         >
-          <input
+          <ImageInput
             id="entity-image"
-            className="input"
-            maxLength={256}
             placeholder="/images/weapons/ak47.png"
             value={image}
-            onChange={(event) => setImage(event.target.value)}
+            onChange={setImage}
+            previewName={displayName || targetName}
           />
         </Field>
       </form>
@@ -1205,13 +1204,13 @@ export function EntityMediaDialog({
         >
           <div className="row">
             <Thumb src={image} name={name} size="lg" rounded={imageOnly} />
-            <input
+            <ImageInput
               id="media-image"
-              className="input"
-              maxLength={256}
               placeholder={imageOnly ? "/images/players/avatar.png" : "/images/weapons/ak47.png"}
               value={image}
-              onChange={(event) => setImage(event.target.value)}
+              onChange={setImage}
+              preview={false}
+              rounded={imageOnly}
             />
           </div>
         </Field>

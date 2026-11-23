@@ -25,7 +25,7 @@ import { useParams } from "react-router-dom";
 import { api, serverPath } from "../api/client";
 import type { ConfigRow, ServerSummary } from "../api/types";
 import { useApi } from "../hooks/useApi";
-import { IconPlus } from "../components/icons";
+import { IconCopy, IconPlus } from "../components/icons";
 import {
   AdvancedSearch,
   Badge,
@@ -36,6 +36,7 @@ import {
   Modal,
   SearchInput,
   Spinner,
+  SwitchRow,
   Table,
   formatValue,
   jsonKind,
@@ -61,6 +62,7 @@ export default function ConfigPage() {
   const [filter, setFilter] = useState("");
   const [source, setSource] = useState<Source>("");
   const [adding, setAdding] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
@@ -137,6 +139,9 @@ export default function ConfigPage() {
         </div>
         <div className="row">
           <Can permission="servers.manage">
+            <button type="button" className="button ghost" onClick={() => setCopying(true)}>
+              <IconCopy /> Copy from a server
+            </button>
             <button type="button" className="button ghost" onClick={() => setAdding(true)}>
               <IconPlus /> Add a key
             </button>
@@ -264,6 +269,17 @@ export default function ConfigPage() {
           </Table>
         )}
       </Card>
+
+      {copying && (
+        <CopyConfigDialog
+          serverRef={serverRef}
+          onClose={() => setCopying(false)}
+          onCopied={() => {
+            setCopying(false);
+            config.reload();
+          }}
+        />
+      )}
 
       {adding && (
         <AddConfigKeyDialog
@@ -407,6 +423,118 @@ function AddConfigKeyDialog({
             )}
           </Field>
         </div>
+      </form>
+    </Modal>
+  );
+}
+
+
+/**
+ * Copy another server's configuration onto this one (#170).
+ *
+ * Setting up the second server of a game meant reading one Config page and retyping it into the other, which
+ * is where a typo in a point value comes from. Only the **overrides** travel — the rows somebody set on the
+ * source — because the defaults are already shared: copying the merged values would turn every inherited
+ * default into an override here and freeze it against later changes. The API does that part; this says so.
+ *
+ * By default a key this server has already set is kept, so the copy fills in what is missing rather than
+ * undoing a deliberate local choice. The answer names what it copied and what it left, and the page reloads
+ * onto the result rather than claiming success in the abstract.
+ */
+function CopyConfigDialog({
+  serverRef,
+  onClose,
+  onCopied,
+}: {
+  serverRef: string;
+  onClose: () => void;
+  onCopied: () => void;
+}) {
+  const servers = useApi<{ items: ServerSummary[] }>("/api/servers");
+  const [source, setSource] = useState("");
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const others = (servers.data?.items ?? []).filter((server) => server.short_name !== serverRef);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ source: string; copied: Record<string, unknown>; skipped: string[] }>(
+        serverPath(serverRef, "/config/copy"),
+        { source, overwrite },
+      );
+      const copied = Object.keys(result.copied).length;
+      toast.success(
+        copied ? `${copied} value(s) copied from ${result.source}` : `Nothing to copy from ${result.source}`,
+        result.skipped.length
+          ? `${result.skipped.length} key(s) this server had already set were kept: ${result.skipped.join(", ")}`
+          : "Applied to the running server: rules read them from the next event on.",
+      );
+      onCopied();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Copy a configuration"
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="config-copy-form" className="button" disabled={busy || !source}>
+            {busy ? "Copying…" : "Copy the values"}
+          </button>
+        </>
+      }
+    >
+      <form id="config-copy-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <p className="field-hint">
+          Only the other server&rsquo;s own overrides are copied — not the values it inherits from the settings or
+          from a plugin, which this server already shares. They apply to the running server at once.
+        </p>
+        <Field
+          label="Copy from"
+          htmlFor="config-copy-source"
+          hint={others.length === 0 ? "There is no other server to copy from." : undefined}
+        >
+          <select
+            id="config-copy-source"
+            className="input"
+            required
+            value={source}
+            onChange={(event) => setSource(event.target.value)}
+          >
+            <option value="">Pick a server…</option>
+            {others.map((server) => (
+              <option key={server.id} value={server.short_name}>
+                {server.name} ({server.short_name})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <SwitchRow
+          label="Replace what this server has already set"
+          hint="Off, a key with an override here keeps it and is reported as kept. On, the source's value wins."
+          checked={overwrite}
+          onChange={setOverwrite}
+        />
       </form>
     </Modal>
   );

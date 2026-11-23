@@ -17,6 +17,7 @@ from pulsestats.api.web.routes import (
     entities,
     events,
     games,
+    images,
     periods,
     players,
     servers,
@@ -37,5 +38,6 @@ ROUTERS: tuple[APIRouter, ...] = (
     charts.router,
     admin.router,
     users.router,
+    images.router,
     website.router,
 )
