@@ -1345,6 +1345,11 @@ the panel's tables.
 version and push limits of `pulsestats_core.sp`, and for each game plugin that its `FALLBACK_SCHEMA` is valid and the
 same as its pack in `games/`, and that every event, event key and info it sends is declared there.
 
+`tests/test_panel_styles.py` checks that `web/src/styles.css` parses: braces that balance, no comment left open
+and no selector nested inside another rule. A lost `}` there is only a *warning* from `npm run build`, and what
+the browser does with the rules after it is nothing at all - which is how one dropped character switched off a
+hundred and thirty lines of styling across two pages (#194).
+
 CI (`.github/workflows/`):
 - `ci.yml`: ruff, validation of every `games/*.json`, actionlint on the workflows, hadolint on the `Dockerfile` and a
   check of `docker-compose.yml`; the tests on Python 3.11 / 3.12 / 3.13 (coverage in the run summary on 3.12); the MySQL
