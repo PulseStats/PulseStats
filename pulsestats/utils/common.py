@@ -225,6 +225,24 @@ def is_identifier(value: Any) -> bool:
     return isinstance(value, str) and IDENTIFIER_RE.fullmatch(value) is not None
 
 
+def parse_scoreboard(raw: Any, key: str) -> bool | int | None:
+    """
+    `value_config.scoreboard` of a stat or an info: whether the website's online scoreboard shows it as a column.
+
+    `true` shows it, a number from 1 shows it at that place (1 is the first column), and `false` or nothing
+    leaves it out - None here. It lives in the value_config, like a stat's `category`, because it is something
+    the pack says about how a value is presented, and the value_config is what packs, the definitions API and
+    the panel's editor already carry whole: no column and no migration for a presentation choice.
+    """
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return True
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+        return raw
+    raise ValueError(f"'scoreboard' of '{key}' must be true, false or a column number from 1")
+
+
 def valid_target_name(name: Any) -> str | None:
     """An entity's target_name (a SteamID64 may come as a number), stripped; None when it cannot name an entity."""
     if isinstance(name, bool) or not isinstance(name, (str, int)):

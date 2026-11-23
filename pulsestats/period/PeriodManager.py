@@ -10,9 +10,11 @@ Periods and awards, driven by DATA so the daemon never needs to know what a "map
   * Periods NEST: a type with a `level` is a sub-period of the open period of the nearest higher level when it opens
     (map 10 < event 20 < day 30 < week 40). The super period is the period's `parent_id`; it is chosen once, when the
     period opens, so a map that started before midnight stays a sub-period of the day it started in.
-  * While a period is open, every stat change of every entity is added to it: COUNTERS (the sum of the changes, numeric
-    stats), the value before the first change and after the last one (any stat, and infos too), and the players who
-    played (online when it opened, connected later, or changed by an event).
+  * While a period is open, the changes of the stats it TRACKS are added to it: COUNTERS (the sum of the changes, numeric
+    stats) and the value before the first change and after the last one (any stat type). A stat is tracked when its
+    value_config says `period_tracked: true`, when it says nothing and is a main or ranked stat, and always when an
+    award reads it (tracks()). Every info change is kept, and so are the players who played (online when it opened,
+    connected later, or changed by an event) and the entities that changed any stat, tracked or not.
   * When the period closes, each applicable award definition is evaluated on those counters: its value_config is an
     expression over stat keys ("infections * 2 + damage_total // 1000") or an if/elif/else list with variables, like a
     stat rule. The candidates are the entities that changed a stat the award reads, minus those no branch applies to.
@@ -28,6 +30,10 @@ Safety:
   * A close that cannot be written is kept and retried on the next tick. If the daemon stops first, the restart finds
     several open periods of that kind: the older ones are closed (each ended when the next one started), the newest resumes.
   * Periods whose kind no longer exists are aborted at startup.
+  * A server that goes OFFLINE (its connection ends and no new one comes within PulseStats.OfflineGraceSeconds) gets
+    the periods its events opened (map, round, event...) closed, ended when it went offline: nothing would ever send
+    their close event. The calendar windows (interval_days) go on, they end with the clock. A quick reconnection (a
+    network drop, a daemon restart) is not offline, so a map keeps its period.
 
 Events: opening a period fires the built-in `period_start`, closing it `period_end` and then one `award_given` per award
 rank (event/builtin.py), once the close is written. They carry the period as flat `period_*` fields. The stale periods
@@ -51,7 +57,7 @@ from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import PLAYER_ENTITY_TYPE
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
-from pulsestats.resolvers.ValueResolver import ValueResolver
+from pulsestats.resolvers.ValueResolver import LoopContext, ValueResolver
 from pulsestats.utils.common import is_identifier, utcnow
 
 if TYPE_CHECKING:
@@ -113,6 +119,7 @@ class Period:
     dirty: set[tuple[int, int]] = field(default_factory=set)                 # (entity_id, stat_id) not written yet
     dirty_infos: set[tuple[int, int]] = field(default_factory=set)           # (entity_id, info_id) not written yet
     dirty_players: set[int] = field(default_factory=set)
+    offline: bool = False                                                    # closed because its server went offline (data.offline)
 
 
 def window_start(now: datetime, days: int) -> datetime:
@@ -172,6 +179,9 @@ def _operand_expressions(operand: Any) -> list[str]:
     """Every expression string of a parsed operand (the conditions and values of an if/elif/else list too)."""
     if isinstance(operand, str):
         return [operand]
+    if isinstance(operand, LoopContext):
+        # an award reads the period counters of ONE entity, which has nothing to go through
+        raise ValueError("an award's value cannot loop: 'for' is for the rules of an event")
     if not isinstance(operand, list):
         return []
     out = []
@@ -213,6 +223,8 @@ class PeriodManager:
         self.open: dict[str, Period] = {}
         self._award_rows: list[dict[str, Any]] = []                # as stored; resolved by refresh_awards()
         self._award_errors: dict[str, str] = {}                    # "kind.award_key" -> the problem last logged
+        self._award_stats: set[int] = set()                        # stat ids an award reads: always tracked (tracks())
+        self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
 
     # ----------------------------------------------------------------------------------------------
@@ -293,6 +305,29 @@ class PeriodManager:
                 self.logger.info("[%s] award %s is valid now", self.server.short_name, label)
             awards.setdefault(definition.period_kind, []).append(definition)
         self.awards = awards
+        self._award_stats = {stat_id for definitions in awards.values() for d in definitions for stat_id in d.stat_ids.values()}
+        self._warn_untracked_award_stats(em)
+
+    def _warn_untracked_award_stats(self, em: Any) -> None:
+        """An award reads a stat whose value_config says `period_tracked: false`: the award wins, say so once."""
+        for definitions in self.awards.values():
+            for d in definitions:
+                entity_type = em.get_entity_type(code=d.entity_type_code)
+                for key, stat_id in d.stat_ids.items():
+                    stat = entity_type.stats.get(key) if entity_type is not None else None
+                    if stat is not None and stat.period_tracked is False and stat_id not in self._untracked_warned:
+                        self._untracked_warned.add(stat_id)
+                        self.logger.warning("[%s] %s.%s says period_tracked: false, but the award %s.%s reads it: "
+                                            "the periods keep it", self.server.short_name, d.entity_type_code, key,
+                                            d.period_kind, d.award_key)
+
+    def tracks(self, definition: Any) -> bool:
+        """
+        Whether the open periods keep the changes of this stat: what the stat says (tracked_in_periods: its own
+        `period_tracked`, else main or ranked), or an award reads it. The award wins over `period_tracked: false`:
+        a period that closes ranks its counters, and an award with no counter would rank nobody - silently.
+        """
+        return not definition.is_derived and (definition.id in self._award_stats or definition.tracked_in_periods)
 
     @staticmethod
     def _resolve_award(row: dict[str, Any], em: Any) -> AwardDef:
@@ -373,8 +408,9 @@ class PeriodManager:
     def count_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
         """
         Called for every gameplay stat change (event rules and plugin pushes; not admin edits). Every open period gets it:
-        the DELTA of a numeric stat is added to its counter, and the value before the first change and after the last one
-        are kept for any stat type.
+        for a stat the periods track (tracks()), the DELTA of a numeric stat is added to its counter, and the value
+        before the first change and after the last one are kept for any stat type. Any change, tracked or not, makes
+        the entity a participant of the period (and a player one who played in it).
         """
         definition = entity.type.stats.get(stat_key)
         if definition is None or definition.is_derived or not self.open:
@@ -383,7 +419,8 @@ class PeriodManager:
             old = definition.initial_value
         if new == old:
             return
-        numeric = definition.stat_type.is_cumulative
+        tracked = self.tracks(definition)
+        numeric = tracked and definition.stat_type.is_cumulative
         delta = 0.0
         if numeric:
             try:
@@ -392,11 +429,12 @@ class PeriodManager:
                 numeric = False
         key = (entity.id, definition.id)
         for period in self.open.values():
-            if numeric:
-                period.counters[key] = period.counters.get(key, 0.0) + delta
-            self._keep_change(period.values, key, old, new)
+            if tracked:
+                if numeric:
+                    period.counters[key] = period.counters.get(key, 0.0) + delta
+                self._keep_change(period.values, key, old, new)
+                period.dirty.add(key)
             period.meta[entity.id] = (entity.type.code, entity.target_name)
-            period.dirty.add(key)
             if entity.is_player():
                 self._add_player(period, entity.id)
 
@@ -619,7 +657,7 @@ class PeriodManager:
         players = [(period.id, player_id) for player_id in period.players]
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
-                "replaced": replaced}
+                "replaced": replaced, "offline": period.offline}
         return data, stats, infos, players, awards
 
     def breakdown_type_id(self, period: Period) -> int | None:
@@ -681,7 +719,7 @@ class PeriodManager:
         fields = self.period_fields(period, ended_at)
         await events.fire_builtin("period_end", {
             **fields, "period_participants": data["participants"], "period_players": data["players"],
-            "period_awards": len(awards), "period_replaced": data["replaced"],
+            "period_awards": len(awards), "period_replaced": data["replaced"], "period_offline": data["offline"],
         }, ended_at)
         definitions = {d.award_key: d for d in self.applicable_awards(period)}
         for award_key, entity_id, rank, value in awards:
@@ -698,10 +736,44 @@ class PeriodManager:
         for period, ended_at, replaced in pending:
             await self._write_close(period, ended_at, replaced)      # queued again if it fails again
 
+    async def close_offline_periods(self, now: datetime) -> list[Period]:
+        """
+        The server went offline: close every period an EVENT opened (map, round, event... any type without
+        interval_days), ended when it went offline. Its close event will never come - the game server that would send
+        it is gone - and a period left open would run until the next map, hours or days later, its duration and
+        awards counting the downtime. The calendar windows stay open: a day ends at midnight whether anybody plays.
+
+        "Offline" is server.offline_since, set when its connection ends for good and cleared by a new handshake, once
+        PulseStats.OfflineGraceSeconds have passed. The grace is what keeps a map period through a network drop or a
+        daemon restart: the plugin reconnects within seconds and the map is still the same one. A daemon that stops
+        does not set offline_since at all (ServerManager.disconnect): its periods are resumed by the next start.
+
+        Narrowest first, so a map's period_end comes before the end of the event it is part of.
+        """
+        since = self.server.offline_since
+        if since is None or self.server.is_online:
+            return []
+        grace = float(self.server.pulsestats_handler.config.get("PulseStats.OfflineGraceSeconds", 120) or 0)
+        if (now - since).total_seconds() < grace:
+            return []
+        order = {ptype.kind: rank for rank, ptype in enumerate(reversed(widest_first(self.types.values())))}
+        kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
+        closed = []
+        for kind in sorted(kinds, key=lambda k: order.get(k, -1)):     # a type deleted meanwhile is an event period too
+            period = self.open[kind]
+            period.offline = True
+            self.logger.info("[%s] the server is offline: closing the '%s' period #%d", self.server.short_name, kind, period.id)
+            closed.append(await self.close_period(kind, max(since, period.started_at)))
+        return closed
+
     async def tick(self, now: datetime | None = None) -> None:
-        """Fixed-window periods (interval_days): close the finished window and open the current one."""
+        """
+        Fixed-window periods (interval_days): close the finished window and open the current one. The periods of a
+        server that went offline are closed first (close_offline_periods).
+        """
         now = now or utcnow()
         await self.retry_closes()
+        await self.close_offline_periods(now)
         for ptype in widest_first(self.types.values()):          # the week opens before the day that nests in it
             if not ptype.is_active or not ptype.interval_days:
                 continue

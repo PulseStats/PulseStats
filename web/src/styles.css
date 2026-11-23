@@ -3457,30 +3457,52 @@ th.center .th-sort {
   flex: none;
 }
 
-/* The two numbers of a scoreboard row. The score is the one that moves while somebody watches, so it gets the
-   chip; the ranked stat sits quietly beside it, and the session time stays last and muted. */
-.team-player-score {
-  background: color-mix(in srgb, var(--team, var(--accent)) 18%, var(--bg-elevated));
-  border-radius: var(--radius-xs);
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  padding: 0.05rem 0.35rem;
-}
-
-/* The deaths half of the score chip: inside it, so the pair reads as one number, but lighter, because the
-   score is the number the chip is there for. */
-.team-player-deaths {
-  font-weight: 500;
-  opacity: 0.7;
-}
-
-.team-player-stat {
+/* The columns of a scoreboard row - the stats and infos the pack flagged with `value_config.scoreboard`. Each
+   is a cell of the same width in every row and in the label row above, so the numbers line up into columns
+   without the block becoming a table (a table cannot hold the name, the flag and the badges in one flexible
+   cell). The first column leads with a chip - on the shipped packs it is the game's score, the number that
+   moves while somebody watches - and the rest sit quietly beside it; the session time stays last and muted. */
+.team-player-value {
   flex: none;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  opacity: 0.85;
+  min-width: 0;
+  text-align: right;
+  width: 4.25rem;
+}
+
+.team-player-value.lead {
+  font-weight: 650;
+}
+
+.team-player-value.lead > :not(.muted) {
+  background: color-mix(in srgb, var(--team, var(--accent)) 18%, var(--bg-elevated));
+  border-radius: var(--radius-xs);
+  padding: 0.05rem 0.35rem;
+}
+
+/* the session time is a column too, so it is as wide in every row as its label */
+.team-player .team-player-time {
+  min-width: 3.75rem;
+  text-align: right;
+}
+
+/* the label row: small and muted, and never a border between it and the first player */
+.team-columns {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  padding-bottom: 0.15rem;
+  padding-top: 0.3rem;
+}
+
+.team-columns .team-player-value {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.team-columns + .team-player {
+  border-top: none;
 }
 
 .team-list-empty {

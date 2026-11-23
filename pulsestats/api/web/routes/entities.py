@@ -68,23 +68,45 @@ def _require(viewer: Viewer, permission: str) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({viewer.role_name}) is missing '{permission}'")
 
 
-async def _attach_player_count(context: WebContext, repository: WebRepository, server: Any,
-                               entity_type: Any, payload: dict[str, Any]) -> None:
+def _players_link(server: Any, entity_type: Any) -> Any:
     """
-    `players_count` on one country.
+    The player info that makes players the people of this type's entities - their `country` - or None.
+
+    Only the country type has one, on purpose (#152): it is a built-in type, so what its entities are is not a
+    pack's decision. None too when the pack declares no country info, and then a country has no people.
+    """
+    if entity_type.code != COUNTRY_ENTITY_TYPE:
+        return None
+    return ser.country_info(server.entity_manager.player_entity_type)
+
+
+async def _attach_players(context: WebContext, repository: WebRepository, server: Any,
+                          entity_type: Any, payload: dict[str, Any], include_hidden: bool) -> None:
+    """
+    `players_count` and `players_stats` on one country.
 
     A country is the one built-in type whose content is not its own stats: nothing in a game ever increments a
     country's anything. Its people are what it has - a player's country is an info on the player - so how many
-    of them there are is its number, and its page then lists them (`GET .../players?country=`). Hard-coded on
-    the country type on purpose: it is a built-in type, so what its entities are is not a pack's decision.
+    of them there are is its number, and its page then lists them (`GET .../players?country=`).
+
+    `players_stats` is what those people did together, the way a player's profile lists what one player did:
+    every stat of the players that adds up (`ser.combined_aggregate`), summed in one GROUP BY - a point in time
+    is the latest one, a derived stat is its formula over the totals, a bool or a string is left out.
     """
-    if entity_type.code != COUNTRY_ENTITY_TYPE:
-        return
-    definition = ser.country_info(server.entity_manager.player_entity_type)
+    definition = _players_link(server, entity_type)
     if definition is None:
         return
-    counts = await context.run(repository.players_per_info_value, definition.id, [payload["target_name"]])
-    payload["players_count"] = int(counts.get(payload["target_name"], 0))
+    code = payload["target_name"]
+    counts = await context.run(repository.players_per_info_value, definition.id, [code])
+    players = int(counts.get(code, 0))
+    payload["players_count"] = players
+
+    player_type = server.entity_manager.player_entity_type
+    definitions = [stat for stat in player_type.stats.values()
+                   if (include_hidden or not stat.is_hidden) and ser.combined_aggregate(stat) is not None]
+    inputs = ser.combined_inputs(player_type, definitions)
+    totals = await context.run(repository.holders_stat_totals, definition.id, [stat.id for stat in inputs], [code])
+    payload["players_stats"] = ser.combined_stats(player_type, definitions, players, totals.get(code, {}), inputs)
 
 
 @router.get("/{server_ref}/entity-types/{code}/entities")
@@ -103,6 +125,8 @@ async def list_entities(
                              Query(description="Only entities created at or after this moment")] = None,
     created_before: Annotated[datetime | None, NAIVE_UTC,
                               Query(description="Only entities created at or before this moment")] = None,
+    players_stat: str | None = Query(None, description="Countries only: rank them by what their players did "
+                                                       "together in this player stat"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -126,6 +150,11 @@ async def list_entities(
 
     `?search=` covers the text of those infos too, and `?info=player&info_value=<steamid>` is "only the ones
     this player sent".
+
+    A country also carries what its players did together (#162): `players_stats` lists the players' main
+    stats as columns, each row's `players_stats` holds the country's combined value of each - summed, the latest
+    for a point in time, a derived stat computed from the totals - and `?players_stat=<player stat>` ranks the
+    countries by one of them instead of by how many players they have.
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
@@ -169,17 +198,35 @@ async def list_entities(
         sort_stat_id, sort_column = definition.id, definition.stat_type.column
 
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    # A country counts no stat of its own, so the only thing there is to rank it by is how many players are
-    # from it: the listing orders by that and carries the number (#152). Hard-coded on the country type on
+    # A country counts no stat of its own, so what there is to rank it by is its players: how many are from it
+    # (#152), or what they did together in one of their stats (#162). Hard-coded on the country type on
     # purpose - it is a built-in type, so what its entities are is not a pack's decision.
-    holders_info_id = None
-    if entity_type.code == COUNTRY_ENTITY_TYPE:
-        country_definition = ser.country_info(server.entity_manager.player_entity_type)
-        holders_info_id = country_definition.id if country_definition is not None else None
+    country_definition = _players_link(server, entity_type)
+    holders_info_id = country_definition.id if country_definition is not None else None
+    player_type = server.entity_manager.player_entity_type
+    holders_sort, ranked_by_players = None, None
+    if players_stat:
+        if country_definition is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "players_stat ranks countries by their players: this is not a country, or the "
+                                "pack declares no `entity_country` info on players")
+        if stat:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?stat= or by ?players_stat=, not both")
+        ranked_by_players = player_type.stats.get(players_stat)
+        if ranked_by_players is None or (ranked_by_players.is_hidden and not _hidden_allowed(viewer)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{players_stat}' is not a stat of players")
+        aggregate = ser.combined_aggregate(ranked_by_players)
+        if aggregate not in ("sum", "max"):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{players_stat}' has no stored total to rank by (a derived stat is computed "
+                                "from the totals, a bool or a string does not add up)")
+        holders_sort = (ranked_by_players.id, ranked_by_players.stat_type.column,
+                        ranked_by_players.initial_value, aggregate.upper())
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_value, search_info_targets, holders_info_id)
+                                    filter_info_id, info_value, search_info_targets, holders_info_id,
+                                    holders_sort)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -202,6 +249,17 @@ async def list_entities(
     payload["sorted_by"] = stat
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
+    if country_definition is not None:
+        # the players' main stats, as the players page shows them, plus the one the page is ranked by
+        player_stats = [definition for definition in
+                        ser.main_stat_definitions(player_type, server, _hidden_allowed(viewer))
+                        if ser.combined_aggregate(definition) is not None]
+        if ranked_by_players is not None and ranked_by_players not in player_stats:
+            player_stats.append(ranked_by_players)
+        await listings.attach_players_stats(context, repository, country_definition, player_type, player_stats,
+                                            items)
+        payload["players_stats"] = listings.stat_columns(player_stats)
+        payload["players_sorted_by"] = players_stat
     return payload
 
 
@@ -404,8 +462,8 @@ async def get_entity(
     # which breakdown this entity is a scope of (a map: its page lists its players, GET .../players)
     payload["breakdown"] = (None if entity_type.breakdown_period is None or entity_type.is_player
                             else {"period": entity_type.breakdown_period})
-    # a country's content is its people: how many, so its page can say so before listing them (?country=)
-    await _attach_player_count(context, repository, server, entity_type, payload)
+    # a country's content is its people: how many, and what they did together, before listing them (?country=)
+    await _attach_players(context, repository, server, entity_type, payload, include_hidden)
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     return payload

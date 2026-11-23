@@ -11,7 +11,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
-from pulsestats.utils.common import is_identifier, valid_target_name
+from pulsestats.utils.common import is_identifier, parse_scoreboard, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -162,6 +162,9 @@ class EntityStatDefinition:
         self.max_expression: Any = None
         self.formula: str | None = None
         self.category: StatCategory | None = None
+        self.period_tracked: bool | None = None     # value_config.period_tracked; None = decided by tracked_in_periods
+        # `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else None
+        self.scoreboard: bool | int | None = None
 
         self._apply_compiled(self._compile(self.value_config))
 
@@ -213,7 +216,17 @@ class EntityStatDefinition:
             # the favourite is the biggest total in the group: a string or a bool has no biggest
             raise ValueError(f"'category' only makes sense for a numeric stat, not a {stat_type.value} one")
 
-        return stat_type, initial, resolver, limits[0], limits[1], formula, category
+        # Whether the periods keep this stat (PeriodManager.tracks): true, false, or absent for "the stats that
+        # matter" (tracked_in_periods). Nothing counts a derived stat, so saying a period should is a mistake.
+        period_tracked = value_config.get("period_tracked")
+        if period_tracked is not None and not isinstance(period_tracked, bool):
+            raise ValueError(f"'period_tracked' of '{self.stat_key}' must be true, false or absent")
+        if period_tracked and formula is not None:
+            raise ValueError("A derived stat ('formula') is never counted in a period: 'period_tracked' cannot be true")
+
+        scoreboard = parse_scoreboard(value_config.get("scoreboard"), self.stat_key)
+
+        return stat_type, initial, resolver, limits[0], limits[1], formula, category, period_tracked, scoreboard
 
     def _apply_compiled(self, compiled: tuple) -> None:
         (
@@ -224,6 +237,8 @@ class EntityStatDefinition:
             self.max_expression,
             self.formula,
             self.category,
+            self.period_tracked,
+            self.scoreboard,
         ) = compiled
 
     @staticmethod
@@ -265,6 +280,22 @@ class EntityStatDefinition:
     @property
     def is_derived(self) -> bool:
         return self.formula is not None
+
+    @property
+    def tracked_in_periods(self) -> bool:
+        """
+        Whether the periods keep what this stat gains, as far as the stat itself says (`value_config.period_tracked`).
+
+        Without the key it is the stats that matter: the main ones and the ones that can be ranked - what the
+        leaderboards, the daily ranking and the charts read by default. Every other stat is opted in by
+        `"period_tracked": true`; a ranked one can opt out with `false`. PeriodManager.tracks() adds the stats an
+        award reads, whatever this says: an award ranks the period's counters, so it always has them.
+        """
+        if self.is_derived:
+            return False
+        if self.period_tracked is not None:
+            return self.period_tracked
+        return self.is_main or self.is_leaderboard
 
     def persisted_fields(self) -> dict[str, Any]:
         """The fields stored in the DB (used to detect "nothing changed" on re-register)."""

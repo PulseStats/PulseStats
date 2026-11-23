@@ -121,7 +121,7 @@ class IfElseFormatTests(unittest.TestCase):
                 resolver({"e": {"increment": rules}})
 
     def test_dict_instead_of_list_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "Only list type"):
+        with self.assertRaisesRegex(ValueError, "conditions are a list"):
             resolver({"e": {"increment": {"if": "true", "then": 1}}})
 
     def test_unknown_operation_and_empty_event(self):

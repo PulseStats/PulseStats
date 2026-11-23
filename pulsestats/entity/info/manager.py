@@ -11,7 +11,7 @@ import logging
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.entity.info.info import EntityInfoDefinition
-from pulsestats.resolvers.ContextResolver import ContextResolver
+from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import check_patch_keys, merge_patch, validate_data
 from pulsestats.utils.common import now_ts
@@ -168,6 +168,8 @@ class EntityInfoManager:
         for namespace, functions in self.entity_manager.server.namespaces.items():
             resolver.add_object(namespace, functions)
         context = {**resolver.build(), "variables": {}}
+        if any(rule.reads_online_players for _definition, rule in rules):
+            load_online_players(context)      # the values from before the event, as in EventManager._apply_rules
 
         pending: list[tuple[Entity, EntityInfoDefinition, Any, Any]] = []
         for definition, rule in rules:
