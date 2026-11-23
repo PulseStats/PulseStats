@@ -3572,7 +3572,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3593,7 +3593,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3614,7 +3614,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3635,7 +3635,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3656,7 +3656,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3677,7 +3677,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3698,7 +3698,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3719,7 +3719,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3893,7 +3893,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3914,7 +3914,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3935,7 +3935,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3956,7 +3956,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]
