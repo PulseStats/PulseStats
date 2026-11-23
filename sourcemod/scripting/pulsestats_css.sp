@@ -39,7 +39,7 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S)",
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
-	version     = "1.1.0",
+	version     = "1.1.1",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
