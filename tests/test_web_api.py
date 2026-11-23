@@ -407,6 +407,18 @@ class ReadRoutesTests(WebBase):
         self.assertEqual(kills["value"], 2)
         self.assertEqual(payload["rank"]["position"], 1)
 
+    async def test_an_entity_stat_says_what_it_is_about(self):
+        """#166: the page groups a type's stats by `category.group`, so the payload has to carry it."""
+        payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()
+        by_key = {stat["stat_key"]: stat for stat in payload["stats"]}
+        self.assertIn("category", by_key["kills"])                       # present on every stat
+        tagged = [stat for stat in payload["stats"] if stat["category"]]
+        self.assertTrue(tagged, "the pack tags some player stats")
+        for stat in tagged:
+            self.assertEqual(set(stat["category"]), {"entity_type", "target_name", "group", "weight"})
+        # an untagged stat is null rather than absent: the page puts those in one section of their own
+        self.assertIsNone(by_key["kills"]["category"])
+
     async def test_entity_detail_of_an_entity_that_is_not_a_player(self):
         payload = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
         self.assertEqual(payload["target_name"], "ak47")

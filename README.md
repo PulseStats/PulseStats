@@ -357,6 +357,14 @@ the stats it came from and the full ranking), and in the game plugin's `get enti
 favourite team, and the alphabetically first one would be an answer nobody asked for. The panel shows them as a
 row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each linking to that entity's page.
 
+**A category also decides how the stats are shown.** An entity's **Stats** tab is one section per
+`category.group` rather than one long table — `category` is on every stat of the entity payload for exactly
+that — with the stats a pack tagged nowhere in a last section of their own. A section says how many stats it
+holds and, when they are all plain numbers of the same type, what they add up to; a group of more than ten
+opens closed, because a `css_default` player has 125 stats and 58 of them are one damage counter per weapon.
+Typing in the filter opens every section, so a search can never hide its own matches. A type whose stats carry
+no category at all renders a single section — the table it has always had.
+
 A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
 keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - won by the map
 the player has played the most periods of by default (the longest time played breaks a tie). It is in the same
