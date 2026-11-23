@@ -4,11 +4,12 @@
         {
             "code": "player",
             "display_name": "Players",
-            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; hitgroup: where they hit people most; map: the one they have played the most times",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the gun they kill with most, its kills and its headshots counting 1 each (no score, so every stat of the weapon group counts with its own category weight); hitgroup: where they hit people most; map: the one they have played the most times",
             "data": {
                 "auto_create": true,
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
+                    "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
                     "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
                     "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"periods": 1}}
                 }
@@ -1804,6 +1805,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:knife",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1819,12 +1821,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_knife",
+            "display_name": "Bundeswehr Advanced Combat Knife headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_usp",
             "display_name": "H&K USP .45 Tactical kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:usp",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1840,12 +1864,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_usp",
+            "display_name": "H&K USP .45 Tactical headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:usp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'usp' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_glock",
             "display_name": "Glock 18 Select Fire kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:glock",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1861,12 +1907,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_glock",
+            "display_name": "Glock 18 Select Fire headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:glock",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'glock' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_deagle",
             "display_name": "Desert Eagle .50AE kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:deagle",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1882,12 +1950,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_deagle",
+            "display_name": "Desert Eagle .50AE headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:deagle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'deagle' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_p228",
             "display_name": "Sig Sauer P-228 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:p228",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1903,12 +1993,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_p228",
+            "display_name": "Sig Sauer P-228 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p228",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p228' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_m3",
             "display_name": "Benelli M3 Super 90 Combat kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:m3",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1924,12 +2036,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_m3",
+            "display_name": "Benelli M3 Super 90 Combat headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m3",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm3' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_xm1014",
             "display_name": "Benelli/H&K M4 Super 90 XM1014 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:xm1014",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1945,12 +2079,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_xm1014",
+            "display_name": "Benelli/H&K M4 Super 90 XM1014 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:xm1014",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'xm1014' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_mp5navy",
             "display_name": "H&K MP5-Navy kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:mp5navy",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1966,12 +2122,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_mp5navy",
+            "display_name": "H&K MP5-Navy headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp5navy",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp5navy' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_tmp",
             "display_name": "Steyr Tactical Machine Pistol kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:tmp",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -1987,12 +2165,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_tmp",
+            "display_name": "Steyr Tactical Machine Pistol headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tmp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tmp' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_p90",
             "display_name": "FN P90 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:p90",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2008,12 +2208,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_p90",
+            "display_name": "FN P90 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_m4a1",
             "display_name": "Colt M4A1 Carbine kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:m4a1",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2029,12 +2251,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_m4a1",
+            "display_name": "Colt M4A1 Carbine headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_ak47",
             "display_name": "Kalashnikov AK-47 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:ak47",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2050,12 +2294,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_ak47",
+            "display_name": "Kalashnikov AK-47 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_sg552",
             "display_name": "Sig Sauer SG-552 Commando kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:sg552",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2071,12 +2337,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_sg552",
+            "display_name": "Sig Sauer SG-552 Commando headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sg552",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sg552' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_scout",
             "display_name": "Steyr Scout kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:scout",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2092,12 +2380,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_scout",
+            "display_name": "Steyr Scout headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:scout",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'scout' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_awp",
             "display_name": "Arctic Warfare Magnum (Police) kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:awp",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2113,12 +2423,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_awp",
+            "display_name": "Arctic Warfare Magnum (Police) headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:awp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'awp' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_g3sg1",
             "display_name": "H&K G3/SG1 Sniper Rifle kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:g3sg1",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2134,12 +2466,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_g3sg1",
+            "display_name": "H&K G3/SG1 Sniper Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:g3sg1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'g3sg1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_m249",
             "display_name": "M249 PARA Light Machine Gun kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:m249",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2155,12 +2509,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_m249",
+            "display_name": "M249 PARA Light Machine Gun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m249",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm249' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_hegrenade",
             "display_name": "High Explosive Grenade kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:hegrenade",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2176,12 +2552,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_hegrenade",
+            "display_name": "High Explosive Grenade headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hegrenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hegrenade' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_flashbang",
             "display_name": "Flashbang kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:flashbang",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2197,12 +2595,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_flashbang",
+            "display_name": "Flashbang headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flashbang",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flashbang' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_elite",
             "display_name": "Dual Beretta 96G Elite kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:elite",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2218,12 +2638,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_elite",
+            "display_name": "Dual Beretta 96G Elite headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:elite",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'elite' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_aug",
             "display_name": "Steyr Aug kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:aug",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2239,12 +2681,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_aug",
+            "display_name": "Steyr Aug headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:aug",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'aug' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_mac10",
             "display_name": "Ingram MAC-10 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:mac10",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2260,12 +2724,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_mac10",
+            "display_name": "Ingram MAC-10 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mac10",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mac10' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_fiveseven",
             "display_name": "FN Five-Seven kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:fiveseven",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2281,12 +2767,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_fiveseven",
+            "display_name": "FN Five-Seven headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fiveseven",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fiveseven' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_ump45",
             "display_name": "H&K UMP45 kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:ump45",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2302,12 +2810,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_ump45",
+            "display_name": "H&K UMP45 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ump45",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ump45' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_sg550",
             "display_name": "Sig SG-550 Sniper kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:sg550",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2323,12 +2853,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_sg550",
+            "display_name": "Sig SG-550 Sniper headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sg550",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sg550' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_famas",
             "display_name": "Fusil Automatique kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:famas",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2344,12 +2896,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_famas",
+            "display_name": "Fusil Automatique headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:famas",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'famas' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_galil",
             "display_name": "Galil kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:galil",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2365,12 +2939,34 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_galil",
+            "display_name": "Galil headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:galil",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'galil' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_smokegrenade_projectile",
             "display_name": "Smoke Grenade kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:smokegrenade_projectile",
                 "events": {
                     "player_death": {
                         "role": "attacker",
@@ -2386,18 +2982,61 @@
         },
         {
             "entity_type": "player",
+            "stat_key": "headshots_smokegrenade_projectile",
+            "display_name": "Smoke Grenade headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smokegrenade_projectile",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smokegrenade_projectile' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
             "stat_key": "kills_prop_physics",
             "display_name": "Rare Physics kill kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "category": "weapon:prop_physics",
                 "events": {
                     "player_death": {
                         "role": "attacker",
                         "increment": [
                             {
                                 "if": "attacker.target_name != victim.target_name and weapon.target_name == 'prop_physics'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_prop_physics",
+            "display_name": "Rare Physics kill headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:prop_physics",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'prop_physics' and event.headshot",
                                 "then": 1
                             }
                         ]

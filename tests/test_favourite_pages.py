@@ -84,9 +84,44 @@ class PackTests(unittest.TestCase):
 
     def test_default(self):
         favourites = self.player_favourites("css_default.json")
+        self.assertEqual(list(favourites), ["team", "weapon", "hitgroup", "map"])
         self.assertEqual(favourites["map"], {"breakdown": "map", "display_name": "Favourite map",
                                              "score": {"periods": 1}})          # map: times played
         self.assertEqual(favourites["team"]["group"], "playtime")
+        # weapon: kills + headshots (#183). No score, so every stat of the group counts with its category weight
+        self.assertEqual(favourites["weapon"], {"group": "weapon", "display_name": "Favourite weapon"})
+        self.assertNotIn("score", favourites["weapon"])
+
+    def test_the_default_packs_weapon_group_is_kills_and_headshots(self):
+        """#183: a weapon's kills and its headshots, one stat each per weapon, all weight 1."""
+        bundle = tool.load_pack(ROOT / "games" / "css_default.json")
+        weapons = {e["target_name"] for e in bundle["entities"] if e["entity_type"] == "weapon"}
+        group = {}
+        for stat in bundle["stats"]:
+            if stat.get("entity_type") != "player":
+                continue
+            category = (stat.get("value_config") or {}).get("category")
+            if isinstance(category, str):        # the pack's other groups use the object form
+                group.setdefault(category, []).append(stat["stat_key"])
+        for weapon in weapons:
+            # the category is the short form, so the group defaults to the entity type and the weight to 1
+            self.assertEqual(sorted(group.get(f"weapon:{weapon}", [])),
+                             [f"headshots_{weapon}", f"kills_{weapon}"], weapon)
+        self.assertEqual(sum(len(keys) for key, keys in group.items() if key.startswith("weapon:")),
+                         2 * len(weapons))
+
+    def test_a_default_pack_headshot_stat_counts_only_headshots_with_that_weapon(self):
+        bundle = tool.load_pack(ROOT / "games" / "css_default.json")
+        stats = {s["stat_key"]: s for s in bundle["stats"] if s.get("entity_type") == "player"}
+        rule = stats["headshots_ak47"]["value_config"]["events"]["player_death"]
+        condition = rule["increment"][0]["if"]
+        self.assertIn("event.headshot", condition)
+        self.assertIn("weapon.target_name == 'ak47'", condition)
+        self.assertIn("attacker.target_name != victim.target_name", condition)   # no suicide, like kills_*
+        # not ranked: it feeds the favourite from the whole history, and a ranked stat would also be kept in
+        # every period (value_config.period_tracked), which is a row per weapon per player per map
+        self.assertNotIn("is_leaderboard", stats["headshots_ak47"])
+        self.assertNotIn("period_tracked", stats["headshots_ak47"]["value_config"])
 
     def errors(self, favourites):
         bundle = copy.deepcopy(tool.load_pack(ROOT / "games" / "css_ze.json"))
