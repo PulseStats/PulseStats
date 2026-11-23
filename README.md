@@ -1036,7 +1036,7 @@ A few rules keep the permissions honest:
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
 | `POST .../config/copy` | copy another server's configuration onto this one (`source`, its short name or id): only the **overrides** travel, because the defaults are already shared and copying the merged values would freeze every inherited one here. A key this server has already set is kept and reported in `skipped` unless `overwrite` is sent. Applied to the running server in the same request, like the editor |
 | `GET .../packs`, `POST .../apply-pack` | the pack files in the daemon's `games/` folder (each with what it holds, so a picker can name it), and loading one into this server: its entity types, infos, stats and events, then its period types, award definitions and its own named entities. It **registers** exactly as a plugin's bundle does on connect — an existing definition is updated, a missing one added, nothing deleted — so applying a pack twice does what applying it once did and no stat is lost. An entity's `data` keys and infos it already has are kept, and its stats are only ever set on one this call created. The pack's `server_config` is *not* applied: those are the game's defaults in `pulsestats_settings`, not this server's overrides. One bad item is reported in `errors` and the rest still go in |
-| `POST /api/images-manage/upload`, `GET/DELETE .../uploads[/{name}]` | put a picture where `/api/images/` serves it, so an `image` field can be filled in from the panel instead of from a web host: JSON (`{"name": "ak47.png", "data": "<base64 or a data: URL>"}`, which is what `FileReader` hands the browser), at most 2 MB, into an `uploads/` subfolder of `WebAPI.ImagesPath`, and the answer's `path` is what goes in the field. The extension has to match what the bytes really are, and an SVG carrying a script or an event handler is refused rather than cleaned — the folder is served to every visitor. Any role that manages something with a picture may upload (`entities`, `definitions`, `servers`, `games` or `periods` `.manage`); deleting removes the file and leaves the fields that named it alone, so they draw their fallback |
+| `POST /api/images-manage/upload`, `GET/DELETE .../uploads[/{name}]` | put a picture where `/api/images/` serves it, so an `image` field can be filled in from the panel instead of from a web host: JSON (`{"name": "ak47.png", "data": "<base64 or a data: URL>"}`, which is what `FileReader` and a `<canvas>` crop both hand the browser), at most 2 MB, into an `uploads/` subfolder of `WebAPI.ImagesPath`, and the answer's `path` is what goes in the field. The extension has to match what the bytes really are, and an SVG carrying a script or an event handler is refused rather than cleaned — the folder is served to every visitor. Any role that manages something with a picture may upload (`entities`, `definitions`, `servers`, `games`, `periods` or `settings` `.manage` — the site's own logo is a `Website.*` setting); deleting removes the file and leaves the fields that named it alone, so they draw their fallback |
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
 | `GET /api/health` | liveness for a proxy or a monitor, and the daemon's `version` and `repository`. Public: it is what the website's footer reads, and the footer is the one part of the site a visitor who is not signed in also sees |
@@ -1091,6 +1091,15 @@ way from a CDN. The API returns the resolved picture on every entity, player, le
 entity type's `image` is null when its default is such a pattern (it is a picture per entity, not one for the
 type) and `image_setting` is what is stored.
 
+**How a picture sits in its box** is the type's too: `data.image_fit`, served as `image_fit` beside every
+`image` the API answers with. `contain` (the default) letterboxes, which is what a drawing needs — a 2.67:1
+weapon silhouette has to stay a recognisable silhouette at 22px, and a flag cropped to a square is another
+country's flag. `cover` fills the box and crops to the middle, which is the only sensible thing to do with a
+**screenshot**: a map's 16:9 picture letterboxed into a square avatar is a thin band with empty space above
+and below it. It is a setting rather than a rule about wide pictures because those two cases are the same
+shape and want opposite treatment. Both packs set `cover` on `map`, and `migrations/011_map_image_fit.sql`
+gives it to the maps that already exist.
+
 An entity type also has **a picture of its own**, `data.type_image`, served as `type_image` (with
 `type_image_setting` for its editor). It is the icon beside the type's name — in the sidebar, in the listing of
 types, at the top of its page — and it is a separate setting because the two are not the same picture: a
@@ -1125,7 +1134,16 @@ The daemon serves the repository's `pulsestats_images/` (flags, weapons, hit gro
 your own goes in the same place **from the panel**: every image field has *Upload*, which stores the file under
 `uploads/` in that folder and writes the path it answers into the field (and *Choose* offers what is already
 there, so the same icon is not uploaded once per server). What is stored is still only the text — there are no
-pictures in the database. A new
+pictures in the database.
+
+A picture is also **cropped** there. A field's box has a shape that nobody chose when they picked the file —
+an avatar is square, a banner is wide — so *Upload* opens the picture in a crop dialog first (square, 3:1,
+16:9 or free; *Use as is* skips it), and *Crop* does the same to a picture that is already set, without going
+to find the original file again. The crop is done in the browser on a `<canvas>`, capped at 1024px on its long
+edge, and uploaded as a new file so nothing that pointed at the original changes. Two things it will not do:
+an **SVG** is never cropped (rasterising a drawing throws away the one thing it is good for), and a picture
+hosted on **another site** cannot be — a browser refuses to let a page read the pixels of a cross-origin
+image, so the dialog says so and suggests downloading it first. A new
 country type gets the flags pattern, and migration `007_country_flags.sql` gives it to the country types that
 had no picture. A pack that registers a type without an `image` keeps the stored one, so an older copy of a
 pack on a game server does not wipe it on every reconnect.

@@ -22,7 +22,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
-from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT, EntityType
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
@@ -342,6 +342,7 @@ def player_country(player: Any) -> dict[str, Any] | None:
         "name": name.strip() if isinstance(name, str) and name.strip() else code,
         # an unheld country still has the type's pattern to draw its flag from
         "image": entity_image(entity.data if entity is not None else None, country_type, code),
+        "image_fit": entity_image_fit(country_type),
     }
 
 
@@ -639,6 +640,8 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # it, so a type that set only `image` keeps the icon it had.
         "type_image": image_for(entity_type.data.get("type_image")) or image_for(entity_type.data.get("image")),
         "type_image_setting": entity_type.data.get("type_image") or None,
+        # how its entities' pictures sit in the box the panel draws them in: see entity_image_fit (#196)
+        "image_fit": entity_type.image_fit,
         "stats_count": len(entity_type.stats),
         "infos_count": len(entity_type.infos),
         "cached_entities": len(entity_type.entities),
@@ -763,6 +766,17 @@ def entity_image(data: Mapping[str, Any] | None, entity_type: EntityType, target
     return image_for(entity_type.data.get("image"), target_name)
 
 
+def entity_image_fit(entity_type: EntityType | None) -> str:
+    """
+    How the panel should fit an entity's picture into the box it draws it in: the type's `data.image_fit`.
+
+    It travels beside `image` on every payload that carries one, because the panel cannot work it out: a map's
+    16:9 screenshot and a weapon's 2.67:1 silhouette are the same shape and want opposite treatment - crop the
+    first to the middle, letterbox the second or it stops being a recognisable silhouette (#196).
+    """
+    return entity_type.image_fit if entity_type is not None else IMAGE_FIT_DEFAULT
+
+
 def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mapping[int, Any] | None = None,
            info_rows: Mapping[int, Any] | None = None, entity_manager: Any = None) -> dict[str, Any]:
     """
@@ -806,6 +820,7 @@ def entity(entity_object: Entity, include_hidden: bool = False, stat_rows: Mappi
         "name": entity_object.display_name,
         "data": entity_object.data,
         "image": entity_image(entity_object.data, entity_object.type, entity_object.target_name),
+        "image_fit": entity_image_fit(entity_object.type),
         "cached": True,
         "stats": stats,
         "infos": infos,
@@ -850,6 +865,7 @@ def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None, 
         return {
             "name": cached.display_name if cached is not None else target_name,
             "image": entity_image(cached.data if cached is not None else None, category_type, target_name),
+            "image_fit": entity_image_fit(category_type),
         }
 
     for row in rows:
@@ -933,6 +949,7 @@ def entity_row(row: Mapping[str, Any], entity_type: EntityType) -> dict[str, Any
         "name": row.get("current_name") or (row.get("data") or {}).get("display_name") or row["target_name"],
         "data": row.get("data") or {},
         "image": entity_image(row.get("data"), entity_type, row["target_name"]),
+        "image_fit": entity_image_fit(entity_type),
         "created_at": iso(row.get("created_at")),
         "updated_at": iso(row.get("updated_at")),
         "last_seen": iso(row.get("last_seen")),
@@ -1242,6 +1259,7 @@ def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = No
         "target_name": row.get("target_name"),
         "name": row.get("current_name") or data.get("display_name") or row.get("target_name"),
         "image": entity_image(data, entity_type, row.get("target_name")) if entity_type is not None else None,
+        "image_fit": entity_image_fit(entity_type),
         "period_id": int(row["period_id"]) if row.get("period_id") is not None else None,
         "period_kind": row.get("kind"),
         "period_started_at": iso(row.get("started_at")),

@@ -244,6 +244,7 @@ class EntityTypeCreateBody(Body):
                                    description="The TYPE's own icon, separate from its entities' default")
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
+    image_fit: str | None = Field(None, max_length=16, description="How its entities' pictures sit in their box: contain (letterboxed) or cover (filled and cropped, for screenshots)")
     data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
 
 
@@ -257,6 +258,7 @@ class EntityTypeUpdateBody(Body):
                                    description="The TYPE's own icon, separate from its entities' default")
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
+    image_fit: str | None = Field(None, max_length=16, description="How its entities' pictures sit in their box: contain (letterboxed) or cover (filled and cropped, for screenshots)")
     data: dict[str, Any] | None = None
 
 

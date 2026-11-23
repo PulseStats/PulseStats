@@ -141,6 +141,7 @@ export function GameDialog({
         >
           <ImageInput
             id="game-image"
+            aspect={3}
             maxLength={128}
             placeholder="/images/games/css.jpg"
             value={image}
@@ -395,6 +396,7 @@ export function ServerDialog({
         >
           <ImageInput
             id="server-image"
+            aspect={3}
             maxLength={128}
             placeholder="/images/servers/css1.jpg"
             value={image}

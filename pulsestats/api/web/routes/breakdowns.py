@@ -86,6 +86,8 @@ def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
         "target_name": target_name,
         "name": cached.display_name if cached is not None else target_name,
         "image": ser.entity_image(cached.data if cached is not None else None, scope_type, target_name),
+        # a breakdown's scope is a map far more often than not, and a map's picture is a screenshot (#196)
+        "image_fit": ser.entity_image_fit(scope_type),
         "periods": row["periods"],
         "seconds": row["seconds"],
         "last_at": ser.iso(row["last_at"]),

@@ -1534,6 +1534,49 @@ class SchemaEditorTests(WebBase):
         manager._ensure_builtin_types()
         self.assertEqual(self.type_of("player").data.get("type_image"), "/api/images/uploads/our-logo.png")
 
+    async def test_a_type_says_how_its_pictures_sit_in_their_box(self):
+        """
+        `data.image_fit` (#196). A map's picture is a 16:9 screenshot and the panel draws an entity's picture
+        in a square box, so the whole shot letterboxed into it is a thin band with empty space around it. A
+        weapon's 2.67:1 silhouette wants the opposite, which is why this is a setting and not a rule about
+        wide pictures.
+        """
+        admin = await self.as_admin()
+        # the pack declares it for the map type; a weapon is a drawing and keeps the letterboxed default
+        self.assertEqual(self.type_of("map").image_fit, "cover")
+        self.assertEqual(self.type_of("weapon").image_fit, "contain")
+
+        response = await admin.patch("/api/servers/test1/entity-types/map", {"image_fit": "contain"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["image_fit"], "contain")
+        self.assertEqual(self.type_of("map").image_fit, "contain")
+
+        response = await admin.patch("/api/servers/test1/entity-types/map", {"image_fit": "cover"})
+        self.assertEqual(response.json()["image_fit"], "cover")
+
+        # it travels with the picture, so a page that draws one never has to guess
+        entity = await self.server.entity_manager.get_or_create_entity("map", "ze_bathroom")
+        self.assertIsNotNone(entity)
+        detail = (await admin.get("/api/servers/test1/entities/map/ze_bathroom")).json()
+        self.assertEqual(detail["image_fit"], "cover")
+        listing = (await admin.get("/api/servers/test1/entity-types/map/entities")).json()
+        self.assertEqual(listing["items"][0]["image_fit"], "cover")
+
+    async def test_a_picture_fit_survives_an_edit_that_does_not_mention_it(self):
+        admin = await self.as_admin()
+        await admin.patch("/api/servers/test1/entity-types/map", {"image_fit": "cover"})
+        await admin.patch("/api/servers/test1/entity-types/map", {"display_name": "The maps"})
+        self.assertEqual(self.type_of("map").image_fit, "cover")
+        # ...and back to the default clears the key rather than storing "contain"
+        await admin.patch("/api/servers/test1/entity-types/map", {"image_fit": "contain"})
+        self.assertNotIn("image_fit", self.type_of("map").data)
+
+    async def test_a_picture_fit_that_means_nothing_is_refused(self):
+        admin = await self.as_admin()
+        response = await admin.patch("/api/servers/test1/entity-types/map", {"image_fit": "stretch"})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIn("image_fit", response.text)
+
     async def test_a_pack_registering_a_type_without_an_image_keeps_the_stored_one(self):
         await self.add_type("boss", auto_create=True, image="/img/boss.png")
         manager = self.server.entity_manager
@@ -3151,11 +3194,40 @@ class ImageUploadTests(WebBase):
         self.assertIn(response.status, (400, 404))
         self.assertTrue(victim.is_file(), "a file outside uploads/ was deleted")
 
+    async def test_the_site_s_own_logo_can_be_uploaded_by_whoever_may_change_it(self):
+        """The website's logo is a `Website.*` setting, so settings.manage is the role that must be able to
+        put the file somewhere - it would have been a 403 (#196)."""
+        import base64
+        role = self.web_repo.get_role_by_name("Viewer")
+        self.web_repo.update_role(int(role["id"]), permissions=["panel.view", "settings.view", "settings.manage"])
+        client = await self.as_role("Viewer", username="webmaster")
+        response = await client.post("/api/images-manage/upload",
+                                     {"name": "logo.png", "data": base64.b64encode(self.PNG).decode()})
+        self.assertEqual(response.status, 201, response.text)
+
     async def test_it_needs_the_permission(self):
         self.web.logout()
         self.assertIn((await self.web.get("/api/images-manage/uploads")).status, (401, 403))
         viewer = await self.as_role("Viewer")
         self.assertIn((await viewer.get("/api/images-manage/uploads")).status, (401, 403))
+
+    async def test_a_jpeg_as_the_cropper_produces_it_is_accepted(self):
+        """
+        The crop dialog hands back a canvas export, which for a screenshot is a JPEG whatever the original was
+        - so the name it sends carries .jpg and the bytes are a JPEG (#196). Both halves have to line up: the
+        endpoint checks a file is really what its extension claims.
+        """
+        jpeg = bytes([0xFF, 0xD8, 0xFF]) + bytes(64)
+        response = await self.upload("ze_bathroom-crop.jpg", jpeg, prefix="data:image/jpeg;base64,")
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual((Path(self.images) / "uploads" / "ze_bathroom-crop.jpg").read_bytes(), jpeg)
+
+    async def test_a_crop_whose_name_does_not_match_its_bytes_is_still_refused(self):
+        # the cropper picks the extension from the format it encoded; a mismatch means a bug there, not a file
+        # the endpoint should trust
+        response = await self.upload("ze_bathroom-crop.png", bytes([0xFF, 0xD8, 0xFF]) + bytes(64))
+        self.assertEqual(response.status, 400)
+        self.assertIn("not really", response.text)
 
     async def test_anybody_who_manages_something_with_a_picture_may_upload(self):
         # a picture lands on a server banner as readily as on a weapon: entities.manage is not the only key

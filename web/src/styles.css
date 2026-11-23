@@ -3851,3 +3851,96 @@ th.center .th-sort {
 .pack-errors > li {
   word-break: break-word;
 }
+
+/* ---- cropping a picture (#196) ------------------------------------------------------ */
+/* the picture at whatever width the dialog is; the crop frame is positioned in percentages of it, so the
+   selection stays where it was put when the window is resized */
+/* It shrink-wraps the picture (`inline-block`, `width: fit-content`) rather than filling the dialog, because
+   the crop frame inside is positioned in percentages of this box: if the box were wider or taller than the
+   picture, the frame would sit somewhere other than where it was dragged. */
+.cropper {
+  background:
+    repeating-conic-gradient(var(--bg-raised) 0% 25%, var(--bg-input) 0% 50%) 50% / 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: inline-block;
+  line-height: 0;
+  margin-bottom: var(--space-2);
+  max-width: 100%;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;                /* a drag is the crop, never a scroll */
+  user-select: none;
+  width: fit-content;
+}
+
+/* both caps, so neither a very wide nor a very tall picture decides how big the dialog is - and `auto` on the
+   other axis each time, so the picture is never squashed (a squashed preview is a crop nobody chose) */
+.cropper img {
+  display: block;
+  height: auto;
+  max-height: 58vh;
+  max-width: 100%;
+  pointer-events: none;              /* every pointer event belongs to the frame above it */
+  width: auto;
+}
+
+/* the frame: everything outside it is dimmed by a huge shadow rather than by four extra elements */
+.cropper-box {
+  border: 1px solid var(--accent-text);
+  box-shadow: 0 0 0 9999px var(--overlay);
+  cursor: move;
+  position: absolute;
+}
+
+/* a third-lines grid, which is what makes a crop easy to judge by eye */
+.cropper-box::before {
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-width: 1px 0;
+  content: "";
+  inset: 33.33% 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.cropper-box::after {
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-width: 0 1px;
+  content: "";
+  inset: 0 33.33%;
+  pointer-events: none;
+  position: absolute;
+}
+
+.cropper-handle {
+  background: var(--accent);
+  block-size: 14px;
+  border: 2px solid var(--accent-text);
+  border-radius: 50%;
+  inline-size: 14px;
+  position: absolute;
+}
+
+.cropper-handle.nw {
+  cursor: nwse-resize;
+  inset-block-start: -7px;
+  inset-inline-start: -7px;
+}
+
+.cropper-handle.ne {
+  cursor: nesw-resize;
+  inset-block-start: -7px;
+  inset-inline-end: -7px;
+}
+
+.cropper-handle.sw {
+  cursor: nesw-resize;
+  inset-block-end: -7px;
+  inset-inline-start: -7px;
+}
+
+.cropper-handle.se {
+  cursor: nwse-resize;
+  inset-block-end: -7px;
+  inset-inline-end: -7px;
+}

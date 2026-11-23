@@ -38,10 +38,12 @@ from pulsestats.api.web.schemas import ImageUploadBody
 
 router = APIRouter(prefix="/api/images-manage", tags=["images"])
 
-# a picture ends up on an entity, a type, an award, a server or a game: whoever may edit any one of those may
-# upload one. Asking for `entities.manage` to set a server's banner would be an unrelated grant.
+# a picture ends up on an entity, a type, an award, a server, a game or the site itself: whoever may edit any
+# one of those may upload one. Asking for `entities.manage` to set a server's banner would be an unrelated
+# grant, and the site's logo is a `Website.*` setting - so the role that may change it has to be able to put
+# the file somewhere (#196).
 UPLOADERS = (perms.PERM_ENTITIES_MANAGE, perms.PERM_DEFINITIONS_MANAGE, perms.PERM_SERVERS_MANAGE,
-             perms.PERM_GAMES_MANAGE, perms.PERM_PERIODS_MANAGE)
+             perms.PERM_GAMES_MANAGE, perms.PERM_PERIODS_MANAGE, perms.PERM_SETTINGS_MANAGE)
 logger = logging.getLogger(__name__)
 
 UPLOAD_FOLDER = "uploads"
