@@ -89,6 +89,7 @@ Settings (`pulsestats_settings`):
 | `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). |
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
 | `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
+| `ServerConfig_Default.PeriodTrackAllStats` | `false` | Keep **every** countable stat in the periods instead of only the main, rankable and award ones — what every server did before a stat could choose. A stat whose `value_config.period_tracked` is `false` is still left out. See [Which stats a period keeps](#which-stats-a-period-keeps). |
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
 | `Steam.WebAPIKey` | empty | A [Steam Web API key](https://steamcommunity.com/dev/apikey). With one, a player's own Steam picture becomes their picture on the website; without one they keep their initials and Steam is never contacted. Only a full administrator may read or change it, and the panel shows everyone else its last four characters. |
 | `Steam.Avatars` / `Steam.AvatarSize` / `Steam.AvatarRefreshDays` | `true` / `full` / `14` | Look a player's avatar up when they connect (`full` = 184px, `medium` = 64px, `small` = 32px) and keep it this many days before asking again (0 = only once). A picture set by hand in the panel is marked `manual` and never overwritten; clearing it hands it back to Steam, and `POST .../players/{id}/avatar` fetches one right now. |
@@ -653,6 +654,14 @@ player per map, day and week, for figures nobody reads per period. So a stat say
   UPDATE pulsestats_stat_definitions SET value_config = JSON_SET(value_config, '$.period_tracked', TRUE)
   WHERE server_id = 1 AND stat_key = 'playtime';
   ```
+
+**Or keep everything, per server.** `ServerConfig_Default.PeriodTrackAllStats` (overridable per server, like every
+`ServerConfig_Default.*`) keeps every stat that can be counted, which is what every server did before this flag
+existed. It is there because that is the one answer a deployment cannot write stat by stat: wanting the whole
+history per period would otherwise mean `period_tracked: true` on each of fifty stats, and the next stat somebody
+adds would quietly not be kept. A stat that says `period_tracked: false` is still left out under it - that one *is*
+written stat by stat, and it says what somebody decided about that stat. Turning it on costs what the default
+avoids: a row per entity, stat and period.
 
 ### A player's stats on each map (`breakdown`)
 
