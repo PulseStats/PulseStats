@@ -1233,6 +1233,10 @@ bool GetConnectedClientId(int client, char[] buffer, int maxlen)
 {
 	if (client < 1 || client > MaxClients || !IsClientConnected(client))
 		return false;
+	// SourceTV ("NiDE TV" on a server with tv_enable) was announced as the bot BOT_<its name>, with a session,
+	// a player entity and a place among the online players: it is a camera, not a player
+	if (IsClientSourceTV(client) || IsClientReplay(client))
+		return false;
 	if (IsFakeClient(client))
 	{
 		char name[MAX_NAME_LENGTH];

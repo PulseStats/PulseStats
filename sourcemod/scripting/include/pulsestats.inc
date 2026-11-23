@@ -171,6 +171,9 @@ stock bool PulseStats_GetClientId(int client, char[] buffer, int maxlen)
 {
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return false;
+	// SourceTV and Replay are fake clients that never play: they are not players (no id, no session, no stats)
+	if (IsClientSourceTV(client) || IsClientReplay(client))
+		return false;
 	if (IsFakeClient(client))
 	{
 		char name[MAX_NAME_LENGTH];
