@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from pathlib import Path
 from unittest import mock
 
 from pulsestats.Constants import COUNTRY_DEFAULT_IMAGE
@@ -3018,3 +3019,86 @@ class ChartPerPlayerTests(WebBase):
         payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
         self.assertIn(payload["kind"], payload["available_kinds"])
         self.assertTrue(any(entry["points"] for entry in payload["series"]), payload)
+
+
+class ImageUploadTests(WebBase):
+    """Uploading a picture instead of hosting it somewhere (#170)."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.images = tempfile.mkdtemp()
+        self.context.settings["ImagesPath"] = self.images
+        await self.as_admin()
+
+    async def upload(self, name, payload, prefix=""):
+        import base64
+        return await self.web.post("/api/images-manage/upload",
+                                   {"name": name, "data": prefix + base64.b64encode(payload).decode()})
+
+    async def test_a_png_lands_in_uploads_and_answers_the_path_to_paste(self):
+        response = await self.upload("ak47.png", self.PNG)
+        self.assertEqual(response.status, 201, response.text)
+        body = response.json()
+        self.assertEqual(body["path"], "/api/images-manage/uploads/ak47.png".replace("-manage", ""))
+        self.assertEqual((Path(self.images) / "uploads" / "ak47.png").read_bytes(), self.PNG)
+
+    async def test_a_data_url_is_accepted_because_that_is_what_the_browser_gives(self):
+        response = await self.upload("x.png", self.PNG, prefix="data:image/png;base64,")
+        self.assertEqual(response.status, 201, response.text)
+
+    async def test_a_file_that_is_not_what_it_claims_is_refused(self):
+        response = await self.upload("evil.png", b"GIF89a-not-a-png")
+        self.assertEqual(response.status, 400)
+        self.assertIn("not really", response.text)
+
+    async def test_an_svg_with_a_script_is_refused(self):
+        bad = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+        response = await self.upload("x.svg", bad)
+        self.assertEqual(response.status, 400)
+        self.assertIn("script", response.text)
+        # and one with an event handler, which is the same problem without the tag
+        handler = b'<svg xmlns="http://www.w3.org/2000/svg"><rect onload="alert(1)"/></svg>'
+        self.assertEqual((await self.upload("y.svg", handler)).status, 400)
+
+    async def test_a_plain_svg_is_accepted(self):
+        good = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>'
+        self.assertEqual((await self.upload("ok.svg", good)).status, 201)
+
+    async def test_an_extension_that_is_not_a_picture_is_refused(self):
+        self.assertEqual((await self.upload("rules.json", b"{}")).status, 400)
+
+    async def test_a_name_cannot_walk_out_of_the_folder(self):
+        response = await self.upload("../../escaped.png", self.PNG)
+        self.assertEqual(response.status, 201, response.text)
+        self.assertTrue((Path(self.images) / "uploads" / "escaped.png").is_file())
+        self.assertFalse((Path(self.images).parent / "escaped.png").is_file())
+
+    async def test_a_second_file_of_the_same_name_does_not_replace_the_first(self):
+        await self.upload("same.png", self.PNG)
+        second = await self.upload("same.png", self.PNG + b"\x01")
+        self.assertEqual(second.json()["name"], "same-2.png")
+
+    async def test_listing_and_deleting(self):
+        await self.upload("one.png", self.PNG)
+        items = (await self.web.get("/api/images-manage/uploads")).json()["items"]
+        self.assertEqual([item["name"] for item in items], ["one.png"])
+        self.assertEqual((await self.web.delete("/api/images-manage/uploads/one.png")).status, 200)
+        self.assertEqual((await self.web.get("/api/images-manage/uploads")).json()["items"], [])
+        self.assertEqual((await self.web.delete("/api/images-manage/uploads/one.png")).status, 404)
+
+    async def test_deleting_cannot_reach_outside_uploads(self):
+        victim = Path(self.images) / "precious.png"
+        victim.write_bytes(self.PNG)
+        response = await self.web.delete("/api/images-manage/uploads/..%2Fprecious.png")
+        self.assertIn(response.status, (400, 404))
+        self.assertTrue(victim.is_file(), "a file outside uploads/ was deleted")
+
+    async def test_it_needs_the_permission(self):
+        await self.web.logout()
+        self.assertIn((await self.web.get("/api/images-manage/uploads")).status, (401, 403))
+
+    async def test_no_images_folder_configured_says_so(self):
+        self.context.settings["ImagesPath"] = ""
+        self.assertEqual((await self.upload("x.png", self.PNG)).status, 409)

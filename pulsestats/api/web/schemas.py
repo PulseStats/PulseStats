@@ -331,6 +331,28 @@ class PlayerPrivacyBody(Body):
     hide_profile: bool | None = None
 
 
+# ---- pictures (#170) -------------------------------------------------------------------------------
+class ImageUploadBody(Body):
+    """
+    A picture to store in `WebAPI.ImagesPath`. JSON rather than a multipart form - see routes/images.py for
+    why - so `data` is base64, with or without the `data:image/png;base64,` prefix FileReader produces.
+    """
+    name: str = Field(min_length=1, max_length=160, description="The file name, e.g. ak47.png")
+    data: str = Field(min_length=1, description="The file's bytes as base64, or a data: URL")
+
+
+# ---- copying one server's settings onto another (#170) ---------------------------------------------
+class ConfigCopyBody(Body):
+    source: str = Field(min_length=1, max_length=64,
+                        description="The server to copy from: its short name or its id")
+    overwrite: bool = Field(False, description="Replace overrides this server already has")
+
+
+# ---- applying a game pack to a server (#170) -------------------------------------------------------
+class ApplyPackBody(Body):
+    pack: str = Field(min_length=1, max_length=128, description="A file name from games/, e.g. css_ze.json")
+
+
 # ---- schedules --------------------------------------------------------------------------------------
 class ScheduleCreateBody(Body):
     name: str = Field(min_length=1, max_length=128)

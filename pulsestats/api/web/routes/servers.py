@@ -27,7 +27,10 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web import packs
 from pulsestats.api.web.schemas import (
+    ApplyPackBody,
+    ConfigCopyBody,
     SCHEDULE_REQUIRED,
     ScheduleCreateBody,
     ScheduleUpdateBody,
@@ -202,6 +205,112 @@ def _kind(value: Any) -> str:
 def _same_kind(current: Any, value: Any) -> bool:
     """A boolean stays a boolean ("false" as a string is truthy), a number a number; int and float mix freely."""
     return _kind(current) == _kind(value)
+
+
+@router.post("/{server_ref}/config/copy")
+async def copy_config(
+    body: ConfigCopyBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Copy another server's config overrides onto this one (issue #170).
+
+    Setting up a second server of the same game meant reading one Config page and retyping it into the other,
+    which is where a typo in a point value comes from. Only the OVERRIDES are copied - the rows somebody set
+    on the source - because the defaults are already shared: copying the merged values would turn every
+    inherited default into an override here and freeze it against later changes.
+
+    By default a key this server has already set is left alone, so the copy adds what is missing rather than
+    undoing a deliberate local choice; `overwrite` takes the source's value for those too. The running server
+    is updated in the same request, like the editor.
+    """
+    source = context.find_server(body.source)
+    if source is None or (source.hidden and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No server '{body.source}'")
+    if source.id == server.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "that is this server")
+
+    theirs = {row["config_key"]: row["config_value"] for row in
+              await context.run(repository.server_config_rows, source.id)}
+    mine = {row["config_key"] for row in await context.run(repository.server_config_rows, server.id)}
+    if not theirs:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"[{source.short_name}] has no config of its own to copy")
+
+    copied: dict[str, Any] = {}
+    skipped: list[str] = []
+    for key, value in sorted(theirs.items()):
+        if not ServerConfig.valid_key(key):
+            continue                                  # a row older than the key rules: not ours to spread
+        if key in mine and not body.overwrite:
+            skipped.append(key)
+            continue
+        await context.run(repository.set_server_config, server.id, key, value)
+        server.config.set_override(key, value)
+        copied[key] = value
+    await context.audit(viewer, "server.config.copy", f"server:{server.short_name}",
+                        {"from": source.short_name, "copied": sorted(copied), "skipped": skipped},
+                        client_ip(request))
+    return {"success": True, "source": source.short_name, "copied": copied, "skipped": skipped}
+
+
+@router.get("/{server_ref}/packs")
+async def list_packs(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+) -> dict:
+    """The pack files in `games/`, which is what `POST .../apply-pack` can load (issue #170)."""
+    return {"items": packs.available()}
+
+
+@router.post("/{server_ref}/apply-pack")
+async def apply_pack(
+    body: ApplyPackBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Load a game pack from `games/` into this server (issue #170).
+
+    A new server starts with only the built-in types, and giving it a schema meant either connecting a game
+    plugin that registers its own pack or running `tools/clone_defaults.sql` by hand. This is the third way,
+    from the panel.
+
+    It REGISTERS rather than replaces, which is exactly what a plugin's own bundle does on every connect: a
+    definition that already exists is updated, one that does not is added, and nothing is deleted. So applying
+    a pack twice is the same as applying it once, and applying it to a server that already has a schema does
+    not throw away stats - the values stay with the definitions.
+
+    What it covers: entity types, infos, stats, events (`apply_schema_bundle`), then the pack's period types,
+    award definitions and its named entities. What it does NOT cover is the pack's `server_config` defaults:
+    those are the game's defaults in `pulsestats_settings`, not this server's overrides, and writing them as
+    overrides here would freeze them (the same reason `config/copy` only copies overrides). The answer says so.
+    """
+    try:
+        bundle = packs.load(body.pack)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{body.pack}' in games/") from None
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+
+    counts, errors = await server.apply_schema_bundle(bundle)
+    extra, more_errors = await packs.apply_rest(context, repository, server, bundle)
+    counts.update(extra)
+    errors += more_errors
+
+    await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
+                        {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))
+    return {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors,
+            "note": "the pack's server_config defaults are not applied: they belong to the game, not to this "
+                    "server's overrides"}
 
 
 @router.post("/{server_ref}/token")
