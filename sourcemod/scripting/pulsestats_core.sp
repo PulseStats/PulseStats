@@ -81,7 +81,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.2",
+	version     = "1.0.3",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -1091,6 +1091,25 @@ public void Event_PlayerConnect(Event event, const char[] name, bool dontBroadca
 	event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH);
 	g_Clients[client].lastActive = GetEngineTime();
 	AnnounceClient(client);
+}
+
+/**
+ * A bot's own `player_connect` names no client: the event fires before the bot has an index, so
+ * GetClientOfUserId answers 0 and Event_PlayerConnect can do nothing with it. This forward has the index.
+ *
+ * Without it a bot only got a session from OnClientPostAdminCheck, and SourceMod does not call that for the
+ * bots that join while a map is loading - every bot that bot_quota adds at a map change. On the GunGame server
+ * with 30 bots, about half of them played each map with no session: their kills went to player entities with
+ * no name ("BOT_ZiZou" in the chat line) and nothing counted their time.
+ */
+public void OnClientConnected(int client)
+{
+	if (!IsFakeClient(client))
+		return;
+	// a new client in this slot: whoever had it is gone, even if their disconnect never reached us
+	CloseClientSession(client);
+	g_Clients[client].connected = true;
+	g_Clients[client].lastActive = GetEngineTime();
 }
 
 /** Steam validated them after `player_connect`: their id exists now, and that is all the push was missing. */
