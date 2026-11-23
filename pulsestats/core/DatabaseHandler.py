@@ -6,20 +6,55 @@ Handles the MYSQL database connection and applies the startup mysql or migration
 """
 from __future__ import annotations
 
+import functools
 import logging
+import random
 import re
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Sequence, Generator
+from typing import Any, Callable, Generator, Sequence, TypeVar
 
 from pulsestats.core.Config import Config
 from pulsestats.utils.sql import split_sql_statements
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]+$")
 
+# How long a worker thread waits for a free pooled connection before the call fails.
+_ACQUIRE_TIMEOUT = 30.0
+
 
 class DatabaseError(RuntimeError):
     pass
+
+
+# InnoDB gives up on a transaction that deadlocked (1213) or waited too long for a lock (1205), and asks for it to
+# be run again. The flush, the session rows and the periods of several servers write at the same moment, so under
+# load this happens (a session row lost to "Deadlock found when trying to get lock" in a load test of 16 servers).
+_LOCK_CONFLICT_ERRNOS = frozenset({1205, 1213})
+_LOCK_CONFLICT_RETRIES = 3
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def retry_on_lock_conflict(func: _F) -> _F:
+    """
+    Run `func` again (up to _LOCK_CONFLICT_RETRIES times, after a short random pause) when MySQL rolled its
+    transaction back for a deadlock or a lock wait timeout. Only for a function that is ONE transaction (or one
+    statement): the failed attempt was rolled back as a whole, so running it again cannot write anything twice.
+    """
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        for attempt in range(_LOCK_CONFLICT_RETRIES + 1):
+            try:
+                return func(*args, **kwargs)
+            except Exception as e:
+                if attempt == _LOCK_CONFLICT_RETRIES or getattr(e, "errno", None) not in _LOCK_CONFLICT_ERRNOS:
+                    raise
+                time.sleep(0.02 * (attempt + 1) + random.random() * 0.03)
+        raise AssertionError("unreachable")
+    return wrapper  # type: ignore[return-value]
 
 
 def _check_identifier(name: str) -> str:
@@ -38,6 +73,12 @@ class DatabaseHandler:
         self.logger = logging.getLogger(self.__class__.__name__)
         self.config = config
         self._pool: Any = None
+        # mysql-connector's pool never waits: with every connection busy, get_connection raises "pool exhausted".
+        # The daemon's database work runs in worker threads (asyncio.to_thread), many more of them than the pool
+        # has connections, so under load the extra calls failed instead of waiting their turn - a load test with
+        # eight servers lost requests, session rows and the opening and closing of map periods that way. This
+        # semaphore has one slot per connection: a worker waits for one (at most _ACQUIRE_TIMEOUT seconds).
+        self._slots: threading.BoundedSemaphore | None = None
         self._pool_name = pool_name
         self._pool_size = pool_size
         if auto_connect:
@@ -56,10 +97,11 @@ class DatabaseHandler:
         pool_size = int(settings.pop("pool_size", 5))
         if self._pool_size is not None:
             pool_size = self._pool_size
+        pool_size = max(1, min(pool_size, 32))
         try:
             self._pool = pooling.MySQLConnectionPool(
                 pool_name=self._pool_name,
-                pool_size=max(1, min(pool_size, 32)),
+                pool_size=pool_size,
                 charset="utf8mb4",
                 time_zone="+00:00",
                 autocommit=False,
@@ -67,19 +109,26 @@ class DatabaseHandler:
             )
         except Exception as e:
             raise DatabaseError(f"Could not connect to the database: {e}") from e
+        self._slots = threading.BoundedSemaphore(pool_size)
         self.logger.info("Database pool '%s' ready (%s@%s/%s)", self._pool_name, settings.get("user"),
                          settings.get("host"), settings.get("database"))
 
     @contextmanager
     def connection(self) -> Generator[Any]:
-        if self._pool is None:
+        if self._pool is None or self._slots is None:
             raise DatabaseError("Database is not connected")
-        conn = self._pool.get_connection()
+        if not self._slots.acquire(timeout=_ACQUIRE_TIMEOUT):
+            raise DatabaseError(f"No database connection became free within {_ACQUIRE_TIMEOUT:.0f} s "
+                                f"(pool '{self._pool_name}')")
         try:
-            conn.ping(reconnect=True, attempts=3, delay=1)
-            yield conn
+            conn = self._pool.get_connection()
+            try:
+                conn.ping(reconnect=True, attempts=3, delay=1)
+                yield conn
+            finally:
+                conn.close()
         finally:
-            conn.close()
+            self._slots.release()
 
     @contextmanager
     def transaction(self) -> Generator[Any]:
@@ -114,6 +163,7 @@ class DatabaseHandler:
         rows = self.fetch_all(query, params)
         return rows[0] if rows else None
 
+    @retry_on_lock_conflict
     def execute(self, query: str, params: Sequence[Any] | None = None) -> int:
         """Run one write statement and commit. Returns affected rows."""
         with self.transaction() as cursor:
