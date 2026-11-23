@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { WebsiteSettings } from "../api/types";
 import { onlySiteFields, useSite } from "../site/SiteContext";
+import { ImageInput } from "../components/ImageInput";
 import {
   Can,
   Card,
@@ -130,17 +131,17 @@ export default function WebsitePage() {
           <Field
             label="Logo"
             htmlFor="site-logo"
-            hint="Shown beside the name. A path is read from the site's root, so /logo.png and logo.png are the same. Empty uses the first letter of the name."
+            hint="Shown beside the name. Upload one (it can be cropped on the way) or paste a path; a path is read from the site's root, so /logo.png and logo.png are the same. Empty uses the first letter of the name."
           >
             <div className="row">
               <Thumb src={draft.logo} name={draft.title || "PulseStats"} size="md" />
-              <input
+              <ImageInput
                 id="site-logo"
-                className="input"
-                maxLength={256}
-                placeholder="/images/logo.png"
                 value={draft.logo}
-                onChange={(event) => set("logo", event.target.value.trim())}
+                onChange={(next) => set("logo", next.trim())}
+                placeholder="/images/logo.png"
+                preview={false}
+                previewName={draft.title || "PulseStats"}
               />
               {draft.logo && (
                 <button type="button" className="button ghost small" onClick={() => set("logo", "")}>
@@ -153,17 +154,17 @@ export default function WebsitePage() {
           <Field
             label="Browser tab icon"
             htmlFor="site-icon"
-            hint="A .png, .ico or .svg, square and small. Empty keeps the built-in one."
+            hint="A .png or .svg, square and small (.ico can only be pasted as a path — uploading takes the formats a browser can draw). Empty keeps the built-in one."
           >
             <div className="row">
               <Thumb src={draft.icon} name={draft.title || "PulseStats"} size="sm" />
-              <input
+              <ImageInput
                 id="site-icon"
-                className="input"
-                maxLength={256}
-                placeholder="/favicon.png"
                 value={draft.icon}
-                onChange={(event) => set("icon", event.target.value.trim())}
+                onChange={(next) => set("icon", next.trim())}
+                placeholder="/favicon.png"
+                preview={false}
+                previewName={draft.title || "PulseStats"}
               />
               {draft.icon && (
                 <button type="button" className="button ghost small" onClick={() => set("icon", "")}>
@@ -173,8 +174,9 @@ export default function WebsitePage() {
             </div>
           </Field>
           <p className="muted">
-            The daemon stores the text and never the file: put the picture where the site is served from (the
-            panel's <code>public/</code> folder, or your web server) and point at it.
+            The daemon stores the text and never the file. <strong>Upload</strong> puts the picture in the
+            folder the API serves under <code>/api/images/</code> and fills the field in with its path; a
+            picture hosted anywhere else works just as well — paste the path or the URL.
           </p>
         </Card>
 

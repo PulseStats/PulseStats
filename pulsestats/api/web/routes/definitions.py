@@ -43,6 +43,7 @@ from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_ENTITY_TYPE, SERVER
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT
 from pulsestats.api.web.dependencies import (
     client_ip,
     get_context,
@@ -100,6 +101,14 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
                 data[field] = value
             else:
                 data.pop(field, None)     # an empty image clears it instead of storing ""
+    # how the type's pictures sit in their box: a named field like the two images, so the form writes it
+    # without replacing the rest of `data` (#196). "contain" is the default, so it is stored as an absence.
+    if "image_fit" in sent:
+        fit = (sent["image_fit"] or "").strip()
+        if fit and fit != IMAGE_FIT_DEFAULT:
+            data["image_fit"] = fit
+        else:
+            data.pop("image_fit", None)
     if "main_stat" in sent:
         main_stat = (sent["main_stat"] or "").strip()
         if main_stat:

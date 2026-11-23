@@ -77,7 +77,12 @@ export default function Favourites({
                     .map((row) => `${row.name ?? row.target_name}: ${Math.round(row.value).toLocaleString()}`)
                     .join(" · ")}`}
                 >
-                  <Thumb src={favourite.image} name={favourite.name ?? favourite.target_name} size="xs" />
+                  <Thumb
+                    src={favourite.image}
+                    name={favourite.name ?? favourite.target_name}
+                    size="xs"
+                    fit={favourite.image_fit}
+                  />
                   {href ? (
                     <Link to={href} className="truncate">
                       {favourite.name ?? favourite.target_name}

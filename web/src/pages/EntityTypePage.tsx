@@ -622,6 +622,7 @@ export default function EntityTypePage() {
                         <span className="cell-main">
                           <Thumb
                             src={row.image ?? detail.image}
+                            fit={detail.image_fit}
                             name={row.name}
                             size="xs"
                             rounded={detail.is_player}
@@ -751,6 +752,7 @@ export default function EntityTypePage() {
                           <span className="cell-main">
                             <Thumb
                               src={row.image ?? detail.image}
+                              fit={detail.image_fit}
                               name={row.name}
                               size="xs"
                               rounded={detail.is_player}
