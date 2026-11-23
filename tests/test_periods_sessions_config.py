@@ -219,6 +219,127 @@ class SessionTests(IntegrationBase):
         self.assertEqual(len(self.repo.sessions), 1)
 
 
+class AliveAndSessionContextTests(IntegrationBase):
+    """#181: the plugin pushes whether a player is alive, and a rule reads the whole session off the role."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+
+    async def push_alive(self, alive, unique_id=A, userid=None):
+        player = {"alive": alive}
+        player["userid" if userid is not None else "unique_id"] = userid if userid is not None else unique_id
+        return await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "alive", "player": player}})
+
+    def context(self, unique_id=A):
+        session = self.server.player_manager.sessions[unique_id]
+        return session.player.to_context()
+
+    # ---- the push ------------------------------------------------------------------------------
+    async def test_a_push_sets_it_and_a_userid_works_too(self):
+        self.assertIs(self.server.player_manager.sessions[A].is_alive, False)   # in no round yet
+        r = await self.push_alive(True)
+        self.assertEqual(r["data"]["accepted"], 1)
+        self.assertIs(self.server.player_manager.sessions[A].is_alive, True)
+        await self.push_alive(False, userid=11)
+        self.assertIs(self.server.player_manager.sessions[A].is_alive, False)
+
+    async def test_a_repeat_is_accepted_and_a_bad_value_is_not(self):
+        await self.push_alive(True)
+        r = await self.push_alive(True)                   # a plugin re-sending after a reload
+        self.assertEqual(r["data"]["accepted"], 1)
+        for bad in ("yes", 1, None):
+            r = await self.push_alive(bad)
+            self.assertEqual(r["data"]["accepted"], 0, bad)
+        self.assertIs(self.server.player_manager.sessions[A].is_alive, True)
+
+    async def test_an_unknown_action_is_still_refused(self):
+        r = await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "sleeping", "player": {"unique_id": A}}})
+        self.assertIn("alive", str(r))                     # the message lists what is allowed, 'alive' included
+        self.assertNotIn("accepted", r.get("data") or {})  # nothing was done
+
+    async def test_it_fires_player_alive_only_when_it_changes(self):
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append((name, dict(data)))
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+        await self.push_alive(True)
+        await self.push_alive(True)                        # no second event
+        await self.push_alive(False)
+        self.assertEqual([(d["alive"], d["previous"]) for n, d in fired if n == "player_alive"],
+                         [(True, False), (False, True)])
+
+    # ---- the context ---------------------------------------------------------------------------
+    async def test_a_player_role_carries_the_whole_session(self):
+        await self.push_alive(True)
+        context = self.context()
+        self.assertIs(context["is_alive"], True)           # player.is_alive, as the issue asks
+        self.assertIs(context["is_online"], True)
+        session = context["session"]
+        self.assertEqual(session["unique_id"], A)
+        self.assertEqual(session["name"], "Alice")
+        self.assertEqual(session["userid"], 11)
+        self.assertIs(session["is_bot"], False)
+        self.assertIs(session["is_alive"], True)           # the same value, one place
+        self.assertEqual(session["state"], "active")
+        self.assertIs(session["is_active"], True)
+        self.assertIs(session["is_afk"], False)
+        self.assertEqual(set(session["seconds"]), {"total", "active", "afk", "spec"})
+
+    async def test_the_session_follows_the_state_and_the_team(self):
+        await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "state", "player": {"unique_id": A, "state": "afk"}}})
+        session = self.context()["session"]
+        self.assertEqual(session["state"], "afk")
+        self.assertIs(session["is_afk"], True)
+        self.assertIs(session["is_active"], False)
+
+    async def test_it_never_carries_the_address_or_the_clocks(self):
+        """A rule's context is what a notification interpolates: a chat line must not be able to print an IP."""
+        session = self.context()["session"]
+        for key in ("ip", "db_id", "connected_at", "state_since", "team_since"):
+            self.assertNotIn(key, session)
+
+    async def test_a_stat_of_the_pack_is_never_shadowed(self):
+        """`stats` and `infos` are the pack's namespaces: nothing the session adds may hide them."""
+        context = self.context()
+        self.assertIn("stats", context)
+        self.assertIn("kills", context["stats"])
+        self.assertEqual(context["target_name"], A)
+
+    async def test_an_offline_player_can_be_asked_the_same_questions(self):
+        player = self.server.player_manager.sessions[A].player
+        await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": A}}})
+        context = player.to_context()
+        self.assertIsNone(context["session"])
+        self.assertIs(context["is_alive"], False)          # a rule can ask without checking first
+        self.assertIs(context["is_online"], False)
+
+    async def test_a_rule_can_read_it(self):
+        """The point of all of it: `attacker.is_alive` and `attacker.session.state` in a real rule."""
+        counts, errors = await self.server.apply_schema_bundle({"stats": [
+            {"entity_type": "player", "stat_key": "living_kills", "display_name": "Kills while alive",
+             "value_config": {"type": "int", "initial": 0, "events": {"player_death": {
+                 "role": "attacker",
+                 "increment": [{"if": "attacker.is_alive and attacker.session.state == 'active'", "then": 1}]}}}},
+        ]})
+        self.assertEqual(errors, [])
+        await self.c.connect_player(B, "Bob", userid=12)
+        await self.c.push_events(death(None, A, B))
+        self.assertEqual(self.stat("player", A, "living_kills"), 0)      # dead by default: no reward
+        await self.push_alive(True)
+        await self.c.push_events(death(None, A, B))
+        self.assertEqual(self.stat("player", A, "living_kills"), 1)
+
+
 class PeriodTests(IntegrationBase):
     """A 'map' period opened by map_start and closed by map_end, with per-map award overrides."""
 

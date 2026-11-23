@@ -96,6 +96,20 @@ BUILTIN_EVENTS: list[dict] = [
                        "player_team_time does per side of the game, so a pack keeps its own afk_time.",
     },
     {
+        "event_name": "player_alive",
+        "event_displayname": "Player spawned or died",
+        "event_entity_type": "player",
+        "roles": {"player": "player"},
+        "event_data": {
+            # alive NOW, and what they were until this moment
+            "alive": {"type": "bool", "default": False},
+            "previous": {"type": "bool", "default": False},
+        },
+        "description": "Fired by the daemon when a player starts or stops being alive, from what the plugin "
+                       "pushes (`player_spawn` / `player_death`). Most rules want `player.is_alive` on a role "
+                       "instead; this is for a pack that counts spawns or deaths of its own.",
+    },
+    {
         "event_name": "player_changename",
         "event_displayname": "Player changed name",
         "event_entity_type": "player",

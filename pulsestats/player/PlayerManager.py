@@ -57,6 +57,10 @@ class PlayerSession:
     db_id: int | None = None                                   # row id in pulsestats_player_sessions
     state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
     state_since: float = 0.0                                   # monotonic time the current state began
+    # Whether they are alive in the round right now (the plugin pushes it: `player_spawn` and `player_death`).
+    # False until the first push says otherwise: somebody who just connected is in no round yet, and claiming
+    # they are alive would let a rule reward them for a round they are not in.
+    is_alive: bool = False
     seconds: dict = field(default_factory=lambda: {"active": 0.0, "afk": 0.0, "spec": 0.0})
     # which side of the game they are on, and since when - the same accounting as `state` above, one level
     # down: active/afk/spec is what they are doing, the team is who they are doing it for. Empty = on none.
@@ -78,6 +82,41 @@ class PlayerSession:
         total = max(0, int(now - self.connected_at))
         afk, spec = int(seconds["afk"]), int(seconds["spec"])
         return {"total": total, "active": max(0, total - afk - spec), "afk": afk, "spec": spec}
+
+    def to_context(self, now: float) -> dict[str, Any]:
+        """
+        What a rule reads as `<role>.session`: this visit, as it stands right now.
+
+        A player entity is their whole history; the session is what they are doing on this server at this
+        moment, which no stat can answer - alive or dead, active or away, which side, how long so far. It is
+        every rule's `player.is_alive` as well as `player.session.state`, and the same object the notifications
+        render from, so a message can say it without a stat holding it.
+
+        What is deliberately NOT here:
+        * `ip` - a rule's context is what notifications interpolate, and a chat line that prints somebody's
+          address is a privacy problem a pack could create by accident. Nothing in a rule needs it.
+        * `db_id` - the row id of pulsestats_player_sessions, which means nothing to a pack.
+        * the monotonic clocks (`connected_at`, `state_since`, `team_since`) - they are not wall-clock times
+          and comparing them to `now` in a rule would be wrong. The seconds below are what they are for.
+        """
+        return {
+            "unique_id": self.unique_id,
+            "name": self.name,
+            "userid": self.userid,
+            "is_bot": self.is_bot,
+            # the round: what the plugin pushes
+            "is_alive": self.is_alive,
+            # what they are doing, as the state machine above has it
+            "state": self.state,
+            "is_active": self.state == "active",
+            "is_afk": self.state == "afk",
+            "is_spec": self.state == "spec",
+            # which side, and how long on each one this visit ({} when the pack has no teams)
+            "team": self.team,
+            "team_seconds": self.team_totals(now),
+            # total / active / afk / spec, the state they are in right now included
+            "seconds": self.totals(now),
+        }
 
 
 class PlayerManager:
@@ -526,6 +565,48 @@ class PlayerManager:
                 {"player": session.unique_id, "state": state, "previous": previous, "seconds": int(seconds)},
             )
         return True
+
+    async def set_alive(self, unique_id: Any = None, userid: Any = None, alive: Any = False) -> bool:
+        """
+        The plugin reports whether a player is alive right now (#181): `player_spawn` says they are, a
+        `player_death` says they are not.
+
+        Unlike the state machine above there is nothing to add up - being alive is not a duration a pack wants
+        a total of, it is a question a rule asks while it runs ("only the living get this") - so this keeps the
+        flag and fires `player_alive` for the packs that do want to count spawns or deaths themselves.
+
+        Idempotent: a push that repeats what is already true is accepted and changes nothing, because a plugin
+        that re-sends on a reload must not have its message refused.
+        """
+        if not isinstance(alive, bool):
+            return False
+        session = self.find(unique_id if unique_id is not None else userid)
+        if session is None:
+            return False
+        if session.is_alive != alive:
+            previous, session.is_alive = session.is_alive, alive
+            await self.server.event_manager.fire_builtin(
+                "player_alive",
+                {"player": session.unique_id, "alive": alive, "previous": previous},
+            )
+        return True
+
+    def entity_context(self, entity: Any) -> dict[str, Any]:
+        """
+        The session half of a player's rule context (EntityType.context_callback, set by EntityManager).
+
+        An Entity knows nothing about connections on purpose - a weapon and a map have no session - so the
+        player type is handed this callback instead of giving every entity a path back to the server. A player
+        who is not on the server right now has `session: null` and is not alive, so a rule can ask either
+        question of anybody without checking first.
+        """
+        session = self.sessions.get(entity.target_name)
+        if session is None:
+            return {"session": None, "is_alive": False, "is_online": False}
+        context = session.to_context(time.monotonic())
+        # `player.is_alive` as the issue asks for it, next to the whole session: the flag rules reach for
+        # constantly should not need a detour, and it is the same value, read from the same place
+        return {"session": context, "is_alive": context["is_alive"], "is_online": True}
 
     async def set_team(self, session: PlayerSession, team: Any) -> bool:
         """
