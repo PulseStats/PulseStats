@@ -74,6 +74,9 @@ class Config:
             "MinPlayers": 0,
             "IncludeBotsPlayers": False,
             "IncludeBotsInvoled": False,
+            # keep EVERY countable stat in the periods, as every server did before a stat could choose
+            # (value_config.period_tracked); a stat that says `false` is still left out
+            "PeriodTrackAllStats": False,
         },
         "GeoIP2DatabasePath": "",                # path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb)
         # A player's own Steam picture as their picture on the website. Needs a Steam Web API key
@@ -144,6 +147,12 @@ class Config:
         "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online.",
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
+        "ServerConfig_Default.PeriodTrackAllStats": "Keep every stat that can be counted in the map, day and week "
+                                                    "periods, instead of only the main, rankable and award stats. "
+                                                    "What every server did before a stat could choose with "
+                                                    "value_config.period_tracked; a stat that sets it to false is "
+                                                    "still left out. Bigger pulsestats_period_stats, and a profile's "
+                                                    "day by day and the period pages then list every stat.",
         "GeoIP2DatabasePath": "Path to a GeoIP2 database (e.g. GeoLite2-Country.mmdb) for looking up player countries.",
         "Steam.WebAPIKey": "Steam Web API key (https://steamcommunity.com/dev/apikey). Without one, players keep "
                            "their initials and nothing is ever asked of Steam.",
