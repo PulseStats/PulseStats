@@ -19,6 +19,7 @@ import geoip2
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_TEAM_INFO
 from pulsestats.player.Player import Player
 from pulsestats.utils.common import is_bot_id, utcnow
+from pulsestats.utils.geoip import lookup_country
 
 if TYPE_CHECKING:
     from pulsestats.server.Server import Server
@@ -211,7 +212,7 @@ class PlayerManager:
         geoip_reader = self.server.pulsestats_handler.geoip_reader
         if not is_bot and ip and player is not None and geoip_reader is not None:
             try:
-                geoip = await asyncio.to_thread(geoip_reader.country, ip)
+                geoip = await asyncio.to_thread(lookup_country, geoip_reader, ip)
                 country_code = geoip.country.iso_code or ""
                 country_name = geoip.country.name or ""
                 if country_code:
