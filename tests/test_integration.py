@@ -17,6 +17,9 @@ ZE_CONFIG = {"css_zescape.zombie_infect_points_normal": 2, "css_zescape.zombie_i
              "css_zescape.zombie_infect_points_nemesis": 2, "css_zescape.zombie_infect_points_max_nemesis": 25,
              "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1,
              "SkillMinChange": 2, "SkillMaxChange": 25, "SkillRatioCap": 0.0, "SkillMode": 4}
+# what a clone of the defaults gives a server: the pack's server_config (ChatTag, the skill settings...) as its
+# config rows, with the test values above on top
+SERVER_CONFIG = {**PACK.get("server_config", {}), **ZE_CONFIG}
 A, B, C = "76561198000000001", "76561198000000002", "76561198000000003"
 
 
@@ -105,7 +108,7 @@ class IntegrationBase(unittest.IsolatedAsyncioTestCase):
         # built-in defaults + overrides; the per-server values live in the (memory) database
         config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})   # free port; tests flush explicitly
         for server_id in {srv["id"] for srv in repo.servers}:
-            repo.server_config.setdefault(server_id, dict(ZE_CONFIG))
+            repo.server_config.setdefault(server_id, dict(SERVER_CONFIG))
         handler = PulseStatsHandler(config, repository=repo)
         await handler.start()
         # the daemon does not load packs: the tests install the pack like a clone of the defaults would

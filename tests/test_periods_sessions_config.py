@@ -9,7 +9,7 @@ from pulsestats.core.PulseStatsHandler import PulseStatsHandler
 from pulsestats.period.PeriodManager import window_start
 from pulsestats.utils.common import utcnow
 from tests.MemoryRepository import MemoryRepository
-from tests.test_integration import IntegrationBase, death, A, B, C, ZE_CONFIG, PACK
+from tests.test_integration import IntegrationBase, death, A, B, C, PACK, SERVER_CONFIG
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -379,7 +379,7 @@ class PeriodTests(IntegrationBase):
             await server.apply_schema_bundle({"entity_types": [{"code": "map", "display_name": "Maps"}],
                 "events": [{"event_name": "map_start", "event_displayname": "Map start", "roles": {"map": "map"}},
                            {"event_name": "map_end", "event_displayname": "Map end", "roles": {"map": "map"}}]})
-        repo.server_config.setdefault(1, dict(ZE_CONFIG))
+        repo.server_config.setdefault(1, dict(SERVER_CONFIG))
         handler = PulseStatsHandler(Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}}), repository=repo)
         await handler.start()
         self.addAsyncCleanup(handler.shutdown)
