@@ -37,6 +37,7 @@ import { api, serverPath } from "../api/client";
 import type {
   Award,
   AwardDefinition,
+  AwardGiven,
   AwardPeriodEntry,
   AwardPeriodsPayload,
   AwardShowcase,
@@ -51,7 +52,6 @@ import {
   AwardMark,
   AwardPastLine,
   AwardPeriodHead,
-  AwardGivenCard,
   Medal,
   groupAwardsByPeriod,
 } from "../components/Awards";
@@ -763,6 +763,49 @@ function AwardPeriodRow({
   );
 }
 
+/** One award as this period gave it: the trophy, then its podium, one line per placing. */
+function AwardGivenCard({ given, serverRef }: { given: AwardGiven; serverRef: string }) {
+  const href = (target: string | null, type: string | null): string | null => {
+    if (!target) return null;
+    if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
+    return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
+  };
+  return (
+    <article className="award-given">
+      <header className="award-given-head">
+        <AwardMark src={given.image} name={given.display_name} size="sm" />
+        <span className="award-given-name truncate" title={given.description ?? given.display_name}>
+          {given.display_name}
+        </span>
+      </header>
+      <ul className="award-given-winners">
+        {given.winners.map((winner) => {
+          const target = href(winner.target_name, winner.entity_type);
+          return (
+            <li key={`${winner.rank}-${winner.target_name}`}>
+              <Medal rank={winner.rank} />
+              <Thumb
+                src={winner.image}
+                name={winner.name ?? winner.target_name ?? "?"}
+                size="xs"
+                rounded={winner.entity_type === "player"}
+              />
+              {target ? (
+                <Link to={target} className="truncate">
+                  {winner.name ?? winner.target_name}
+                </Link>
+              ) : (
+                <span className="truncate">{winner.name ?? "—"}</span>
+              )}
+              <span className="spacer" />
+              <span className="award-given-value">{formatValue(winner.value)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </article>
+  );
+}
 
 /**
  * One award's card: its picture, who holds it, the runners-up, and the periods before this one.
