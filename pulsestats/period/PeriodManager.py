@@ -10,9 +10,11 @@ Periods and awards, driven by DATA so the daemon never needs to know what a "map
   * Periods NEST: a type with a `level` is a sub-period of the open period of the nearest higher level when it opens
     (map 10 < event 20 < day 30 < week 40). The super period is the period's `parent_id`; it is chosen once, when the
     period opens, so a map that started before midnight stays a sub-period of the day it started in.
-  * While a period is open, every stat change of every entity is added to it: COUNTERS (the sum of the changes, numeric
-    stats), the value before the first change and after the last one (any stat, and infos too), and the players who
-    played (online when it opened, connected later, or changed by an event).
+  * While a period is open, the changes of the stats it TRACKS are added to it: COUNTERS (the sum of the changes, numeric
+    stats) and the value before the first change and after the last one (any stat type). A stat is tracked when its
+    value_config says `period_tracked: true`, when it says nothing and is a main or ranked stat, and always when an
+    award reads it (tracks()). Every info change is kept, and so are the players who played (online when it opened,
+    connected later, or changed by an event) and the entities that changed any stat, tracked or not.
   * When the period closes, each applicable award definition is evaluated on those counters: its value_config is an
     expression over stat keys ("infections * 2 + damage_total // 1000") or an if/elif/else list with variables, like a
     stat rule. The candidates are the entities that changed a stat the award reads, minus those no branch applies to.
@@ -221,6 +223,8 @@ class PeriodManager:
         self.open: dict[str, Period] = {}
         self._award_rows: list[dict[str, Any]] = []                # as stored; resolved by refresh_awards()
         self._award_errors: dict[str, str] = {}                    # "kind.award_key" -> the problem last logged
+        self._award_stats: set[int] = set()                        # stat ids an award reads: always tracked (tracks())
+        self._untracked_warned: set[int] = set()                   # period_tracked: false overruled, logged once
         self._closing: list[tuple[Period, datetime, bool]] = []    # closes that could not be written, retried by tick()
 
     # ----------------------------------------------------------------------------------------------
@@ -300,6 +304,29 @@ class PeriodManager:
                 self.logger.info("[%s] award %s is valid now", self.server.short_name, label)
             awards.setdefault(definition.period_kind, []).append(definition)
         self.awards = awards
+        self._award_stats = {stat_id for definitions in awards.values() for d in definitions for stat_id in d.stat_ids.values()}
+        self._warn_untracked_award_stats(em)
+
+    def _warn_untracked_award_stats(self, em: Any) -> None:
+        """An award reads a stat whose value_config says `period_tracked: false`: the award wins, say so once."""
+        for definitions in self.awards.values():
+            for d in definitions:
+                entity_type = em.get_entity_type(code=d.entity_type_code)
+                for key, stat_id in d.stat_ids.items():
+                    stat = entity_type.stats.get(key) if entity_type is not None else None
+                    if stat is not None and stat.period_tracked is False and stat_id not in self._untracked_warned:
+                        self._untracked_warned.add(stat_id)
+                        self.logger.warning("[%s] %s.%s says period_tracked: false, but the award %s.%s reads it: "
+                                            "the periods keep it", self.server.short_name, d.entity_type_code, key,
+                                            d.period_kind, d.award_key)
+
+    def tracks(self, definition: Any) -> bool:
+        """
+        Whether the open periods keep the changes of this stat: what the stat says (tracked_in_periods: its own
+        `period_tracked`, else main or ranked), or an award reads it. The award wins over `period_tracked: false`:
+        a period that closes ranks its counters, and an award with no counter would rank nobody - silently.
+        """
+        return not definition.is_derived and (definition.id in self._award_stats or definition.tracked_in_periods)
 
     @staticmethod
     def _resolve_award(row: dict[str, Any], em: Any) -> AwardDef:
@@ -380,8 +407,9 @@ class PeriodManager:
     def count_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
         """
         Called for every gameplay stat change (event rules and plugin pushes; not admin edits). Every open period gets it:
-        the DELTA of a numeric stat is added to its counter, and the value before the first change and after the last one
-        are kept for any stat type.
+        for a stat the periods track (tracks()), the DELTA of a numeric stat is added to its counter, and the value
+        before the first change and after the last one are kept for any stat type. Any change, tracked or not, makes
+        the entity a participant of the period (and a player one who played in it).
         """
         definition = entity.type.stats.get(stat_key)
         if definition is None or definition.is_derived or not self.open:
@@ -390,7 +418,8 @@ class PeriodManager:
             old = definition.initial_value
         if new == old:
             return
-        numeric = definition.stat_type.is_cumulative
+        tracked = self.tracks(definition)
+        numeric = tracked and definition.stat_type.is_cumulative
         delta = 0.0
         if numeric:
             try:
@@ -399,11 +428,12 @@ class PeriodManager:
                 numeric = False
         key = (entity.id, definition.id)
         for period in self.open.values():
-            if numeric:
-                period.counters[key] = period.counters.get(key, 0.0) + delta
-            self._keep_change(period.values, key, old, new)
+            if tracked:
+                if numeric:
+                    period.counters[key] = period.counters.get(key, 0.0) + delta
+                self._keep_change(period.values, key, old, new)
+                period.dirty.add(key)
             period.meta[entity.id] = (entity.type.code, entity.target_name)
-            period.dirty.add(key)
             if entity.is_player():
                 self._add_player(period, entity.id)
 

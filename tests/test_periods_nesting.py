@@ -18,7 +18,8 @@ NESTING_EVENTS = {
                {"event_name": "event_end", "event_displayname": "Event end"},
                {"event_name": "vote_start", "event_displayname": "Vote start"},
                {"event_name": "vote_end", "event_displayname": "Vote end"}],
-    "stats": [{"entity_type": "player", "stat_key": "rank_name", "display_name": "Rank", "value_config": {"type": "string", "initial": "none"}}],
+    "stats": [{"entity_type": "player", "stat_key": "rank_name", "display_name": "Rank",
+               "value_config": {"type": "string", "initial": "none", "period_tracked": True}}],
     "infos": [{"entity_type": "player", "info_key": "last_victim", "display_name": "Last victim", "value_config": {
         "type": "string", "initial": "", "events": {"player_death": {"role": "attacker", "absolute": "victim.target_name"}}}}],
 }
@@ -141,7 +142,7 @@ class TrackingBase(NestingBase):
 
 
 class EveryStatTests(TrackingBase):
-    async def test_every_stat_is_counted_in_every_open_period_not_only_the_award_ones(self):
+    async def test_a_tracked_stat_is_counted_in_every_open_period_not_only_the_award_ones(self):
         game = await self.start("map", map="ze_a")
         await self.c.push_events(death(None, A, C), death(None, A, B))
         await self.server.flush()
@@ -193,6 +194,84 @@ class EveryStatTests(TrackingBase):
         await self.c.push_events(death(None, A, C))
         await self.server.flush()
         self.assertEqual(len(self.repo.period_stats), rows)
+
+
+def kill_counter(key, **flags):
+    """A player stat Alice's kills increment, with the given flags (is_leaderboard) and value_config keys (period_tracked)."""
+    value_config = {"type": "int", "initial": 0, "events": {"player_death": {"role": "attacker", "increment": 1}}}
+    if "period_tracked" in flags:
+        value_config["period_tracked"] = flags.pop("period_tracked")
+    return {"entity_type": "player", "stat_key": key, "display_name": key, "value_config": value_config, **flags}
+
+
+class TrackedStatsTests(TrackingBase):
+    """value_config.period_tracked: which stats the periods keep (main and ranked ones by default, award ones always)."""
+
+    async def register(self, *stats):
+        counts, errors = await self.server.apply_schema_bundle({"stats": list(stats)})
+        self.assertEqual(errors, [])
+        return counts
+
+    async def test_by_default_only_the_main_and_ranked_stats_are_kept(self):
+        await self.register(kill_counter("quiet"), kill_counter("ranked", is_leaderboard=True),
+                            kill_counter("main", is_leaderboard=True, is_main=True))
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        self.assertIsNone(self.stat_row(game, A, "quiet"))
+        self.assertEqual(self.stat_row(game, A, "ranked"), (1.0, 0, 1))
+        self.assertEqual(self.stat_row(game, A, "main"), (1.0, 0, 1))
+
+    async def test_a_stat_opts_in_or_out(self):
+        await self.register(kill_counter("followed", period_tracked=True),
+                            kill_counter("ranked_only", is_leaderboard=True, period_tracked=False))
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        for period_id in (game, self.pm.open["day"].id, self.pm.open["week"].id):
+            self.assertEqual(self.stat_row(period_id, A, "followed"), (1.0, 0, 1))
+            self.assertIsNone(self.stat_row(period_id, A, "ranked_only"))
+
+    async def test_a_stat_an_award_reads_is_always_kept(self):
+        await self.register(kill_counter("frags"), kill_counter("refused", period_tracked=False))
+        with self.assertLogs("PeriodManager", logging.WARNING) as logs:
+            self.pm.apply_award_definition(award("fragger", "frags + refused"))
+        self.assertTrue(any("refused" in line and "period_tracked: false" in line for line in logs.output), logs.output)
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C), death(None, A, B))
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        self.assertEqual(self.stat_row(game, A, "frags"), (2.0, 0, 2))
+        self.assertEqual(self.stat_row(game, A, "refused"), (2.0, 0, 2))
+        self.assertEqual(self.awards(game, "fragger"), [("fragger", A, 1, 4.0)])
+
+    async def test_an_untracked_change_still_makes_a_participant_and_a_player(self):
+        await self.register(kill_counter("quiet"))
+        game = await self.start("map", map="ze_a")
+        await self.push(type="entity_stat", entity_type="player", target_name=E, stat_key="quiet",
+                        operation="increment", value=2)                         # Eve is not even connected
+        self.assertIn(self.entity_id(E), self.pm.open["map"].meta)                # counted in data.participants
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        self.assertIsNone(self.stat_row(game, E, "quiet"))
+        self.assertIn(E, self.played(game))
+
+    async def test_the_flag_changes_with_the_definition(self):
+        await self.register(kill_counter("quiet"))
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.register(kill_counter("quiet", period_tracked=True))           # the panel's stat editor
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        self.assertEqual(self.stat_row(game, A, "quiet"), (1.0, 1, 2))           # from the change it was kept for
+
+    async def test_a_bad_flag_is_refused(self):
+        counts, errors = await self.server.apply_schema_bundle({"stats": [
+            {**kill_counter("maybe"), "value_config": {"type": "int", "initial": 0, "period_tracked": "yes"}},
+            {"entity_type": "player", "stat_key": "ratio", "display_name": "Ratio",
+             "value_config": {"type": "float", "initial": 0, "formula": "stats.kills / 2", "period_tracked": True}},
+        ]})
+        self.assertEqual(counts["stats"], 0)
+        self.assertIn("must be true, false or absent", errors[0])
+        self.assertIn("derived stat", errors[1])
 
 
 class PlayersTests(TrackingBase):

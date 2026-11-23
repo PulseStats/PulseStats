@@ -1015,6 +1015,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "events": {
                     "player_disconnect": {
                         "increment": "event.playtime"
@@ -1170,6 +1171,7 @@
             "value_config": {
                 "type": "int",
                 "initial": 0,
+                "period_tracked": true,
                 "events": {
                     "round_end": {
                         "role": "team",
