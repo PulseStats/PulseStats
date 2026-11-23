@@ -1080,9 +1080,20 @@ An entity type also has **a picture of its own**, `data.type_image`, served as `
 types, at the top of its page — and it is a separate setting because the two are not the same picture: a
 pattern that draws every weapon draws nothing for "Weapons", and an icon for "Weapons" is not a weapon. Left
 unset, `type_image` falls back to the entities' default when that one *is* a single picture, so a type that
-only ever set `image` keeps the icon it had. `games/css_default.json` and `games/css_ze.json` give the
-`hitgroup` type the body overview (`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its
-own body part — which a pattern could not do, since the groups are numbered `0`-`7` and the files are named.
+only ever set `image` keeps the icon it had. **Both packs give every one of their types an icon** (`pulsestats_images/types/`: a figure for `player`, a
+rifle for `weapon`, a folded map, three figures for `team`, a globe for `country`, a crowned skull for `boss`,
+a speech bubble for `chat`), drawn in one neutral palette so the same file reads on a light and on a dark
+panel — an `<img>` cannot inherit the page's colour. The `hitgroup` type takes the body overview
+(`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its own body part — which a pattern
+could not do, since the groups are numbered `0`-`7` and the files are named.
+
+The `weapon` type takes a **pattern** instead, `/api/images/weapons/light/svg/{target_name_lower}.svg`, so all
+29 weapons of either pack get their own drawing without a single `image` set by hand. The repository's weapon
+set is named after the same target names the game sends, and the two the set did not have —
+`smokegrenade_projectile` (the entity `player_death` names for a smoke) and `prop_physics` (crushed by a prop,
+which has no weapon to draw) — now ship as the smoke drawing and the set's own `unknown`, in every size and
+both inks. `weapons/dark/` is the same set with darker ink for a light background; the packs use `light`, and a
+server that prefers the other only edits the type's `image`.
 
 A pack's default entity can carry its own `data` for exactly that reason:
 `{"entity_type": "hitgroup", "target_name": "1", "display_name": "Head Hit", "data": {"image": "/api/images/hitgroups/svg/head.svg"}}`.

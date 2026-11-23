@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Bosses">
+<title>Bosses</title>
+<path d="M32 10c11 0 19 8.1 19 19.5 0 6.3-3 10.4-6.5 13v6c0 2.5-2 4.5-4.5 4.5H24c-2.5 0-4.5-2-4.5-4.5v-6C16 39.9 13 35.8 13 29.5C13 18.1 21 10 32 10z" fill="#A9B3C4"/>
+<circle cx="24" cy="29" r="5" fill="#7D879A"/>
+<circle cx="40" cy="29" r="5" fill="#7D879A"/>
+<path d="M28 40h8l-4 6z" fill="#7D879A"/>
+</svg>
