@@ -157,7 +157,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 
 | | |
 |---|---|
-| **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css_default.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). |
+| **Entity type** | A kind of thing that has stats: `player` and `server` always exist; packs add `weapon`, `map`... `data.auto_create` (default true) says whether an unknown name seen in an event creates a new entity. `data.keep_in_memory` (default true) says whether its entities stay cached once loaded; set it false for a type that is written once and never revisited (chat messages: `games/css_default.json`'s `chat` type) so the daemon does not keep every one of them resident. `data.is_log` says the type is a **log** - a stream of records, like chat messages - which the website browses newest-first with the content in the columns instead of as a listing of named entities; without it, a type with no stats at all whose infos point at other entities is read as one (a team or a country, which have plain infos and no stat, is not). `data.breakdown` (`{"period": "map"}`) keeps every player's stats **per entity of this type** - what they did on each map - see [A player's stats on each map](#a-players-stats-on-each-map-breakdown). |
 | **Entity** | One thing of a type, identified by its `target_name`: a SteamID64 for a player, `ak47` for a weapon, the server's `short_name` for the server. |
 | **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. `value_config.period_tracked` says whether the periods keep what it gains ([Which stats a period keeps](#which-stats-a-period-keeps)). A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
@@ -358,6 +358,11 @@ row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each l
 
 `games/css_ze.json` ships three groups for a player: `weapon` (from the 26 `damage_weapon_*` stats), `hitgroup`
 (from the eight `*_hits` stats - where this player actually shoots people) and `playtime` (humans vs zombies).
+
+A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
+keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - the group named
+after the type (`map`), won by the map the player has played the most periods of (the longest time played breaks
+a tie). It is in the same `favourites` everywhere: the payloads above, and `favourites.map` in `get entity`.
 
 ### The online scoreboard's columns (`scoreboard`)
 
@@ -614,6 +619,49 @@ player per map, day and week, for figures nobody reads per period. So a stat say
   WHERE server_id = 1 AND stat_key = 'playtime';
   ```
 
+### A player's stats on each map (`breakdown`)
+
+"Player A has played `ze_boatescape` 10 times, player B 15" is a question about one player **and** one map, and
+neither entity can answer it: a player's stats are their whole history, a map's are everybody's. The answer is
+already being counted - a `map` period is scoped to the map, and it keeps what every player changed while it was
+open - but per *period*, and `PeriodCleanupTimeDays` deletes those rows after 90 days. So a type can ask for the
+totals to be kept:
+
+```json
+{"code": "map", "display_name": "Maps", "data": {"auto_create": true, "breakdown": {"period": "map"}}}
+```
+
+- When a period of that kind closes, each of its players' counters is **added** to their total on the period's
+  scope entity (`pulsestats_breakdown_stats`), with one more period played and the seconds their sessions
+  overlapped it (`pulsestats_breakdown_players`). It happens in the same transaction as the close, and only on
+  the first one: a close written again after a lost commit does not count the map twice.
+- Every stat that adds up is kept - kills, infections, damage, the time on each team - and the breakdown adds two
+  of its own: `periods` (**times played**: the periods of that map they were in - online when it started, joined
+  while it ran, or changed by an event) and `seconds` (**time played**: how long they were connected during
+  them), plus when they last played it. A derived stat is not broken down: its formula reads the player's whole
+  history. Nothing cleans these totals; deleting the map or the player deletes theirs.
+- A period still open is read from its own rows, so the map being played right now is in every answer as of the
+  last flush, and the close moves it from one side to the other without a gap or a double count.
+- Only the named kind counts. `games/css_default.json` scopes its rounds to the map too, and counting both would
+  count every kill twice.
+- The daemon does not know what a map is here either: any type a period is scoped to can keep one (a boss fight
+  period scoped to the boss gives a player's stats against each boss). Admin `edit` corrections are not counted,
+  as they are not counted in periods.
+- **Only the stats the periods keep are broken down** ([which stats a period keeps](#which-stats-a-period-keeps)): the totals are rolled up from the period
+  counters, so a stat with `period_tracked: false`, or an unflagged one that is neither main nor ranked, has
+  no per-map total either. A stat worth following per map is opted in with `"period_tracked": true`.
+
+Both packs ship it on `map`. A database from before it existed gets it from `migrations/008_player_breakdowns.sql`:
+the two tables, `breakdown` set on every server's `map` type that has a scoped `map` period (once, like the
+country flags of 007), and the map periods that still have their details (the last `PeriodCleanupTimeDays`) counted
+in, so the players do not start from zero.
+
+The answers: a player's profile has a tab per breakdown (one row per map, every column sortable) and their
+favourite map ([favourites](#what-a-stat-is-about-category-and-the-favourites-it-answers)); a map's page has a
+**Players** tab ranking everybody who played it by any column; the web API serves both
+(`.../players/{id}/breakdowns/{type}`, `.../entities/{type}/{name}/players`), and `get entity` with
+`"breakdown": "map"` gives a game plugin what a player did on the map being played.
+
 ### Awards
 
 When a period closes, each **award definition** (`pulsestats_award_definitions`) is computed on its counters, for
@@ -854,6 +902,8 @@ A few rules keep the permissions honest:
 | `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - see "And what those people did together" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
+| `.../players/{id}/breakdowns/{code}` | a player's [breakdown](#a-players-stats-on-each-map-breakdown) over a type that keeps one: one row per map they played with `periods` (times played), `seconds` (time played), `last_at` and `values` - their total there in every column of `columns` (the two counts, then every player stat that adds up; one they never moved there is absent). `favourite` is the map they played most. A profile lists the types that keep one in `breakdowns`, and adds each one's favourite to its `favourites` |
+| `.../entities/{code}/{target_name}/players` | the other side: everybody who played this map, ranked by any column (`?sort=periods` by default, `seconds` or a stat key, `?order=`), paged, each row with all of its `values`. `hide_rank` / `hide_profile` keep a player out as on the leaderboards. An entity of a type that keeps a breakdown says so with `breakdown` in its payload |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
 | `.../players/daily` | the players of ONE day, ranked by what they gained in it: today by default, or `?day=YYYY-MM-DD` for any of the 28 days before it. `days` lists the dates there is a daily period for (newest first), which is what the players page offers in its day picker; a day is a date, so two periods of the same date are summed. `?stat=` picks the stored stat to rank by (the server's own by default), the type's other main stats follow as what each of them gained that day, and `hide_rank` / `hide_profile` keep a player out exactly as on the leaderboard. Today is read from what the last flush wrote. No daily window: a null `daily_kind` and nobody ranked |
 | `.../charts/players`, `.../charts/new-players` | players per period (one point per map, day, week or month — whatever period types the server defines) and first-time joins per hour, with the empty hours filled in |
@@ -1032,7 +1082,7 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 |---|---|---|
 | `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
 | `push` | `event`, `player`, `server`, `entity`, `entity_stat` or `info`, see below | depends on the type |
-| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names` |
+| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names`, and `favourites.<group>` (a player's favourite map among them). With `"breakdown": "map"` also `breakdown`: what the player did on the map being played (`"breakdown_target"` names another) - `periods`, `seconds`, `stats` and their `display_names` |
 | | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `entity_type`, `stat_key`, `display_name`, `rows` |
 | | `{"type": "server"}` | the server, its config, `main_player_stat`, the time |
 | | `{"type": "rank", "entity_type": "player", "target_name": "7656..."}` | `position` and `total` in the stat's leaderboard, with `value` and `hidden`. Without `stat_key` it is the stat the server ranks by, so it is the same ranking `!top` and the website show. `position` is null for somebody who hides their rank and for an entity whose stat has no value: both mean "no position", which is not 0th |

@@ -1,0 +1,284 @@
+"""
+A player's stats on each map (#164): the breakdown a type keeps of its periods (EntityType.breakdown_period).
+
+When a period of the named kind closes, its players' counters are added to their totals on the period's scope
+entity, with one more period played and the seconds their sessions overlapped it - in the same write as the
+close, once. The readers add the periods still open, so the map being played is there before it ends and is
+never counted twice. Then the favourite map, the web API's two tables and the game server's `get entity`.
+"""
+import copy
+import unittest
+from datetime import timedelta
+
+from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.API import create_app
+from pulsestats.core.Config import Config
+from pulsestats.entity.EntityType import EntityType
+from pulsestats.utils.common import utcnow
+from tests.MemoryWebRepository import MemoryWebRepository
+from tests.WebClient import WebClient
+from tests.test_integration import A, B, C
+from tests.test_pack_files import ROOT, imp as tool
+from tests.test_periods_awards import PeriodBase, period_type
+from tests.test_web_api import ADMIN_PASSWORD
+
+
+class BreakdownBase(PeriodBase):
+    # `map2` opens and closes with every map and is scoped to it too: only `map`, the kind the map type names,
+    # may count - a pack that scopes its rounds to the map must not count everything twice
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map"),
+                    period_type("map2", "map_start", "map_end", "map")]
+    AWARDS = []
+
+    def stat_id(self, key):
+        return self.server.entity_manager.player_entity_type.stats[key].id
+
+    def entity_id(self, code, target):
+        type_id = self.server.entity_manager.get_entity_type(code=code).id
+        return self.repo.entities[(type_id, target)]
+
+    def totals(self, map_name, player, key):
+        return self.repo.breakdown_stat_rows.get((self.entity_id("map", map_name), self.entity_id("player", player),
+                                              self.stat_id(key)))
+
+    def presence(self, map_name, player):
+        return self.repo.breakdown_player_rows.get((self.entity_id("map", map_name), self.entity_id("player", player)))
+
+    def read(self, player):
+        """What a reader sees: {map: (periods, kills)} for one player, open periods included."""
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        player_id = self.entity_id("player", player)
+        presence = self.repo.breakdown_presence(1, "map", map_type.id, utcnow(), [player_id])
+        stats = self.repo.breakdown_stats(1, "map", map_type.id, [player_id])
+        kills = {row["scope_entity_id"]: row["value"] for row in stats if row["stat_id"] == self.stat_id("kills")}
+        return {row["scope_target"]: (row["periods"], kills.get(row["scope_entity_id"], 0.0)) for row in presence}
+
+    async def end_map(self, name="ze_a"):
+        await self.c.push_events({"name": "map_end", "data": {"map": name}})
+
+
+class RollUpTests(BreakdownBase):
+    async def test_a_closed_map_is_added_to_its_players_totals(self):
+        await self.play_a_map("ze_a", kills=((A, C), (A, C), (B, C)))
+        await self.end_map()
+        self.assertEqual(self.totals("ze_a", A, "kills"), 2.0)
+        self.assertEqual(self.totals("ze_a", B, "kills"), 1.0)
+        self.assertEqual(self.totals("ze_a", C, "deaths"), 3.0)
+        self.assertIsNone(self.totals("ze_a", C, "kills"))                # nothing gained is not a row
+        for player in (A, B, C):                                          # online when it opened: they played it
+            self.assertEqual(self.presence("ze_a", player)["periods"], 1)
+
+    async def test_every_map_has_its_own_totals_and_a_map_played_again_adds_up(self):
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.end_map("ze_a")
+        await self.play_a_map("ze_b", kills=((A, C), (A, B)))
+        await self.end_map("ze_b")
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.end_map("ze_a")
+        self.assertEqual(self.totals("ze_a", A, "kills"), 2.0)
+        self.assertEqual(self.totals("ze_b", A, "kills"), 2.0)
+        self.assertEqual(self.presence("ze_a", A)["periods"], 2)
+        self.assertEqual(self.presence("ze_b", A)["periods"], 1)
+        self.assertEqual(self.stat("player", A, "kills"), 4)             # the player's own stat is untouched
+
+    async def test_the_map_being_played_is_read_live_and_never_twice(self):
+        await self.play_a_map("ze_a", kills=((A, C), (A, C)))
+        await self.server.flush()                                         # the open period's rows are written
+        self.assertEqual(self.read(A), {"ze_a": (1, 2.0)})
+        await self.end_map()
+        self.assertEqual(self.read(A), {"ze_a": (1, 2.0)})               # moved to the totals, not added to them
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.server.flush()
+        self.assertEqual(self.read(A), {"ze_a": (2, 3.0)})               # the totals plus the one being played
+
+    async def test_a_close_written_again_is_not_counted_again(self):
+        pid = await self.play_a_map("ze_a", kills=((A, C),))
+        await self.end_map()
+        period = self.repo.periods[pid]
+        player_type_id = self.server.entity_manager.player_entity_type.id
+        # the commit reached the database but its answer did not reach the daemon, which writes it again
+        self.repo.close_period(pid, period["ended_at"], period["data"], [], [], [], [], player_type_id)
+        self.assertEqual(self.totals("ze_a", A, "kills"), 1.0)
+        self.assertEqual(self.presence("ze_a", A)["periods"], 1)
+
+    async def test_a_failed_close_is_counted_once_when_it_is_retried(self):
+        pid = await self.play_a_map("ze_a", kills=((A, C),))
+        good = self.repo.close_period
+        self.repo.close_period = lambda *args: (_ for _ in ()).throw(RuntimeError("database restarted"))
+        with self.assertLogs("PeriodManager"):
+            await self.end_map()
+        self.repo.close_period = good
+        await self.pm.tick()
+        self.assertIsNotNone(self.repo.periods[pid]["ended_at"])
+        self.assertEqual(self.totals("ze_a", A, "kills"), 1.0)
+
+    async def test_the_time_played_is_the_sessions_inside_the_period(self):
+        pid = await self.play_a_map("ze_a", kills=((A, C),))
+        now = utcnow()
+        started = now - timedelta(minutes=10)
+        self.repo.periods[pid]["started_at"] = started
+        self.pm.open["map"].started_at = started
+        sessions = {row["player_id"]: row for row in self.repo.sessions.values()}
+        sessions[self.entity_id("player", A)]["connected_at"] = now - timedelta(minutes=5)    # joined mid-map
+        sessions[self.entity_id("player", B)]["connected_at"] = now - timedelta(hours=1)      # there before it
+        await self.end_map()
+        self.assertAlmostEqual(self.presence("ze_a", A)["seconds"], 300, delta=5)
+        self.assertAlmostEqual(self.presence("ze_a", B)["seconds"], 600, delta=5)
+
+    async def test_a_type_without_a_breakdown_keeps_nothing(self):
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        await self.server.entity_manager.register_entity_type("map", "Maps", {"auto_create": True})
+        self.assertIsNone(map_type.breakdown_period)
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.end_map()
+        self.assertEqual(self.repo.breakdown_stat_rows, {})
+        self.assertEqual(self.repo.breakdown_player_rows, {})
+
+
+class FavouriteMapTests(BreakdownBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        for name in ("ze_a", "ze_b", "ze_a"):
+            await self.play_a_map(name, kills=((A, C),))
+            await self.end_map(name)
+
+    async def test_the_game_server_gets_the_favourite_map(self):
+        reply = await self.c.get_entity("player", A)
+        self.assertTrue(reply["success"], reply)
+        favourite = reply["data"]["favourites"]["map"]
+        self.assertEqual((favourite["target_name"], favourite["value"]), ("ze_a", 2.0))
+
+    async def test_get_entity_answers_one_map_and_by_default_the_one_being_played(self):
+        await self.play_a_map("ze_b", kills=((A, C), (A, B)))
+        await self.server.flush()
+        reply = await self.c.request({"method": "get", "get": {"type": "entity", "entity_type": "player",
+                                                                "target_name": A, "breakdown": "map"}})
+        self.assertTrue(reply["success"], reply)
+        played = reply["data"]["breakdown"]
+        self.assertEqual((played["target_name"], played["periods"], played["stats"]["kills"]), ("ze_b", 2, 3))
+        self.assertEqual(played["display_names"]["periods"], "Times played")
+        reply = await self.c.request({"method": "get", "get": {"type": "entity", "entity_type": "player",
+                                                                "target_name": A, "breakdown": "map",
+                                                                "breakdown_target": "ze_a"}})
+        self.assertEqual(reply["data"]["breakdown"]["periods"], 2)
+
+    async def test_get_entity_refuses_a_type_without_a_breakdown(self):
+        reply = await self.c.request({"method": "get", "get": {"type": "entity", "entity_type": "player",
+                                                                "target_name": A, "breakdown": "weapon"}})
+        self.assertFalse(reply["success"])
+
+    async def test_somebody_who_never_played_has_no_favourite_map(self):
+        await self.c.connect_player("76561198000000009", "Newcomer", 9)
+        reply = await self.c.get_entity("player", "76561198000000009")
+        self.assertIsNone(reply["data"]["favourites"]["map"]["target_name"])
+
+
+class DataTests(BreakdownBase):
+    def test_the_shape_is_checked(self):
+        EntityType.check_data({"breakdown": {"period": "map"}})
+        for bad in ({"breakdown": "map"}, {"breakdown": {"period": "map", "extra": 1}}, {"breakdown": {}},
+                    {"breakdown": {"period": "not a kind"}}):
+            with self.assertRaises(ValueError):
+                EntityType.check_data(bad)
+
+    async def test_a_plugin_cannot_register_a_broken_one(self):
+        with self.assertRaises(ValueError):
+            await self.server.entity_manager.register_entity_type("map", "Maps", {"breakdown": "map"})
+
+
+class BreakdownWebTests(BreakdownBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.settings.update(Config.flat_defaults())
+        self.web_repo = MemoryWebRepository(self.repo)
+        self.app = create_app(self.handler, admin_password=ADMIN_PASSWORD)
+        self.app.state.context = WebContext(self.handler, self.web_repo)
+        self.web = WebClient(self.app)
+        await self.web.startup()
+        self.addAsyncCleanup(self.web.shutdown)
+        for name, kills in (("ze_a", ((A, C), (A, C), (B, C))), ("ze_b", ((B, C),)), ("ze_a", ((B, A),))):
+            await self.play_a_map(name, kills=kills)
+            await self.end_map(name)
+
+    async def test_a_players_table_has_a_row_per_map(self):
+        response = await self.web.get(f"/api/servers/test1/players/{A}/breakdowns/map")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual([column["stat_key"] for column in payload["columns"]][:2], ["periods", "seconds"])
+        self.assertIn("kills", {column["stat_key"] for column in payload["columns"]})
+        rows = {row["target_name"]: row for row in payload["items"]}
+        self.assertEqual(set(rows), {"ze_a", "ze_b"})                    # everybody was there for both maps
+        self.assertEqual((rows["ze_a"]["periods"], rows["ze_a"]["values"]["kills"]), (2, 2))
+        self.assertEqual(rows["ze_a"]["values"]["deaths"], 1)
+        self.assertNotIn("kills", rows["ze_b"]["values"])                # nothing gained there
+        self.assertEqual(payload["favourite"]["target_name"], "ze_a")
+
+    async def test_a_maps_players_are_ranked_by_any_column(self):
+        response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="kills")
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        self.assertEqual([(row["target_name"], row["value"]) for row in payload["items"]],
+                         [(A, 2), (B, 2), (C, 0)])                   # a tie: the older player first
+        self.assertEqual(payload["total"], 3)
+        self.assertEqual(payload["items"][0]["values"]["periods"], 2)
+        response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="deaths", order="desc")
+        self.assertEqual(response.json()["items"][0]["target_name"], C)
+
+    async def test_an_unknown_column_or_type_is_refused(self):
+        response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="nope")
+        self.assertEqual(response.status, 400)
+        response = await self.web.get(f"/api/servers/test1/players/{A}/breakdowns/weapon")
+        self.assertEqual(response.status, 404)
+
+    async def test_the_profile_has_the_favourite_map_and_the_sections(self):
+        payload = (await self.web.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertEqual(payload["breakdowns"], [{"entity_type": "map", "display_name": "Maps", "period": "map"}])
+        favourite = next(row for row in payload["favourites"] if row["group"] == "map")
+        self.assertEqual((favourite["target_name"], favourite["entity_type_display_name"]), ("ze_a", "Maps"))
+        payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()
+        self.assertIn("map", {row["group"] for row in payload["favourites"]})
+        payload = (await self.web.get("/api/servers/test1/entities/map/ze_a")).json()
+        self.assertEqual(payload["breakdown"], {"period": "map"})
+
+    async def test_a_hidden_profile_is_hidden_here_too(self):
+        await self.c.set_player_privacy(B, hide_rank=False, hide_profile=True)
+        response = await self.web.get(f"/api/servers/test1/players/{B}/breakdowns/map")
+        self.assertEqual(response.status, 404)
+        payload = (await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="kills")).json()
+        self.assertNotIn(B, [row["target_name"] for row in payload["items"]])
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/entities/map/ze_a/players", sort="kills")).json()
+        self.assertIn(B, [row["target_name"] for row in payload["items"]])
+
+    async def test_the_panel_refuses_a_breakdown_of_a_period_that_does_not_exist(self):
+        admin = await self.as_admin()
+        response = await admin.request("PATCH", "/api/servers/test1/entity-types/weapon",
+                                       json_body={"data": {"auto_create": True, "breakdown": {"period": "week"}}})
+        self.assertEqual(response.status, 400, response.text)
+
+    async def as_admin(self) -> WebClient:
+        response = await self.web.login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+        return self.web
+
+
+class PackTests(unittest.TestCase):
+    """tools/import_pack_to_defaults.py checks a breakdown before it reaches a server."""
+
+    def validate(self, map_data, period_types):
+        bundle = copy.deepcopy(tool.load_pack(ROOT / "games" / "css_default.json"))
+        next(t for t in bundle["entity_types"] if t["code"] == "map")["data"] = map_data
+        bundle["period_types"] = period_types
+        bundle["awards"] = []
+        return [error for error in tool.validate_pack(bundle) if "breakdown" in error]
+
+    def test_the_shipped_pack_is_valid(self):
+        self.assertEqual(self.validate({"auto_create": True, "breakdown": {"period": "map"}},
+                                       [{"kind": "map", "display_name": "Map", "open_event": "map_start",
+                                         "close_event": "map_end", "scope_role": "map"}]), [])
+
+    def test_a_period_that_is_missing_or_not_about_the_type_is_refused(self):
+        self.assertTrue(self.validate({"breakdown": {"period": "nope"}}, []))
+        self.assertTrue(self.validate({"breakdown": {"period": "week"}},
+                                      [{"kind": "week", "display_name": "Week", "interval_days": 7}]))
+        self.assertTrue(self.validate({"breakdown": "map"}, []))

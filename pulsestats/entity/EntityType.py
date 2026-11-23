@@ -132,6 +132,42 @@ class EntityType:
         return bool(self.data.get("keep_in_memory", True))
 
     @property
+    def breakdown_period(self) -> str | None:
+        """
+        The period kind whose periods this type keeps a **per-player breakdown** of: `{"breakdown": {"period": "map"}}`.
+
+        A map is somewhere players play, and "what did this player do on ze_boatescape" is a question about one
+        player AND one map that neither entity can answer alone: a player's stats are their whole history, a map's
+        are everybody's. The answer is already being counted - a period scoped to the map (`scope_role`) adds up
+        every stat every player changes while it is open - but those counters are per *period*, and
+        PeriodCleanupTimeDays deletes them after 90 days. So when a period of this kind closes, its players'
+        counters are added to a total per (scope entity, player) that is never cleaned
+        (Repository.close_period), along with how many of those periods they were in and for how long.
+
+        The daemon does not know what a map is here either: any type a period is scoped to can say so (a boss
+        fight period scoped to the boss gives "this player against each boss"). Only the named kind counts, so a
+        pack that scopes both its rounds and its maps to the map entity does not count everything twice.
+        """
+        config = self.data.get("breakdown")
+        period = config.get("period") if isinstance(config, dict) else None
+        return period if isinstance(period, str) and is_identifier(period) else None
+
+    @staticmethod
+    def check_data(data: Any) -> None:
+        """
+        Refuse a `data` object whose settings the daemon would silently ignore. Only the shapes are checked here:
+        whether the period kind a breakdown names exists is the server's business (period types can be added
+        after the type), and an unknown key is somebody else's (the panel keeps its own keys in `data` too).
+        """
+        if not isinstance(data, dict):
+            raise ValueError("data must be an object")
+        if "breakdown" in data:
+            config = data["breakdown"]
+            if not isinstance(config, dict) or set(config) != {"period"} or not isinstance(config["period"], str) \
+                    or not is_identifier(config["period"]):
+                raise ValueError('data.breakdown must be {"period": "<period kind>"}')
+
+    @property
     def category_groups(self) -> dict[str, list[EntityStatDefinition]]:
         """
         This type's categorised stats, grouped by what they are comparable within (StatCategory.group).
