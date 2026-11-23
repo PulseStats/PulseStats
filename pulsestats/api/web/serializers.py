@@ -875,6 +875,9 @@ def stat_value(entity_object: Entity, definition: EntityStatDefinition, context:
         "is_leaderboard": definition.is_leaderboard,
         "is_main": definition.is_main,
         "is_derived": definition.is_derived,
+        # what the stat is ABOUT, when the pack said so: a page groups its stats by `category.group` instead of
+        # listing fifty of them in one table (#166)
+        "category": definition.category.to_json() if definition.category is not None else None,
         "updated_at": None,
     }
     if definition.is_derived:

@@ -96,6 +96,66 @@ function combinedHint(stat: CombinedStat): string {
   return COMBINED_HOW[stat.aggregate];
 }
 
+/** One section of the stats tab: the stats a pack tagged with the same `category.group`. */
+type StatGroup = {
+  /** The group key, or "" for the stats that have no category. */
+  key: string;
+  label: string;
+  stats: EntityDetail["stats"];
+  /** The group's stats added up, when they are all numbers of ONE type: what the section is worth. */
+  total: number | null;
+  /** The type that total is in ("int", "duration"), so it is formatted like the column above it. */
+  totalType: string | null;
+  /** The type the group is about ("team", "weapon"), for the section's subtitle. */
+  about: string | null;
+};
+
+/**
+ * `shownStats` split into sections by `category.group`, the pack's own answer to what a stat is about.
+ *
+ * The groups come out in the order their first stat appears, which is the pack's declaration order, and the
+ * uncategorised stats are one section at the END: on a pack that tags everything it is empty, and on one that
+ * tags nothing it is the whole table. A group's `total` is the plain sum of its values - not the weighted
+ * favourite score, which answers a different question and would not match the column above it.
+ */
+function groupByCategory(stats: EntityDetail["stats"]): StatGroup[] {
+  const groups = new Map<string, StatGroup>();
+  for (const stat of stats) {
+    const key = stat.category?.group ?? "";
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: key ? titleCase(key) : "Everything else",
+        stats: [],
+        total: 0,
+        totalType: stat.type,
+        about: stat.category?.entity_type ?? null,
+      };
+      groups.set(key, group);
+    }
+    group.stats.push(stat);
+    // A total is only shown when it means something: every stat a number, none of them derived (a sum of
+    // ratios is not a ratio), and all of the same type - adding seconds to a kill count reads as neither.
+    const value = typeof stat.value === "number" ? stat.value : null;
+    if (group.totalType !== stat.type) group.total = null;
+    group.total = group.total === null || value === null || stat.is_derived ? null : group.total + value;
+  }
+  const uncategorised = groups.get("");
+  groups.delete("");
+  const sections = [...groups.values()];
+  if (uncategorised) sections.push({ ...uncategorised, label: sections.length > 0 ? "Everything else" : "Stats" });
+  return sections;
+}
+
+function titleCase(key: string): string {
+  return key
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 export default function EntityPage() {
   const { serverRef = "", code = "", targetName = "" } = useParams();
   const navigate = useNavigate();
@@ -222,6 +282,22 @@ export default function EntityPage() {
         (stat) => stat.display_name.toLowerCase().includes(needle) || stat.stat_key.toLowerCase().includes(needle),
       )
     : data.stats;
+
+  // ---- the stats tab, by category (#166) ------------------------------------------------------------
+  // A pack puts fifty stats on a player - a damage counter per weapon, a hit counter per body part - and one
+  // table of fifty rows is a thing you scroll, not a thing you read. The pack already says what each stat is
+  // ABOUT (`value_config.category`), so that is the grouping: one section per group, the stats it tagged
+  // nowhere in a section of their own. Nothing is hidden, and a type whose stats have no category at all
+  // renders exactly one section, which is the table it had before.
+  const statGroups = groupByCategory(shownStats);
+  const bigGroup = 10;        // a section longer than this opens closed: the point is not to scroll it
+  // What the reader opened or closed by hand. Without it React re-applies the computed `open` on every
+  // re-render - every keystroke in the filter - and a section the reader just opened snaps shut.
+  // While something IS being searched for, every section is open whatever this says: a filter that hides
+  // its own matches behind a closed section is worse than no filter.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const groupOpen = (group: StatGroup): boolean =>
+    Boolean(needle) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
 
   const TABS: { value: Tab; label: string; count?: number }[] = [
     ...(isCountry
@@ -390,67 +466,100 @@ export default function EntityPage() {
       )}
 
       {tab === "stats" && (
-        <Card bodyClassName="flush">
-          <Table
-            head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
-            align={[undefined, "right"]}
-            empty={shownStats.length === 0}
-          >
-            {shownStats.map((stat) => {
-              const result = parsed[stat.stat_key];
-              const fieldError = result && "error" in result ? result.error : null;
-              const errorId = `stat-error-${stat.stat_key}`;
-              return (
-                <tr key={stat.stat_key}>
-                  <td className="wrap">
-                    <span className="value-name">{stat.display_name}</span>
-                    <code className="muted">{stat.stat_key}</code>
-                    {stat.is_main && <Badge tone="info">main</Badge>}
-                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
-                  </td>
-                  <td className="numeric value-figure">{formatTypedValue(stat.value, stat.type)}</td>
-                  <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
-                  {editable && (
-                    <td>
-                      {stat.is_derived ? (
-                        <span className="muted">computed</span>
-                      ) : stat.type === "bool" ? (
-                        <select
-                          className="input input-narrow"
-                          aria-label={`New value for ${stat.display_name}`}
-                          value={edits[stat.stat_key] ?? ""}
-                          onChange={(event) => edit(stat.stat_key, event.target.value)}
-                        >
-                          <option value="">—</option>
-                          <option value="true">yes</option>
-                          <option value="false">no</option>
-                        </select>
-                      ) : (
-                        <>
-                          <input
-                            className="input input-narrow"
-                            aria-label={`New value for ${stat.display_name} (${stat.type})`}
-                            aria-invalid={Boolean(fieldError)}
-                            aria-describedby={fieldError ? errorId : undefined}
-                            inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
-                            placeholder="—"
-                            value={edits[stat.stat_key] ?? ""}
-                            onChange={(event) => edit(stat.stat_key, event.target.value)}
-                          />
-                          {fieldError && (
-                            <span id={errorId} className="field-error">
-                              {fieldError}
-                            </span>
+        <>
+          {statGroups.length === 0 && (
+            <Card>
+              <p className="muted">No stat matches.</p>
+            </Card>
+          )}
+          {statGroups.map((group) => (
+            /* One card per category. `open` follows the search: a filtered list must not hide its own
+               matches behind a closed section, and a long section is closed when nothing is being looked
+               for because scrolling it is the problem this tab had. */
+            <details
+              key={group.key || "_none"}
+              className="stat-group"
+              open={groupOpen(group)}
+              onToggle={(event) => {
+                const open = (event.currentTarget as HTMLDetailsElement).open;
+                if (!needle) setOpenGroups((current) => ({ ...current, [group.key]: open }));
+              }}
+            >
+              <summary>
+                <span className="stat-group-name">{group.label}</span>
+                {group.about && <code className="muted">per {group.about}</code>}
+                <span className="spacer" />
+                {group.total !== null && (
+                  <span className="stat-group-total" title="Every stat of this group added up">
+                    {formatTypedValue(group.total, group.totalType ?? "int")}
+                  </span>
+                )}
+                <Badge>{group.stats.length}</Badge>
+              </summary>
+              <div className="stat-group-body">
+                <Table
+                  head={["Stat", "Value", "Changed", ...(editable ? ["New value"] : [])]}
+                  align={[undefined, "right"]}
+                  empty={group.stats.length === 0}
+                >
+                {group.stats.map((stat) => {
+                  const result = parsed[stat.stat_key];
+                  const fieldError = result && "error" in result ? result.error : null;
+                  const errorId = `stat-error-${stat.stat_key}`;
+                  return (
+                    <tr key={stat.stat_key}>
+                      <td className="wrap">
+                        <span className="value-name">{stat.display_name}</span>
+                        <code className="muted">{stat.stat_key}</code>
+                        {stat.is_main && <Badge tone="info">main</Badge>}
+                        {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                      </td>
+                      <td className="numeric value-figure">{formatTypedValue(stat.value, stat.type)}</td>
+                      <td className="muted">{stat.updated_at ? formatAgo(stat.updated_at) : "—"}</td>
+                      {editable && (
+                        <td>
+                          {stat.is_derived ? (
+                            <span className="muted">computed</span>
+                          ) : stat.type === "bool" ? (
+                            <select
+                              className="input input-narrow"
+                              aria-label={`New value for ${stat.display_name}`}
+                              value={edits[stat.stat_key] ?? ""}
+                              onChange={(event) => edit(stat.stat_key, event.target.value)}
+                            >
+                              <option value="">—</option>
+                              <option value="true">yes</option>
+                              <option value="false">no</option>
+                            </select>
+                          ) : (
+                            <>
+                              <input
+                                className="input input-narrow"
+                                aria-label={`New value for ${stat.display_name} (${stat.type})`}
+                                aria-invalid={Boolean(fieldError)}
+                                aria-describedby={fieldError ? errorId : undefined}
+                                inputMode={stat.type === "int" ? "numeric" : stat.type === "float" ? "decimal" : "text"}
+                                placeholder="—"
+                                value={edits[stat.stat_key] ?? ""}
+                                onChange={(event) => edit(stat.stat_key, event.target.value)}
+                              />
+                              {fieldError && (
+                                <span id={errorId} className="field-error">
+                                  {fieldError}
+                                </span>
+                              )}
+                            </>
                           )}
-                        </>
+                        </td>
                       )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </Table>
-        </Card>
+                    </tr>
+                  );
+                })}
+                </Table>
+              </div>
+            </details>
+          ))}
+        </>
       )}
 
       {/* Infos are editable for the same reason stats are, and through the same request: a team's colour, a
