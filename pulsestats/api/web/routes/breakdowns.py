@@ -179,6 +179,13 @@ async def scope_players(
         definition = player_type.stats.get(sort)
         if definition is None or sort not in {column["stat_key"] for column in columns}:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{sort}' is not a column of this breakdown")
+        if definition.is_derived:
+            # a derived column is worked out from the totals of the rows on the page (breakdown.derived_values),
+            # so there is nothing to ORDER BY: ranking a map's whole player list by one would mean computing it
+            # for every player who ever played the map. Its inputs are columns, and they do sort.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{sort}' is a derived stat: it is computed per {scope_type.code}, not stored, "
+                                f"so a ranking cannot be ordered by it")
         order_by = definition.id
 
     now = utcnow()

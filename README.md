@@ -686,6 +686,15 @@ totals to be kept:
   history. Nothing cleans these totals; deleting the map or the player deletes theirs.
 - A period still open is read from its own rows, so the map being played right now is in every answer as of the
   last flush, and the close moves it from one side to the other without a gap or a double count.
+- **A derived stat is computed per map**, its formula applied to that map's totals: a player's K/D on `ze_x` is
+  the kills they got there over the deaths they took there, never a sum of ratios - the same way the players of a
+  country share one (`combined_stats`). A stat the map has no total for reads its `initial`. Because the totals
+  are only ever what the periods kept, a formula over a stat the periods do not keep
+  ([which stats a period keeps](#which-stats-a-period-keeps)) reads that stat as its initial here. A derived
+  column cannot be sorted by: there is nothing stored to order a map's whole player list on, so the API refuses
+  `?sort=` on one and its inputs are sorted instead.
+- Nothing cleans these totals, so the way to clear them is the `reset_breakdowns`
+  [schedule](#schedules): a player's on every map, or every player's on one map.
 - Only the named kind counts. `games/css_default.json` scopes its rounds to the map too, and counting both would
   count every kill twice.
 - The daemon does not know what a map is here either: any type a period is scoped to can keep one (a boss fight
@@ -847,6 +856,7 @@ there is no pack or protocol support for them yet, the same way games and server
 |---|---|
 | `delete_entities` | Deletes entities of `entity_type` not touched (`pulsestats_entities.updated_at`, or `created_at` if it was never touched) for more than `older_than_days` (default 28). A candidate that is currently cached and has unflushed changes is left for a later run. |
 | `reset_stats` | Sets `stat_keys` (every resettable, non-derived stat of the type when `NULL`) of `target_name` (every entity of the type when `NULL`) back to their `value_config.initial`. The database is always reset directly; a cached entity (an online player, a resident weapon) also gets its in-memory value set so the daemon does not keep showing the old one until its next unrelated change. |
+| `reset_breakdowns` | Deletes the [breakdown](#a-players-stats-on-each-map-breakdown) totals of `target_name` (every entity of the type when `NULL`). The type decides which side it is on: a type that **keeps** a breakdown (the `map`) is the scope, so resetting `ze_x` clears what every player did there; any other type is the player side, so resetting a player clears their totals on every map. `reset_stats` cannot reach these — they are a separate table, filled when a period closes, and nothing cleans them. What the periods still open have counted for the entity goes too, so the next close cannot add it back; the entity stays somebody who **played** in them, so a map still open when the reset runs counts as one played with no stats under it. |
 
 ```sql
 INSERT INTO pulsestats_schedules (server_id, name, entity_type, action, older_than_days, interval_hours)

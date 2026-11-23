@@ -532,14 +532,17 @@ CREATE TABLE IF NOT EXISTS pulsestats_awards (
 --                    never touched) for more than `older_than_days`.
 --   reset_stats:     stat_keys (NULL = every resettable stat of the type) of target_name (NULL = every entity
 --                    of the type) back to their initial value.
+--   reset_breakdowns: the breakdown totals (a player's stats per map) of target_name (NULL = every entity of
+--                    the type) are deleted. A type that keeps the breakdown is the scope side (one map, every
+--                    player); any other type is the player side (one player, every map).
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_schedules (
     id              INT AUTO_INCREMENT PRIMARY KEY,
     server_id       INT NOT NULL,
     name            VARCHAR(128) NOT NULL,
     entity_type     VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,
-    action          ENUM('delete_entities', 'reset_stats') NOT NULL,
-    target_name     VARCHAR(128) COLLATE utf8mb4_bin NULL,       -- reset_stats only; NULL = every entity of the type
+    action          ENUM('delete_entities', 'reset_stats', 'reset_breakdowns') NOT NULL,
+    target_name     VARCHAR(128) COLLATE utf8mb4_bin NULL,       -- reset_stats / reset_breakdowns; NULL = every entity of the type
     stat_keys       JSON NULL,                                   -- reset_stats only; NULL = every resettable stat
     older_than_days INT NOT NULL DEFAULT 28,                      -- delete_entities only
     interval_hours  INT NOT NULL DEFAULT 24,                      -- how often this schedule itself runs

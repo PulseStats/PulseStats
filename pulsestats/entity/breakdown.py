@@ -59,22 +59,61 @@ def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str, s
 
 def stat_columns(player_type: EntityType, include_hidden: bool = False) -> list[dict[str, Any]]:
     """
-    The columns a breakdown has: its own two counts, then every player stat that adds up over a period. A
-    derived stat is left out (it is computed from the totals, and its formula reads the player's whole history),
-    and so is a stat that does not add up - a point in time, a text - since a period counts nothing for it.
+    The columns a breakdown has: its own two counts, then every player stat that adds up over a period, then the
+    derived stats, computed from those totals (derived_values). A stat that does not add up - a point in time, a
+    text - is left out, since a period counts nothing for it.
+
+    `is_derived` on a column says the value is computed rather than stored, which is also what makes it
+    unsortable in the database: `breakdown_ranking` ranks by a stored column only.
     """
-    columns = [{"stat_key": key, **column, "is_main": True, "is_leaderboard": True} for key, column in COUNTS.items()]
+    columns = [{"stat_key": key, **column, "is_main": True, "is_leaderboard": True, "is_derived": False}
+               for key, column in COUNTS.items()]
+    derived = []
     for definition in player_type.stats.values():
-        if definition.is_derived or not definition.stat_type.is_cumulative:
+        if not definition.is_derived and not definition.stat_type.is_cumulative:
             continue
         if definition.is_hidden and not include_hidden:
             continue
         # the flags say which columns a page shows before anybody picks one: a pack with fifty stats per player
         # has a breakdown with fifty columns, and the ones it ranks players by are the ones worth seeing first
-        columns.append({"stat_key": definition.stat_key, "display_name": definition.display_name,
-                        "type": definition.stat_type.value, "is_main": definition.is_main,
-                        "is_leaderboard": definition.is_leaderboard})
-    return columns
+        column = {"stat_key": definition.stat_key, "display_name": definition.display_name,
+                  "type": definition.stat_type.value, "is_main": definition.is_main,
+                  "is_leaderboard": definition.is_leaderboard, "is_derived": definition.is_derived}
+        (derived if definition.is_derived else columns).append(column)
+    return columns + derived
+
+
+def derived_definitions(player_type: EntityType, include_hidden: bool = False) -> list[Any]:
+    """The player's derived stats a breakdown computes per scope entity, in the type's order."""
+    return [definition for definition in player_type.stats.values()
+            if definition.is_derived and (include_hidden or not definition.is_hidden)]
+
+
+def derived_values(player_type: EntityType, values: dict[str, Any], include_hidden: bool = False) -> None:
+    """
+    Add each derived stat to one row's `values`, its formula worked out over the totals of that scope entity.
+
+    A player's K/D on a map is the kills they got there over the deaths they took there - the formula applied to
+    the map's totals, never a sum of ratios, which is how the same question is answered for the players of a
+    country together (serializers.combined_stats). A stat the breakdown has no total for reads its `initial`,
+    because that is what it is worth before anything happened, and a formula that cannot be worked out at all
+    gives `initial` too (formula_value).
+
+    The totals are only ever what the periods kept (value_config.period_tracked, #177), so a formula over a stat
+    the periods do not keep reads that stat as its initial here while the profile shows the real one. That is
+    the same limit every other breakdown column has, not one of the formula's.
+    """
+    definitions = derived_definitions(player_type, include_hidden)
+    if not definitions:
+        return
+    # one entity holding this map's totals, which is what a formula needs to be about this map
+    on_scope = player_type.entity_class(id=0, type=player_type, target_name="", data={})
+    for key, value in values.items():
+        if key not in COUNTS and value is not None and player_type.stats.get(key) is not None:
+            on_scope.set_stat_value(key, value, mark_dirty=False)
+    context = on_scope.to_context()
+    for definition in definitions:
+        values[definition.stat_key] = definition.formula_value(context)
 
 
 def _typed(value_type: ValueType, value: float) -> Any:
@@ -106,6 +145,9 @@ def describe(player_type: EntityType, presence: list[dict[str, Any]], stats: lis
             continue
         if definition.stat_key not in COUNTS:
             entry["values"][definition.stat_key] = _typed(definition.stat_type, row["value"])
+    for entry in out.values():
+        # after every stored total of the row is in, so a formula sees all of them (#182)
+        derived_values(player_type, entry["values"], include_hidden)
     return out
 
 

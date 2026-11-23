@@ -800,6 +800,52 @@ class Repository:
                   "current_name": r["current_name"], "value": float(r["value"] or 0)} for r in rows],
                 int(total["total"]) if total else 0)
 
+    def reset_breakdowns(self, entity_type_id: int, entity_id: int | None = None,
+                         as_scope: bool = False) -> int:
+        """
+        Delete breakdown totals, so what is left is only what the periods still open are counting (#182).
+
+        `as_scope` says which side of a (scope entity, player) row the entity is: False deletes a PLAYER's
+        totals on every map, True deletes every player's totals on one map - a reset of a player, or a reset of
+        a map. `entity_id` = one entity, None = every entity of `entity_type_id`.
+
+        Both tables are cleared together: leaving pulsestats_breakdown_players behind would keep a times played
+        with no stats under it, which reads as a map somebody played and did nothing on.
+        """
+        column = "scope_entity_id" if as_scope else "player_id"
+        deleted = 0
+        for table in ("pulsestats_breakdown_stats", "pulsestats_breakdown_players"):
+            if entity_id is not None:
+                deleted += self.db.execute(f"DELETE FROM {table} WHERE {column} = %s", (entity_id,))
+            else:
+                deleted += self.db.execute(
+                    f"DELETE FROM {table} WHERE {column} IN "
+                    "(SELECT id FROM pulsestats_entities WHERE type_id = %s)", (entity_type_id,))
+        return deleted
+
+    def reset_open_period_stats(self, period_ids: Collection[int], entity_type_id: int,
+                                entity_id: int | None = None) -> int:
+        """
+        Delete the rows the periods still open have written for an entity, so a reset is not undone when they
+        close: a close adds the period's counters to the breakdown totals, and a map open at the time of the
+        reset would otherwise put back what it had already flushed. The in-memory counters are dropped by
+        PeriodManager.forget_entity_stats(), which is what stops the rest from being written after this.
+
+        Only the counters go. pulsestats_period_players is left alone, so the entity is still somebody who
+        played in that period: they really were there, and a reset is about the numbers. A map still open when
+        the reset runs therefore counts as one played once it closes, with no stats under it.
+        """
+        if not period_ids:
+            return 0
+        ids = tuple(int(one) for one in period_ids)
+        if entity_id is not None:
+            return self.db.execute(
+                f"DELETE FROM pulsestats_period_stats WHERE period_id IN ({_placeholders(ids)}) AND entity_id = %s",
+                (*ids, entity_id))
+        return self.db.execute(
+            f"DELETE FROM pulsestats_period_stats WHERE period_id IN ({_placeholders(ids)}) AND entity_id IN "
+            "(SELECT id FROM pulsestats_entities WHERE type_id = %s)", (*ids, entity_type_id))
+
     def abort_period(self, period_id: int, ended_at: Any) -> None:
         self.db.execute("UPDATE pulsestats_periods SET ended_at = %s, data = %s WHERE id = %s",
                         (ended_at, json.dumps({"aborted": True}), period_id))

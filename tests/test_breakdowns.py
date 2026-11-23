@@ -282,3 +282,131 @@ class PackTests(unittest.TestCase):
         self.assertTrue(self.validate({"breakdown": {"period": "week"}},
                                       [{"kind": "week", "display_name": "Week", "interval_days": 7}]))
         self.assertTrue(self.validate({"breakdown": "map"}, []))
+
+
+RATIO = {"stats": [{"entity_type": "player", "stat_key": "kd", "display_name": "K/D",
+                    "value_config": {"type": "float", "initial": 0, "formula": "stats.kills / stats.deaths"}}]}
+
+
+class DerivedPerScopeTests(BreakdownBase):
+    """#182 (1): a derived stat is computed per map, from that map's totals."""
+
+    async def register_ratio(self):
+        counts, errors = await self.server.apply_schema_bundle(RATIO)
+        self.assertEqual(errors, [])
+        return self.server.entity_manager.player_entity_type
+
+    def values(self, player_type, player, map_name=None):
+        from pulsestats.entity import breakdown
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        rows = breakdown.describe(player_type, *breakdown.read_player(
+            self.repo, 1, map_type.id, "map", self.entity_id("player", player), utcnow()))
+        by_map = {row["scope_target"]: row["values"] for row in rows.values()}
+        return by_map[map_name] if map_name else by_map
+
+    async def test_a_ratio_is_each_maps_own(self):
+        player_type = await self.register_ratio()
+        # on ze_a Alice kills twice and dies once; on ze_b she kills once and dies twice
+        await self.play_a_map("ze_a", kills=((A, C), (A, C), (C, A)))
+        await self.end_map("ze_a")
+        await self.play_a_map("ze_b", kills=((A, C), (C, A), (C, A)))
+        await self.end_map("ze_b")
+        values = self.values(player_type, A)
+        self.assertEqual(values["ze_a"]["kills"], 2)
+        self.assertEqual(values["ze_a"]["deaths"], 1)
+        self.assertEqual(values["ze_a"]["kd"], 2.0)                   # 2 / 1 on that map
+        self.assertEqual(values["ze_b"]["kd"], 0.5)                   # 1 / 2 on that one
+        # the formula over the whole history would be 3 / 3: a ratio per map is not the player's ratio
+        self.assertNotEqual(values["ze_a"]["kd"], values["ze_b"]["kd"])
+
+    async def test_it_is_a_column_marked_derived_and_comes_after_the_stored_ones(self):
+        from pulsestats.entity import breakdown
+        player_type = await self.register_ratio()
+        columns = breakdown.stat_columns(player_type)
+        by_key = {column["stat_key"]: column for column in columns}
+        self.assertTrue(by_key["kd"]["is_derived"])
+        self.assertFalse(by_key["kills"]["is_derived"])
+        self.assertEqual(columns[0]["stat_key"], "periods")           # the breakdown's own counts stay first
+        derived = [index for index, column in enumerate(columns) if column["is_derived"]]
+        stored = [index for index, column in enumerate(columns) if not column["is_derived"]]
+        self.assertGreater(min(derived), max(stored))                 # every derived column is after them
+
+    async def test_a_map_with_no_deaths_reads_the_initial_rather_than_failing(self):
+        player_type = await self.register_ratio()
+        await self.play_a_map("ze_a", kills=((A, C),))                # Alice never dies there
+        await self.end_map("ze_a")
+        values = self.values(player_type, A, "ze_a")
+        self.assertNotIn("deaths", values)                            # no total: nothing to show
+        # deaths reads its initial (0), and a zero divisor is 0 rather than an error (Evaluator._divide), so
+        # the column is a number on a map where the formula has nothing to work with
+        self.assertEqual(values["kd"], 0.0)
+
+    async def test_the_live_map_is_included(self):
+        player_type = await self.register_ratio()
+        await self.play_a_map("ze_a", kills=((A, C), (A, C), (C, A)))
+        await self.server.flush()                                     # still open
+        self.assertEqual(self.values(player_type, A, "ze_a")["kd"], 2.0)
+
+
+class ResetBreakdownsTests(BreakdownBase):
+    """#182 (2): the reset_breakdowns schedule clears the totals reset_stats cannot reach."""
+
+    def schedule(self, entity_type="player", target_name=None):
+        schedule_id = len(self.repo.schedules) + 1
+        self.repo.schedules[schedule_id] = {
+            "id": schedule_id, "server_id": 1, "name": f"reset-{schedule_id}",
+            "entity_type": entity_type, "action": "reset_breakdowns", "target_name": target_name,
+            "stat_keys": None, "older_than_days": 28, "interval_hours": 24, "is_active": 1, "last_run_at": None,
+        }
+
+    async def test_it_clears_one_players_totals_on_every_map(self):
+        await self.play_a_map("ze_a", kills=((A, C), (B, C)))
+        await self.end_map("ze_a")
+        await self.play_a_map("ze_b", kills=((A, C),))
+        await self.end_map("ze_b")
+        self.schedule(target_name=A)
+        await self.server.schedule_manager.run_due()
+        self.assertEqual(self.read(A), {})                             # nothing left for Alice
+        self.assertEqual(self.totals("ze_a", B, "kills"), 1.0)         # Bob is untouched
+        self.assertEqual(self.stat("player", A, "kills"), 2)           # her own stats are untouched
+
+    async def test_it_clears_every_player_when_no_target_is_named(self):
+        await self.play_a_map("ze_a", kills=((A, C), (B, C)))
+        await self.end_map("ze_a")
+        self.schedule()
+        await self.server.schedule_manager.run_due()
+        self.assertEqual(self.repo.breakdown_stat_rows, {})
+        self.assertEqual(self.repo.breakdown_player_rows, {})
+
+    async def test_the_map_side_clears_what_everybody_did_on_one_map(self):
+        await self.play_a_map("ze_a", kills=((A, C), (B, C)))
+        await self.end_map("ze_a")
+        await self.play_a_map("ze_b", kills=((A, C),))
+        await self.end_map("ze_b")
+        self.schedule(entity_type="map", target_name="ze_a")           # the type that KEEPS the breakdown
+        await self.server.schedule_manager.run_due()
+        self.assertIsNone(self.totals("ze_a", A, "kills"))
+        self.assertIsNone(self.totals("ze_a", B, "kills"))
+        self.assertEqual(self.totals("ze_b", A, "kills"), 1.0)         # the other map stands
+
+    async def test_an_open_map_cannot_put_back_what_was_reset(self):
+        await self.play_a_map("ze_a", kills=((A, C), (A, C)))
+        await self.end_map("ze_a")
+        await self.play_a_map("ze_a", kills=((A, C),))                 # a second one, still open
+        await self.server.flush()                                     # its rows are written
+        self.schedule(target_name=A)
+        await self.server.schedule_manager.run_due()
+        # the counters are gone, but she is still on the map she is playing: a reset is about the numbers
+        self.assertEqual(self.read(A), {"ze_a": (1, 0.0)})
+        await self.end_map("ze_a")                                     # the close must not resurrect the counters
+        self.assertIsNone(self.totals("ze_a", A, "kills"))
+        # the map she was on when the reset ran counts as one played, with nothing under it
+        self.assertEqual(self.presence("ze_a", A)["periods"], 1)
+        self.assertEqual(self.read(A), {"ze_a": (1, 0.0)})
+
+    async def test_an_unknown_target_does_nothing(self):
+        await self.play_a_map("ze_a", kills=((A, C),))
+        await self.end_map("ze_a")
+        self.schedule(target_name="nobody")
+        await self.server.schedule_manager.run_due()
+        self.assertEqual(self.totals("ze_a", A, "kills"), 1.0)

@@ -15,6 +15,11 @@ yet: insert/edit them directly, the same way games and servers are managed today
     database is always reset directly (an offline player or anything else not currently cached is covered
     without loading it); any entity that IS cached also gets its in-memory value set directly, so the running
     daemon does not keep showing the pre-reset value until its next unrelated change.
+  * reset_breakdowns: the per-scope-entity totals of `target_name` (or every entity of the type when it is NULL)
+    are deleted - a player's stats on each map, or, for the type that KEEPS the breakdown, everything every
+    player did on that one map. `reset_stats` does not touch these: they are a different table, filled when a
+    period closes rather than by an event, and nothing cleans them (entity/breakdown.py). The periods still
+    open are cleared for that entity too, otherwise the next close would add back what it had already counted.
 
 `PulseStatsHandler._schedule_loop` calls `run_due()` for every server on `ScheduleCheckIntervalSeconds`. A
 schedule only actually runs once its own `interval_hours` has elapsed since its `last_run_at` (or it never
@@ -27,6 +32,7 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from pulsestats.entity import breakdown
 from pulsestats.utils.common import utcnow
 
 if TYPE_CHECKING:
@@ -72,6 +78,8 @@ class ScheduleManager:
             return
         if row["action"] == "delete_entities":
             await self._delete_entities(entity_type, row["older_than_days"])
+        elif row["action"] == "reset_breakdowns":
+            await self._reset_breakdowns(entity_type, row["target_name"])
         else:
             await self._reset_stats(entity_type, row["target_name"], row["stat_keys"])
 
@@ -107,6 +115,46 @@ class ScheduleManager:
         if cached is None:
             return True
         return cached not in entity_manager.dirty_entities and not cached.dirty_stats and not cached.dirty_infos
+
+    # ----------------------------------------------------------------------------------
+    async def _reset_breakdowns(self, entity_type: EntityType, target_name: str | None) -> None:
+        """
+        Clear the breakdown totals this entity is on either side of (#182).
+
+        The type decides which side it is: a type that KEEPS a breakdown (the map) is the scope, so resetting it
+        clears what every player did on it; any other type is the player side, so resetting it clears that
+        player's totals on every map. A type that is neither - nothing keeps a breakdown of it and it keeps
+        none - has nothing to clear, and the schedule says so instead of doing nothing quietly.
+        """
+        em = self.server.entity_manager
+        as_scope = entity_type.breakdown_period is not None
+        if not as_scope and not breakdown.breakdown_types(em):
+            self.logger.warning("[%s] schedule: no type keeps a breakdown, nothing to reset for '%s'",
+                                self.server.short_name, entity_type.code)
+            return
+
+        entity_id = None
+        if target_name is not None:
+            cached = entity_type.get_entity_by_targetname(target_name)
+            entity_id = cached.id if cached is not None else await asyncio.to_thread(
+                self.repository.find_entity, entity_type.id, target_name
+            )
+            if entity_id is None:
+                return      # unknown target_name: nothing to reset
+
+        # the open periods first, and in memory before the database: a flush between the two writes would
+        # otherwise put the counters back after the delete
+        period_manager = self.server.period_manager
+        ids = {entity_id} if entity_id is not None else set(entity_type.entities_by_id)
+        if not as_scope:
+            period_manager.forget_entity_stats({int(one) for one in ids})
+            open_ids = [period.id for period in period_manager.open.values()]
+            await asyncio.to_thread(self.repository.reset_open_period_stats, open_ids, entity_type.id, entity_id)
+
+        deleted = await asyncio.to_thread(self.repository.reset_breakdowns, entity_type.id, entity_id, as_scope)
+        if deleted:
+            self.logger.info("[%s] schedule reset %d breakdown rows of '%s'%s", self.server.short_name, deleted,
+                             entity_type.code, f" ({target_name})" if target_name else "")
 
     # ----------------------------------------------------------------------------------
     async def _reset_stats(self, entity_type: EntityType, target_name: str | None, stat_keys: list[str] | None) -> None:
