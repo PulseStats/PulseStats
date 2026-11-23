@@ -325,7 +325,7 @@ export default function EntityPage() {
     <>
       <header className="page-head">
         <div className="profile-head">
-          <Thumb src={data.image} name={data.name} size="lg" rounded={isPlayerLike} />
+          <Thumb src={data.image} name={data.name} size="lg" rounded={isPlayerLike} fit={data.image_fit} />
           <div style={{ minWidth: 0 }}>
             <h1 className="truncate">{data.name}</h1>
             <p className="muted">

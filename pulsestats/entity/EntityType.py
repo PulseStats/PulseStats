@@ -24,6 +24,19 @@ from pulsestats.utils.common import is_identifier
 
 MAX_FAVOURITES = 32           # favourites a type can declare: each one is a block of a profile
 
+# How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
+#
+# `contain` letterboxes, which is right for a drawing whose edges are the picture: a weapon silhouette is
+# 2.67:1 and has to stay a recognisable silhouette at 22px, and a flag cropped to a square is another
+# country's flag. `cover` fills the box and crops to the middle, which is the only sensible thing to do with
+# a **screenshot** - a map's 16:9 picture letterboxed into a square avatar is a thin band with empty space
+# above and below it, and the middle of the shot is what somebody recognises the map by.
+#
+# A setting rather than a guess from the image's own aspect ratio, because the two cases above are the same
+# shape and want opposite treatment.
+IMAGE_FITS = ("contain", "cover")
+IMAGE_FIT_DEFAULT = "contain"
+
 
 @dataclass(frozen=True)
 class FavouriteSpec:
@@ -227,6 +240,14 @@ class EntityType:
                 raise ValueError('data.breakdown must be {"period": "<period kind>"}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
+        if "image_fit" in data and data["image_fit"] not in IMAGE_FITS:
+            raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
+
+    @property
+    def image_fit(self) -> str:
+        """How this type's pictures sit in the box the panel draws them in: see IMAGE_FITS."""
+        fit = self.data.get("image_fit")
+        return fit if fit in IMAGE_FITS else IMAGE_FIT_DEFAULT
 
     @property
     def favourite_specs(self) -> list[FavouriteSpec] | None:

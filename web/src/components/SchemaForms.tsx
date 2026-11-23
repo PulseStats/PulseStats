@@ -21,6 +21,7 @@ import type {
   EntityTypeDetail,
   EntityTypeSummary,
   EventType,
+  ImageFit,
   InfoDefinition,
   RuleReference,
   StatDefinition,
@@ -102,6 +103,7 @@ export function EntityTypeDialog({
   const [hidden, setHidden] = useState(existing?.hidden ?? false);
   const [image, setImage] = useState(existing?.image_setting ?? existing?.image ?? "");
   const [typeImage, setTypeImage] = useState(existing?.type_image_setting ?? "");
+  const [imageFit, setImageFit] = useState<ImageFit>(existing?.image_fit ?? "contain");
   const [mainStat, setMainStat] = useState(existing?.main_stat_choice ?? "");
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
@@ -124,6 +126,7 @@ export function EntityTypeDialog({
     hidden,
     image: image || null,
     type_image: typeImage || null,
+    image_fit: imageFit,
     main_stat: mainStat || null,
   };
 
@@ -216,6 +219,26 @@ export function EntityTypeDialog({
                 previewName={displayName || code}
                 preview={!image.includes("{")}
               />
+            </Field>
+
+            {/* A picture is drawn in a box of a shape nobody chose when they picked it, and the two cases want
+                opposite treatment: a map's 16:9 screenshot letterboxed into a square avatar is a thin band
+                with empty space around it, while a weapon's 2.67:1 silhouette cropped to a square stops being
+                a silhouette. So the type says which it is (#196). */}
+            <Field
+              label="How its pictures sit in their box"
+              htmlFor="type-image-fit"
+              hint="A listing, a profile and a sidebar all draw an entity's picture in a square. Letterboxed keeps the whole picture, which is what a drawing needs; filled crops to the middle, which is what a screenshot wants."
+            >
+              <select
+                id="type-image-fit"
+                className="input"
+                value={imageFit}
+                onChange={(event) => setImageFit(event.target.value as ImageFit)}
+              >
+                <option value="contain">Letterboxed — the whole picture, with space around it</option>
+                <option value="cover">Filled and cropped to the middle — for screenshots</option>
+              </select>
             </Field>
 
             <Field

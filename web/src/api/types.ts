@@ -38,6 +38,9 @@ export interface ServerSummary {
   thumbnail: string | null;
 }
 
+/** `Thumb`'s `fit`: see `image_fit` on an entity type. */
+export type ImageFit = "contain" | "cover";
+
 export interface Game {
   id: number;
   name: string;
@@ -118,6 +121,15 @@ export interface EntityTypeSummary {
   type_image: string | null;
   /** What is stored for the type's own icon: the value its editor edits. */
   type_image_setting?: string | null;
+  /**
+   * How its entities' pictures sit in the box the panel draws them in (`data.image_fit`, #196).
+   *
+   * `contain` letterboxes - right for a drawing whose edges are the picture, so a 2.67:1 weapon silhouette
+   * stays a silhouette at 22px and a flag is not cropped into another country's. `cover` fills the box and
+   * crops to the middle, which is the only sensible thing for a **screenshot**: a map's 16:9 picture
+   * letterboxed into a square avatar is a thin band with empty space above and below it.
+   */
+  image_fit?: ImageFit;
   is_player: boolean;
   /** The server's own type. One entity, which is the server being looked at: not something to browse. */
   is_server: boolean;
@@ -229,6 +241,8 @@ export interface Favourite {
   target_name: string | null;
   name: string | null;
   image: string | null;
+  /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+  image_fit?: ImageFit;
   value: number | null;
   /** The stats that added up to it, for a tooltip saying where the answer came from. */
   stat_keys: string[];
@@ -261,6 +275,8 @@ export interface EntityDetail {
   name: string;
   /** Its own `data.image`, or the one its type sets for all of them. */
   image: string | null;
+  /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+  image_fit?: ImageFit;
   data: Record<string, unknown>;
   cached: boolean;
   online: boolean;
@@ -331,6 +347,8 @@ export interface PlayerBreakdown {
     target_name: string;
     name: string;
     image: string | null;
+    /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+    image_fit?: ImageFit;
     periods: number;
     seconds: number;
     last_at: string | null;
@@ -583,6 +601,8 @@ export interface EntityRow {
   target_name: string;
   name: string;
   image: string | null;
+  /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+  image_fit?: ImageFit;
   data: Record<string, unknown>;
   /** The type's infos, when the listing asked for them: a type whose content is its infos needs these. */
   infos?: ListedInfo[];
@@ -999,6 +1019,8 @@ export interface Award {
   entity_type: string | null;
   /** The **winner's** picture (a player's avatar, a map's screenshot). */
   image: string | null;
+  /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+  image_fit?: ImageFit;
   /** The **award's** own picture — a trophy, a medal. A profile wants this one; a wall wants `image`. */
   award_image: string | null;
   period_id: number | null;

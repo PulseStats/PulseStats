@@ -128,7 +128,7 @@ export function PlayerBreakdownTable({
           <tr key={row.target_name}>
             <td>
               <span className="cell-main">
-                <Thumb src={row.image} name={row.name} size="xs" />
+                <Thumb src={row.image} name={row.name} size="xs" fit={row.image_fit} />
                 <Link
                   className="truncate"
                   to={`/servers/${serverRef}/types/${encodeURIComponent(data.entity_type)}/${encodeURIComponent(row.target_name)}?tab=players`}
