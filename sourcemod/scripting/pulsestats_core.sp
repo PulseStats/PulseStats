@@ -1106,8 +1106,8 @@ public void OnClientConnected(int client)
 {
 	if (!IsFakeClient(client))
 		return;
-	// a new client in this slot: whoever had it is gone, even if their disconnect never reached us
-	CloseClientSession(client);
+	// a new client in this slot: forget whoever had it (their own player_disconnect closed their session)
+	ForgetClient(client);
 	g_Clients[client].connected = true;
 	g_Clients[client].lastActive = GetEngineTime();
 }
