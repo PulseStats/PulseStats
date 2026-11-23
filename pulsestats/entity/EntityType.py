@@ -118,6 +118,11 @@ class EntityType:
         self.entities_by_id: dict[int, Entity] = {}
 
         self.dirty_callback: Callable[[Entity], None] | None = None
+        # Extra context for every entity of this type, merged into Entity._base_context(): what the entity
+        # itself cannot know. The player type gets PlayerManager.entity_context (the live session, #181); an
+        # Entity has no path back to the server, and a weapon or a map has no session, so the owner injects it
+        # here the way it injects dirty_callback above.
+        self.context_callback: Callable[[Entity], dict[str, Any]] | None = None
 
     # ----------------------------------------------------------------------------------
     @property

@@ -163,7 +163,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. `value_config.period_tracked` says whether the periods keep what it gains ([Which stats a period keeps](#which-stats-a-period-keeps)). A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
-| **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time` and `player_state` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in both packs - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
+| **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time`, `player_state` and `player_alive` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in both packs - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_alive` fires when a player starts or stops being alive (`alive`, `previous`), though most rules want `<role>.is_alive` and `<role>.session` instead — see [Player sessions](#player-sessions). `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
 
 Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
@@ -833,6 +833,45 @@ being marked away in the middle of playing. A plugin reads the same answer inste
 time: `PulseStats_IsClientAfk()`, `PulseStats_GetClientState()`, `PulseStats_GetClientIdleTime()`, and the
 `PulseStats_OnClientStateChanged()` forward. `sm_pulsestats_status` prints every player's state and idle time.
 
+**Alive or dead.** `pulsestats_core` also pushes whether a player is alive right now: it reads `IsPlayerAlive`
+one frame after `player_spawn` (during the event it is still false) and on `player_death`. Unlike the state
+above there is nothing to add up — being alive is a question a rule asks *while* it runs, not a duration — so
+the daemon keeps the flag and fires `player_alive` (`alive`, `previous`) for a pack that wants to count spawns
+or deaths of its own. A game plugin gets the same answer from the `PulseStats_OnClientAliveChanged()` forward.
+Somebody who just connected is **not** alive until their first spawn says so: they are in no round yet, and a
+rule must not reward them for one.
+
+### What a rule reads: `<role>.session`
+
+Every player role of a rule carries the live session, so an expression can ask what somebody is *doing* and
+not only what they have ever done:
+
+```json
+{"if": "attacker.is_alive and attacker.session.state == 'active'", "then": 1}
+```
+
+| on the role | |
+|---|---|
+| `.is_alive` | alive in the round right now. `false` for somebody who is not on the server |
+| `.is_online` | whether they are connected at all |
+| `.session` | the whole visit, or `null` when they are not connected |
+
+| on `.session` | |
+|---|---|
+| `.unique_id`, `.name`, `.userid`, `.is_bot` | who they are on this connection |
+| `.is_alive` | the same flag as `<role>.is_alive`, read from the same place |
+| `.state`, `.is_active`, `.is_afk`, `.is_spec` | what they are doing (see above) |
+| `.team`, `.team_seconds` | which side they are on, and the seconds on each one this visit |
+| `.seconds` | `total`, `active`, `afk`, `spec` so far, the state they are in right now included |
+
+A player who is not connected reads `session: null`, `is_alive: false` and `is_online: false`, so a rule can ask
+either question of anybody without checking first. The entity's own `stats` and `infos` are never shadowed by
+any of it — they are the pack's namespaces.
+
+**Not in it on purpose:** the player's `ip` (a rule's context is what a notification interpolates, and a chat
+line must not be able to print somebody's address), the session row id, and the monotonic clocks — they are not
+wall-clock times, so `seconds` above is what they are for.
+
 Each span **leaves as a built-in event** when it closes — `player_state` with `state`, `previous` and the
 `seconds` the state they just left lasted — the same accounting `player_team_time` does per side of the game.
 So a pack keeps its own counters as they happen rather than waiting for the disconnect to learn them: both
@@ -1156,6 +1195,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true}}}
 {"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
+{"method": "push", "push": {"type": "player", "action": "alive", "player": {"unique_id": "76561198000000001", "alive": true}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}

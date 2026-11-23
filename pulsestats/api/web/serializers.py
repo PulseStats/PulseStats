@@ -1117,6 +1117,8 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "name": session.player.display_name if session.player is not None else session.name,
         "userid": session.userid,
         "state": session.state,
+        # alive in the round right now (#181): the same flag a rule reads as `player.is_alive`
+        "is_alive": bool(session.is_alive),
         "seconds": session.totals(now),
         "is_bot": bool(session.is_bot),
         "entity_id": session.player.id if session.player is not None else None,

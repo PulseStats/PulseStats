@@ -152,6 +152,18 @@ forward void PulseStats_OnNotify(const char[] event_name, const char[] result);
 forward void PulseStats_OnClientStateChanged(int client, const char[] oldState, const char[] newState);
 
 /**
+ * A client started or stopped being alive, fired just after the core told the daemon (#181).
+ *
+ * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
+ * `player_death`, so no game plugin has to hook either one to know. On the daemon's side the same flag is
+ * `player.is_alive` on any player role of a rule, and `<role>.session.is_alive`.
+ *
+ * @param client     The client.
+ * @param alive      Whether they are alive now.
+ */
+forward void PulseStats_OnClientAliveChanged(int client, bool alive);
+
+/**
  * The id the daemon knows a client by: the SteamID64 for a player, "BOT_<name>" for a bot.
  * Returns false when the client is not in game or not authorized yet.
  */
