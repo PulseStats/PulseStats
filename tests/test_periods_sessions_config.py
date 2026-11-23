@@ -1,6 +1,7 @@
 """Tests for: settings in the database (no config.json), player sessions with AFK/spec time, periods and awards."""
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -403,12 +404,17 @@ class PeriodTests(IntegrationBase):
         await self.c.push_events(*[death(i, A, C) for i in range(1, 4)], *[death(i, B, C) for i in range(4, 6)],
                                  {"name": "player_infect", "data": {"attacker": B, "victim": C}},
                                  {"name": "player_infect", "data": {"attacker": B, "victim": A}})
-        await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako_reactor"}})
+        # the map ends a minute after it started, like a real one does: the pack's map_end sets the map's last_played
+        # to now, so the map changes a stat inside the period. In the same second as map_start it would not, and the
+        # number of participants would depend on the clock.
+        with mock.patch("pulsestats.event.EventManager.now_ts", return_value=time.time() + 60):
+            await self.c.push_events({"name": "map_end", "data": {"map": "ze_mako_reactor"}})
         self.assertNotIn("map", self.server.period_manager.open)
         period = self.repo.periods[pid]
         self.assertIsNotNone(period["ended_at"])
-        # entities with a stat change: Alice, Bob, Carl (deaths) and the ak47; players: the three who are online
-        self.assertEqual((period["data"]["participants"], period["data"]["players"], period["data"]["scope"]), (4, 3, "ze_mako_reactor"))
+        # entities with a stat change: Alice, Bob, Carl (deaths), the ak47 and the map (last_played); players: the
+        # three who are online
+        self.assertEqual((period["data"]["participants"], period["data"]["players"], period["data"]["scope"]), (5, 3, "ze_mako_reactor"))
         got = self.awards(pid)
         self.assertEqual([g for g in got if g[0] == "best_killer"], [("best_killer", "76561198000000001", 1, 3.0), ("best_killer", "76561198000000002", 2, 2.0)])
         self.assertEqual([g for g in got if g[0] == "best_infector"], [("best_infector", "76561198000000002", 1, 8.0)])   # infect_points 4 * 2
