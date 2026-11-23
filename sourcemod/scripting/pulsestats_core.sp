@@ -40,7 +40,7 @@
 
 #define PS_PROTOCOL_VERSION   1
 #define PS_HEADER_SIZE        4
-#define PS_RECEIVE_BUFFER     262144      // bytes kept while a frame is incomplete (the daemon's replies are small)
+#define PS_RECEIVE_BUFFER     262144      // the largest frame payload the daemon may send, + 1 for the NUL
 #define PS_EVENT_NAME         64
 #define PS_EVENT_DATA         768
 #define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
@@ -81,7 +81,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.1",
+	version     = "1.0.2",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -108,8 +108,10 @@ char g_szServerMainPlayerStat[64];
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
-char g_sReceive[PS_RECEIVE_BUFFER];
-int g_iReceived;
+char g_sReceive[PS_RECEIVE_BUFFER];       // the payload of the frame being received
+int g_iReceived;                          // its bytes so far
+int g_iHeaderBytes;                       // bytes of its 4-byte header read so far
+int g_iFrameLength;                       // its length, once the header is complete
 
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
@@ -293,7 +295,7 @@ void Connect()
 	char host[128];
 	g_cvHost.GetString(host, sizeof(host));
 
-	g_iReceived = 0;
+	ResetReceive();
 	g_Socket = new Socket(SOCKET_TCP, OnSocketError);
 	g_Socket.SetOption(SocketKeepAlive, 1);
 	g_Socket.Connect(OnSocketConnected, OnSocketReceive, OnSocketDisconnected, host, g_cvPort.IntValue);
@@ -324,7 +326,7 @@ void CloseConnection()
 	g_bConnected = false;
 	g_bReady = false;
 	g_iServerId = -1;
-	g_iReceived = 0;
+	ResetReceive();
 	g_iSentEvents = 0;          // everything still queued is sent again on the next connection
 	delete g_hPingTimer;
 
@@ -387,52 +389,72 @@ void SendFrame(const char[] payload, int length)
 {
 	if (!g_bConnected || g_Socket == null)
 		return;
-	char[] frame = new char[length + PS_HEADER_SIZE];
-	frame[0] = (length >>> 24) & 0xFF;
-	frame[1] = (length >>> 16) & 0xFF;
-	frame[2] = (length >>> 8) & 0xFF;
-	frame[3] = length & 0xFF;
-	for (int i = 0; i < length; i++)
-		frame[PS_HEADER_SIZE + i] = payload[i];
-	g_Socket.Send(frame, length + PS_HEADER_SIZE);
+	// the header and the payload as two sends of one TCP stream: copying a 100 KB event push into a frame one
+	// byte at a time, in a SourcePawn loop on the game thread, was most of what sending it cost
+	char header[PS_HEADER_SIZE];
+	header[0] = (length >>> 24) & 0xFF;
+	header[1] = (length >>> 16) & 0xFF;
+	header[2] = (length >>> 8) & 0xFF;
+	header[3] = length & 0xFF;
+	g_Socket.Send(header, PS_HEADER_SIZE);
+	g_Socket.Send(payload, length);
 }
 
+/** Forget a frame that was being received (a new connection starts with a header). */
+void ResetReceive()
+{
+	g_iHeaderBytes = 0;
+	g_iFrameLength = 0;
+	g_iReceived = 0;
+}
+
+/**
+ * Frames arrive in pieces of any size: a piece can end inside a header, inside a payload, or hold several frames.
+ *
+ * The header is read byte by byte (four of them), but the payload is copied with strcopy, which is native code:
+ * the daemon's JSON is pure ASCII (json.dumps escapes everything else) and never holds a NUL, so strcopy copies
+ * exactly the bytes asked for. The old loops copied every byte of a reply up to three times in SourcePawn - into
+ * the buffer, out to the message, then the rest of the buffer back to its start for every frame - and a reply
+ * with the reports of a busy second took 2.35 ms of one 10 ms frame on a 100-tick server with 30 bots.
+ */
 public void OnSocketReceive(Socket socket, const char[] data, const int size, any arg)
 {
-	if (g_iReceived + size > PS_RECEIVE_BUFFER)
+	int pos = 0;
+	while (pos < size)
 	{
-		LogError("A reply of the PulseStats daemon is larger than %d bytes, reconnecting", PS_RECEIVE_BUFFER);
-		DropConnection();
-		return;
-	}
-	for (int i = 0; i < size; i++)
-		g_sReceive[g_iReceived + i] = data[i];
-	g_iReceived += size;
-
-	// one receive can hold part of a frame or several frames
-	while (g_iReceived >= PS_HEADER_SIZE)
-	{
-		int length = ((g_sReceive[0] & 0xFF) << 24) | ((g_sReceive[1] & 0xFF) << 16) | ((g_sReceive[2] & 0xFF) << 8) | (g_sReceive[3] & 0xFF);
-		if (length <= 0 || length > PS_RECEIVE_BUFFER - PS_HEADER_SIZE)
+		if (g_iHeaderBytes < PS_HEADER_SIZE)
 		{
-			LogError("Invalid frame from the PulseStats daemon (length %d), reconnecting", length);
+			g_iFrameLength = (g_iFrameLength << 8) | (data[pos++] & 0xFF);
+			if (++g_iHeaderBytes < PS_HEADER_SIZE)
+				continue;
+			if (g_iFrameLength <= 0 || g_iFrameLength >= PS_RECEIVE_BUFFER)
+			{
+				LogError("Invalid frame from the PulseStats daemon (length %d, max %d), reconnecting", g_iFrameLength, PS_RECEIVE_BUFFER - 1);
+				DropConnection();
+				return;
+			}
+			g_iReceived = 0;
+			continue;
+		}
+
+		int take = g_iFrameLength - g_iReceived;
+		if (take > size - pos)
+			take = size - pos;
+		int copied = strcopy(g_sReceive[g_iReceived], take + 1, data[pos]);
+		if (copied != take)
+		{
+			LogError("A frame of the PulseStats daemon holds a NUL byte, reconnecting");
 			DropConnection();
 			return;
 		}
-		if (g_iReceived < PS_HEADER_SIZE + length)
-			return;
+		g_iReceived += take;
+		pos += take;
+		if (g_iReceived < g_iFrameLength)
+			continue;
 
-		char[] message = new char[length + 1];
-		for (int i = 0; i < length; i++)
-			message[i] = g_sReceive[PS_HEADER_SIZE + i];
-		message[length] = '\0';
-
-		int rest = g_iReceived - PS_HEADER_SIZE - length;
-		for (int i = 0; i < rest; i++)
-			g_sReceive[i] = g_sReceive[PS_HEADER_SIZE + length + i];
-		g_iReceived = rest;
-
-		HandleMessage(message);
+		g_sReceive[g_iReceived] = '\0';
+		ResetReceive();
+		HandleMessage(g_sReceive);
 		if (!g_bConnected)
 			return;           // the message closed the connection (refused token...)
 	}
