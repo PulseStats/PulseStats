@@ -30,15 +30,23 @@ function describe(schedule: ScheduleShape): string {
       `its values, sessions and awards, ${every}. Deleted entities cannot be restored.`
     );
   }
-  const stats = schedule.stat_keys?.length ? `the stats ${schedule.stat_keys.join(", ")}` : "every resettable stat";
   const who = schedule.target_name
     ? `of the "${schedule.entity_type}" entity ${schedule.target_name}`
     : `of every "${schedule.entity_type}" entity`;
+  if (schedule.action === "reset_breakdowns") {
+    return (
+      `Deletes the breakdown totals ${who}, ${every}: a player's stats on each map, or - for the type that ` +
+      `keeps the breakdown - what every player did on that one. What the periods still open have counted for ` +
+      `it goes too. The totals are not kept anywhere else.`
+    );
+  }
+  const stats = schedule.stat_keys?.length ? `the stats ${schedule.stat_keys.join(", ")}` : "every resettable stat";
   return `Resets ${stats} ${who} to their initial value, ${every}. The previous values are not kept.`;
 }
 
 /** The scariest case gets its own sentence. */
 function isEverything(schedule: ScheduleShape): boolean {
+  if (schedule.action === "reset_breakdowns") return !schedule.target_name;
   return schedule.action === "reset_stats" && !schedule.target_name && !schedule.stat_keys?.length;
 }
 
@@ -93,7 +101,7 @@ export default function SchedulesPage() {
       name: form.name,
       entity_type: form.entity_type,
       action: form.action,
-      target_name: form.action === "reset_stats" && form.target_name ? form.target_name : null,
+      target_name: form.action !== "delete_entities" && form.target_name ? form.target_name : null,
       stat_keys:
         form.action === "reset_stats" && form.stat_keys.trim()
           ? form.stat_keys.split(",").map((key) => key.trim()).filter(Boolean)
@@ -220,9 +228,11 @@ export default function SchedulesPage() {
                 </td>
                 <td className="muted">{schedule.entity_type}</td>
                 <td className="muted wrap">
-                  {schedule.action === "reset_stats"
-                    ? `${schedule.target_name ?? "every entity"} · ${schedule.stat_keys?.join(", ") ?? "every resettable stat"}`
-                    : "—"}
+                  {schedule.action === "reset_stats" &&
+                    `${schedule.target_name ?? "every entity"} · ${schedule.stat_keys?.join(", ") ?? "every resettable stat"}`}
+                  {schedule.action === "reset_breakdowns" &&
+                    `${schedule.target_name ?? "every entity"} · breakdown totals`}
+                  {schedule.action === "delete_entities" && "—"}
                 </td>
                 <td className="numeric">{schedule.interval_hours}h</td>
                 <td className="muted">{formatAgo(schedule.last_run_at)}</td>
@@ -268,6 +278,7 @@ export default function SchedulesPage() {
                 >
                   <option value="delete_entities">Delete stale entities</option>
                   <option value="reset_stats">Reset stats</option>
+                  <option value="reset_breakdowns">Reset breakdown totals (per map)</option>
                 </select>
               </div>
               <div className="field">
@@ -323,16 +334,19 @@ export default function SchedulesPage() {
                       onChange={(event) => setForm({ ...form, target_name: event.target.value })}
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor="schedule-stats">Stat keys, comma separated (empty = every resettable stat)</label>
-                    <input
-                      id="schedule-stats"
-                      className="input"
-                      placeholder="kills, deaths"
-                      value={form.stat_keys}
-                      onChange={(event) => setForm({ ...form, stat_keys: event.target.value })}
-                    />
-                  </div>
+                  {/* a breakdown reset clears the totals themselves, so there is no stat to pick */}
+                  {form.action === "reset_stats" && (
+                    <div className="field">
+                      <label htmlFor="schedule-stats">Stat keys, comma separated (empty = every resettable stat)</label>
+                      <input
+                        id="schedule-stats"
+                        className="input"
+                        placeholder="kills, deaths"
+                        value={form.stat_keys}
+                        onChange={(event) => setForm({ ...form, stat_keys: event.target.value })}
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </div>

@@ -335,7 +335,7 @@ class PlayerPrivacyBody(Body):
 class ScheduleCreateBody(Body):
     name: str = Field(min_length=1, max_length=128)
     entity_type: str = Field(min_length=1, max_length=64)
-    action: str = Field(pattern=r"^(delete_entities|reset_stats)$")
+    action: str = Field(pattern=r"^(delete_entities|reset_stats|reset_breakdowns)$")
     target_name: str | None = Field(None, max_length=128)
     stat_keys: list[str] | None = None
     older_than_days: int = Field(28, ge=0)
@@ -361,7 +361,7 @@ SCHEDULE_REQUIRED = ("name", "entity_type", "action", "older_than_days", "interv
 class ScheduleUpdateBody(Body):
     name: str | None = Field(None, min_length=1, max_length=128)
     entity_type: str | None = Field(None, min_length=1, max_length=64)
-    action: str | None = Field(None, pattern=r"^(delete_entities|reset_stats)$")
+    action: str | None = Field(None, pattern=r"^(delete_entities|reset_stats|reset_breakdowns)$")
     target_name: str | None = Field(None, max_length=128)
     stat_keys: list[str] | None = None
     older_than_days: int | None = Field(None, ge=0)
