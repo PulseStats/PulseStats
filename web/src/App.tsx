@@ -21,6 +21,7 @@ import DashboardPage from "./pages/DashboardPage";
 import EntityPage from "./pages/EntityPage";
 import EntityTypePage from "./pages/EntityTypePage";
 import EntityTypesPage from "./pages/EntityTypesPage";
+import FavouritePage from "./pages/FavouritePage";
 import EventsPage from "./pages/EventsPage";
 import GamesPage from "./pages/GamesPage";
 import LoginPage from "./pages/LoginPage";
@@ -52,6 +53,10 @@ export default function App() {
         <Route path="servers/:serverRef" element={guarded(["servers.view"], <ServerPage />)} />
         <Route path="servers/:serverRef/players" element={guarded(["players.view"], <PlayersPage />)} />
         <Route path="servers/:serverRef/players/:targetName" element={guarded(["players.view"], <PlayerPage />)} />
+        <Route
+          path="servers/:serverRef/players/:targetName/favourites/:group"
+          element={guarded(["players.view"], <FavouritePage />)}
+        />
         <Route path="servers/:serverRef/types" element={guarded(["definitions.view"], <EntityTypesPage />)} />
         <Route path="servers/:serverRef/types/:code" element={guarded(["definitions.view"], <EntityTypePage />)} />
         <Route

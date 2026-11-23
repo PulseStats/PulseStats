@@ -607,6 +607,85 @@ a.tile:hover,
   padding: 0;
 }
 
+.favourite a.favourite-label {
+  text-decoration: none;
+}
+
+.favourite a.favourite-label:hover {
+  color: var(--text);
+}
+
+/* ---- a favourite's own page: the three it leans on most, side by side ------------------
+ * The winner's step is in the middle and stands a little taller, the way a podium reads,
+ * and every step is a link to that entity. On a phone they stack, winner first.
+ */
+.favourite-podium {
+  align-items: end;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: var(--space-4);
+}
+
+.favourite-step {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  text-decoration: none;
+}
+
+.favourite-step:hover {
+  border-color: var(--accent);
+}
+
+.favourite-step.step-1 {
+  border-top: 3px solid #eda100;
+  grid-column: 2;
+  grid-row: 1;
+  padding-bottom: var(--space-6);
+}
+
+.favourite-step.step-2 {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.favourite-step.step-3 {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.favourite-step-name {
+  font-weight: 650;
+  max-width: 100%;
+}
+
+.favourite-step-value {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+@media (max-width: 640px) {
+  .favourite-podium {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .favourite-step.step-1,
+  .favourite-step.step-2,
+  .favourite-step.step-3 {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
 /* ---- "3 MAPS · 29 WEAPONS · 4 TEAMS" -------------------------------------------------
  * A count per entity type, each a link to it. Narrower cells than a headline stat, since
  * a count and a type name need less room than a number with a hint under it, and they

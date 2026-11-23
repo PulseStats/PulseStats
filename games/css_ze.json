@@ -2,6 +2,20 @@
     "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favorite weapons, and boss fights. Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json, with pulsestats_css_ze instead of pulsestats_css.",
     "entity_types": [
         {
+            "code": "player",
+            "display_name": "Players",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zescape.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
+            "data": {
+                "auto_create": true,
+                "favourites": {
+                    "team": {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
+                    "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
+                    "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
+                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"damage_total": 0.001, "infections": 1, "periods": 1}}
+                }
+            }
+        },
+        {
             "code": "weapon",
             "display_name": "Weapons",
             "data": {
