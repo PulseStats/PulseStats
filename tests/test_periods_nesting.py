@@ -274,6 +274,59 @@ class TrackedStatsTests(TrackingBase):
         self.assertIn("derived stat", errors[1])
 
 
+class TrackAllStatsTests(TrackingBase):
+    """ServerConfig_Default.PeriodTrackAllStats: keep every countable stat, as servers did before the flag."""
+
+    async def register(self, *stats):
+        counts, errors = await self.server.apply_schema_bundle({"stats": list(stats)})
+        self.assertEqual(errors, [])
+        return counts
+
+    async def test_it_keeps_a_stat_the_default_would_not(self):
+        await self.register(kill_counter("quiet"))
+        self.server.config.set_override("PeriodTrackAllStats", True)
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        for period_id in (game, self.pm.open["day"].id, self.pm.open["week"].id):
+            self.assertEqual(self.stat_row(period_id, A, "quiet"), (1.0, 0, 1))
+
+    async def test_it_still_obeys_a_stat_that_says_never(self):
+        # `period_tracked: false` is written stat by stat, so it says what somebody decided about THAT stat
+        await self.register(kill_counter("quiet"), kill_counter("refused", period_tracked=False))
+        self.server.config.set_override("PeriodTrackAllStats", True)
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        self.assertEqual(self.stat_row(game, A, "quiet"), (1.0, 0, 1))
+        self.assertIsNone(self.stat_row(game, A, "refused"))
+
+    async def test_a_derived_stat_is_never_kept_under_it(self):
+        counts, errors = await self.server.apply_schema_bundle({"stats": [
+            kill_counter("kills_now"),
+            {"entity_type": "player", "stat_key": "ratio", "display_name": "Ratio",
+             "value_config": {"type": "float", "initial": 0, "formula": "stats.kills_now * 2"}},
+        ]})
+        self.assertEqual(errors, [])
+        self.assertEqual(counts["stats"], 2)
+        self.server.config.set_override("PeriodTrackAllStats", True)
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))
+        await self.server.flush()
+        self.assertEqual(self.stat_row(game, A, "kills_now"), (1.0, 0, 1))
+        self.assertIsNone(self.stat_row(game, A, "ratio"))
+
+    async def test_off_is_the_default_and_changing_it_applies_live(self):
+        await self.register(kill_counter("quiet"))
+        self.assertIs(self.server.config.get("PeriodTrackAllStats", False), False)
+        game = await self.start("map", map="ze_a")
+        await self.c.push_events(death(None, A, C))                      # not kept
+        self.server.config.set_override("PeriodTrackAllStats", True)
+        await self.c.push_events(death(None, A, C))                      # kept from here on
+        await self.server.flush()
+        self.assertEqual(self.stat_row(game, A, "quiet"), (1.0, 1, 2))
+
+
 class PlayersTests(TrackingBase):
     async def test_who_plays_in_a_period(self):
         game = await self.start("map", map="ze_a")                                  # Alice, Bob and Carl are online

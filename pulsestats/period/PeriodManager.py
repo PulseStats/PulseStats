@@ -326,8 +326,18 @@ class PeriodManager:
         Whether the open periods keep the changes of this stat: what the stat says (tracked_in_periods: its own
         `period_tracked`, else main or ranked), or an award reads it. The award wins over `period_tracked: false`:
         a period that closes ranks its counters, and an award with no counter would rank nobody - silently.
+
+        `PeriodTrackAllStats` keeps every stat that can be counted, whatever it says - what every server did
+        before the flag existed. It is the one answer a deployment cannot write stat by stat: a server that
+        wants its whole history per period would otherwise need `period_tracked: true` on each of fifty stats,
+        and a new stat would quietly not be kept. `period_tracked: false` is still obeyed under it, because
+        that one IS written stat by stat and says what somebody decided about that stat.
         """
-        return not definition.is_derived and (definition.id in self._award_stats or definition.tracked_in_periods)
+        if definition.is_derived:
+            return False
+        if definition.id in self._award_stats or definition.tracked_in_periods:
+            return True
+        return definition.period_tracked is None and bool(self.server.config.get("PeriodTrackAllStats", False))
 
     @staticmethod
     def _resolve_award(row: dict[str, Any], em: Any) -> AwardDef:
