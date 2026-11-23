@@ -1030,7 +1030,7 @@ export interface Schedule {
   id: number;
   name: string;
   entity_type: string;
-  action: "delete_entities" | "reset_stats";
+  action: "delete_entities" | "reset_stats" | "reset_breakdowns";
   target_name: string | null;
   stat_keys: string[] | null;
   older_than_days: number;

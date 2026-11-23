@@ -329,6 +329,27 @@ class PeriodManager:
         """
         return not definition.is_derived and (definition.id in self._award_stats or definition.tracked_in_periods)
 
+    def forget_entity_stats(self, entity_ids: set[int]) -> None:
+        """
+        Drop what the periods still open have COUNTED for these entities, in memory, keeping the fact that they
+        were there (#182). `forget_entity` below is the other case: the entity is gone and nothing about it stays.
+
+        A reset of a player's stats or of their breakdown totals is undone by the next close otherwise: the open
+        map still holds its counters, the flush writes them, and the close adds them to the totals that were
+        just cleared. Forgetting them here is the in-memory half of that; the rows already written are deleted by
+        Repository.reset_open_period_stats.
+
+        The entity stays a participant (`meta`) and a player who played (`players`): they really were there, and
+        a reset is about the numbers, not about rewriting who was on the server.
+        """
+        if not entity_ids:
+            return
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            for store in (period.counters, period.values):
+                for key in [key for key in store if key[0] in entity_ids]:
+                    del store[key]
+            period.dirty -= {key for key in period.dirty if key[0] in entity_ids}
+
     @staticmethod
     def _resolve_award(row: dict[str, Any], em: Any) -> AwardDef:
         entity_type = em.get_entity_type(code=row["entity_type_code"])

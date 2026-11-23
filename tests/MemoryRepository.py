@@ -419,6 +419,36 @@ class MemoryRepository:
                 del self.stat_values[key]
             return len(keys)
 
+    def reset_breakdowns(self, entity_type_id, entity_id=None, as_scope=False):
+        with self._lock:
+            index = 0 if as_scope else 1          # (scope, player) / (scope, player, stat)
+            if entity_id is not None:
+                ids = {entity_id}
+            else:
+                ids = {eid for (tid, _), eid in self.entities.items() if tid == entity_type_id}
+            stats = [k for k in self.breakdown_stat_rows if k[index] in ids]
+            players = [k for k in self.breakdown_player_rows if k[index] in ids]
+            for key in stats:
+                del self.breakdown_stat_rows[key]
+            for key in players:
+                del self.breakdown_player_rows[key]
+            return len(stats) + len(players)
+
+    def reset_open_period_stats(self, period_ids, entity_type_id, entity_id=None):
+        with self._lock:
+            periods = {int(one) for one in period_ids}
+            if not periods:
+                return 0
+            if entity_id is not None:
+                ids = {entity_id}
+            else:
+                ids = {eid for (tid, _), eid in self.entities.items() if tid == entity_type_id}
+            removed = 0
+            for key in [k for k in self.period_stats if k[0] in periods and k[1] in ids]:
+                del self.period_stats[key]
+                removed += 1
+            return removed
+
     # ---- settings -------------------------------------------------------------------------------
     def load_settings(self):
         with self._lock:
