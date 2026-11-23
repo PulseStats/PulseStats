@@ -317,6 +317,8 @@ export function StatDialog({
     existing?.value_config ?? { type: "int", initial: 0 },
   );
   const { busy, error, save } = useSave(onSaved, "stat");
+  // value_config.period_tracked, edited here rather than in the rule: it says what the periods keep, not how it changes
+  const periodTracked = typeof valueConfig.period_tracked === "boolean" ? valueConfig.period_tracked : null;
 
   const body = {
     stat_key: statKey,
@@ -419,6 +421,35 @@ export function StatDialog({
           />
           {entityType.is_player && <ScoreboardField id="stat-scoreboard" value={valueConfig} onChange={setValueConfig} />}
         </div>
+
+        {typeof valueConfig.formula !== "string" && (
+          <Field
+            label="Kept in periods"
+            htmlFor="stat-period-tracked"
+            hint={
+              "What it gains in each map, day or week: the periods' counters, a profile's day by day, the daily " +
+              "ranking. Automatic keeps the main and rankable stats. An award that reads it keeps it either way."
+            }
+          >
+            <select
+              id="stat-period-tracked"
+              className="input"
+              value={periodTracked === true ? "always" : periodTracked === false ? "never" : "auto"}
+              onChange={(event) => {
+                const next = { ...valueConfig };
+                if (event.target.value === "auto") delete next.period_tracked;
+                else next.period_tracked = event.target.value === "always";
+                setValueConfig(next);
+              }}
+            >
+              <option value="auto">
+                Automatic ({isMain || isLeaderboard ? "kept: it is main or rankable" : "not kept: neither main nor rankable"})
+              </option>
+              <option value="always">Always</option>
+              <option value="never">Never</option>
+            </select>
+          </Field>
+        )}
 
         <h4 className="flush">The rule</h4>
         <ValueConfigEditor
