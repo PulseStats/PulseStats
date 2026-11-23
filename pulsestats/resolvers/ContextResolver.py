@@ -6,9 +6,51 @@ A ContextResolver collects named objects ("attacker", "victim", "event", "server
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from pulsestats.resolvers.Evaluator import Evaluator
+
+
+class LazyView(Mapping):
+    """
+    An entity's context, built the first time an expression reads it.
+
+    `server.online_players` is in every rule's and every notification's context, and most of them never read it:
+    building the context of every online player (every stat of each) on every `player_hurt` would be paid by every
+    event for the few rules that loop. A view costs nothing until a loop or a subscript opens it, and then reads
+    like the dict it builds. A rule context that DOES read it loads every view before its first rule runs
+    (EventManager._apply_rules), so a loop sees the values from before the event like everything else.
+    """
+    __slots__ = ("_build", "_data")
+
+    def __init__(self, build: Callable[[], dict[str, Any]]) -> None:
+        self._build = build
+        self._data: dict[str, Any] | None = None
+
+    def load(self) -> dict[str, Any]:
+        if self._data is None:
+            self._data = self._build()
+        return self._data
+
+    def __getitem__(self, key: str) -> Any:
+        return self.load()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.load())
+
+    def __len__(self) -> int:
+        return len(self.load())
+
+    def __repr__(self) -> str:
+        return repr(self.load())
+
+
+def load_online_players(context: Mapping[str, Any]) -> None:
+    """Build every `server.online_players` view of a rule context now, before a rule changes anything."""
+    server = context.get("server")
+    for view in (server.get("online_players") or []) if isinstance(server, Mapping) else []:
+        if isinstance(view, LazyView):
+            view.load()
 
 
 class ContextResolver:
