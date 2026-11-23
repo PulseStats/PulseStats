@@ -22,6 +22,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
+import PackDialog from "../components/PackDialog";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
 import {
@@ -85,6 +86,8 @@ export default function ServerPage() {
   });
 
   const [editing, setEditing] = useState(false);
+  // a new server has the built-in types and nothing else: this is how it gets a game's schema (#170)
+  const [loadingPack, setLoadingPack] = useState(false);
   // only while the dialog is open: it is the one place that needs the player type's ranked stats
   const playerType = useApi<EntityTypeDetail>(editing ? serverPath(serverRef, "/entity-types/player") : null);
   const games = useApi<{ items: { short_name: string; name: string }[] }>(editing ? "/api/games" : null);
@@ -153,6 +156,13 @@ export default function ServerPage() {
           <Link className="button ghost small" to={`/servers/${serverRef}/config`}>
             Configuration
           </Link>
+        </Can>
+        <Can permission="definitions.manage">
+          <button type="button" className="button ghost small" onClick={() => setLoadingPack(true)}>
+            Load a pack
+          </button>
+        </Can>
+        <Can permission="servers.manage">
           <button type="button" className="button ghost small" onClick={() => void remove(detail)}>
             <IconTrash /> Delete
           </button>
@@ -512,6 +522,14 @@ export default function ServerPage() {
             setEditing(false);
             server.reload();
           }}
+        />
+      )}
+      {loadingPack && (
+        <PackDialog
+          serverRef={serverRef}
+          serverName={detail.name}
+          onClose={() => setLoadingPack(false)}
+          onApplied={server.reload}
         />
       )}
     </>

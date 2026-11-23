@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from pathlib import Path
 from unittest import mock
 
 from pulsestats.Constants import COUNTRY_DEFAULT_IMAGE
@@ -3018,3 +3019,209 @@ class ChartPerPlayerTests(WebBase):
         payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()
         self.assertIn(payload["kind"], payload["available_kinds"])
         self.assertTrue(any(entry["points"] for entry in payload["series"]), payload)
+
+
+class ImageUploadTests(WebBase):
+    """Uploading a picture instead of hosting it somewhere (#170)."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.images = tempfile.mkdtemp()
+        self.context.settings["ImagesPath"] = self.images
+        await self.as_admin()
+
+    async def upload(self, name, payload, prefix=""):
+        import base64
+        return await self.web.post("/api/images-manage/upload",
+                                   {"name": name, "data": prefix + base64.b64encode(payload).decode()})
+
+    async def test_a_png_lands_in_uploads_and_answers_the_path_to_paste(self):
+        response = await self.upload("ak47.png", self.PNG)
+        self.assertEqual(response.status, 201, response.text)
+        body = response.json()
+        self.assertEqual(body["path"], "/api/images-manage/uploads/ak47.png".replace("-manage", ""))
+        self.assertEqual((Path(self.images) / "uploads" / "ak47.png").read_bytes(), self.PNG)
+
+    async def test_a_data_url_is_accepted_because_that_is_what_the_browser_gives(self):
+        response = await self.upload("x.png", self.PNG, prefix="data:image/png;base64,")
+        self.assertEqual(response.status, 201, response.text)
+
+    async def test_a_file_that_is_not_what_it_claims_is_refused(self):
+        response = await self.upload("evil.png", b"GIF89a-not-a-png")
+        self.assertEqual(response.status, 400)
+        self.assertIn("not really", response.text)
+
+    async def test_an_svg_with_a_script_is_refused(self):
+        bad = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+        response = await self.upload("x.svg", bad)
+        self.assertEqual(response.status, 400)
+        self.assertIn("script", response.text)
+        # and one with an event handler, which is the same problem without the tag
+        handler = b'<svg xmlns="http://www.w3.org/2000/svg"><rect onload="alert(1)"/></svg>'
+        self.assertEqual((await self.upload("y.svg", handler)).status, 400)
+
+    async def test_a_plain_svg_is_accepted(self):
+        good = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>'
+        self.assertEqual((await self.upload("ok.svg", good)).status, 201)
+
+    async def test_an_extension_that_is_not_a_picture_is_refused(self):
+        self.assertEqual((await self.upload("rules.json", b"{}")).status, 400)
+
+    async def test_a_name_cannot_walk_out_of_the_folder(self):
+        response = await self.upload("../../escaped.png", self.PNG)
+        self.assertEqual(response.status, 201, response.text)
+        self.assertTrue((Path(self.images) / "uploads" / "escaped.png").is_file())
+        self.assertFalse((Path(self.images).parent / "escaped.png").is_file())
+
+    async def test_a_second_file_of_the_same_name_does_not_replace_the_first(self):
+        await self.upload("same.png", self.PNG)
+        second = await self.upload("same.png", self.PNG + b"\x01")
+        self.assertEqual(second.json()["name"], "same-2.png")
+
+    async def test_listing_and_deleting(self):
+        await self.upload("one.png", self.PNG)
+        items = (await self.web.get("/api/images-manage/uploads")).json()["items"]
+        self.assertEqual([item["name"] for item in items], ["one.png"])
+        self.assertEqual((await self.web.delete("/api/images-manage/uploads/one.png")).status, 200)
+        self.assertEqual((await self.web.get("/api/images-manage/uploads")).json()["items"], [])
+        self.assertEqual((await self.web.delete("/api/images-manage/uploads/one.png")).status, 404)
+
+    async def test_deleting_cannot_reach_outside_uploads(self):
+        victim = Path(self.images) / "precious.png"
+        victim.write_bytes(self.PNG)
+        response = await self.web.delete("/api/images-manage/uploads/..%2Fprecious.png")
+        self.assertIn(response.status, (400, 404))
+        self.assertTrue(victim.is_file(), "a file outside uploads/ was deleted")
+
+    async def test_it_needs_the_permission(self):
+        self.web.logout()
+        self.assertIn((await self.web.get("/api/images-manage/uploads")).status, (401, 403))
+        viewer = await self.as_role("Viewer")
+        self.assertIn((await viewer.get("/api/images-manage/uploads")).status, (401, 403))
+
+    async def test_anybody_who_manages_something_with_a_picture_may_upload(self):
+        # a picture lands on a server banner as readily as on a weapon: entities.manage is not the only key
+        import base64
+        manager = await self.as_role("Manager", username="manager")
+        response = await manager.post("/api/images-manage/upload",
+                                      {"name": "banner.png", "data": base64.b64encode(self.PNG).decode()})
+        self.assertEqual(response.status, 201, response.text)
+
+    async def test_no_images_folder_configured_says_so(self):
+        self.context.settings["ImagesPath"] = ""
+        self.assertEqual((await self.upload("x.png", self.PNG)).status, 409)
+
+
+class ServerConfigCopyTests(WebBase):
+    """Copying one server's config overrides onto another (#170)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.admin = await self.as_admin()
+        created = await self.admin.post("/api/servers", {"game": "css", "name": "CS:S #2", "short_name": "test2",
+                                                         "ip": "203.0.113.20", "port": 27016})
+        self.assertEqual(created.status, 201, created.text)
+        self.other = self.handler.server_manager.servers[created.json()["id"]]
+
+    async def copy(self, **body):
+        return await self.admin.post("/api/servers/test2/config/copy", {"source": "test1", **body})
+
+    async def test_it_copies_the_overrides_and_applies_them_to_the_running_server(self):
+        self.assertEqual((await self.admin.put("/api/servers/test1/config",
+                                               {"values": {"MinPlayers": 4}})).status, 200)
+        response = await self.copy()
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["copied"]["MinPlayers"], 4)
+        rows = {row["config_key"]: row["config_value"]
+                for row in self.web_repo.server_config_rows(self.other.id)}
+        self.assertEqual(rows["MinPlayers"], 4)
+        self.assertEqual(self.other.config.get("MinPlayers"), 4)
+
+    async def test_a_key_this_server_already_set_is_left_alone_unless_overwrite(self):
+        await self.admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 4}})
+        await self.admin.put("/api/servers/test2/config", {"values": {"MinPlayers": 9}})
+
+        kept = await self.copy()
+        self.assertIn("MinPlayers", kept.json()["skipped"])
+        self.assertNotIn("MinPlayers", kept.json()["copied"])
+        self.assertEqual(self.other.config.get("MinPlayers"), 9)
+
+        forced = await self.copy(overwrite=True)
+        self.assertEqual(forced.json()["copied"]["MinPlayers"], 4)
+        self.assertEqual(forced.json()["skipped"], [])
+        self.assertEqual(self.other.config.get("MinPlayers"), 4)
+
+    async def test_a_source_with_nothing_of_its_own_says_so(self):
+        # test2 was just created: it has no overrides, so there is nothing to copy FROM it
+        response = await self.admin.post("/api/servers/test1/config/copy", {"source": "test2"})
+        self.assertEqual(response.status, 409, response.text)
+
+    async def test_copying_from_itself_or_from_nowhere_is_refused(self):
+        await self.admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 4}})
+        self.assertEqual((await self.admin.post("/api/servers/test1/config/copy",
+                                                {"source": "test1"})).status, 400)
+        self.assertEqual((await self.copy(source="nope")).status, 404)
+
+    async def test_it_needs_servers_manage(self):
+        viewer = await self.as_role("Viewer")
+        self.assertIn((await viewer.post("/api/servers/test2/config/copy", {"source": "test1"})).status, (401, 403))
+
+
+class ApplyPackTests(WebBase):
+    """Loading a game pack from games/ into a server, from the panel (#170)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.admin = await self.as_admin()
+
+    async def test_the_packs_in_games_are_listed_with_what_they_hold(self):
+        response = await self.admin.get("/api/servers/test1/packs")
+        self.assertEqual(response.status, 200, response.text)
+        items = {item["pack"]: item for item in response.json()["items"]}
+        self.assertIn("css_default.json", items)
+        # the packs that ship here carry no `game` key, so the picker names them after the file
+        self.assertEqual(items["css_default.json"]["display_name"], "Css default")
+        self.assertTrue(items["css_default.json"]["counts"]["entity_types"])
+        self.assertTrue(items["css_default.json"]["counts"]["entities"])
+
+    async def test_applying_a_pack_registers_its_schema_periods_awards_and_entities(self):
+        response = await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
+        self.assertEqual(response.status, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["errors"], [])
+        self.assertTrue(body["counts"]["entity_types"])
+        self.assertTrue(body["counts"]["period_types"])
+        self.assertTrue(body["counts"]["awards"])
+        self.assertIsNotNone(self.server.entity_manager.get_entity_type(code="weapon"))
+
+    async def test_applying_it_twice_does_what_applying_it_once_did(self):
+        first = (await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})).json()
+        second = (await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})).json()
+        self.assertEqual(second["errors"], [])
+        self.assertEqual(second["counts"], first["counts"])
+
+    async def test_an_entity_keeps_a_picture_somebody_set_by_hand(self):
+        await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
+        weapon = self.server.entity_manager.get_entity_type(code="weapon")
+        entity = await self.server.entity_manager.get_or_create_entity(weapon, "ak47")
+        entity.data = {**entity.data, "image": "/api/images/uploads/mine.png"}
+        await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
+        self.assertEqual(entity.data["image"], "/api/images/uploads/mine.png")
+
+    async def test_a_pack_that_is_not_there_or_is_not_a_pack_is_refused(self):
+        self.assertEqual((await self.admin.post("/api/servers/test1/apply-pack",
+                                                {"pack": "nothing.json"})).status, 404)
+        self.assertEqual((await self.admin.post("/api/servers/test1/apply-pack",
+                                                {"pack": "schema.sql"})).status, 400)
+
+    async def test_a_pack_name_cannot_read_a_file_outside_games(self):
+        response = await self.admin.post("/api/servers/test1/apply-pack",
+                                         {"pack": "../tools/clone_defaults.json"})
+        self.assertEqual(response.status, 404)
+
+    async def test_it_needs_definitions_manage(self):
+        viewer = await self.as_role("Viewer")
+        self.assertIn((await viewer.post("/api/servers/test1/apply-pack",
+                                         {"pack": "css_default.json"})).status, (401, 403))
