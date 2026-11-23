@@ -6,6 +6,7 @@
             "display_name": "Players",
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zescape.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
             "data": {
+                "type_image": "/api/images/types/player.svg",
                 "auto_create": true,
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
@@ -19,6 +20,8 @@
             "code": "weapon",
             "display_name": "Weapons",
             "data": {
+                "type_image": "/api/images/types/weapon.svg",
+                "image": "/api/images/weapons/light/svg/{target_name_lower}.svg",
                 "auto_create": true
             }
         },
@@ -27,6 +30,7 @@
             "display_name": "Maps",
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
+                "type_image": "/api/images/types/map.svg",
                 "auto_create": true,
                 "breakdown": {"period": "map"}
             }
@@ -35,6 +39,7 @@
             "code": "team",
             "display_name": "Teams",
             "data": {
+                "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }
         },
@@ -42,6 +47,7 @@
             "code": "country",
             "display_name": "Countries",
             "data": {
+                "type_image": "/api/images/types/country.svg",
                 "auto_create": true,
                 "image": "/api/images/flags/h32/{target_name_lower}.png"
             }
@@ -50,6 +56,7 @@
             "code": "boss",
             "display_name": "Bosses",
             "data": {
+                "type_image": "/api/images/types/boss.svg",
                 "auto_create": true
             }
         },
@@ -58,6 +65,7 @@
             "display_name": "Chat messages",
             "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
             "data": {
+                "type_image": "/api/images/types/chat.svg",
                 "auto_create": true,
                 "keep_in_memory": false,
                 "is_log": true
