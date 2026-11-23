@@ -20,10 +20,14 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# the application: the package, the schema and the numbered migrations
+# the application: the package, the schema and the numbered migrations, plus the game packs (the panel's "Load a
+# pack", POST /api/servers/<ref>/apply-pack, lists games/*.json) and the pack tools (python tools/import_pack_to_defaults.py
+# runs here: in a Docker deployment the container is what reaches the database)
 COPY pulsestats ./pulsestats
 COPY schema.sql ./schema.sql
 COPY migrations ./migrations
+COPY games ./games
+COPY tools ./tools
 
 # never run as root (USER by uid: a runtime that checks for a non-root user, like Kubernetes runAsNonRoot, can read it)
 RUN useradd --system --uid 10001 --no-create-home pulsestats && chown -R pulsestats /app
