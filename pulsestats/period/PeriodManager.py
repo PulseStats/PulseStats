@@ -55,7 +55,7 @@ from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import PLAYER_ENTITY_TYPE
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
-from pulsestats.resolvers.ValueResolver import ValueResolver
+from pulsestats.resolvers.ValueResolver import LoopContext, ValueResolver
 from pulsestats.utils.common import is_identifier, utcnow
 
 if TYPE_CHECKING:
@@ -177,6 +177,9 @@ def _operand_expressions(operand: Any) -> list[str]:
     """Every expression string of a parsed operand (the conditions and values of an if/elif/else list too)."""
     if isinstance(operand, str):
         return [operand]
+    if isinstance(operand, LoopContext):
+        # an award reads the period counters of ONE entity, which has nothing to go through
+        raise ValueError("an award's value cannot loop: 'for' is for the rules of an event")
     if not isinstance(operand, list):
         return []
     out = []

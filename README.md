@@ -199,8 +199,9 @@ A stat says what each event does to it:
 }
 ```
 
-- Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, or an
-  `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change).
+- Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, an
+  `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change), or
+  a `for` loop over a list ([Looping over a list](#looping-over-a-list-for)).
 - Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / attacker.stats.skill"}`.
   Use `variables.skill_ratio` in `if` / `elif` conditions and their `then` expressions. An operation can also capture
   its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
@@ -221,7 +222,7 @@ What an expression can read:
 | `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
 | `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` and `.is_bot` |
 | `this` | the entity the rule applies to: the participant of its `role`, or each connected player in turn for `"role": "this"` |
-| `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
+| `server` | `server.name`, `.short_name`, `.players` (how many are online), `.online_players` (who: each one read like a role, `.target_name`, `.stats.<key>`, `.infos.<key>`), `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
 | `config` | the server config: `config.css_zescape.human_damage_points` |
 | `now` | unix time (seconds) |
 | formulas | `stats`, `infos`, `this`, `config` |
@@ -259,7 +260,7 @@ The server's managers are callable from a rule for exactly that:
 
 | | |
 |---|---|
-| `entity_manager.set_entity_stat(type, name, stat, operation, value)` | `operation` is `increment`, `decrement` or `absolute` — the same three a rule has. The stat's `min` / `max` are applied and the period counters are told, so it is the same kind of change a rule makes to its own stat. |
+| `entity_manager.set_entity_stat(type, name, stat, operation, value)` | `operation` is `increment`, `decrement` or `absolute` — the same three a rule has. The stat's `min` / `max` are applied and the period counters are told, so it is the same kind of change a rule makes to its own stat. `name` is a target name, or an entity as a rule reads it (a role, the item of a loop over `server.online_players`), in every one of these functions. |
 | `entity_manager.set_entity_info(type, name, info, operation, value)` | The same for an info. An `entity_<type>` info can only name an entity the daemon is already holding. |
 | `entity_manager.get_entity_stat(type, name, stat)` | Read a stat the rule's roles do not name (a derived one is computed). `null` when the entity is not held, so `... or 0` is the usual shape. |
 | `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
@@ -279,6 +280,47 @@ The server's managers are callable from a rule for exactly that:
 - The call happens while the rule's value is worked out, and a rule's value is worked out from the values
   **before** the event (see above). So a stat changed this way is not what the other rules of the same event
   read — use it to reach somebody the event does not name, not to chain two rules together.
+
+### Looping over a list (`for`)
+
+A rule that wants to reach **everybody** on an event that names nobody — reward the players of the team that won
+the round — loops over `server.online_players`. A loop is a value, like an `if` list, so it goes wherever a value
+goes: an operation, a `then` / `else`, a variable.
+
+```json
+{"entity_type": "server", "stat_key": "rewarded_winners", "display_name": "Players rewarded for a round win",
+ "value_config": {"type": "int", "initial": 0, "events": {"round_end": {
+   "increment": {
+     "for": "player in server.online_players",
+     "do": [
+       {"if": "player.infos.current_team.target_name == event.winner",
+        "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2)"}
+     ]}}}}}
+```
+
+- `"for": "<name> in <expression>"`: the expression gives a list, and `do` is worked out once per item with
+  `<name>` bound to it. `do` is any value: a number, an expression, an `if` / `elif` / `else` list or another loop.
+- **The loop gives the sum of what its turns gave.** A turn where no branch of `do` applies gives nothing, and a
+  loop where no turn gave anything leaves the stat alone, like an `if` with no branch that applies (add an
+  `{"else": 0}` to `do` to have it count 0 instead). So the same loop counts players (`"then": 1`), adds up their
+  stats (`"do": "player.stats.kills"`), or counts who a side effect reached: `set_entity_stat` is true when it
+  changed something, so `rewarded_winners` above grows by one per player rewarded. A turn must give a number (a
+  bool counts 1 or 0): `... or 0` around a value that can be `null`.
+- `server.online_players` is who `server.players` counts, oldest connection first: each one is read like a role
+  (`player.target_name`, `player.stats.skill`, `player.infos.current_team.target_name`) and can be handed to the
+  `entity_manager` functions as it is. Bots are in it only with `IncludeBotsPlayers`. It is **the values from before
+  the event**, like everything else a rule reads, even when another rule of the same event has already changed one
+  of those players through `entity_manager`. `server.players` stays the number packs compare (`server.players >= 10`).
+- Any list can be gone through: `"for": "n in [1, 2, 3]"`. The payload of an event does not carry lists yet, so
+  `server.online_players` is the list that matters today.
+- The loop variable exists only inside `do`. It cannot be called like a name the rule already has — `this`,
+  `event`, `server`, `config`, `now`, `variables`, `stats`, `infos`, `entity_manager`, `player_manager`, `true` /
+  `false` / `null`, a function, or a role of the event (`attacker` on `player_death`) — nor like the loop it is
+  inside, and these are refused when the stat (or the event) is registered.
+- Bounds: a loop goes through at most **128** items and loops nest at most **2** deep, so one event cannot turn
+  into millions of evaluations. A longer list fails the rule (logged once) rather than being cut, which would
+  reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
+- It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
 
 ### What a stat is about (`category`) and the favourites it answers
 

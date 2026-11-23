@@ -12,6 +12,9 @@ Turns the `value_config` of a stat into something that can be evaluated quickly.
         ]
     }
 }
+
+A value can also be a loop, `{"for": "player in server.online_players", "do": <value>}`: the `do` value is worked
+out once per item with `player` bound to it, and the loop gives the sum of what the turns gave (see LoopContext).
 """
 from __future__ import annotations
 
@@ -36,6 +39,23 @@ COLOR_TAGS = {
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
 TRUSTED_PREFIXES = ("config.", "server.", "event.", "variables.") # The prefixes where it is trusted to evaluate color strings from them.
 
+# ---- loops ---------------------------------------------------------------------------------------------------
+# A loop runs its body once per item, and an event rule runs for every event: the bounds are what keep a pack from
+# turning one round_end into a million evaluations. A server holds at most 65 players in CS:S (101 in the games
+# SourceMod allows the most for), so 128 items covers "every online player" with room to spare, and two levels
+# (players x players, 128 x 128 = 16,384 turns at worst) is the deepest a rule has a reason to go.
+MAX_LOOP_ITEMS = 128
+MAX_LOOP_DEPTH = 2
+# `for <name> in <expression>`: the name is an identifier, the rest is an ordinary expression
+_LOOP_HEADER = re.compile(r"\s*([A-Za-z_]\w*)\s+in\s+(.+?)\s*", re.DOTALL)
+# What a rule's context already has under these names (EventManager._apply_rules, the formulas, the constants and
+# the functions): a loop variable called one of them would hide it for the whole body, so it is refused when the
+# stat is registered. A role of the event is refused too, where the event is known (StatManager / EventManager).
+RESERVED_LOOP_NAMES = frozenset({
+    "event", "server", "config", "now", "stats", "infos", "this", "variables",
+    *Evaluator.NAMESPACE_FUNCTIONS, *Evaluator.NAME_CONSTANTS, *Evaluator.FUNCTIONS,
+})
+
 
 def is_color_token(token: str) -> bool:
     """A token MultiColors replaces: one of its color names, or a #RRGGBB / #RRGGBBAA color."""
@@ -47,6 +67,24 @@ class ConditionContext:
     expression: Any            # the `if` / `elif` expression; None for `else`
     then_expression: Any       # literal number/bool OR an expression string OR a nested list[ConditionContext]
     kind: str = "if"           # "if" | "elif" | "else"
+
+
+@dataclass
+class LoopContext:
+    """
+    `{"for": "player in server.online_players", "do": <value>}`: `do` is worked out once per item of the list,
+    with `player` bound to that item, and the loop gives the SUM of what the turns gave.
+
+    A sum because a loop is a value like any other here - an operand, a `then`, a variable - and the values of
+    several turns have to become one. Adding them up is the answer that means something for every use: the
+    number of players who matched (`"then": 1`), the total of their stats, or how many of them a side effect
+    (`entity_manager.set_entity_stat(...)`, true when it changed something) reached. A turn where no branch of
+    `do` applied gives nothing, and a loop where no turn gave anything gives no value at all, which leaves the
+    stat alone like an `if` with no branch that applies.
+    """
+    variable: str              # the name the body reads each item under
+    iterable: str              # the expression that gives the list
+    body: Any                  # any operand: a number, an expression, an if/elif/else list or another loop
 
 
 @dataclass
@@ -67,6 +105,50 @@ class EventValueRule:
     notification: dict[str, str] = field(default_factory=dict)
     notification_enabled: Any = 1
     recipient_enabled: dict[str, Any] = field(default_factory=dict)
+    # whether an expression of this rule reads `server.online_players`, so the rule's context has to hold the
+    # players as they were BEFORE the event (see EventManager._apply_rules)
+    reads_online_players: bool = False
+
+    def operands(self) -> list[Any]:
+        return [*self.variables.values(), *(operation.rules if operation.rules is not None else operation.value
+                                            for operation in self.operations)]
+
+    def loop_variables(self) -> set[str]:
+        """The names this rule's loops bind, which must not hide a role of the event."""
+        return {loop.variable for operand in self.operands() for loop in operand_loops(operand)}
+
+
+def operand_loops(operand: Any) -> list[LoopContext]:
+    """Every loop of a parsed operand, nested ones included."""
+    if isinstance(operand, LoopContext):
+        return [operand, *operand_loops(operand.body)]
+    if isinstance(operand, list):
+        return [loop for condition in operand for loop in operand_loops(condition.then_expression)]
+    return []
+
+
+def operand_expressions(operand: Any) -> list[str]:
+    """Every expression string of a parsed operand: conditions, values and the lists loops go through."""
+    if isinstance(operand, str):
+        return [operand]
+    if isinstance(operand, LoopContext):
+        return [operand.iterable, *operand_expressions(operand.body)]
+    if isinstance(operand, list):
+        out: list[str] = []
+        for condition in operand:
+            if isinstance(condition.expression, str):
+                out.append(condition.expression)
+            out += operand_expressions(condition.then_expression)
+        return out
+    return []
+
+
+def _loop_depth(operand: Any) -> int:
+    if isinstance(operand, LoopContext):
+        return 1 + _loop_depth(operand.body)
+    if isinstance(operand, list):
+        return max((_loop_depth(condition.then_expression) for condition in operand), default=0)
+    return 0
 
 
 class ValueResolver:
@@ -178,6 +260,9 @@ class ValueResolver:
 
         if not rule.operations:
             raise ValueError(f"Event '{event_name}' has no operation (increment/decrement/absolute)")
+        rule.reads_online_players = any(
+            "online_players" in expression for operand in rule.operands() for expression in operand_expressions(operand)
+        )
         return rule
 
     @staticmethod
@@ -218,7 +303,7 @@ class ValueResolver:
             except EvaluationError as e:
                 raise ValueError(f"{where}: {e}") from None
             return value
-        if isinstance(value, list):
+        if isinstance(value, (list, Mapping)):
             return self.resolve_this_value(value)
         raise ValueError(f"{where}: unsupported value type {type(value).__name__}")
 
@@ -227,7 +312,12 @@ class ValueResolver:
             return self._check_operand(value, "value")
 
         if isinstance(value, Mapping):
-            raise ValueError("Only list type is supported for if conditions.")
+            if "for" in value:
+                return self._parse_loop(value)
+            raise ValueError(
+                "An object here must be a loop, {\"for\": \"<name> in <list>\", \"do\": <value>}; "
+                "conditions are a list: [{\"if\": ..., \"then\": ...}]"
+            )
 
         if not isinstance(value, list):
             raise ValueError(f"Unsupported value type {type(value).__name__}")
@@ -289,6 +379,31 @@ class ValueResolver:
 
         return conditions
 
+    def _parse_loop(self, value: Mapping[str, Any]) -> LoopContext:
+        if set(value) != {"for", "do"}:
+            raise ValueError(
+                f"A loop is exactly {{\"for\": \"<name> in <list>\", \"do\": <value>}}, not {sorted(value)}"
+            )
+        header = value["for"]
+        match = _LOOP_HEADER.fullmatch(header) if isinstance(header, str) else None
+        if match is None:
+            raise ValueError(f"'for' must read '<name> in <list expression>', not {header!r}")
+        name, iterable = match.groups()
+        self._check_variable_name(name, f"'for {name}'")
+        if name in RESERVED_LOOP_NAMES:
+            raise ValueError(f"'for {name}': '{name}' is already a name of the rule's context, call the loop "
+                             f"variable something else")
+        try:
+            Evaluator.check_syntax(iterable)
+        except EvaluationError as e:
+            raise ValueError(f"'for {name} in ...': {e}") from None
+        body = self._check_operand(value["do"], f"'do' of 'for {name}'")
+        if any(inner.variable == name for inner in operand_loops(body)):
+            raise ValueError(f"'for {name}': a loop inside it is called '{name}' as well, which would hide this one")
+        if 1 + _loop_depth(body) > MAX_LOOP_DEPTH:
+            raise ValueError(f"'for {name}': loops nest at most {MAX_LOOP_DEPTH} deep")
+        return LoopContext(variable=name, iterable=iterable, body=body)
+
     # ----------------------------------------------------------------------------------
     # Evaluation (runs for every event)
     # ----------------------------------------------------------------------------------
@@ -304,7 +419,37 @@ class ValueResolver:
     def _value(self, value: Any, context: Mapping[str, Any]) -> tuple[bool, Any]:
         if isinstance(value, list):
             return self.evaluate_rules(value, context)
+        if isinstance(value, LoopContext):
+            return self._evaluate_loop(value, context)
         return True, Evaluator.evaluate(value, context)
+
+    def _evaluate_loop(self, loop: LoopContext, context: Mapping[str, Any]) -> tuple[bool, Any]:
+        """See LoopContext: the sum of what the turns gave, or (False, None) when none gave anything."""
+        if loop.variable in context:
+            # a role of the event the registration could not check (the event came later), or a name a
+            # caller put in the context: hiding it for the body would make it read something else silently
+            raise EvaluationError(f"'for {loop.variable}': '{loop.variable}' is already in this rule's context "
+                                  f"(a role of the event?), call the loop variable something else")
+        items = Evaluator.evaluate(loop.iterable, context)
+        if not isinstance(items, (list, tuple)):
+            raise EvaluationError(f"'for {loop.variable} in {loop.iterable}' needs a list, "
+                                  f"not a {type(items).__name__}")
+        if len(items) > MAX_LOOP_ITEMS:
+            raise EvaluationError(f"'for {loop.variable} in {loop.iterable}' has {len(items)} items, "
+                                  f"a loop goes through at most {MAX_LOOP_ITEMS}")
+        matched_any, total = False, 0
+        for item in items:
+            # a new dict per turn: the variable exists only inside the body, and the `variables` scope is still
+            # the rule's own (the same object), so nothing the loop binds outlives it
+            matched, value = self._value(loop.body, {**context, loop.variable: item})
+            if not matched:
+                continue
+            if not isinstance(value, (int, float)):      # bool is an int: a side effect that worked counts 1
+                raise EvaluationError(f"'for {loop.variable}' adds up what each turn gives, and one gave "
+                                      f"{value!r}: give a number (`... or 0` for a value that can be null)")
+            total += value
+            matched_any = True
+        return (True, total) if matched_any else (False, None)
 
     def evaluate_operand(self, value: Any, context: Mapping[str, Any]) -> tuple[bool, Any]:
         """A value from resolve_this_value(): (True, result), or (False, None) when no if/elif branch applies."""
@@ -321,17 +466,14 @@ class ValueResolver:
         for name, expression in rule.variables.items():
             if name in variables:
                 raise EvaluationError(f"Duplicate variable '{name}' in event context")
-            if isinstance(expression, list):
-                matched, value = self.evaluate_rules(expression, context)
-                if not matched:
-                    continue
-            else:
-                value = Evaluator.evaluate(expression, context)
+            matched, value = self._value(expression, context)
+            if not matched:
+                continue
             variables[name] = value
 
         for op in rule.operations:
             if op.rules is None:
-                matched, value = True, Evaluator.evaluate(op.value, context)
+                matched, value = self._value(op.value, context)
             else:
                 matched, value = self.evaluate_rules(op.rules, context)
             if not matched:
