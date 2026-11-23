@@ -202,6 +202,8 @@ export interface StatValue {
   is_leaderboard: boolean;
   is_main: boolean;
   is_derived: boolean;
+  /** What it is ABOUT, when the pack tagged it: a page groups its stats by `category.group` (#166). */
+  category: { entity_type: string; target_name: string; group: string; weight: number } | null;
   updated_at: string | null;
 }
 

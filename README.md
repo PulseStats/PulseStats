@@ -357,6 +357,14 @@ the stats it came from and the full ranking), and in the game plugin's `get enti
 favourite team, and the alphabetically first one would be an answer nobody asked for. The panel shows them as a
 row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each linking to that entity's page.
 
+**A category also decides how the stats are shown.** An entity's **Stats** tab is one section per
+`category.group` rather than one long table — `category` is on every stat of the entity payload for exactly
+that — with the stats a pack tagged nowhere in a last section of their own. A section says how many stats it
+holds and, when they are all plain numbers of the same type, what they add up to; a group of more than ten
+opens closed, because a `css_default` player has 125 stats and 58 of them are one damage counter per weapon.
+Typing in the filter opens every section, so a search can never hide its own matches. A type whose stats carry
+no category at all renders a single section — the table it has always had.
+
 A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
 keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - won by the map
 the player has played the most periods of by default (the longest time played breaks a tie). It is in the same
@@ -1080,9 +1088,20 @@ An entity type also has **a picture of its own**, `data.type_image`, served as `
 types, at the top of its page — and it is a separate setting because the two are not the same picture: a
 pattern that draws every weapon draws nothing for "Weapons", and an icon for "Weapons" is not a weapon. Left
 unset, `type_image` falls back to the entities' default when that one *is* a single picture, so a type that
-only ever set `image` keeps the icon it had. `games/css_default.json` and `games/css_ze.json` give the
-`hitgroup` type the body overview (`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its
-own body part — which a pattern could not do, since the groups are numbered `0`-`7` and the files are named.
+only ever set `image` keeps the icon it had. **Both packs give every one of their types an icon** (`pulsestats_images/types/`: a figure for `player`, a
+rifle for `weapon`, a folded map, three figures for `team`, a globe for `country`, a crowned skull for `boss`,
+a speech bubble for `chat`), drawn in one neutral palette so the same file reads on a light and on a dark
+panel — an `<img>` cannot inherit the page's colour. The `hitgroup` type takes the body overview
+(`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its own body part — which a pattern
+could not do, since the groups are numbered `0`-`7` and the files are named.
+
+The `weapon` type takes a **pattern** instead, `/api/images/weapons/light/svg/{target_name_lower}.svg`, so all
+29 weapons of either pack get their own drawing without a single `image` set by hand. The repository's weapon
+set is named after the same target names the game sends, and the two the set did not have —
+`smokegrenade_projectile` (the entity `player_death` names for a smoke) and `prop_physics` (crushed by a prop,
+which has no weapon to draw) — now ship as the smoke drawing and the set's own `unknown`, in every size and
+both inks. `weapons/dark/` is the same set with darker ink for a light background; the packs use `light`, and a
+server that prefers the other only edits the type's `image`.
 
 A pack's default entity can carry its own `data` for exactly that reason:
 `{"entity_type": "hitgroup", "target_name": "1", "display_name": "Head Hit", "data": {"image": "/api/images/hitgroups/svg/head.svg"}}`.
