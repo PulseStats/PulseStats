@@ -3550,3 +3550,152 @@ th.center .th-sort {
   max-width: 50%;
   opacity: 0.85;
 }
+
+/* ---------------------------------------------------------------------------------------------------
+   A period's counters, one small leaderboard per stat (#168)
+
+   The flat table was Entity x Type x Stat x Gained x Before x After for every row the period held - on a
+   ZE map a row per player per weapon - and nothing in it answered "who did best at what". Each stat is a
+   card now, biggest gain first, with a bar relative to that stat's own leader.
+   --------------------------------------------------------------------------------------------------- */
+.period-stat-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  padding: var(--space-4);
+}
+
+.period-stat {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.period-stat-head {
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.period-stat-key {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  min-width: 0;
+}
+
+.period-stat-total,
+.period-stat-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.period-stat-rows {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.period-stat-rows li {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+  position: relative;        /* the bar below is positioned against the row */
+}
+
+.period-stat-rows li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* How far this row is from the stat's leader, drawn under the text rather than beside it so the row stays
+   one line on a narrow panel. `--share` is 0..1, set inline per row. */
+.period-stat-bar {
+  background: var(--accent);
+  bottom: 0;
+  height: 2px;
+  left: 0;
+  opacity: 0.55;
+  position: absolute;
+  transform: scaleX(var(--share, 0));
+  transform-origin: left;
+  width: 100%;
+}
+
+.period-stat-foot {
+  border-top: 1px solid var(--border);
+  padding: 0.35rem 0.6rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .period-stat-bar {
+    transition: transform 160ms ease;
+  }
+}
+
+/* the open periods, one card each: they are the live ones, so they lead the page (#168) */
+.period-open-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  padding: var(--space-4);
+}
+
+.period-open {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.period-open-head {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem 0.3rem;
+}
+
+.period-open-name {
+  font-weight: 650;
+  min-width: 0;
+}
+
+.period-open-scope {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin: 0;
+  padding: 0 0.6rem 0.3rem;
+}
+
+.period-open-figures {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0.2rem 0.6rem 0.5rem;
+}
+
+.period-open-figures dt {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.period-open-figures dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin: 0;
+}
+
+.period-open-foot {
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+  padding: 0.35rem 0.6rem;
+}

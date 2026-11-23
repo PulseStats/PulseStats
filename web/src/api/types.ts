@@ -965,7 +965,13 @@ export interface PeriodDetail extends Period {
     target_name: string | null;
     name: string | null;
     stat_key: string | null;
+    /** What it GAINED in the period: the sum of the changes. */
     value: number;
+    /** Where it stood before the first change and after the last one. Null for a stat with no stored value. */
+    start_value?: unknown;
+    end_value?: unknown;
+    /** The entity's picture, when it has one. */
+    image?: string | null;
   }[];
   awards: Award[];
   pending_awards?: {
