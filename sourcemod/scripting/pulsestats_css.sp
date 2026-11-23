@@ -39,7 +39,7 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S)",
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
-	version     = "1.1.1",
+	version     = "1.1.2",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -196,7 +196,10 @@ bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = IN
 	}
 	// If the attacker is a player but not authorized then stop
 	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
+	{
+		json_cleanup_and_delete(data);
 		return false;
+	}
 
 	bool attackerPresent = attacker > 0;
 
