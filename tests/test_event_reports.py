@@ -8,7 +8,7 @@ What a plugin gets back about its events and entities:
 - the display names next to the values of `get entity`.
 """
 from pulsestats.Constants import format_duration
-from tests.test_integration import A, B, IntegrationBase, death
+from tests.test_integration import A, B, ZE_RULES, IntegrationBase, death
 
 
 def reported(reply):
@@ -220,6 +220,7 @@ class MainStatTests(ReportBase):
         self.assertEqual(info["data"]["main_player_stat"], "skill")
 
     async def test_a_main_player_stat_that_cannot_rank_falls_back(self):
+        await self.server.apply_schema_bundle(ZE_RULES)                      # damage_points, a derived stat
         for key in ("nope", "headshots", "damage_points"):    # unknown, not a leaderboard stat, derived
             with self.subTest(key=key):
                 self.server.main_player_stat = key

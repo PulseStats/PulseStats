@@ -3,7 +3,7 @@ import unittest
 
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.utils.common import merge_patch
-from tests.test_integration import IntegrationBase, death, A, B
+from tests.test_integration import IntegrationBase, death, A, B, ZE_RULES
 
 
 class MergePatchTests(unittest.TestCase):
@@ -42,10 +42,11 @@ class EditStatTests(EditBase):
 
     async def test_extend_a_stat_with_a_rule_for_another_event(self):
         reply = await self.edit(type="stat", entity_type="player", stat_key="deaths",
-                                fields={"value_config": {"events": {"player_infect": {"role": "victim", "increment": 1}}}})
+                                fields={"value_config": {"events": {"player_hurt": {"role": "victim", "increment": 1}}}})
         self.assertTrue(reply["success"], reply)
-        self.assertEqual(sorted(reply["data"]["fields"]["value_config"]["events"]), ["player_death", "player_infect"])
-        await self.c.push_events(death(1, A, B), {"name": "player_infect", "seq": 2, "data": {"attacker": A, "victim": B}})
+        self.assertEqual(sorted(reply["data"]["fields"]["value_config"]["events"]), ["player_death", "player_hurt"])
+        await self.c.push_events(death(1, A, B), {"name": "player_hurt", "seq": 2, "data": {
+            "attacker": A, "victim": B, "hitgroup": "1", "damage": 10}})
         self.assertEqual(self.stat("player", B, "deaths"), 2)            # the old rule and the new one
 
     async def test_null_removes_a_rule(self):
@@ -268,6 +269,7 @@ class EditEntityTests(EditBase):
         reply = await self.edit(type="entity", entity_type="player", target_name=A, stats={"kills": 5, "deaths": "lots"})
         self.assertFalse(reply["success"])
         self.assertEqual(self.stat("player", A, "kills"), 0)
+        await self.server.apply_schema_bundle(ZE_RULES)                      # damage_points, a derived stat
         reply = await self.edit(type="entity", entity_type="player", target_name=A, stats={"damage_points": 3})
         self.assertIn("derived", reply["error"]["message"])
 

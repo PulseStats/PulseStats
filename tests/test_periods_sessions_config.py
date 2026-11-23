@@ -9,7 +9,7 @@ from pulsestats.core.PulseStatsHandler import PulseStatsHandler
 from pulsestats.period.PeriodManager import window_start
 from pulsestats.utils.common import utcnow
 from tests.MemoryRepository import MemoryRepository
-from tests.test_integration import IntegrationBase, death, A, B, C, PACK, SERVER_CONFIG
+from tests.test_integration import IntegrationBase, death, A, B, C, PACK, SERVER_CONFIG, ZE_RULES
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -376,6 +376,7 @@ class PeriodTests(IntegrationBase):
         pre = PulseStatsHandler(config, repository=repo)
         for server in pre.server_manager.servers.values():
             await server.apply_schema_bundle(PACK)
+            await server.apply_schema_bundle(ZE_RULES)          # infect_points, which best_infector ranks by
             await server.apply_schema_bundle({"entity_types": [{"code": "map", "display_name": "Maps"}],
                 "events": [{"event_name": "map_start", "event_displayname": "Map start", "roles": {"map": "map"}},
                            {"event_name": "map_end", "event_displayname": "Map end", "roles": {"map": "map"}}]})
