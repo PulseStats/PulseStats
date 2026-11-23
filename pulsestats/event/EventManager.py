@@ -16,7 +16,7 @@ from pulsestats.core.Batch import BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
-from pulsestats.resolvers.ContextResolver import ContextResolver
+from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
@@ -384,6 +384,13 @@ class EventManager:
                 raise ValueError(f"Role '{role_key}' uses unknown entity type '{type_code}'")
             roles[role_key] = entity_type
 
+        for definition, rule in [*entity_manager.stat_manager.rules_for_event(name),
+                                 *entity_manager.info_manager.rules_for_event(name)]:
+            for loop_variable in rule.loop_variables():
+                if loop_variable in roles:
+                    key = getattr(definition, "stat_key", None) or getattr(definition, "info_key", "?")
+                    raise ValueError(f"Role '{loop_variable}' would hide the loop variable of '{key}' on this event")
+
         for stat_def, rule in entity_manager.stat_manager.rules_for_event(name):
             stat_entity_type = stat_def.entity_type
             for recipient in rule.notification:
@@ -645,6 +652,10 @@ class EventManager:
         for namespace, functions in server.namespaces.items():
             resolver.add_object(namespace, functions)
         context = {**resolver.build(), "variables": {}}
+        if any(rule.reads_online_players for _definition, rule in rules):
+            # the players a loop goes through are part of the snapshot too: built now, before a rule's
+            # `entity_manager.set_entity_stat` moves one of them, rather than when the loop first opens them
+            load_online_players(context)
 
         # ---- phase 1: evaluate EVERY rule against the same snapshot ---------------------------------
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are

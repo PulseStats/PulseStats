@@ -484,6 +484,12 @@ class EntityManager:
         entity_type = self.get_entity_type(code=entity_type_code)
         if entity_type is None:
             raise ValueError(f"unknown entity type '{entity_type_code}'")
+        if isinstance(target_name, Mapping):
+            # an entity's own context names it as well as its target_name does: the item of a loop over
+            # `server.online_players`, or a role, passed as it is (`set_entity_stat('player', player, ...)`)
+            if target_name.get("type") not in (None, entity_type.code):
+                raise ValueError(f"a '{target_name.get('type')}' was given where a '{entity_type.code}' is expected")
+            target_name = target_name.get("target_name")
         if entity_type.code == SERVER_ENTITY_TYPE and target_name in (None, "", self.server.short_name):
             return entity_type, self.server.entity
         if not isinstance(target_name, str):

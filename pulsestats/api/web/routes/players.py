@@ -141,16 +141,25 @@ async def online_players(
     its name, its colour and its score), and `teams` lists those teams once in the order the pack declared
     them - so the overview can show one list per team instead of one flat list of everybody. Both are empty on
     a pack without teams, and the open session rows of an offline server know nothing about them.
+
+    `scoreboard` lists the columns of the scoreboard - the player stats and infos whose `value_config` has
+    `scoreboard` (true, or a number for the column's place), or `current_score`, `current_deaths` and the
+    ranked stat when the pack flags none - and each row's `scoreboard` holds its values, keyed by column.
     """
+    # the columns the pack chose (`value_config.scoreboard`), or the score, the deaths and the ranked stat
+    scoreboard = ser.scoreboard_definitions(server, server.entity_manager.player_entity_type,
+                                            viewer.can(perms.PERM_HIDDEN_VIEW))
+    columns = [ser.scoreboard_column(definition) for definition in scoreboard]
     if server.is_online:
         # counted_players, not every session: a bot is on the list only when IncludeBotsPlayers counts it, so
         # the list and `players_online` are the same answer
         sessions = server.player_manager.counted_players()
-        items = [ser.online_player(session, _sensitive(viewer), server) for session in sessions]
+        items = [ser.online_player(session, _sensitive(viewer), server, scoreboard) for session in sessions]
         return {
             "source": "daemon",
             "server": {"short_name": server.short_name, "is_online": True, "current_map": ser.current_map(server)},
             "players_online": server.current_players_count,
+            "scoreboard": columns,
             "teams": ser.online_teams(items),
             "items": items,
         }
@@ -159,9 +168,12 @@ async def online_players(
         "source": "database",
         "server": {"short_name": server.short_name, "is_online": False, "current_map": ser.current_map(server)},
         "players_online": 0,
+        # the same columns, with no values: the last known sessions of a lost server have no live scoreboard
+        "scoreboard": columns,
         "teams": [],
         "items": [{"target_name": row["target_name"], "name": row.get("current_name") or row["target_name"],
-                   "state": row["state"], "connected_at": ser.iso(row["connected_at"]), "team": None}
+                   "state": row["state"], "connected_at": ser.iso(row["connected_at"]), "team": None,
+                   "scoreboard": {}}
                   for row in rows],
     }
 

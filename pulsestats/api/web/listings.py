@@ -160,6 +160,34 @@ async def attach_infos(context: WebContext, repository: WebRepository, server: A
         item["infos"] = ser.listed_infos(definitions, int(row["id"]), info_rows, entity, names)
 
 
+async def attach_players_stats(context: WebContext, repository: WebRepository, link: Any, player_type: Any,
+                               definitions: Sequence[Any], items: list[dict[str, Any]]) -> None:
+    """
+    `players_stats` on each row of a page of countries: what the players of each one did together in
+    `definitions` (ser.combined_stats). One query for the whole page - a GROUP BY over the player -> country
+    link `link` and the values - never one per row and never one per player.
+
+    `players_count` is usually on the rows already (the listing counted it to rank by), and it is what the
+    players with no row for a stat are counted from; a page ranked by a stat of the country's own did not count
+    it, so it is counted here.
+    """
+    codes = [str(item["target_name"]) for item in items]
+    if any("players_count" not in item for item in items):
+        counts = await context.run(repository.players_per_info_value, link.id, codes)
+        for item in items:
+            item.setdefault("players_count", int(counts.get(str(item["target_name"]), 0)))
+    if not items or not definitions:
+        for item in items:
+            item["players_stats"] = []
+        return
+    inputs = ser.combined_inputs(player_type, definitions)
+    totals = await context.run(repository.holders_stat_totals, link.id, [definition.id for definition in inputs],
+                               codes)
+    for item in items:
+        item["players_stats"] = ser.combined_stats(player_type, definitions, int(item.get("players_count") or 0),
+                                                   totals.get(str(item["target_name"]), {}), inputs)
+
+
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:
     """What the listing's `stats` columns are, so the page can render a header without guessing."""
     return [{"stat_key": definition.stat_key, "display_name": definition.display_name,

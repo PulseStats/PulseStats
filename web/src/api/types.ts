@@ -68,6 +68,8 @@ export interface StatDefinition {
   formula: string | null;
   /** What this stat is ABOUT, when the pack said so: the entity of another type it counts for. */
   category: { entity_type: string; target_name: string; group: string; weight: number } | null;
+  /** Its `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else null. */
+  scoreboard?: boolean | number | null;
   /** The whole rule. What the editor edits and a PUT sends back. */
   value_config: ValueConfig;
 }
@@ -81,6 +83,8 @@ export interface InfoDefinition {
   entity_type_code: string | null;
   default: unknown;
   is_hidden: boolean;
+  /** Its `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else null. */
+  scoreboard?: boolean | number | null;
   value_config: ValueConfig;
 }
 
@@ -237,6 +241,8 @@ export interface EntityDetail {
    * increments one - so its people are its content, and this is how many of them there are.
    */
   players_count?: number;
+  /** Countries only: every stat of its players that adds up, for all of them together. See CombinedStat. */
+  players_stats?: CombinedStat[];
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
@@ -402,6 +408,26 @@ export interface InfoColumn {
 }
 
 /** The columns a listing's `stats` fill, in order: the ranked stat first. */
+/**
+ * One stat of a country's players, for all of them together (#162).
+ *
+ * `aggregate` says how: `sum` for a counter or an amount (kills, playtime), `max` for a point in time (the latest
+ * one), `formula` for a derived stat, which is its formula over the totals — a K/D of the whole country, never
+ * the players' ratios added up. `average` is the total per player, and only a sum has one.
+ */
+export interface CombinedStat {
+  stat_key: string;
+  display_name: string;
+  description: string | null;
+  type: string;
+  value: unknown;
+  average: number | null;
+  aggregate: "sum" | "max" | "formula";
+  is_main: boolean;
+  is_leaderboard: boolean;
+  is_derived: boolean;
+}
+
 export interface StatColumn {
   stat_key: string;
   display_name: string;
@@ -470,6 +496,25 @@ export interface OnlinePlayer {
   team?: OnlineTeam | null;
   /** Where they are from, looked up from their address on the connect. Null for anybody unplaced — a bot, a LAN address. */
   country?: OnlineCountry | null;
+  /** Their value for each column of the payload's `scoreboard`, keyed by the column's `key`. Empty offline. */
+  scoreboard?: Record<string, unknown>;
+}
+
+/**
+ * One column of the online scoreboard: a player stat or info the pack flagged with `value_config.scoreboard`,
+ * or — when it flags none — the score, the deaths and the ranked stat every server showed before.
+ *
+ * `type` is the value type, so a duration reads `3h 12m` (formatTypedValue) and a `bool` is drawn as a badge
+ * beside the name rather than as a column of "yes" and "no". An `entity` info's value is the entity's name.
+ */
+export interface ScoreboardColumn {
+  /** `stats.<key>` or `infos.<key>`, what each row's `scoreboard` is keyed by. */
+  key: string;
+  source: "stat" | "info";
+  name: string;
+  display_name: string;
+  description: string | null;
+  type: string;
 }
 
 /** A player's country: the code, the full name to label it with, and the flag picture. */
@@ -498,6 +543,8 @@ export interface LeaderboardRow {
 export interface EntityRow {
   /** Countries only: how many players are from here. See EntityDetail.players_count. */
   players_count?: number;
+  /** Countries only: its players' main stats, all of them together — the listing's `players_stats` columns. */
+  players_stats?: CombinedStat[];
   id: number;
   target_name: string;
   name: string;

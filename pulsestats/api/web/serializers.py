@@ -190,6 +190,119 @@ def country_info(player_type: Any) -> Any:
     return definition
 
 
+# ======================================================================================
+# What the players of one country did together
+# ======================================================================================
+_FORMULA_STAT = re.compile(r"\bstats\.([A-Za-z][A-Za-z0-9_]*)")
+
+
+def combined_aggregate(definition: EntityStatDefinition) -> str | None:
+    """
+    How one stat of many players adds up into a value for all of them, or None when it does not.
+
+    * `sum` - a counter or an amount (`int`, `float`, `duration`: ValueType.is_cumulative). Two players' kills
+      are the kills of both, two players' hours are both of their hours.
+    * `max` - a point in time (`time`): "when was the last time somebody from here played" is the latest one;
+      adding timestamps together is a date in the year 3000.
+    * `formula` - a derived stat. Its formula is **applied to the totals**, never summed: a ratio summed over
+      thirty players is thirty times a ratio, while kills over deaths of the whole country is the country's ratio.
+    * None - a `bool` or a `string`: there is no total of a name.
+    """
+    if definition.is_derived:
+        return "formula"
+    if definition.stat_type.is_cumulative:
+        return "sum"
+    if definition.stat_type is ValueType.TIME:
+        return "max"
+    return None
+
+
+def combined_inputs(entity_type: EntityType,
+                    definitions: Sequence[EntityStatDefinition]) -> list[EntityStatDefinition]:
+    """
+    The stored stats a combined read of `definitions` needs: the stored ones themselves, plus every stat the
+    formula of a derived one reads (`stats.<key>`), so a ratio is computed from both of its totals even when
+    only the ratio is a column.
+    """
+    wanted: dict[str, EntityStatDefinition] = {}
+    for definition in definitions:
+        if not definition.is_derived:
+            if combined_aggregate(definition) is not None:
+                wanted[definition.stat_key] = definition
+            continue
+        for key in _FORMULA_STAT.findall(definition.formula or ""):
+            read = entity_type.stats.get(key)
+            if read is not None and not read.is_derived and combined_aggregate(read) is not None:
+                wanted[key] = read
+    return list(wanted.values())
+
+
+def combined_stats(entity_type: EntityType, definitions: Sequence[EntityStatDefinition], players: int,
+                   totals: Mapping[int, Mapping[str, Any]],
+                   inputs: Sequence[EntityStatDefinition] = ()) -> list[dict[str, Any]]:
+    """
+    `definitions` as the players of one country hold them together, from `WebRepository.holders_stat_totals`.
+
+    A player with no row for a stat has its `initial` - the value they have before anything happened to them,
+    the same thing a profile shows - so the total is the stored sum plus that for each of them: a pack whose
+    skill starts at 1000 does not rank a country of new players at 0. `average` is the total per player, which
+    is what reads well for a stat that is a level rather than a count (a skill); it is null for a point in time
+    and a derived stat, which are not totals. Each value is the stat's own type, so the page formats it the way
+    it formats a player's.
+    """
+    values: dict[str, Any] = {}
+    for definition in [*inputs, *(d for d in definitions if not d.is_derived)]:
+        if definition.stat_key in values:
+            continue
+        how = combined_aggregate(definition)
+        if how is None:
+            continue
+        entry = totals.get(definition.id) or {}
+        missing = max(int(players) - int(entry.get("valued") or 0), 0)
+        real = definition.stat_type.column == "value_real"
+        if how == "sum":
+            # SUM() of a BIGINT is a DECIMAL to the driver: back to the stat's own type
+            stored = entry.get("sum_real" if real else "sum_int") or 0
+            total = stored + missing * (definition.initial_value or 0)
+            values[definition.stat_key] = float(total) if real else int(total)
+        else:
+            stored = entry.get("max_real" if real else "max_int")
+            candidates = [stored] if stored is not None else []
+            if missing:
+                candidates.append(definition.initial_value)
+            values[definition.stat_key] = (float(max(candidates)) if real else int(max(candidates))) \
+                if candidates else None
+
+    context = None
+    if any(definition.is_derived for definition in definitions):
+        # the country as if it were one player holding every total: what a formula needs to be the country's
+        together = entity_type.entity_class(id=0, type=entity_type, target_name="", data={})
+        for key, value in values.items():
+            if value is not None:
+                together.set_stat_value(key, value, mark_dirty=False)
+        context = together.to_context()
+
+    combined = []
+    for definition in definitions:
+        how = combined_aggregate(definition)
+        if how is None:
+            continue
+        value = definition.formula_value(context) if how == "formula" else values.get(definition.stat_key)
+        combined.append({
+            "stat_key": definition.stat_key,
+            "display_name": definition.display_name,
+            "description": definition.description,
+            "type": definition.stat_type.value,
+            "value": value,
+            "average": (value / players if how == "sum" and players and value is not None else None),
+            "aggregate": how,
+            "is_main": definition.is_main,
+            "is_leaderboard": definition.is_leaderboard,
+            "is_derived": definition.is_derived,
+        })
+    return combined
+
+
 def player_country(player: Any) -> dict[str, Any] | None:
     """
     Where a player is from, read exactly as `player_team` reads a team: their `country` info, resolved to the
@@ -269,6 +382,87 @@ def player_main_stat(server: Server | None, player: Any) -> dict[str, Any] | Non
     if definition is None:
         return None
     return stat_value(player, definition)
+
+
+def scoreboard_definitions(server: Server | None, player_type: EntityType | None,
+                           include_hidden: bool = False) -> list[EntityStatDefinition | EntityInfoDefinition]:
+    """
+    The columns of the online scoreboard: the player stats and infos whose `value_config.scoreboard` asks for one.
+
+    A number is a place (1 first), `true` is "after the numbered ones", and a tie keeps the pack's own order -
+    the stats before the infos, each in the order they were declared - so a pack that writes `true` everywhere
+    gets its columns in the order it wrote them.
+
+    **A pack that flags nothing keeps the scoreboard it always had**: the `current_score` and `current_deaths`
+    infos when the pack has them, then the stat the server ranks players by (`Server.main_stat`). That is what
+    every server showed before a pack could choose, so installing this changes no page until a pack does.
+    Hidden definitions are columns only for a viewer allowed to see them, as everywhere else.
+    """
+    if player_type is None:
+        return []
+
+    def visible(definition: Any) -> bool:
+        return include_hidden or not definition.is_hidden
+
+    flagged = [definition for definition in [*player_type.stats.values(), *player_type.infos.values()]
+               if definition.scoreboard is not None and visible(definition)]
+    if any(definition.scoreboard is not None for definition in
+           [*player_type.stats.values(), *player_type.infos.values()]):
+        # sorted() is stable: equal places keep the declaration order the list above was built in
+        return sorted(flagged, key=lambda d: (d.scoreboard is True, 0 if d.scoreboard is True else d.scoreboard))
+
+    columns: list[Any] = []
+    for info_key in (TEAM_SCORE_INFO, PLAYER_DEATHS_INFO):
+        definition = player_type.infos.get(info_key)
+        if definition is not None and visible(definition):
+            columns.append(definition)
+    ranked = server.main_stat(player_type) if server is not None else None
+    if ranked is not None and visible(ranked):
+        columns.append(ranked)
+    return columns
+
+
+def scoreboard_column(definition: EntityStatDefinition | EntityInfoDefinition) -> dict[str, Any]:
+    """
+    One column of the online scoreboard, for the page to label and format it.
+
+    `key` is the value's name in a rule (`stats.kills`, `infos.is_mz`) and what each row's `scoreboard` object
+    is keyed by. `type` is the value type, so a duration reads `3h 12m` and a bool can be drawn as a badge
+    rather than as the word "true"; an `entity_<type>` info is an `entity` here and its value is the named
+    entity's display name.
+    """
+    if isinstance(definition, EntityStatDefinition):
+        return {"key": f"stats.{definition.stat_key}", "source": "stat", "name": definition.stat_key,
+                "display_name": definition.display_name, "description": definition.description,
+                "type": definition.stat_type.value}
+    return {"key": f"infos.{definition.info_key}", "source": "info", "name": definition.info_key,
+            "display_name": definition.display_name, "description": definition.description,
+            "type": definition.value_type.value}
+
+
+def scoreboard_values(definitions: Sequence[EntityStatDefinition | EntityInfoDefinition],
+                      player: Any) -> dict[str, Any]:
+    """
+    One online player's values for the scoreboard's columns, keyed like `scoreboard_column`.
+
+    Read from the player in memory, which is a flush newer than the database; a derived stat is computed like
+    on a profile. An entity info is resolved to the entity's name, and keeps its target name when the daemon is
+    not holding that entity - a name beats a blank.
+    """
+    values: dict[str, Any] = {}
+    if player is None:
+        return values
+    for definition in definitions:
+        if isinstance(definition, EntityStatDefinition):
+            values[f"stats.{definition.stat_key}"] = stat_value(player, definition)["value"]
+            continue
+        value = player.get_info_value(definition.info_key)
+        if definition.value_type is ValueType.ENTITY:
+            entity = (definition.value_entity_type.get_entity_by_targetname(value)
+                      if definition.value_entity_type is not None and isinstance(value, str) and value else None)
+            value = entity.display_name if entity is not None else (value or None)
+        values[f"infos.{definition.info_key}"] = value
+    return values
 
 
 def online_teams(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -478,6 +672,8 @@ def stat_definition(definition: EntityStatDefinition) -> dict[str, Any]:
         "formula": definition.formula,
         # what the stat is ABOUT, when the pack said so: {"entity_type": "team", "target_name": "zombies", ...}
         "category": definition.category.to_json() if definition.category is not None else None,
+        # true or a column number when the online scoreboard shows it (value_config.scoreboard), else null
+        "scoreboard": definition.scoreboard,
         "value_config": definition.value_config,
     }
 
@@ -492,6 +688,7 @@ def info_definition(definition: EntityInfoDefinition) -> dict[str, Any]:
         "entity_type_code": definition.value_entity_type_code,
         "default": definition.default_value,
         "is_hidden": definition.is_hidden,
+        "scoreboard": definition.scoreboard,
         "value_config": definition.value_config,
     }
 
@@ -882,7 +1079,8 @@ def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, d
 # ======================================================================================
 # Players
 # ======================================================================================
-def online_player(session: Any, include_sensitive: bool = False, server: Server | None = None) -> dict[str, Any]:
+def online_player(session: Any, include_sensitive: bool = False, server: Server | None = None,
+                  scoreboard: Sequence[EntityStatDefinition | EntityInfoDefinition] = ()) -> dict[str, Any]:
     """
     A PlayerSession of player/PlayerManager.py: who is on the server right now, straight from memory. `connected_at`
     is a monotonic clock, so the browser gets the seconds of the session instead of a wall-clock time.
@@ -897,6 +1095,9 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
 
     `country` is where they are from - the code that draws a flag and the country's full name - which the
     daemon looked up from their address when they connected. Null for anybody it could not place.
+
+    `scoreboard` is their value for each of the scoreboard's columns (`scoreboard_definitions`), keyed by the
+    column's `key`: the generic form of `main_stat`, `score` and `deaths`, which stay for older pages.
     """
     now = time.monotonic()
     payload: dict[str, Any] = {
@@ -916,6 +1117,7 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
         "main_stat": player_main_stat(server, session.player),
         "score": entity_score(session.player),
         "deaths": entity_deaths(session.player),
+        "scoreboard": scoreboard_values(scoreboard, session.player),
     }
     if include_sensitive:
         payload["ip"] = session.ip

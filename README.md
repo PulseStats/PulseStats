@@ -79,6 +79,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
 | `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
 | `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
+| `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](#periods-and-awards)). A reconnection sooner keeps them open. `0` closes them at the next flush tick, a daemon restart included. |
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |
@@ -198,8 +199,9 @@ A stat says what each event does to it:
 }
 ```
 
-- Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, or an
-  `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change).
+- Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, an
+  `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change), or
+  a `for` loop over a list ([Looping over a list](#looping-over-a-list-for)).
 - Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / attacker.stats.skill"}`.
   Use `variables.skill_ratio` in `if` / `elif` conditions and their `then` expressions. An operation can also capture
   its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
@@ -220,7 +222,7 @@ What an expression can read:
 | `event` | `event.name` and the payload fields: `event.headshot`, `event.damage` |
 | `<role>` | each participant: `attacker.stats.kills`, `victim.infos.slot`, `.target_name`, `.name`, `.id`, `.type`; players also have `.unique_id` and `.is_bot` |
 | `this` | the entity the rule applies to: the participant of its `role`, or each connected player in turn for `"role": "this"` |
-| `server` | `server.name`, `.short_name`, `.players`, `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
+| `server` | `server.name`, `.short_name`, `.players` (how many are online), `.online_players` (who: each one read like a role, `.target_name`, `.stats.<key>`, `.infos.<key>`), `.max_players`, `.stats.<key>`, `.infos.<key>`; with the CS:S pack, `server.infos.current_map` is the map entity (`.target_name`, `.stats.<key>`) |
 | `config` | the server config: `config.css_zescape.human_damage_points` |
 | `now` | unix time (seconds) |
 | formulas | `stats`, `infos`, `this`, `config` |
@@ -258,7 +260,7 @@ The server's managers are callable from a rule for exactly that:
 
 | | |
 |---|---|
-| `entity_manager.set_entity_stat(type, name, stat, operation, value)` | `operation` is `increment`, `decrement` or `absolute` — the same three a rule has. The stat's `min` / `max` are applied and the period counters are told, so it is the same kind of change a rule makes to its own stat. |
+| `entity_manager.set_entity_stat(type, name, stat, operation, value)` | `operation` is `increment`, `decrement` or `absolute` — the same three a rule has. The stat's `min` / `max` are applied and the period counters are told, so it is the same kind of change a rule makes to its own stat. `name` is a target name, or an entity as a rule reads it (a role, the item of a loop over `server.online_players`), in every one of these functions. |
 | `entity_manager.set_entity_info(type, name, info, operation, value)` | The same for an info. An `entity_<type>` info can only name an entity the daemon is already holding. |
 | `entity_manager.get_entity_stat(type, name, stat)` | Read a stat the rule's roles do not name (a derived one is computed). `null` when the entity is not held, so `... or 0` is the usual shape. |
 | `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
@@ -278,6 +280,47 @@ The server's managers are callable from a rule for exactly that:
 - The call happens while the rule's value is worked out, and a rule's value is worked out from the values
   **before** the event (see above). So a stat changed this way is not what the other rules of the same event
   read — use it to reach somebody the event does not name, not to chain two rules together.
+
+### Looping over a list (`for`)
+
+A rule that wants to reach **everybody** on an event that names nobody — reward the players of the team that won
+the round — loops over `server.online_players`. A loop is a value, like an `if` list, so it goes wherever a value
+goes: an operation, a `then` / `else`, a variable.
+
+```json
+{"entity_type": "server", "stat_key": "rewarded_winners", "display_name": "Players rewarded for a round win",
+ "value_config": {"type": "int", "initial": 0, "events": {"round_end": {
+   "increment": {
+     "for": "player in server.online_players",
+     "do": [
+       {"if": "player.infos.current_team.target_name == event.winner",
+        "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2)"}
+     ]}}}}}
+```
+
+- `"for": "<name> in <expression>"`: the expression gives a list, and `do` is worked out once per item with
+  `<name>` bound to it. `do` is any value: a number, an expression, an `if` / `elif` / `else` list or another loop.
+- **The loop gives the sum of what its turns gave.** A turn where no branch of `do` applies gives nothing, and a
+  loop where no turn gave anything leaves the stat alone, like an `if` with no branch that applies (add an
+  `{"else": 0}` to `do` to have it count 0 instead). So the same loop counts players (`"then": 1`), adds up their
+  stats (`"do": "player.stats.kills"`), or counts who a side effect reached: `set_entity_stat` is true when it
+  changed something, so `rewarded_winners` above grows by one per player rewarded. A turn must give a number (a
+  bool counts 1 or 0): `... or 0` around a value that can be `null`.
+- `server.online_players` is who `server.players` counts, oldest connection first: each one is read like a role
+  (`player.target_name`, `player.stats.skill`, `player.infos.current_team.target_name`) and can be handed to the
+  `entity_manager` functions as it is. Bots are in it only with `IncludeBotsPlayers`. It is **the values from before
+  the event**, like everything else a rule reads, even when another rule of the same event has already changed one
+  of those players through `entity_manager`. `server.players` stays the number packs compare (`server.players >= 10`).
+- Any list can be gone through: `"for": "n in [1, 2, 3]"`. The payload of an event does not carry lists yet, so
+  `server.online_players` is the list that matters today.
+- The loop variable exists only inside `do`. It cannot be called like a name the rule already has — `this`,
+  `event`, `server`, `config`, `now`, `variables`, `stats`, `infos`, `entity_manager`, `player_manager`, `true` /
+  `false` / `null`, a function, or a role of the event (`attacker` on `player_death`) — nor like the loop it is
+  inside, and these are refused when the stat (or the event) is registered.
+- Bounds: a loop goes through at most **128** items and loops nest at most **2** deep, so one event cannot turn
+  into millions of evaluations. A longer list fails the rule (logged once) rather than being cut, which would
+  reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
+- It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
 
 ### What a stat is about (`category`) and the favourites it answers
 
@@ -320,6 +363,42 @@ A map cannot be a category: there is no stat per map to tag, the maps are whatev
 keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - the group named
 after the type (`map`), won by the map the player has played the most periods of (the longest time played breaks
 a tie). It is in the same `favourites` everywhere: the payloads above, and `favourites.map` in `get entity`.
+
+### The online scoreboard's columns (`scoreboard`)
+
+A server's "Online now" list is a scoreboard, and which numbers it shows is the pack's choice: a **player** stat
+or info with `value_config.scoreboard` is one of its columns.
+
+```json
+{"entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+ "value_config": {"type": "int", "initial": 0, "scoreboard": 1, "events": {"...": "..."}}}
+
+{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother Zombie",
+ "value_config": {"type": "bool", "initial": false, "scoreboard": true, "events": {"...": "..."}}}
+```
+
+- `true` shows it; a number from 1 shows it **at that place** (1 is the first column). Numbered columns come
+  first, then the `true` ones; a tie keeps the pack's order (stats before infos, each in declaration order).
+  `false`, or no key at all, leaves it out; anything else is refused when the definition is registered.
+- It is in the `value_config` like `category`, so a pack, the definitions API (`PUT .../stats/<key>`,
+  `PUT .../infos/<key>`) and the panel's editor (an "On the online scoreboard" switch and a column number on a
+  player stat or info) all carry it without a column or a migration. An info with no `value_config` gets one by
+  writing `{"type": ..., "initial": ..., "scoreboard": true}`.
+- **A pack that flags nothing keeps the scoreboard every server had**: the `current_score` and
+  `current_deaths` infos when it has them, then the stat the server ranks players by (`Server.main_stat`). Once
+  any player stat or info is flagged, the scoreboard is exactly the flagged ones.
+- A hidden definition is a column only for a viewer with `hidden.view`, as everywhere else.
+
+`GET .../players/online` lists the columns as `scoreboard` - each with its `key` (`stats.kills`,
+`infos.is_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and
+value `type` - and each player's values as their own `scoreboard` object keyed the same way: live from memory,
+a derived stat computed like on a profile, an `entity_<type>` info as the named entity's name. The panel formats
+every column for its type (a duration reads `3h 12m`) and draws a `bool` column as a **badge beside the name**
+for the players it is true for ("Mother Zombie" on one player says more than a column of "no"); in the team
+blocks every column is a cell of the same width under one row of labels, the first one leading as a chip.
+
+`games/css_default.json` flags the game's score, deaths and `kills`; `games/css_ze.json` the score, deaths,
+`skill` and `is_mz`.
 
 ### Durations and points in time
 
@@ -577,6 +656,21 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
 - Open periods survive a restart, with their super, counters, values and players. A new `open_event` closes a period
   whose close event was missed. A close that cannot be written is retried; if the daemon stops first, the restart
   closes the older period and resumes the newest.
+- **A server that goes offline closes its event periods.** When a game server's connection ends (it shut down,
+  crashed, or was silent for `PulseStats.IdleTimeoutSeconds`) and it does not reconnect within
+  `PulseStats.OfflineGraceSeconds` (120 s), every open period an event opened (`map`, `round`, `event`: any type
+  without `interval_days`) is closed, ended at the moment the server went offline, awards included, narrowest first.
+  Their close event will never come, and otherwise the map would stay open until the next `map_start`, counting the
+  downtime in its duration. The calendar periods (`day`, `week`) go on: they end with the clock. The period's `data`
+  says `"offline": true` and its `period_end` carries `period_offline`.
+  - A reconnection within the grace (the network dropped, the plugin was reloaded, the daemon restarted while the
+    game server kept its map) keeps them open: the plugin reconnects within `sm_pulsestats_reconnect_delay` (10 s)
+    and the map it is running is the same one. The players' sessions still end and start again
+    ([Player sessions](#player-sessions)); the periods count the players who come back as before.
+  - A daemon that stops does not mark its servers offline for this: the periods are resumed by the next start. If a
+    game server never reconnects to the new daemon, its event periods are closed one grace after the daemon started,
+    ended at that start (the daemon does not know when the game server went away while it was down).
+  - A server that comes back after the grace has lost its map period: the next `map_start` opens a new one.
 - Period types and award definitions are read at startup, and the panel can change them while the daemon runs
   (`POST/PUT/DELETE .../period-types` and `.../award-definitions`, below): the write replaces the period
   manager's live copy in the same request, so the next period that opens or closes uses the new definition
@@ -603,7 +697,7 @@ Each one carries its period in flat fields, with the same names in all three:
   `period_scope_type` (the scope entity, `ze_mako_reactor` / `map`), `period_started_at` (unix time);
 - `period_end` and `award_given`: `period_ended_at`, `period_duration` (seconds);
 - `period_end`: `period_participants`, `period_players`, `period_awards` (ranks given), `period_replaced` (closed by
-  the next open event because its close event was missed);
+  the next open event because its close event was missed), `period_offline` (closed because the server went offline);
 - `award_given`: `award_key`, `award_name`, `award_entity_type`, `award_target` (the winner's target name),
   `award_rank` (`1` = the winner), `award_value`.
 
@@ -766,9 +860,9 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent" |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - see "And what those people did together" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
-| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
+| `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../players/{id}/breakdowns/{code}` | a player's [breakdown](#a-players-stats-on-each-map-breakdown) over a type that keeps one: one row per map they played with `periods` (times played), `seconds` (time played), `last_at` and `values` - their total there in every column of `columns` (the two counts, then every player stat that adds up; one they never moved there is absent). `favourite` is the map they played most. A profile lists the types that keep one in `breakdowns`, and adds each one's favourite to its `favourites` |
 | `.../entities/{code}/{target_name}/players` | the other side: everybody who played this map, ranked by any column (`?sort=periods` by default, `seconds` or a stat key, `?order=`), paged, each row with all of its `values`. `hide_rank` / `hide_profile` keep a player out as on the leaderboards. An entity of a type that keeps a breakdown says so with `breakdown` in its payload |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
@@ -876,6 +970,33 @@ nothing of its own to show. What it has is the players who are from it — a pla
 * A country carries `players_count`, and the listing of countries is **ordered by it** — the only thing there
   is to rank a country by. The panel shows it as a `Players` column, and a country's page opens on its players.
 
+**And what those people did together** (#162). A country carries its players' stats **combined**, so it can
+be compared with another country the way a player is compared with another player:
+
+* The listing of countries (`GET .../entity-types/country/entities`) lists the players' main stats as
+  `players_stats` columns - the same ones the players page leads with - and each row's `players_stats` holds the
+  country's value of each. `?players_stat=<player stat>` ranks the countries by one of them instead of by their
+  head count (with `order=asc|desc`); the panel makes every such column a sortable header.
+* A country's own page (`GET .../entities/country/FR`) carries every player stat that combines as
+  `players_stats`, which the panel shows the way a profile shows one player's: the headline stats over the
+  country's players, and a "Their stats" tab with all of them, each with its value per player.
+
+How a stat combines depends on what its value **is**, not on its name:
+
+| value | combined as | why |
+|---|---|---|
+| `int`, `float`, `duration` | the **sum**, plus `average` = sum / players | kills and hours add up |
+| `time` | the **latest** | adding timestamps together is a date in the year 3000 |
+| a derived stat (`formula`) | its **formula over the totals** | a K/D of a country is its kills over its deaths; the players' ratios added up would be thirty times a ratio |
+| `bool`, `string` | left out | there is no total of a name |
+
+A player with no row for a stat counts its `initial` - what a profile shows them with - so a pack whose skill
+starts at 1000 does not rank a country of newcomers at 0; `average` is what reads well for a level like that.
+The sums are one `GROUP BY` over the player -> country link and the stored values
+(`WebRepository.holders_stat_totals`, and a derived table in the listing's ranking), never a query per player,
+so they are the stored values - a flush behind the live ones of the players online. A derived stat has no stored
+total to rank by, so it is a column but not a ranking.
+
 This is hard-coded on the `country` type, like its flags are: it is a built-in type, so what its entities are
 is not a pack's decision.
 
@@ -969,6 +1090,19 @@ out: it is always the server that sends the request, and another name is refused
   event is reported in `errors` without stopping the others. The reply is
   `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
   database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
+- **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
+  per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
+  `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
+  go the same way, one `weapon_fire` per shooter with `shots`. A pack counts them with the field, not with a
+  constant: `"increment": "event.hits"` where it used to say `1`, and `event.damage` is already the sum. Both fields
+  are declared with `"default": 1`, so a plugin that still sends one event per hit counts exactly as before. Every
+  counter, every sum and the ZE defending milestones (`(damage_total + event.damage) // required`, which telescopes)
+  end with the same values as one event per hit would give, in the stats, the periods and the awards
+  (`tests/test_hits_batching.py`). What an added-up event cannot express is a rule about **one** hit: a cap per hit
+  (`min(event.damage, 100)`) would cap the sum, and a condition on the victim's health at that hit has no single
+  value to read. Neither pack has one; such a rule needs the plugin to keep sending that event one by one. The
+  plugin sends a line early whenever an event should see it first: the victim's death (or infection), the end and
+  the start of a round, the end of the map, a team change and a disconnection.
 - **What an event changed**: a push carries many events under one `request_id`, so an event that wants its result says
   it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
   ```json

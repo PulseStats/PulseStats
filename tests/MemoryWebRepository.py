@@ -216,7 +216,8 @@ class MemoryWebRepository:
                       created_before: Any = None, search_info_ids: Collection[int] = (),
                       info_id: int | None = None, info_value: str | None = None,
                       search_info_targets: Any = None,
-                      holders_info_id: int | None = None) -> tuple[list[dict], int]:
+                      holders_info_id: int | None = None,
+                      holders_sort: Any = None) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
@@ -248,9 +249,15 @@ class MemoryWebRepository:
                    "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
             if holders_info_id is not None and sort_stat_id is None:
                 # like the SQL: how many entities point at this row through that info (the players of a country)
-                row["holders"] = sum(1 for (eid, iid), value in self.repository.info_values.items()
-                                     if iid == int(holders_info_id) and str(value) == name
-                                     and eid in self.repository.players)
+                holders = [eid for (eid, iid), value in self.repository.info_values.items()
+                           if iid == int(holders_info_id) and str(value) == name and eid in self.repository.players]
+                row["holders"] = len(holders)
+                if holders_sort is not None:
+                    # like the SQL's derived table: each holder's value, or the initial without a row
+                    stat_id, column, initial, aggregate = holders_sort
+                    values = [(self.repository.stat_values.get((eid, int(stat_id))) or {}).get(column) for eid in holders]
+                    values = [initial if value is None else value for value in values]
+                    row["holders_total"] = (sum(values) if aggregate == "SUM" else max(values)) if values else 0
             if sort_stat_id is not None and sort_column:
                 value = (self.repository.stat_values.get((entity_id, int(sort_stat_id))) or {}).get(sort_column)
                 row[sort_column] = value
@@ -273,7 +280,7 @@ class MemoryWebRepository:
             rows = valued + sorted((r for r in rows if r.get(sort_column) is None), key=lambda r: r["id"])
         elif holders_info_id is not None:
             rows.sort(key=lambda r: r["id"])
-            rows.sort(key=lambda r: r["holders"], reverse=descending)
+            rows.sort(key=lambda r: (r.get("holders_total", 0), r["holders"]), reverse=descending)
         else:
             rows.sort(key=lambda r: r["id"], reverse=descending)
         return rows[offset:offset + limit], len(rows)
@@ -508,6 +515,32 @@ class MemoryWebRepository:
                 continue
             counts[value] = counts.get(value, 0) + 1
         return counts
+
+    def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
+                            values: Any = None) -> dict[str, dict[int, dict]]:
+        """Like the SQL GROUP BY: per value of the info and per stat, the holders' rows counted, summed, maxed."""
+        wanted = None if values is None else {str(value) for value in values}
+        ids = {int(one) for one in stat_ids}
+        totals: dict[str, dict[int, dict]] = {}
+        for (entity_id, held_info), holder in self.repository.info_values.items():
+            if held_info != int(info_id) or not isinstance(holder, str) or not holder:
+                continue
+            if wanted is not None and holder not in wanted:
+                continue
+            for (eid, stat_id), row in self.repository.stat_values.items():
+                if eid != entity_id or stat_id not in ids:
+                    continue
+                entry = totals.setdefault(holder, {}).setdefault(stat_id, {
+                    "valued": 0, "sum_int": None, "sum_real": None, "max_int": None, "max_real": None})
+                entry["valued"] += 1
+                for column in ("int", "real"):
+                    value = row.get(f"value_{column}")
+                    if value is None:
+                        continue
+                    entry[f"sum_{column}"] = (entry[f"sum_{column}"] or 0) + value
+                    current = entry[f"max_{column}"]
+                    entry[f"max_{column}"] = value if current is None else max(current, value)
+        return totals
 
     def get_player(self, entity_id: int) -> dict | None:
         profile = self.repository.players.get(int(entity_id))

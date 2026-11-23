@@ -65,6 +65,7 @@ class Config:
             "FlushIntervalSeconds": 5,           # how often memory is written to the database
             "MaxMessagesPerSecond": 500,         # per game-server connection
             "IdleTimeoutSeconds": 120,           # drop a connection that says nothing for this long
+            "OfflineGraceSeconds": 120,          # a server away this long has its map/round/event periods closed
             "TLS": {"certfile": "", "keyfile": ""},
         },
         # fallback for every server; a server's own rows in pulsestats_servers_config win
@@ -134,6 +135,9 @@ class Config:
         "PulseStats.FlushIntervalSeconds": "Seconds between database writes.",
         "PulseStats.MaxMessagesPerSecond": "Rate limit per game-server connection.",
         "PulseStats.IdleTimeoutSeconds": "Disconnect a server that is silent this long (it should ping).",
+        "PulseStats.OfflineGraceSeconds": "A server that stays disconnected this long has the periods its events opened "
+                                          "(map, round, event) closed, ended when it went offline. A reconnection "
+                                          "sooner (a network drop, a daemon restart) keeps them open.",
         "PulseStats.TLS.certfile": "Certificate file for TLS (empty = plain TCP).",
         "PulseStats.TLS.keyfile": "Private key file for TLS.",
         "ServerConfig_Default.Disable": "Ignore all events of a server.",

@@ -318,3 +318,136 @@ stock bool PulseStats_PushChatMessage(int client, const char[] text)
 	data.SetString("text", text);
 	return PulseStats_PushJsonEvent("chat_message", data);
 }
+
+/**
+ * Hits ("player_hurt"), added up before they are sent (issue #161).
+ *
+ * A player emptying a P90 into a zombie is ten player_hurt a second, and each one used to be an event of its own:
+ * a seq in the core's queue, a row in pulsestats_events, a pass of every player_hurt rule in the daemon. A game
+ * plugin keeps them here instead, one line per attacker, victim, weapon and hitgroup that adds up the hits and the
+ * damage, and sends each line as ONE player_hurt carrying `hits` and the summed `damage`. The packs count a hit with
+ * `event.hits` and damage with `event.damage` (games/css_default.json, games/css_ze.json), so a line of 12 hits
+ * ends in exactly the totals 12 events would have: the line keeps the hitgroup and the weapon, which are what
+ * the rules tell hits apart by.
+ *
+ * Use: PulseStats_InitHits() once from OnPluginStart, PulseStats_AddHit() from the game's player_hurt, and push
+ * the lines PulseStats_TakeHits() hands back - every sm_pulsestats_hits_interval seconds, and before anything whose
+ * rules should see that damage first (a death, a round or a map that ends, a player who leaves).
+ */
+enum struct PulseStatsHits
+{
+	int attacker;             // userid, 0 for the world: what a flush for one client matches
+	int victim;               // userid
+	char attackerId[32];      // the ids as they were when the line started, so a player who leaves keeps their
+	char victimId[32];        // damage; "" for the world
+	char weapon[32];          // "" when the game plugin does not send one
+	int hitgroup;
+	int hits;
+	int damage;
+}
+
+ArrayList g_alPulseStatsHits;
+StringMap g_smPulseStatsHits;     // PulseStats_HitKey() -> the line's index in g_alPulseStatsHits
+ConVar g_cvPulseStatsHitsInterval;
+
+stock void PulseStats_InitHits()
+{
+	g_alPulseStatsHits = new ArrayList(sizeof(PulseStatsHits));
+	g_smPulseStatsHits = new StringMap();
+	g_cvPulseStatsHitsInterval = CreateConVar("sm_pulsestats_hits_interval", "1.0",
+		"Seconds hits are added up per attacker, victim, weapon and hitgroup before they are sent as one player_hurt.",
+		_, true, 0.1, true, 10.0);
+}
+
+/** How long until the next flush: the game plugin's timer re-reads it every time, like the chat batch. */
+stock float PulseStats_HitsInterval()
+{
+	return g_cvPulseStatsHitsInterval.FloatValue;
+}
+
+stock void PulseStats_HitKey(int attacker, int victim, int hitgroup, const char[] weapon, char[] key, int maxlen)
+{
+	FormatEx(key, maxlen, "%d:%d:%d:%s", attacker, victim, hitgroup, weapon);
+}
+
+/**
+ * Add one hit to its line. `attacker` 0 is the world (a fall); `weapon` "" sends no weapon.
+ * False (nothing added) for negative damage, or a victim or a player attacker who has no PulseStats id.
+ */
+stock bool PulseStats_AddHit(int attacker, int victim, const char[] weapon, int hitgroup, int damage)
+{
+	if (damage < 0 || victim < 1 || victim > MaxClients || !IsClientInGame(victim)
+		|| attacker < 0 || attacker > MaxClients || (attacker > 0 && !IsClientInGame(attacker)))
+		return false;
+
+	int attackerUserid = attacker > 0 ? GetClientUserId(attacker) : 0;
+	int victimUserid = GetClientUserId(victim);
+	char key[96];
+	PulseStats_HitKey(attackerUserid, victimUserid, hitgroup, weapon, key, sizeof(key));
+
+	PulseStatsHits hit;
+	int index;
+	if (g_smPulseStatsHits.GetValue(key, index))
+	{
+		g_alPulseStatsHits.GetArray(index, hit);
+		hit.hits++;
+		hit.damage += damage;
+		g_alPulseStatsHits.SetArray(index, hit);
+		return true;
+	}
+
+	// the ids are only read for a new line: the other hits of the second are an int compare and an add
+	if (!PulseStats_GetClientId(victim, hit.victimId, sizeof(PulseStatsHits::victimId))
+		|| (attacker > 0 && !PulseStats_GetClientId(attacker, hit.attackerId, sizeof(PulseStatsHits::attackerId))))
+		return false;
+
+	hit.attacker = attackerUserid;
+	hit.victim = victimUserid;
+	strcopy(hit.weapon, sizeof(PulseStatsHits::weapon), weapon);
+	hit.hitgroup = hitgroup;
+	hit.hits = 1;
+	hit.damage = damage;
+	g_smPulseStatsHits.SetValue(key, g_alPulseStatsHits.PushArray(hit));
+	return true;
+}
+
+/**
+ * Take the lines to send out of the store, in the order they started: every line (client 0), or only the ones this
+ * client is the attacker or the victim of. The caller pushes each one and deletes the list.
+ */
+stock ArrayList PulseStats_TakeHits(int client = 0)
+{
+	ArrayList taken;
+	if (client == 0)
+	{
+		taken = g_alPulseStatsHits;
+		g_alPulseStatsHits = new ArrayList(sizeof(PulseStatsHits));
+		g_smPulseStatsHits.Clear();
+		return taken;
+	}
+
+	taken = new ArrayList(sizeof(PulseStatsHits));
+	if (client < 1 || client > MaxClients || !IsClientConnected(client) || g_alPulseStatsHits.Length == 0)
+		return taken;
+
+	int userid = GetClientUserId(client);
+	ArrayList kept = new ArrayList(sizeof(PulseStatsHits));
+	PulseStatsHits hit;
+	char key[96];
+	g_smPulseStatsHits.Clear();
+	for (int i = 0; i < g_alPulseStatsHits.Length; i++)
+	{
+		g_alPulseStatsHits.GetArray(i, hit);
+		if (hit.attacker == userid || hit.victim == userid)
+		{
+			taken.PushArray(hit);
+			continue;
+		}
+		// the lines that stay move up: their index in the map moves with them
+		PulseStats_HitKey(hit.attacker, hit.victim, hit.hitgroup, hit.weapon, key, sizeof(key));
+		g_smPulseStatsHits.SetValue(key, kept.PushArray(hit));
+	}
+	delete g_alPulseStatsHits;
+	g_alPulseStatsHits = kept;
+	return taken;
+}

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
+from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import INT64_MAX
@@ -27,9 +28,11 @@ from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
 from pulsestats.period.PeriodManager import PeriodManager
 from pulsestats.player.PlayerManager import PlayerManager
+from pulsestats.resolvers.ContextResolver import LazyView
 from pulsestats.schedule.ScheduleManager import ScheduleManager
 from pulsestats.server.Connection import Connection
 from pulsestats.server.ServerConfig import ServerConfig
+from pulsestats.utils.common import utcnow
 
 if TYPE_CHECKING:
     from pulsestats.core.PulseStatsHandler import PulseStatsHandler
@@ -93,6 +96,9 @@ class Server:
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()
         self.connection: Connection | None = None
+        # When the server went offline, None while it is connected. It starts offline: after a daemon restart it is
+        # offline until the plugin reconnects, and the period manager closes its event periods if that never happens.
+        self.offline_since: datetime | None = utcnow()
         self.entity: Entity | None = None   # the "server" entity, created by ServerManager.prepare_servers()
 
         self.last_request_id: int = 0      # auto-id for requests that send no request_id
@@ -318,11 +324,16 @@ class Server:
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:
         """`server.infos.current_map`, `server.players`, `server.stats.rounds` ... in expressions."""
+        online = self.player_manager.counted_players()
         context: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "short_name": self.short_name,
-            "players": self.player_manager.counted_count,
+            # how many: `server.players >= 10`, which packs already compare as a number
+            "players": len(online),
+            # who: `{"for": "player in server.online_players", ...}`, each one read like a role
+            # (`player.infos.current_team.target_name`), and built only when something reads it (LazyView)
+            "online_players": [LazyView(session.player.to_context) for session in online if session.player is not None],
             "max_players": self.max_players_count,
         }
         if self.entity is not None:

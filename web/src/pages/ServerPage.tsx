@@ -15,6 +15,7 @@ import type {
   OnlinePlayer,
   OnlineTeam,
   PlayersChart,
+  ScoreboardColumn,
   ServerDetail,
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -55,6 +56,8 @@ interface OnlinePayload {
   items: OnlinePlayer[];
   /** The teams those players are on, the sides of the game first (their `order` info). Empty without teams. */
   teams?: OnlineTeam[];
+  /** The scoreboard's columns: what the pack flagged (`value_config.scoreboard`), or score, deaths and the ranked stat. */
+  scoreboard?: ScoreboardColumn[];
 }
 
 export default function ServerPage() {
@@ -68,6 +71,7 @@ export default function ServerPage() {
   const online = useApi<OnlinePayload>(canSeePlayers ? serverPath(serverRef, "/players/online") : null, undefined, {
     refreshMs: 10000,
   });
+  const [badgeColumns, valueColumns] = splitColumns(online.data?.scoreboard ?? []);
 
   // the two graphs: attendance per period (map by default) and who is new. Both are public-ish reads, so they
   // follow the same permission the online list does rather than asking for anything more.
@@ -352,22 +356,15 @@ export default function ServerPage() {
             <OnlineTeams
               teams={online.data?.teams ?? []}
               players={online.data?.items ?? []}
+              columns={online.data?.scoreboard ?? []}
               serverRef={serverRef}
               // the last known sessions of a server the daemon has lost are not running any more
               live={online.data?.source === "daemon"}
             />
           ) : (
             <Table
-              align={[undefined, "right", "right", "right", undefined, "right"]}
-              head={[
-                "Player",
-                online.data?.items?.find((player) => player.main_stat)?.main_stat?.display_name ?? "Rank by",
-                "Score",
-                "Deaths",
-                "State",
-                "Session",
-                "SteamID",
-              ]}
+              align={[undefined, ...valueColumns.map(() => "right" as const), undefined, "right"]}
+              head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session", "SteamID"]}
               empty={(online.data?.items ?? []).length === 0}
             >
               {(online.data?.items ?? []).map((player) => (
@@ -383,17 +380,14 @@ export default function ServerPage() {
                       </Link>
                       <CountryFlag country={player.country} />
                       {player.is_bot && <Badge>bot</Badge>}
+                      <ScoreboardBadges columns={badgeColumns} player={player} />
                     </span>
                   </td>
-                  <td className="numeric">
-                    {player.main_stat ? formatTypedValue(player.main_stat.value, player.main_stat.type) : <span className="muted">—</span>}
-                  </td>
-                  <td className="numeric">
-                    {player.score != null ? formatValue(player.score) : <span className="muted">—</span>}
-                  </td>
-                  <td className="numeric">
-                    {player.deaths != null ? formatValue(player.deaths) : <span className="muted">—</span>}
-                  </td>
+                  {valueColumns.map((column) => (
+                    <td key={column.key} className="numeric">
+                      <ScoreboardValue column={column} player={player} />
+                    </td>
+                  ))}
                   <td>
                     <Badge tone={player.state === "active" ? "online" : "warn"}>{player.state}</Badge>
                   </td>
@@ -545,11 +539,14 @@ export default function ServerPage() {
 function OnlineTeams({
   teams,
   players,
+  columns,
   serverRef,
   live = true,
 }: {
   teams: OnlineTeam[];
   players: OnlinePlayer[];
+  /** The scoreboard's columns, as the payload lists them. */
+  columns: ScoreboardColumn[];
   serverRef: string;
   live?: boolean;
 }) {
@@ -565,17 +562,38 @@ function OnlineTeams({
       {sides.length > 0 && (
         <div className="team-lists sides" style={{ "--sides": sides.length } as CSSProperties}>
           {sides.map((team) => (
-            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} live={live} />
+            <TeamList
+              key={team.target_name}
+              team={team}
+              players={on(team)}
+              columns={columns}
+              serverRef={serverRef}
+              live={live}
+            />
           ))}
         </div>
       )}
       {(rest.length > 0 || unassigned.length > 0) && (
         <div className="team-lists">
           {rest.map((team) => (
-            <TeamList key={team.target_name} team={team} players={on(team)} serverRef={serverRef} live={live} />
+            <TeamList
+              key={team.target_name}
+              team={team}
+              players={on(team)}
+              columns={columns}
+              serverRef={serverRef}
+              live={live}
+            />
           ))}
           {unassigned.length > 0 && (
-            <TeamList team={null} players={unassigned} serverRef={serverRef} live={live} className="unassigned" />
+            <TeamList
+              team={null}
+              players={unassigned}
+              columns={columns}
+              serverRef={serverRef}
+              live={live}
+              className="unassigned"
+            />
           )}
         </div>
       )}
@@ -599,12 +617,14 @@ function OnlineTeams({
 function TeamList({
   team,
   players,
+  columns,
   serverRef,
   live = true,
   className = "",
 }: {
   team: OnlineTeam | null;
   players: OnlinePlayer[];
+  columns: ScoreboardColumn[];
   serverRef: string;
   /** Whether the session times are still running: false for the open rows of a server the daemon has lost. */
   live?: boolean;
@@ -612,6 +632,7 @@ function TeamList({
   className?: string;
 }) {
   const color = teamColor(team?.color);
+  const [badgeColumns, valueColumns] = splitColumns(columns);
   return (
     <section
       className={`team-list${color ? "" : " plain"}${className ? ` ${className}` : ""}`}
@@ -635,6 +656,19 @@ function TeamList({
         <p className="muted team-list-empty">Nobody on this team.</p>
       ) : (
         <ul className="team-players">
+          {/* The column labels, once per block, in cells as wide as the values under them: with the pack choosing
+              the columns, an unlabelled row of numbers would leave everybody guessing which one is which. */}
+          {valueColumns.length > 0 && (
+            <li className="team-player team-columns" aria-hidden="true">
+              <span className="spacer" />
+              {valueColumns.map((column) => (
+                <span key={column.key} className="team-player-value truncate" title={column.description ?? column.display_name}>
+                  {column.display_name}
+                </span>
+              ))}
+              <span className="team-player-time">Session</span>
+            </li>
+          )}
           {players.map((player) => (
             <li key={player.target_name} className="team-player">
               <Thumb src={player.image ?? null} name={player.name} size="xs" rounded />
@@ -648,36 +682,20 @@ function TeamList({
               <CountryFlag country={player.country} />
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
+              <ScoreboardBadges columns={badgeColumns} player={player} />
               <span className="spacer" />
-              {/* A scoreboard, not a list of names: what the game says they have scored this map, and what the
-                  server ranks them by. The score comes first because that is the number changing while
-                  somebody watches; the ranked stat is who they are; the session time stays last and muted.
-
-                  Score and deaths share one chip, written the way the game writes them — 24 / 7 — because
-                  that is one fact read as a ratio, and two chips side by side would read as two facts. */}
-              {player.score != null && (
+              {/* The pack's columns, in its order. The first one leads with a chip — on the shipped packs it is
+                  the game's own score, the number that moves while somebody watches — and the rest sit quietly
+                  beside it, each in a cell as wide as its label above. */}
+              {valueColumns.map((column, index) => (
                 <span
-                  className="team-player-score"
-                  title={
-                    player.deaths != null
-                      ? "Their score and deaths on the game's scoreboard"
-                      : "Their score on the game's scoreboard"
-                  }
+                  key={column.key}
+                  className={`team-player-value${index === 0 ? " lead" : ""}`}
+                  title={`${column.display_name}: ${scoreboardText(column, player)}`}
                 >
-                  {formatValue(player.score)}
-                  {player.deaths != null && (
-                    <span className="team-player-deaths"> / {formatValue(player.deaths)}</span>
-                  )}
+                  <ScoreboardValue column={column} player={player} />
                 </span>
-              )}
-              {player.main_stat && (
-                <span
-                  className="team-player-stat"
-                  title={`${player.main_stat.display_name}: ${formatTypedValue(player.main_stat.value, player.main_stat.type)}`}
-                >
-                  {formatTypedValue(player.main_stat.value, player.main_stat.type)}
-                </span>
-              )}
+              ))}
               <span className="muted team-player-time">
                 <LiveDuration seconds={player.seconds?.total} live={live} />
               </span>
@@ -686,5 +704,40 @@ function TeamList({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * The scoreboard's columns, split by how they are drawn: a `bool` is a badge beside the name — "Mother Zombie"
+ * on the one player it is true for says more than a column of "no" with one "yes" in it — and everything else
+ * is a column of its own.
+ */
+function splitColumns(columns: ScoreboardColumn[]): [ScoreboardColumn[], ScoreboardColumn[]] {
+  return [columns.filter((column) => column.type === "bool"), columns.filter((column) => column.type !== "bool")];
+}
+
+/** One value of a scoreboard row, formatted for its type (a duration as `3h 12m`); empty offline. */
+function scoreboardText(column: ScoreboardColumn, player: OnlinePlayer): string {
+  return formatTypedValue(player.scoreboard?.[column.key], column.type);
+}
+
+function ScoreboardValue({ column, player }: { column: ScoreboardColumn; player: OnlinePlayer }) {
+  const value = player.scoreboard?.[column.key];
+  if (value === null || value === undefined || value === "") return <span className="muted">—</span>;
+  return <span>{scoreboardText(column, player)}</span>;
+}
+
+/** The `bool` columns that are true for this player, as badges; nothing at all for the ones that are false. */
+function ScoreboardBadges({ columns, player }: { columns: ScoreboardColumn[]; player: OnlinePlayer }) {
+  return (
+    <>
+      {columns
+        .filter((column) => player.scoreboard?.[column.key] === true)
+        .map((column) => (
+          <span key={column.key} title={column.description ?? undefined}>
+            <Badge tone="info">{column.display_name}</Badge>
+          </span>
+        ))}
+    </>
   );
 }
