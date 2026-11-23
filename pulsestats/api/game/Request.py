@@ -224,15 +224,16 @@ class PushRequest(Request):
         return self.ok(reply)
 
     # ---- players -------------------------------------------------------------------------------
+    PLAYER_PUSH_ACTIONS = ("connect", "disconnect", "state", "alive", "name", "privacy")
+
     async def _push_players(self, push: dict[str, Any]) -> Response:
         action = push.get("action")
         players = push.get("players")
         if players is None and isinstance(push.get("player"), dict):
             players = [push["player"]]
-        if action not in ("connect", "disconnect", "state", "name", "privacy") or not isinstance(players, list) or not players:
+        if action not in self.PLAYER_PUSH_ACTIONS or not isinstance(players, list) or not players:
             raise RequestError(
-                "player push needs action 'connect', 'disconnect', 'state', 'name' or 'privacy' "
-                "and a 'player'/'players' value"
+                f"player push needs action {' / '.join(self.PLAYER_PUSH_ACTIONS)} and a 'player'/'players' value"
             )
 
         pm = self.server.player_manager
@@ -263,6 +264,9 @@ class PushRequest(Request):
                         }
             elif action == "state":     # {"unique_id" or "userid", "state": "active" | "afk" | "spec"}
                 accepted += 1 if await pm.set_state(info.get("unique_id"), info.get("userid"), info.get("state")) else 0
+            elif action == "alive":     # {"unique_id" or "userid", "alive": true | false}
+                accepted += 1 if await pm.set_alive(info.get("unique_id"), info.get("userid"),
+                                                    info.get("alive")) else 0
             else:
                 session = await pm.remove_player(info.get("unique_id"), info.get("userid"))
                 accepted += 1 if session else 0

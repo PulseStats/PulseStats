@@ -66,6 +66,7 @@ enum struct ClientInfo
 	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
+	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
 	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
 	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
 	// could ever be AFK again until their next button press.
@@ -95,6 +96,7 @@ GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
 GlobalForward g_fwdOnNotify;
 GlobalForward g_fwdOnClientState;
+GlobalForward g_fwdOnClientAlive;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -148,6 +150,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	g_fwdOnNotify = new GlobalForward("PulseStats_OnNotify", ET_Ignore, Param_String, Param_String);
 	g_fwdOnClientState = new GlobalForward("PulseStats_OnClientStateChanged", ET_Ignore,
 	                                       Param_Cell, Param_String, Param_String);
+	g_fwdOnClientAlive = new GlobalForward("PulseStats_OnClientAliveChanged", ET_Ignore,
+	                                       Param_Cell, Param_Cell);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -175,6 +179,10 @@ public void OnPluginStart()
 	// player_disconnect is hooked Pre so the client still has an index to look their id up by.
 	HookEvent("player_connect", Event_PlayerConnect, EventHookMode_Post);
 	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+	// alive or not (#181). A spawn is read a frame later, because IsPlayerAlive is still false while the
+	// event runs; a death is true the moment it fires, so it needs no frame.
+	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeathAlive, EventHookMode_Post);
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
@@ -1098,6 +1106,51 @@ public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroa
 	CloseClientSession(client);
 }
 
+/**
+ * Alive or dead (#181). IsPlayerAlive is still false while player_spawn runs, so the answer is read one frame
+ * later - the issue's RequestFrame - and a userid is carried across rather than a client index, because a
+ * client who left in that frame would otherwise be read as somebody else.
+ */
+public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	RequestFrame(Frame_CheckAlive, event.GetInt("userid"));
+}
+
+public void Frame_CheckAlive(any userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
+		return;
+	SetClientAlive(client, IsPlayerAlive(client));
+}
+
+/** A death is true as it fires: the victim is already dead, so there is nothing to wait a frame for. */
+public void Event_PlayerDeathAlive(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client < 1 || client > MaxClients)
+		return;
+	SetClientAlive(client, false);
+}
+
+/** Push it only when it changed, and tell the game plugins, exactly as Timer_PlayerStates does for a state. */
+void SetClientAlive(int client, bool alive)
+{
+	if (!g_Clients[client].announced || g_Clients[client].alive == alive)
+		return;
+	g_Clients[client].alive = alive;
+
+	JSON_Object player = new JSON_Object();
+	player.SetString("unique_id", g_Clients[client].id);
+	player.SetBool("alive", alive);
+	PushPlayer("alive", player);
+
+	Call_StartForward(g_fwdOnClientAlive);
+	Call_PushCell(client);
+	Call_PushCell(alive);
+	Call_Finish();
+}
+
 /** Push the connect once the client has an id. Nothing happens twice: `announced` is the daemon's session. */
 void AnnounceClient(int client)
 {
@@ -1109,6 +1162,7 @@ void AnnounceClient(int client)
 		return;                                   // not authorized yet: OnClientAuthorized announces them
 	}
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
+	g_Clients[client].alive = false;              // they are in no round yet; their first spawn says otherwise
 	if (g_bReady)
 		PushPlayerConnect(client);
 }

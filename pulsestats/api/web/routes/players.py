@@ -357,7 +357,7 @@ async def get_player(
     payload["session"] = None
     if live is not None:
         current = live.totals(time.monotonic())
-        payload["session"] = {"state": live.state, "seconds": current,
+        payload["session"] = {"state": live.state, "is_alive": bool(live.is_alive), "seconds": current,
                               "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"]))}
         for key, value in current.items():
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)

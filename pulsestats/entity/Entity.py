@@ -124,8 +124,14 @@ class Entity:
     # Expression context
     # ----------------------------------------------------------------------------------
     def _base_context(self) -> dict[str, Any]:
-        """Build this entity's context without expanding entity-valued infos."""
-        return {
+        """
+        Build this entity's context without expanding entity-valued infos.
+
+        `type.context_callback` adds what the entity cannot know by itself: for a player, the live session
+        (`session`, `is_alive`, `is_online` - PlayerManager.entity_context). It is injected by the owner rather
+        than looked up here, because an Entity has no path back to the server and most types have no session.
+        """
+        context = {
             "id": self.id,
             "type": self.type.code,
             "target_name": self.target_name,
@@ -133,6 +139,11 @@ class Entity:
             "stats": {key: self.get_stat_value(key) for key, d in self.type.stats.items() if not d.is_derived},
             "infos": {key: self.get_info_value(key) for key in self.type.infos},
         }
+        if self.type.context_callback is not None:
+            # a stat or info of the same name wins: `stats` and `infos` are the pack's own namespaces and
+            # nothing here may shadow them
+            context = {**self.type.context_callback(self), **context}
+        return context
 
     def to_context(self) -> dict[str, Any]:
         """

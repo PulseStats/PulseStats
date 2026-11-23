@@ -138,9 +138,21 @@ class EntityManager:
             entity_class=Player if code == PLAYER_ENTITY_TYPE else Entity,
         )
         entity_type.dirty_callback = self.mark_dirty
+        if code == PLAYER_ENTITY_TYPE:
+            # a player's rule context carries their live session (#181): the manager that owns the sessions
+            # answers it, so an Entity needs no path back to the server
+            entity_type.context_callback = self._player_context
         self.entity_types[id] = entity_type
         self._types_by_code[code] = entity_type
         return entity_type
+
+    def _player_context(self, entity: Entity) -> dict[str, Any]:
+        """
+        A player's live session for their rule context, looked up through the server rather than bound once:
+        the PlayerManager is built after this manager, and a Server under test may swap it.
+        """
+        player_manager = getattr(self.server, "player_manager", None)
+        return player_manager.entity_context(entity) if player_manager is not None else {}
 
     def get_entity_type(self, id: int | None = None, code: str | None = None) -> EntityType | None:
         if code is not None:
