@@ -37,13 +37,22 @@ def available() -> list[dict[str, Any]]:
     items = []
     for path in sorted(PACKS_DIR.glob("*.json")):
         entry: dict[str, Any] = {"pack": path.name, "bytes": path.stat().st_size,
-                                 "game": None, "display_name": None}
+                                 "game": None, "display_name": _title_of(path.stem), "description": None}
         try:
             bundle = json.loads(path.read_text(encoding="utf-8"))
-            game = bundle.get("game") if isinstance(bundle, dict) else None
+            if not isinstance(bundle, dict):
+                raise ValueError("not an object")
+            # a pack file is a bundle, not a game record: the ones that ship here carry no `game` key at all,
+            # so the file name is the name, and a pack that does name a game says so as well
+            game = bundle.get("game")
             if isinstance(game, dict):
                 entry["game"] = game.get("code")
-                entry["display_name"] = game.get("display_name")
+                entry["display_name"] = game.get("display_name") or entry["display_name"]
+            elif isinstance(game, str):
+                entry["game"] = game
+            comment = bundle.get("_comment")
+            if isinstance(comment, str):
+                entry["description"] = comment
             entry["counts"] = {key: len(bundle.get(key) or []) for key in
                                ("entity_types", "infos", "stats", "events", "entities",
                                 "period_types", "awards")}
@@ -51,6 +60,11 @@ def available() -> list[dict[str, Any]]:
             entry["error"] = str(e)                   # a broken file is listed as broken, not hidden
         items.append(entry)
     return items
+
+
+def _title_of(stem: str) -> str:
+    """`css_ze` -> "Css ze": a name for the picker when the file does not carry one."""
+    return stem.replace("_", " ").replace("-", " ").strip().capitalize() or stem
 
 
 def load(name: str) -> dict[str, Any]:
@@ -111,7 +125,7 @@ async def apply_rest(context: Any, repository: Any, server: Any,
 
     for row in bundle.get("entities") or []:
         try:
-            counts["entities"] += 1 if await _apply_entity(server.entity_manager, row) else 0
+            counts["entities"] += 1 if await _apply_entity(server, row) else 0
         except Exception as e:                      # noqa: BLE001
             errors.append(f"entities[{_label(row, 'target_name')}]: {_message(e)}")
 
@@ -141,16 +155,31 @@ async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str
     server.period_manager.apply_award_definition(fields)
 
 
-async def _apply_entity(entity_manager: Any, row: Any) -> bool:
+async def _apply_entity(server: Any, row: Any) -> bool:
     """
-    One of the pack's named entities (a weapon, a hit group): created if missing, and its `data` filled in
-    where it is missing if it is already there.
+    One of the pack's named entities - a team, a hit group, a boss - exactly as the game plugin's own
+    `push entity` declares it: its `data` (its display name, its picture), then its starting `infos` and
+    `stats`.
 
-    Its STATS are never touched - those are what the server has played for - and a key the entity already has
-    keeps its value, so a picture somebody set by hand in the panel survives the pack being applied again.
+    It goes through `EntityManager.declare_entity` rather than `get_or_create_entity`, which is the whole
+    difference between this working and not: `get_or_create_entity` honours `auto_create`, and a type that
+    turns it off (a boss, a shop item - anything whose names are not to be invented from events) would never
+    get the entities its own pack declares. Declaring one is a statement, not a guess, so it creates it.
+
+    Nothing the server has since made its own is overwritten, which is what lets a pack be applied again:
+      * `data` keys the entity already has keep their value (`overwrite=False`), so a picture set by hand
+        in the panel survives;
+      * an **info** is only filled in where the entity has no stored value - a team's colour corrected in the
+        panel stays corrected;
+      * a **stat** is only ever set on an entity this call created. They are what the server has played for,
+        and a pack's "starting values" applied to a live entity would be a reset.
+
+    The values go through `edit_values`, the same path the panel's own editor uses, so an info's type and a
+    stat's limits are checked here too.
     """
     if not isinstance(row, dict):
         raise ValueError("an entity must be an object")
+    entity_manager = server.entity_manager
     code, target_name = row.get("entity_type"), row.get("target_name")
     entity_type = entity_manager.get_entity_type(code=code)
     if entity_type is None:
@@ -159,16 +188,19 @@ async def _apply_entity(entity_manager: Any, row: Any) -> bool:
         raise ValueError("an entity needs a target_name")
 
     data = dict(row.get("data") or {})
-    if row.get("display_name"):
-        data.setdefault("display_name", row["display_name"])
-    entity = await entity_manager.get_or_create_entity(entity_type, target_name)
-    if entity is None:
-        raise ValueError("could not be created")
-    if data:
-        merged = {**data, **entity.data}      # the entity's own values win: the pack fills in, it does not wipe
-        if merged != entity.data:
-            entity.data = merged
-            entity_manager.mark_dirty(entity)
+    for field in ("display_name", "image"):
+        if row.get(field) is not None:
+            data[field] = row[field]
+
+    entity, created = await entity_manager.declare_entity(entity_type, target_name, data)
+
+    infos = row.get("infos") if isinstance(row.get("infos"), dict) else {}
+    stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}
+    fresh_infos = {key: value for key, value in infos.items() if key not in entity.infos}
+    fresh_stats = dict(stats) if created else {}
+    if fresh_infos or fresh_stats:
+        await entity_manager.edit_values(entity_type.code, entity.target_name, fresh_stats, fresh_infos,
+                                         server.config.to_context())
     return True
 
 

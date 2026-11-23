@@ -92,6 +92,26 @@ def require(permission: str) -> Callable[..., Any]:
     return dependency
 
 
+def require_any(*permissions: str) -> Callable[..., Any]:
+    """
+    `Depends(require_any("entities.manage", "servers.manage"))`: any ONE of them is enough.
+
+    For a route that serves several editors rather than one. Uploading a picture is the case: the file ends up
+    on an entity, a type, an award, a server or a game, and a role that may edit any of those has to be able to
+    put the file somewhere - asking for `entities.manage` to set a server's banner would be an unrelated grant.
+    """
+
+    async def dependency(viewer: Viewer = Depends(get_viewer)) -> Viewer:
+        if any(viewer.can(permission) for permission in permissions):
+            return viewer
+        wanted = " or ".join(permissions)
+        if not viewer.is_authenticated:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Sign in to use this ({wanted})")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role ({viewer.role_name}) is missing '{wanted}'")
+
+    return dependency
+
+
 def client_ip(request: Request) -> str:
     """
     The client address. Behind a reverse proxy listed in WebAPI.TrustedProxies, uvicorn has already replaced it

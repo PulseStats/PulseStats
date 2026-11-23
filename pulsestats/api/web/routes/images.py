@@ -33,10 +33,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import client_ip, get_context, require
+from pulsestats.api.web.dependencies import client_ip, get_context, require_any
 from pulsestats.api.web.schemas import ImageUploadBody
 
 router = APIRouter(prefix="/api/images-manage", tags=["images"])
+
+# a picture ends up on an entity, a type, an award, a server or a game: whoever may edit any one of those may
+# upload one. Asking for `entities.manage` to set a server's banner would be an unrelated grant.
+UPLOADERS = (perms.PERM_ENTITIES_MANAGE, perms.PERM_DEFINITIONS_MANAGE, perms.PERM_SERVERS_MANAGE,
+             perms.PERM_GAMES_MANAGE, perms.PERM_PERIODS_MANAGE)
 logger = logging.getLogger(__name__)
 
 UPLOAD_FOLDER = "uploads"
@@ -140,7 +145,7 @@ async def upload_image(
     body: ImageUploadBody,
     request: Request,
     context: WebContext = Depends(get_context),
-    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    viewer: Viewer = Depends(require_any(*UPLOADERS)),
 ) -> dict:
     """
     Store a picture and answer the path to paste into an entity, a type or an award.
@@ -174,7 +179,7 @@ async def upload_image(
 @router.get("/uploads")
 async def list_uploads(
     context: WebContext = Depends(get_context),
-    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    viewer: Viewer = Depends(require_any(*UPLOADERS)),
 ) -> dict:
     """What has been uploaded, newest first: the panel offers them so the same file is not uploaded twice."""
     folder = images_root(context) / UPLOAD_FOLDER
@@ -192,7 +197,7 @@ async def delete_upload(
     name: str,
     request: Request,
     context: WebContext = Depends(get_context),
-    viewer: Viewer = Depends(require(perms.PERM_ENTITIES_MANAGE)),
+    viewer: Viewer = Depends(require_any(*UPLOADERS)),
 ) -> dict:
     """
     Remove an uploaded picture. Only ever one of ours: the name goes through the same reduction as an upload,

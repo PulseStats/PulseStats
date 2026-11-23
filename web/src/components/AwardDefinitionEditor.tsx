@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 
 import { api, serverPath } from "../api/client";
 import type { AwardDefinition, PeriodKind } from "../api/types";
+import { ImageInput } from "./ImageInput";
 import JsonEditor from "./JsonEditor";
 import { AwardMark } from "./Awards";
 import {
@@ -482,14 +483,17 @@ function AwardDefinitionDialog({
           />
         </Field>
 
-        <Field label="Picture" htmlFor="award-definition-image" hint="A path or a URL; the daemon stores the text only.">
-          <input
+        <Field
+          label="Picture"
+          htmlFor="award-definition-image"
+          hint="The trophy on the wall and on a winner's profile. Upload one, or paste a path; the daemon stores the text only."
+        >
+          <ImageInput
             id="award-definition-image"
-            className="input"
-            maxLength={256}
             placeholder="/images/awards/best-killer.png"
             value={image}
-            onChange={(event) => setImage(event.target.value)}
+            onChange={setImage}
+            previewName={displayName || awardKey}
           />
         </Field>
 

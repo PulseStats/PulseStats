@@ -930,6 +930,11 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 - `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
+- **Or from the panel:** a server's page has *Load a pack*, which applies any file in `games/` to that server
+  directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
+  own bundle does on every connect, so it is also the "give this server the rest of the pack" button for a server
+  that has been counting for months. The pack's `server_config` is the one part it leaves alone: those are the
+  game's defaults, not one server's overrides.
 
 ## Web API and panel
 
@@ -1029,6 +1034,9 @@ A few rules keep the permissions honest:
 | `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |
 | `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
+| `POST .../config/copy` | copy another server's configuration onto this one (`source`, its short name or id): only the **overrides** travel, because the defaults are already shared and copying the merged values would freeze every inherited one here. A key this server has already set is kept and reported in `skipped` unless `overwrite` is sent. Applied to the running server in the same request, like the editor |
+| `GET .../packs`, `POST .../apply-pack` | the pack files in the daemon's `games/` folder (each with what it holds, so a picker can name it), and loading one into this server: its entity types, infos, stats and events, then its period types, award definitions and its own named entities. It **registers** exactly as a plugin's bundle does on connect — an existing definition is updated, a missing one added, nothing deleted — so applying a pack twice does what applying it once did and no stat is lost. An entity's `data` keys and infos it already has are kept, and its stats are only ever set on one this call created. The pack's `server_config` is *not* applied: those are the game's defaults in `pulsestats_settings`, not this server's overrides. One bad item is reported in `errors` and the rest still go in |
+| `POST /api/images-manage/upload`, `GET/DELETE .../uploads[/{name}]` | put a picture where `/api/images/` serves it, so an `image` field can be filled in from the panel instead of from a web host: JSON (`{"name": "ak47.png", "data": "<base64 or a data: URL>"}`, which is what `FileReader` hands the browser), at most 2 MB, into an `uploads/` subfolder of `WebAPI.ImagesPath`, and the answer's `path` is what goes in the field. The extension has to match what the bytes really are, and an SVG carrying a script or an event handler is refused rather than cleaned — the folder is served to every visitor. Any role that manages something with a picture may upload (`entities`, `definitions`, `servers`, `games` or `periods` `.manage`); deleting removes the file and leaves the fields that named it alone, so they draw their fallback |
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
 | `GET /api/health` | liveness for a proxy or a monitor, and the daemon's `version` and `repository`. Public: it is what the website's footer reads, and the footer is the one part of the site a visitor who is not signed in also sees |
@@ -1107,7 +1115,11 @@ A pack's default entity can carry its own `data` for exactly that reason:
 `{"entity_type": "hitgroup", "target_name": "1", "display_name": "Head Hit", "data": {"image": "/api/images/hitgroups/svg/head.svg"}}`.
 
 The daemon serves the repository's `pulsestats_images/` (flags, weapons, hit groups) under `/api/images/`
-(`WebAPI.ImagesPath`), so `/api/images/weapons/light/svg/ak47.svg` works with nothing else hosted. A new
+(`WebAPI.ImagesPath`), so `/api/images/weapons/light/svg/ak47.svg` works with nothing else hosted. A picture of
+your own goes in the same place **from the panel**: every image field has *Upload*, which stores the file under
+`uploads/` in that folder and writes the path it answers into the field (and *Choose* offers what is already
+there, so the same icon is not uploaded once per server). What is stored is still only the text — there are no
+pictures in the database. A new
 country type gets the flags pattern, and migration `007_country_flags.sql` gives it to the country types that
 had no picture. A pack that registers a type without an `image` keeps the stored one, so an older copy of a
 pack on a game server does not wipe it on every reconnect.

@@ -15,6 +15,7 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { Game, ServerSummary } from "../api/types";
+import { ImageInput } from "./ImageInput";
 import { CopyButton, Field, Modal, SwitchRow, errorText, useToast } from "./ui";
 
 /** The value a PATCH should carry for a text field: untouched → absent, emptied → null. */
@@ -136,25 +137,25 @@ export function GameDialog({
         <Field
           label="Artwork"
           htmlFor="game-image"
-          hint="A path or a URL, shown wide behind the game's header. The daemon only stores the text — there is no upload."
+          hint="A path or a URL, shown wide behind the game's header. Upload one, or paste a path the daemon serves — it only stores the text."
         >
-          <input
+          <ImageInput
             id="game-image"
-            className="input"
             maxLength={128}
             placeholder="/images/games/css.jpg"
             value={image}
-            onChange={(event) => setImage(event.target.value)}
+            onChange={setImage}
+            previewName={name}
           />
         </Field>
         <Field label="Logo" htmlFor="game-thumbnail" hint="The small square next to the game's name.">
-          <input
+          <ImageInput
             id="game-thumbnail"
-            className="input"
             maxLength={128}
             placeholder="/images/games/css-logo.png"
             value={thumbnail}
-            onChange={(event) => setThumbnail(event.target.value)}
+            onChange={setThumbnail}
+            previewName={name}
           />
         </Field>
         <SwitchRow
@@ -392,23 +393,23 @@ export function ServerDialog({
           htmlFor="server-image"
           hint="A path or a URL, shown across the top of the server's pages."
         >
-          <input
+          <ImageInput
             id="server-image"
-            className="input"
             maxLength={128}
             placeholder="/images/servers/css1.jpg"
             value={image}
-            onChange={(event) => setImage(event.target.value)}
+            onChange={setImage}
+            previewName={name}
           />
         </Field>
         <Field label="Icon" htmlFor="server-thumbnail" hint="The small square in the sidebar and in lists.">
-          <input
+          <ImageInput
             id="server-thumbnail"
-            className="input"
             maxLength={128}
             placeholder="/images/servers/css1-icon.png"
             value={thumbnail}
-            onChange={(event) => setThumbnail(event.target.value)}
+            onChange={setThumbnail}
+            previewName={name}
           />
         </Field>
         <div className="stack tight">
