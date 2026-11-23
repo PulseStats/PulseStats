@@ -65,6 +65,27 @@ class SteamAvatars:
     def enabled(self) -> bool:
         return bool(self.api_key)
 
+    def configure(self, api_key: str = "", size: str = "full", timeout: float = 5.0) -> bool:
+        """
+        Adopt new settings without a restart. Returns whether anything actually changed.
+
+        A Steam Web API key is set in the panel (`Steam.WebAPIKey`), and this object was built once at startup
+        from the config - so saving the key did nothing at all until the daemon was bounced, while the panel
+        said the setting was live. That is issue #193's "players are not getting their avatar from steam".
+
+        A new key or a new size invalidates the cache: the cache holds "Steam has nothing for this id" as an
+        answer too, and every one of those was recorded while there was no key to ask with. Whatever complaint
+        was logged is forgotten with it, so a key that is wrong is reported once per key rather than once per
+        daemon.
+        """
+        key, wanted = (api_key or "").strip(), size if size in SIZES else "full"
+        changed = (key, wanted) != (self.api_key, self.size)
+        self.api_key, self.size, self.timeout = key, wanted, max(1.0, float(timeout))
+        if changed:
+            self._cache.clear()
+            self._complained = False
+        return changed
+
     # ----------------------------------------------------------------------------------
     async def url(self, steam_id: str) -> str | None:
         """One player's avatar URL, or None: no key, not a SteamID64, unknown to Steam, Steam unreachable."""
@@ -119,23 +140,36 @@ class SteamAvatars:
 
     # ----------------------------------------------------------------------------------
     async def _run_batch(self) -> None:
-        """Let the window close, then fetch everything waiting, in calls of at most `MAX_IDS`."""
-        await asyncio.sleep(BATCH_WINDOW)
-        while self._waiting:
-            batch = list(self._waiting)[:MAX_IDS]
-            try:
-                avatars = await asyncio.to_thread(self._fetch, batch)
-            except Exception as error:
-                self._complain(error)
-                avatars = {}
-            now = time.monotonic()
-            for steam_id in batch:
-                # "" is an answer too: it stops a player Steam knows nothing about from being asked about on
-                # every single connect
-                self._cache[steam_id] = (now, avatars.get(steam_id, ""))
-                future = self._waiting.pop(steam_id, None)
-                if future is not None and not future.done():
-                    future.set_result(self._cache[steam_id][1])
+        """
+        Let the window close, then fetch everything waiting, in calls of at most `MAX_IDS`.
+
+        The **outer** loop is what makes this safe to be the only batch: an id added after the inner loop
+        emptied `_waiting` but before this task finished was waiting on a future nobody would ever resolve,
+        because its own caller saw a task that was not done yet and started no new one. That is a player whose
+        avatar is never looked up (and a task that never ends) - one connect in the wrong second of a map
+        change. Re-checking here, and clearing `_batch` before the task completes, closes both halves of it:
+        between the last `pop` and `_batch = None` there is no `await`, so nothing can slip in unnoticed.
+        """
+        try:
+            while self._waiting:
+                await asyncio.sleep(BATCH_WINDOW)
+                while self._waiting:
+                    batch = list(self._waiting)[:MAX_IDS]
+                    try:
+                        avatars = await asyncio.to_thread(self._fetch, batch)
+                    except Exception as error:
+                        self._complain(error)
+                        avatars = {}
+                    now = time.monotonic()
+                    for steam_id in batch:
+                        # "" is an answer too: it stops a player Steam knows nothing about from being asked
+                        # about on every single connect
+                        self._cache[steam_id] = (now, avatars.get(steam_id, ""))
+                        future = self._waiting.pop(steam_id, None)
+                        if future is not None and not future.done():
+                            future.set_result(self._cache[steam_id][1])
+        finally:
+            self._batch = None
 
     def _fetch(self, steam_ids: list[str]) -> dict[str, str]:
         """One GetPlayerSummaries call, in a thread. Raises for a network or decoding problem."""

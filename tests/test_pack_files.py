@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from pulsestats.Constants import BUILTIN_TYPE_IMAGES
+
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("import_pack_to_defaults", ROOT / "tools" / "import_pack_to_defaults.py")
 imp = importlib.util.module_from_spec(spec)
@@ -75,6 +77,28 @@ class PackFileTests(unittest.TestCase):
                     continue
                 with self.subTest(pack=path.name, image=image):
                     self.assertTrue((ROOT / "pulsestats_images" / image[len(prefix):]).is_file(), image)
+
+    def test_every_icon_the_daemon_gives_a_type_it_creates_is_a_file_that_exists(self):
+        """
+        `player`, `server` and `country` are the daemon's own types, not a pack's: it creates them whether or
+        not a pack ever registers one, so it carries their icons itself (Constants.BUILTIN_TYPE_IMAGES, #193).
+        A typo there is a blank square on every server.
+        """
+        prefix = "/api/images/"
+        for code, pattern in BUILTIN_TYPE_IMAGES.items():
+            with self.subTest(type=code, image=pattern):
+                self.assertTrue(pattern.startswith(prefix), pattern)
+                self.assertTrue((ROOT / "pulsestats_images" / pattern[len(prefix):]).is_file(), pattern)
+
+    def test_the_packs_and_the_daemon_agree_on_the_icon_of_a_type_they_both_know(self):
+        """A `player` type drawn one way by the pack and another by the daemon would change on every pack."""
+        for path in PACKS:
+            for entry in imp.load_pack(path).get("entity_types") or []:
+                expected = BUILTIN_TYPE_IMAGES.get(entry["code"])
+                if expected is None:
+                    continue
+                with self.subTest(pack=path.name, type=entry["code"]):
+                    self.assertEqual((entry.get("data") or {}).get("type_image"), expected)
 
     def test_every_pack_imports(self):
         for path in PACKS:
