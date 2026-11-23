@@ -37,7 +37,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.2",
+	version     = "1.0.3",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -67,6 +67,14 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have gained this map");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
+	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
+	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
+	RegConsoleCmd("sm_psstats", Command_Stats, "sm_psstats [player] - sm_stats");
+	RegConsoleCmd("sm_psrank", Command_Rank, "sm_psrank [player] - sm_rank");
+	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
+	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
+	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
+	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
 }
 
 public void OnClientDisconnect(int client)
@@ -1324,7 +1332,14 @@ void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen
 		}
 #endif
 		case JSON_Type_Float:
-			FormatEx(buffer, maxlen, "%.2f", source.GetFloat(key));
+		{
+			// an award's value is a float even when it counts kills: "18", not "18.00"
+			float value = source.GetFloat(key);
+			if (value == float(RoundToFloor(value)) && FloatAbs(value) < 2000000000.0)
+				IntToString(RoundToFloor(value), buffer, maxlen);
+			else
+				FormatEx(buffer, maxlen, "%.2f", value);
+		}
 		case JSON_Type_Bool:
 			strcopy(buffer, maxlen, source.GetBool(key) ? "yes" : "no");
 		case JSON_Type_String:
