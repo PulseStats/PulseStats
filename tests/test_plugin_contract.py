@@ -335,9 +335,9 @@ class GamePluginTests(unittest.TestCase):
             ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
             self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
         css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
-        self.assertIn("PulseStats_PushCssHurt(", css.code["Event_PlayerHurt"][1])
+        self.assertIn("PulseStats_AddHit(", css.code["Event_PlayerHurt"][1])
         self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerDeath"][1])
-        self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerHurt"][1])
+        self.assertIn("PulseStats_ShowConfiguredEvent", css.code["PulseStats_PushCssHurt"][1])
         self.assertIn(
             "notification",
             json.dumps(next(stat for stat in css.pack["stats"] if stat["stat_key"] == "skill")),
@@ -397,6 +397,49 @@ class GamePluginTests(unittest.TestCase):
         helper = read(SCRIPTING / "include" / "pulsestats_game.inc")
         self.assertIn('push.SetString("action", "name")', helper)
         self.assertIn("RequestManager.Push(request)", helper)
+
+    def test_hits_and_shots_are_added_up_and_sent_before_what_should_see_them(self):
+        # issue #161: one player_hurt per line of added-up hits, one weapon_fire per shooter, never one per bullet
+        helper = HELPERS["PulseStats_AddHit"][1]
+        self.assertIn("hit.hits++;", helper)
+        self.assertIn("hit.damage += damage;", helper)
+        for plugin in PLUGINS:
+            with self.subTest(plugin=plugin.name):
+                self.assertIn("PulseStats_AddHit(", plugin.code["Event_PlayerHurt"][1])
+                self.assertNotIn("PulseStats_PushJsonEvent", plugin.code["Event_PlayerHurt"][1])
+                self.assertIn("hits", plugin.pushed_events()["player_hurt"])
+                self.assertIn("PulseStats_HitsInterval()", plugin.code["Timer_FlushHits"][1])
+                # the rules of a death, a round and a map that end, and a session that closes, see the damage first
+                for function in ("Event_PlayerDeath", "Event_RoundEnd", "Event_RoundStart", "OnMapEnd",
+                                 "OnClientDisconnect"):
+                    body = plugin.code[function][1]
+                    self.assertRegex(body, r"\bFlush(Hits|Pending)\(", function)
+                death = plugin.code["Event_PlayerDeath"][1]
+                self.assertLess(death.index("FlushHits(victim)"), death.index("PulseStats_Push"))
+                # and the pack counts a hit with event.hits, which a plugin that does not send it defaults to 1
+                hurt = by_key(plugin.pack, "events")["player_hurt"]
+                self.assertEqual(hurt["event_data"]["hits"], {"type": "int", "default": 1})
+        css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
+        self.assertNotIn("PulseStats_PushJsonEvent", css.code["Event_WeaponFire"][1])
+        self.assertIn("shots", css.pushed_events()["weapon_fire"])
+        self.assertIn("FlushShots(", css.code["Event_PlayerTeam"][1])
+        self.assertEqual(by_key(css.pack, "events")["weapon_fire"]["event_data"]["shots"], {"type": "int", "default": 1})
+
+    def test_a_hit_or_shot_counter_counts_the_hits_an_event_stands_for(self):
+        # a rule that adds 1 per player_hurt / weapon_fire counts one per LINE once the plugins add them up
+        for plugin in PLUGINS:
+            for stat in plugin.pack["stats"]:
+                for event_name, field in (("player_hurt", "event.hits"), ("weapon_fire", "event.shots")):
+                    rules = stat["value_config"].get("events", {}).get(event_name)
+                    if rules is None:
+                        continue
+                    with self.subTest(plugin=plugin.name, stat=(stat["entity_type"], stat["stat_key"]), event=event_name):
+                        for rule in rules if isinstance(rules, list) else [rules]:
+                            increment = rule.get("increment")
+                            branches = increment if isinstance(increment, list) else [{"then": increment}]
+                            for branch in branches:
+                                value = branch.get("then", branch.get("else"))
+                                self.assertNotEqual(value, 1, f"a constant 1 counts lines, not hits: use {field}")
 
     def test_css_plugin_emits_each_configured_action_event(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")

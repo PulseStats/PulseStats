@@ -11,7 +11,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
 from pulsestats.resolvers.ValueResolver import ValueResolver
-from pulsestats.utils.common import is_identifier, valid_target_name
+from pulsestats.utils.common import is_identifier, parse_scoreboard, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -163,6 +163,8 @@ class EntityStatDefinition:
         self.formula: str | None = None
         self.category: StatCategory | None = None
         self.period_tracked: bool | None = None     # value_config.period_tracked; None = decided by tracked_in_periods
+        # `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else None
+        self.scoreboard: bool | int | None = None
 
         self._apply_compiled(self._compile(self.value_config))
 
@@ -222,7 +224,9 @@ class EntityStatDefinition:
         if period_tracked and formula is not None:
             raise ValueError("A derived stat ('formula') is never counted in a period: 'period_tracked' cannot be true")
 
-        return stat_type, initial, resolver, limits[0], limits[1], formula, category, period_tracked
+        scoreboard = parse_scoreboard(value_config.get("scoreboard"), self.stat_key)
+
+        return stat_type, initial, resolver, limits[0], limits[1], formula, category, period_tracked, scoreboard
 
     def _apply_compiled(self, compiled: tuple) -> None:
         (
@@ -234,6 +238,7 @@ class EntityStatDefinition:
             self.formula,
             self.category,
             self.period_tracked,
+            self.scoreboard,
         ) = compiled
 
     @staticmethod

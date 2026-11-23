@@ -565,7 +565,9 @@ CONTEXT_SCOPES: tuple[tuple[str, str], ...] = (
     ("this.stats.<key>", "The entity the rule is changing (always available, role or not)."),
     ("stats.<key>", "Short for this.stats.<key>; `infos.<key>` likewise. Only in a formula."),
     ("config.<section>.<key>", "A server config value: config.css_zescape.human_damage_points."),
-    ("server.players_online", "The server: players_online, max_players, short_name, name, current_map."),
+    ("server.players", "The server: players (how many are online), max_players, short_name, name, stats, infos."),
+    ("server.online_players", "Who is online, each read like a role: {\"for\": \"player in server.online_players\", "
+                              "\"do\": ...} goes through them."),
     ("variables.<name>", "A value an earlier rule of this same event stored."),
     ("now", "The unix timestamp of the event."),
     ("entity_manager.set_entity_stat(type, name, stat, operation, value)",

@@ -4,7 +4,8 @@
  * Zombie Escape events for PulseStats, with zombiereloaded. Needs pulsestats_core. Use it INSTEAD of pulsestats_css.
  *   player_infect   a zombie infected a human: victim, attacker (absent for the Mother Zombie's own infection),
  *                   super (the player who infected 'attacker' within sm_pulsestats_ze_super_infect_window, a chain)
- *   player_hurt     human -> zombie damage, added up per attacker/victim pair and sent once a second
+ *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
+ *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
  *   round_start / round_end    winner: "humans", "zombies" or "none"
  *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
@@ -48,20 +49,9 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S Zombie Escape)",
 	author      = "Dolly",
 	description = "Zombie Escape events for PulseStats",
-	version     = "1.0.0",
+	version     = "1.1.0",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
-
-enum struct PlayerHurtData
-{
-	char victim_steamid[32];
-	char attacker_steamid[32];
-	char weapon[32];
-	int damage;
-	int hitgroup;
-}
-
-ArrayList g_arPlayerHurtData;
 
 ConVar g_cvSuperInfectWindow;
 char g_sMap[PLATFORM_MAX_PATH];
@@ -77,16 +67,22 @@ public void OnPluginStart()
 	g_cvSuperInfectWindow = CreateConVar("sm_pulsestats_ze_super_infect_window", "30.0",
 		"Seconds after being infected during which infecting someone else credits the original infector too.", _, true, 0.0);
 
-	g_arPlayerHurtData = new ArrayList(sizeof(PlayerHurtData));
-
 	HookEvent("player_death", Event_PlayerDeath);
 	HookEvent("player_hurt", Event_PlayerHurt);
 	HookEvent("round_start", Event_RoundStart);
 	HookEvent("round_end", Event_RoundEnd);
 	HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
-	CreateTimer(2.0, Timer_SendDamage, _, TIMER_REPEAT);
 	PulseStats_HookChat();
+	PulseStats_InitHits();
+	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
+}
+
+/** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
+public void OnPluginEnd()
+{
+	if (GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent") == FeatureStatus_Available)
+		FlushHits();
 }
 
 /** The notifications of the daemon's own events (an award at the end of a map, a period that ends). Player connected. */
@@ -128,17 +124,23 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+	// the map's damage belongs to the map period map_end closes (best_defender is a map award)
+	FlushHits();
 	PulseStats_PushMapEvent("map_end", g_sMap);
 }
 
 public void OnClientDisconnect(int client)
 {
+	// a player who leaves: the damage they did or took goes before the core closes their session
+	FlushHits(client);
 	g_iInfectedBy[client] = 0;
 	g_fInfectedAt[client] = 0.0;
 }
 
 public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, bool respawnOverride, bool respawn)
 {
+	// what this human did before they turned, before the infection that ends it
+	FlushHits(client);
 	JSON_Object data = new JSON_Object();
 	if (!PulseStats_SetClient(data, "victim", client))
 	{
@@ -174,6 +176,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (victim < 1 || victim > MaxClients)
 		return;
+	// the hits that killed the zombie, before the kill: player_hurt fires before player_death, so they are pending
+	FlushHits(victim);
 	// Infection is reported by ZR_OnClientInfected; the victim may already be a zombie here.
 	if (attacker > 0 && ZR_IsClientZombie(attacker)
 		&& (ZR_IsClientHuman(victim) || ZR_IsClientZombie(victim)))
@@ -221,50 +225,53 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	if (!ZR_IsClientHuman(attacker) || !ZR_IsClientZombie(victim))
 		return;
 
-	PlayerHurtData data;
-	// Unauthorized victim, ignore it.
-	if (!PulseStats_GetClientId(victim, data.victim_steamid, sizeof(PlayerHurtData::victim_steamid)))
-		return;
-
-	// Unauthorized attacker, ignore it.
-	if (!PulseStats_GetClientId(attacker, data.attacker_steamid, sizeof(PlayerHurtData::attacker_steamid)))
-		return;
-
 	// a human holding +attack on one chokepoint changes neither a button nor an angle, so the core's input
 	// check calls them AFK while they are shooting: hitting a zombie is what says otherwise
 	PulseStats_MarkPlaying(attacker);
-	event.GetString("weapon", data.weapon, sizeof(PlayerHurtData::weapon));
-	data.damage = event.GetInt("dmg_health");
-	data.hitgroup = event.GetInt("hitgroup");
-	g_arPlayerHurtData.PushArray(data, sizeof(data));
+	char weapon[32];
+	event.GetString("weapon", weapon, sizeof(weapon));
+	// an unauthorized attacker or victim is not added (nothing to name them by)
+	PulseStats_AddHit(attacker, victim, weapon, event.GetInt("hitgroup"), event.GetInt("dmg_health"));
 }
 
-public Action Timer_SendDamage(Handle timer)
+/** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all. */
+void PushZeHurt(PulseStatsHits hit)
 {
-	int len;
-	if (g_arPlayerHurtData == null || ((len = g_arPlayerHurtData.Length) == 0))
-		return Plugin_Continue;
+	JSON_Object data = new JSON_Object();
+	data.SetString("victim", hit.victimId);
+	data.SetString("attacker", hit.attackerId);
+	data.SetString("weapon", hit.weapon);
+	data.SetInt("damage", hit.damage);
+	data.SetInt("hits", hit.hits);
+	data.SetInt("hitgroup", hit.hitgroup);
+	PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+}
 
-	for (int i = 0; i < len; i++)
+/** Push the pending hits: all of them (client 0), or the ones this client is the attacker or the victim of. */
+void FlushHits(int client = 0)
+{
+	ArrayList hits = PulseStats_TakeHits(client);
+	PulseStatsHits hit;
+	for (int i = 0; i < hits.Length; i++)
 	{
-		PlayerHurtData hurt_data;
-		g_arPlayerHurtData.GetArray(i, hurt_data, sizeof(hurt_data));
-		JSON_Object data = new JSON_Object();
-
-		data.SetString("victim", hurt_data.victim_steamid);
-		data.SetString("attacker", hurt_data.attacker_steamid);
-		data.SetString("weapon", hurt_data.weapon);
-		data.SetInt("damage", hurt_data.damage);
-		data.SetInt("hitgroup", hurt_data.hitgroup);
-		PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+		hits.GetArray(i, hit);
+		PushZeHurt(hit);
 	}
+	delete hits;
+}
 
-	g_arPlayerHurtData.Clear();
-	return Plugin_Continue;
+public Action Timer_FlushHits(Handle timer)
+{
+	FlushHits();
+	// re-read every time: a changed sm_pulsestats_hits_interval takes effect on the next flush
+	CreateTimer(PulseStats_HitsInterval(), Timer_FlushHits);
+	return Plugin_Stop;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
+	// what was hit after round_end is not the next round's
+	FlushHits();
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		g_iInfectedBy[client] = 0;
@@ -332,6 +339,8 @@ void PushPlayerScore(int client)
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
+	// the round's damage belongs to the round period round_end closes
+	FlushHits();
 	int winner = event.GetInt("winner");
 	JSON_Object data = new JSON_Object();
 	data.SetString("map", g_sMap);

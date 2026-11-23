@@ -419,6 +419,7 @@ export function StatDialog({
             checked={isHidden}
             onChange={setIsHidden}
           />
+          {entityType.is_player && <ScoreboardField id="stat-scoreboard" value={valueConfig} onChange={setValueConfig} />}
         </div>
 
         {typeof valueConfig.formula !== "string" && (
@@ -462,6 +463,57 @@ export function StatDialog({
         />
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Whether a player stat or info is a column of the online scoreboard: its `value_config.scoreboard`, which is
+ * `true` or the column's place (1 first). It is part of the rule's JSON like a stat's `category`, so a pack, the
+ * JSON view and this switch all write the same key; turning it off removes the key rather than writing false.
+ */
+function ScoreboardField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: ValueConfig;
+  onChange: (value: ValueConfig) => void;
+}) {
+  const raw = value.scoreboard;
+  const shown = raw === true || (typeof raw === "number" && raw >= 1);
+
+  function set(next: true | number | null) {
+    const { scoreboard: _previous, ...rest } = value;
+    onChange(next === null ? (rest as ValueConfig) : { ...rest, scoreboard: next });
+  }
+
+  return (
+    <>
+      <SwitchRow
+        label="On the online scoreboard"
+        hint="A column of the server's 'Online now' list (a yes/no one is a badge beside the name). Once any stat or info of players is on it, the scoreboard shows exactly those."
+        checked={shown}
+        onChange={(on) => set(on ? true : null)}
+      />
+      {shown && (
+        <Field label="Column" htmlFor={id} hint="1 is the first column. Empty: after the numbered ones, in the pack's order.">
+          <input
+            id={id}
+            className="input"
+            type="number"
+            min={1}
+            step={1}
+            placeholder="after the numbered ones"
+            value={typeof raw === "number" ? raw : ""}
+            onChange={(event) => {
+              const place = Math.trunc(Number(event.target.value));
+              set(event.target.value === "" || !Number.isFinite(place) || place < 1 ? true : place);
+            }}
+          />
+        </Field>
+      )}
+    </>
   );
 }
 
@@ -565,12 +617,15 @@ export function InfoDialog({
           />
         </Field>
 
-        <SwitchRow
-          label="Hidden"
-          hint="Only serialized for a role with hidden.view."
-          checked={isHidden}
-          onChange={setIsHidden}
-        />
+        <div className="stack tight">
+          <SwitchRow
+            label="Hidden"
+            hint="Only serialized for a role with hidden.view."
+            checked={isHidden}
+            onChange={setIsHidden}
+          />
+          {entityType.is_player && <ScoreboardField id="info-scoreboard" value={valueConfig} onChange={setValueConfig} />}
+        </div>
 
         <h4 className="flush">The rule</h4>
         <ValueConfigEditor
