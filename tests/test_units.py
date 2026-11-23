@@ -3,7 +3,14 @@ import time
 import unittest
 from datetime import datetime
 
-from pulsestats.Constants import Operation, ValueType, format_duration, parse_duration_value, parse_time_value
+from pulsestats.Constants import (
+    Operation,
+    ValueType,
+    display_value,
+    format_duration,
+    parse_duration_value,
+    parse_time_value,
+)
 from pulsestats.entity.EntityType import EntityType
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
@@ -300,6 +307,16 @@ class DurationAndTimeTests(unittest.TestCase):
         self.assertEqual(format_duration(300000), "3d 11h")
         self.assertEqual(format_duration(-5), "0s")
         self.assertEqual(format_duration(None), "0s")
+
+
+    def test_display_value_prints_durations_and_points_in_time_only(self):
+        self.assertEqual(display_value(ValueType.DURATION, 130), "2m 10s")
+        self.assertEqual(display_value("duration", 7), "7s")
+        self.assertEqual(display_value(ValueType.TIME, 0), "never")
+        self.assertEqual(display_value(ValueType.TIME, 1000, now=1130), "2m 10s ago")
+        self.assertEqual(display_value(ValueType.TIME, 1130, now=1000), "in 2m 10s")
+        self.assertIsNone(display_value(ValueType.INT, 7))
+        self.assertIsNone(display_value(ValueType.TIME, "soon"))
 
 
 class DefinitionTests(unittest.TestCase):

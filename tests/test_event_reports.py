@@ -7,6 +7,7 @@ What a plugin gets back about its events and entities:
 - the main stat of a type (`main_player_stat` of the server for players), used by `get leaderboard` without stat_key;
 - the display names next to the values of `get entity`.
 """
+from pulsestats.Constants import format_duration
 from tests.test_integration import A, B, IntegrationBase, death
 
 
@@ -259,3 +260,21 @@ class EntityDisplayNameTests(ReportBase):
         self.assertEqual(set(names["infos"]), set(r["data"]["infos"]))
         self.assertEqual(names["stats"]["skill"], "Skill")
         self.assertEqual(names["infos"]["current_team"], "Current team")
+
+    async def test_durations_are_printed_for_the_plugin(self):
+        """!stats showed "Play time | 7": the reply now carries how the website prints a duration."""
+        await self.c.connect_player(A, "Alice", 1)
+        await self.c.push_events(death(1, A, B))
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                         "player": {"unique_id": A}}})
+        r = await self.c.get_entity("player", A)
+        shown = r["data"]["display_values"]["stats"]
+        self.assertEqual(shown["playtime"], format_duration(r["data"]["stats"]["playtime"]))
+        self.assertNotIn("kills", shown)                 # an int reads right as it is
+        # no duration is ranked in the pack: rank this one for the test
+        self.server.entity_manager.player_entity_type.stats["playtime"].is_leaderboard = True
+        board = await self.c.request({"method": "get", "get": {"type": "leaderboard", "entity_type": "player",
+                                                               "stat_key": "playtime"}})
+        rows = board["data"]["rows"]
+        self.assertTrue(rows)
+        self.assertTrue(all(row["display"] == format_duration(row["value"]) for row in rows))

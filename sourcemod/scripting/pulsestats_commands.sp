@@ -37,7 +37,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.1",
+	version     = "1.0.2",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -464,6 +464,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	else
 	{
 		JSON_Object names = result.GetObject("display_names");
+		UseDisplayValues(result.GetObject("stats"), result.GetObject("display_values"), "stats");
 		if (client > 0)
 		{
 			char entityName[MAX_NAME_LENGTH * 2];
@@ -1284,8 +1285,32 @@ int PrintValues(int client, JSON_Object values, JSON_Object labels)
 }
 
 /** A JSON value as text: 1005, 0.75, yes / no, a string, the target name of an entity, "-" for null. */
+/**
+ * The daemon prints the durations and points in time itself ("2h 06m", "5m 10s ago"), next to the numbers:
+ * `display_values.<section>` for an entity's stats. Put those strings in place of the numbers, so every menu and
+ * chat line shows them without knowing which stat is which type. Without this, "Play time | 7" was seven seconds.
+ */
+void UseDisplayValues(JSON_Object values, JSON_Object displayValues, const char[] section)
+{
+	JSON_Object shown = values != null && displayValues != null ? displayValues.GetObject(section) : null;
+	if (shown == null)
+		return;
+	char key[64];
+	char text[64];
+	for (int i = 0; i < shown.Length; i++)
+	{
+		shown.GetKey(i, key, sizeof(key));
+		if (values.HasKey(key) && shown.GetString(key, text, sizeof(text)))
+			values.SetString(key, text);
+	}
+}
+
 void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen)
 {
+	// a row's printed value (`display`: a duration or a point in time), when the daemon gave one
+	if (StrEqual(key, "value") && source.GetType("display") == JSON_Type_String
+		&& source.GetString("display", buffer, maxlen) && buffer[0] != '\0')
+		return;
 	switch (source.GetType(key))
 	{
 		case JSON_Type_Int:

@@ -22,6 +22,7 @@ from pulsestats.Constants import (
     PLAYER_ENTITY_TYPE,
     SERVER_ENTITY_TYPE,
     Operation,
+    display_value,
 )
 from pulsestats.entity import breakdown
 from pulsestats.player.PlayerManager import is_bot_id
@@ -508,6 +509,7 @@ class GetRequest(Request):
         return self.ok({"entity_type": entity_type.code, "target_name": entity.target_name,
                         "name": entity.display_name, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "value": value,
+                        **_display(definition.stat_type, value),
                         "position": position, "total": total, "hidden": hidden})
 
     async def _get_awards(self, get: dict[str, Any]) -> Response:
@@ -647,7 +649,10 @@ class GetRequest(Request):
                                               if definition.is_leaderboard and not definition.is_derived],
                         # what a plugin shows next to the values ("Skill: 1005")
                         "display_names": {"stats": {key: d.display_name for key, d in stat_definitions.items()},
-                                          "infos": {key: d.display_name for key, d in info_definitions.items()}}
+                                          "infos": {key: d.display_name for key, d in info_definitions.items()}},
+                        # and how to print the durations and points in time ("2h 06m", "5m ago"): the plugin
+                        # only sees numbers. Only the keys whose raw value would read wrong are listed.
+                        "display_values": {"stats": _display_values(stat_definitions, stats)},
                         }
         if entity_type.favourites_available:
             # "Favourite team: Zombies" without the plugin knowing what a team is: the pack tagged the stats
@@ -771,6 +776,8 @@ class GetRequest(Request):
             viewer_id.strip() if isinstance(viewer_id, str) else None,
             entity_type.is_player and not viewer_is_admin,
         )
+        for row in rows:
+            row.update(_display(definition.stat_type, row.get("value")))
         return self.ok({"entity_type": entity_type.code, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "rows": rows})
 
@@ -778,6 +785,22 @@ class GetRequest(Request):
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
         return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time(),
                         "main_player_stat": main.stat_key if main is not None else None})
+
+
+def _display(value_type: Any, value: Any) -> dict[str, str]:
+    """{"display": "2h 06m"} for a duration or a time, {} otherwise (see Constants.display_value)."""
+    text = display_value(value_type, value) if value is not None else None
+    return {"display": text} if text is not None else {}
+
+
+def _display_values(definitions: dict[str, Any], values: dict[str, Any]) -> dict[str, str]:
+    """key -> printed value, for the durations and points in time among `values`."""
+    shown = {}
+    for key, definition in definitions.items():
+        text = display_value(definition.stat_type, values.get(key)) if values.get(key) is not None else None
+        if text is not None:
+            shown[key] = text
+    return shown
 
 
 def _unix(moment: datetime | None) -> int | None:
@@ -820,7 +843,7 @@ def _period_gains(server: Server, period: Any, entity_id: int) -> list[dict[str,
         if definition is None or definition.is_hidden:
             continue
         gains.append({"stat_key": definition.stat_key, "display_name": definition.display_name,
-                      "value": value})
+                      "value": value, **_display(definition.stat_type, value)})
     gains.sort(key=lambda gain: abs(gain["value"]), reverse=True)
     return gains
 
