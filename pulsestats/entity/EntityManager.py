@@ -166,6 +166,7 @@ class EntityManager:
         existing = self._types_by_code.get(code)
         # re-registering without `data` keeps what is stored (an admin may have set auto_create=false)
         new_data = dict(data) if data is not None else (dict(existing.data) if existing else {})
+        EntityType.check_data(new_data)
         type_id = await asyncio.to_thread(
             self.repository.upsert_entity_type, self.server.id, code, display_name, new_data
         )

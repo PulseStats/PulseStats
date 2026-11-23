@@ -23,8 +23,9 @@ from pulsestats.Constants import (
     SERVER_ENTITY_TYPE,
     Operation,
 )
+from pulsestats.entity import breakdown
 from pulsestats.player.PlayerManager import is_bot_id
-from pulsestats.utils.common import from_unix
+from pulsestats.utils.common import from_unix, utcnow
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -655,11 +656,67 @@ class GetRequest(Request):
                                "value": row["value"]}
                 for row in entity_type.favourites(lambda d: all_values.get(d.stat_key))
             }
+        if entity_type.is_player:
+            await self._player_breakdowns(get, entity, result)
         if entity_type.is_player and viewer_id == entity.target_name:
             result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
         elif entity_type.is_player and viewer_is_admin:
             result["privacy"] = {"hide_rank": entity.hide_rank, "hide_profile": entity.hide_profile}
         return self.ok(result)
+
+    async def _player_breakdowns(self, get: dict[str, Any], entity: Any, result: dict[str, Any]) -> None:
+        """
+        A player's breakdowns (EntityType.breakdown_period) in a `get entity` reply.
+
+        `favourites.<type>` always: their favourite map, next to the favourite team and weapon, so "Favourite map:
+        ze_frostdrake" needs nothing more from the plugin. With `"breakdown": "map"` the reply also carries
+        `breakdown`, what the player did on one map - `"breakdown_target"`, or the map being played right now
+        when it is left out, which is the `!mapstats` a chat command wants without knowing the map's name.
+        """
+        em = self.server.entity_manager
+        repository = self.handler.repository
+        now = utcnow()
+        favourites = result.get("favourites") or {}
+        for scope_type in breakdown.breakdown_types(em):
+            presence = await asyncio.to_thread(repository.breakdown_presence, self.server.id,
+                                               scope_type.breakdown_period, scope_type.id, now, [entity.id])
+            row = breakdown.favourite(scope_type, {one["scope_entity_id"]: one for one in presence})
+            favourites[row["group"]] = {"entity_type": row["entity_type"], "target_name": row["target_name"],
+                                        "name": self._category_name(em, row["entity_type"], row["target_name"]),
+                                        "value": row["value"]}
+        if favourites:
+            result["favourites"] = favourites
+
+        code = get.get("breakdown")
+        if code is None:
+            return
+        scope_type = em.get_entity_type(code=code) if isinstance(code, str) else None
+        if scope_type is None or scope_type.breakdown_period is None or scope_type.is_player:
+            raise RequestError(f"'{code}' keeps no breakdown of its players' stats")
+        target = get.get("breakdown_target")
+        if target is None:
+            period = self.server.period_manager.open.get(scope_type.breakdown_period)
+            target = period.scope_target if period is not None else None
+            if target is None:
+                raise RequestError(f"No '{scope_type.breakdown_period}' period is open: name the "
+                                   f"'breakdown_target'")
+        scope = scope_type.get_entity_by_targetname(target) if isinstance(target, str) else None
+        scope_id = scope.id if scope is not None else (
+            await asyncio.to_thread(repository.find_entity, scope_type.id, target) if isinstance(target, str) else None)
+        if scope_id is None:
+            raise RequestError(f"Unknown {scope_type.code} '{target}'")
+        presence, stats = await asyncio.to_thread(breakdown.read_scope, repository, self.server.id, scope_type.id,
+                                                  scope_type.breakdown_period, scope_id, [entity.id], now)
+        totals = breakdown.describe(em.player_entity_type, presence, stats, key="player_id").get(entity.id)
+        values = dict(totals["values"]) if totals is not None else {"periods": 0, "seconds": 0}
+        columns = breakdown.stat_columns(em.player_entity_type)
+        result["breakdown"] = {
+            "entity_type": scope_type.code, "target_name": target,
+            "name": scope.display_name if scope is not None else target,
+            "periods": values.pop("periods"), "seconds": values.pop("seconds"),
+            "stats": values,
+            "display_names": {column["stat_key"]: column["display_name"] for column in columns},
+        }
 
     @staticmethod
     def _category_name(entity_manager: Any, type_code: str, target_name: Any) -> Any:

@@ -20,6 +20,7 @@ import { api, serverPath } from "../api/client";
 import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
+import { PlayerBreakdownTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
@@ -48,7 +49,8 @@ import {
   formatTypedValue,
 } from "../components/ui";
 
-type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about";
+// `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of
+type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about" | `b-${string}`;
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Overview" },
@@ -66,7 +68,10 @@ export default function PlayerPage() {
   const { serverRef = "", targetName = "" } = useParams();
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find((entry) => entry.value === params.get("tab"))?.value ?? "overview") as Tab;
+  const requested = params.get("tab") ?? "";
+  // a breakdown tab is only known once the profile is loaded; until then the name in the URL is trusted
+  const tab = (TABS.find((entry) => entry.value === requested)?.value ??
+    (requested.startsWith("b-") ? requested : "overview")) as Tab;
   const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path, { sessions: 25 });
   const [message, setMessage] = useState<string | null>(null);
@@ -203,7 +208,14 @@ export default function PlayerPage() {
         <Tabs
           value={tab}
           onChange={(next) => setParams(next === "overview" ? {} : { tab: next }, { replace: true })}
-          options={TABS}
+          options={[
+            ...TABS.slice(0, 2),
+            ...(data.breakdowns ?? []).map((entry) => ({
+              value: `b-${entry.entity_type}` as Tab,
+              label: entry.display_name,
+            })),
+            ...TABS.slice(2),
+          ]}
           label="Profile sections"
           idPrefix="profile"
         />
@@ -356,6 +368,11 @@ export default function PlayerPage() {
             ))}
           </Table>
         </Card>
+      )}
+
+      {/* What they did on each map: a breakdown the server keeps per map and per player. */}
+      {tab.startsWith("b-") && (
+        <PlayerBreakdownTable serverRef={serverRef} targetName={targetName} code={tab.slice(2)} />
       )}
 
       {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}

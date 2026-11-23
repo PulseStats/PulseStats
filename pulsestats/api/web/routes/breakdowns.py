@@ -1,0 +1,195 @@
+"""
+api/web/routes/breakdowns.py
+
+A player's stats on each map, and a map's players: the two sides of a breakdown (EntityType.breakdown_period).
+
+    GET /api/servers/{ref}/players/{target}/breakdowns/{code}    one player, one row per map they played
+    GET /api/servers/{ref}/entities/{code}/{target}/players      one map, its players ranked by any column
+
+A breakdown is the closed periods' totals plus the periods still open (Repository.breakdown_*), so the map being
+played right now is on both pages as of the last flush. The columns are the breakdown's own counts - times played
+and time played - then every player stat that adds up over a period (entity/breakdown.py stat_columns).
+
+The privacy is the players' own: a hidden profile is a 404 on its table and is not in a map's ranking, and neither
+is a hidden rank, exactly like the leaderboards (players.view_sensitive sees them all).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import serializers as ser
+from pulsestats.api.web.context import Viewer, WebContext
+from pulsestats.api.web.dependencies import (
+    Paging,
+    get_context,
+    get_entity_type,
+    get_paging,
+    get_server,
+    get_viewer,
+    require,
+    web_repository,
+)
+from pulsestats.api.web.repository import WebRepository
+from pulsestats.entity import breakdown
+from pulsestats.utils.common import utcnow
+
+router = APIRouter(prefix="/api/servers", tags=["breakdowns"])
+
+
+def _sensitive(viewer: Viewer) -> bool:
+    return viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+
+
+def _scope_type(server: Any, code: str, viewer: Viewer) -> Any:
+    """The type `code`, when it keeps a breakdown: anything else has no per-player table to show."""
+    scope_type = get_entity_type(server, code, viewer)
+    if scope_type.breakdown_period is None or scope_type.is_player:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"'{code}' keeps no breakdown of its players' stats (data.breakdown)")
+    return scope_type
+
+
+def describe_types(server: Any) -> list[dict[str, Any]]:
+    """The breakdowns a player's profile has a section for: `[{entity_type, display_name, period}]`."""
+    return [{"entity_type": scope_type.code, "display_name": scope_type.display_name,
+             "period": scope_type.breakdown_period}
+            for scope_type in breakdown.breakdown_types(server.entity_manager)]
+
+
+async def player_favourites(context: WebContext, server: Any, player_id: int) -> list[dict[str, Any]]:
+    """
+    A player's favourite of each breakdown type - their favourite map - in the shape of the categorised ones, so
+    the profile's row of favourites has it next to their favourite team and weapon.
+    """
+    rows = []
+    for scope_type in breakdown.breakdown_types(server.entity_manager):
+        presence = await context.run(context.repository.breakdown_presence, server.id, scope_type.breakdown_period,
+                                     scope_type.id, utcnow(), [player_id])
+        rows.append(breakdown.favourite(scope_type, {row["scope_entity_id"]: row for row in presence}))
+    return ser.describe_favourites(rows, server.entity_manager)
+
+
+def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """One map of a player's table: the map as a page names it, and the player's totals there."""
+    cached = scope_type.get_entity_by_id(row["scope_entity_id"])
+    target_name = row["scope_target"]
+    return {
+        "target_name": target_name,
+        "name": cached.display_name if cached is not None else target_name,
+        "image": ser.entity_image(cached.data if cached is not None else None, scope_type, target_name),
+        "periods": row["periods"],
+        "seconds": row["seconds"],
+        "last_at": ser.iso(row["last_at"]),
+        "values": row["values"],
+    }
+
+
+@router.get("/{server_ref}/players/{target_name}/breakdowns/{code}")
+async def player_breakdown(
+    target_name: str,
+    code: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    What one player did on each entity of `code` - every map they played: how many times, for how long, when last,
+    and what they gained there in every stat that adds up. Not paged: it is one player, and a page sorts it.
+    """
+    scope_type = _scope_type(server, code, viewer)
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    presence, stats = await context.run(breakdown.read_player, context.repository, server.id, scope_type.id,
+                                        scope_type.breakdown_period, int(row["id"]), utcnow())
+    rows = breakdown.describe(player_type, presence, stats, include_hidden=include_hidden)
+    items = sorted((_scope_row(scope_type, one) for one in rows.values()),
+                   key=lambda item: (-item["periods"], -item["seconds"], item["target_name"] or ""))
+    return {
+        "entity_type": scope_type.code,
+        "display_name": scope_type.display_name,
+        "period": scope_type.breakdown_period,
+        "target_name": target_name,
+        "columns": breakdown.stat_columns(player_type, include_hidden),
+        "items": items,
+        "favourite": ser.describe_favourites([breakdown.favourite(scope_type, rows)], server.entity_manager)[0],
+    }
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/players")
+async def scope_players(
+    code: str,
+    target_name: str,
+    sort: str = Query("periods", max_length=64,
+                      description="A column of the breakdown: periods, seconds or a player stat key"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    The players of one entity of `code` - everybody who played a period of this map - ranked by one column of
+    the breakdown: who played it most, longest, or gained the most of any stat there.
+    """
+    scope_type = _scope_type(server, code, viewer)
+    for permission in (perms.PERM_ENTITIES_VIEW, perms.PERM_PLAYERS_VIEW):
+        if not viewer.can(permission):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED if not viewer.is_authenticated
+                                else status.HTTP_403_FORBIDDEN, f"This needs '{permission}'")
+    scope = scope_type.get_entity_by_targetname(target_name)
+    if scope is None:
+        found = await context.run(context.repository.find_entity, scope_type.id, target_name)
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+        scope_id = int(found)
+    else:
+        scope_id = scope.id
+
+    player_type = server.entity_manager.player_entity_type
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    columns = breakdown.stat_columns(player_type, include_hidden)
+    if sort in breakdown.COUNTS:
+        order_by: int | str = sort
+    else:
+        definition = player_type.stats.get(sort)
+        if definition is None or sort not in {column["stat_key"] for column in columns}:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{sort}' is not a column of this breakdown")
+        order_by = definition.id
+
+    now = utcnow()
+    ranked, total = await context.run(context.repository.breakdown_ranking, server.id, scope_type.breakdown_period,
+                                      scope_type.id, scope_id, now, order_by, order == "desc", paging.limit,
+                                      paging.offset, not _sensitive(viewer))
+    ids = [row["player_id"] for row in ranked]
+    presence, stats = await context.run(breakdown.read_scope, context.repository, server.id, scope_type.id,
+                                        scope_type.breakdown_period, scope_id, ids, now)
+    rows = breakdown.describe(player_type, presence, stats, key="player_id", include_hidden=include_hidden)
+    items = []
+    for position, ranked_row in enumerate(ranked, start=paging.offset + 1):
+        totals = rows.get(ranked_row["player_id"], {})
+        items.append({
+            "position": position,
+            "target_name": ranked_row["target_name"],
+            "name": ranked_row["current_name"] or ranked_row["target_name"],
+            "online": server.player_manager.is_online(ranked_row["target_name"]),
+            "value": totals.get("values", {}).get(sort, 0),
+            "periods": totals.get("periods", 0),
+            "seconds": totals.get("seconds", 0),
+            "last_at": ser.iso(totals.get("last_at")),
+            "values": totals.get("values", {}),
+        })
+    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload.update({"entity_type": scope_type.code, "target_name": target_name, "sort": sort, "order": order,
+                    "columns": columns})
+    return payload

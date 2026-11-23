@@ -62,6 +62,8 @@ class MemoryRepository:
         self.period_infos: dict[tuple[int, int, int], tuple] = {}                  # (period, entity, info) -> (before, after)
         self.period_players: set[tuple[int, int]] = set()                          # (period, player)
         self.awards: list[tuple] = []
+        self.breakdown_stat_rows: dict[tuple[int, int, int], float] = {}           # (scope, player, stat) -> total
+        self.breakdown_player_rows: dict[tuple[int, int], dict] = {}                 # (scope, player) -> periods, seconds, last_at
 
     def _id(self, table: str) -> int:
         self._next[table] = self._next.get(table, 0) + 1
@@ -400,6 +402,9 @@ class MemoryRepository:
             self.info_values = {key: v for key, v in self.info_values.items() if key[0] not in ids}
             self.entity_created_at = {eid: v for eid, v in self.entity_created_at.items() if eid not in ids}
             self.entity_updated_at = {eid: v for eid, v in self.entity_updated_at.items() if eid not in ids}
+            # ON DELETE CASCADE, both ways: a deleted map takes its players' totals, a deleted player theirs
+            self.breakdown_stat_rows = {key: v for key, v in self.breakdown_stat_rows.items() if not ids & set(key[:2])}
+            self.breakdown_player_rows = {key: v for key, v in self.breakdown_player_rows.items() if not ids & set(key)}
             return removed
 
     def reset_stat_values(self, stat_ids, entity_type_id, entity_id=None):
@@ -505,11 +510,115 @@ class MemoryRepository:
             self.period_infos[(p, e, i)] = (as_json(start), as_json(end))
         self.period_players.update(players)
 
-    def close_period(self, period_id, ended_at, data, stats, infos, players, awards):
+    def close_period(self, period_id, ended_at, data, stats, infos, players, awards, breakdown_type_id=None):
         with self._lock:
+            first_close = self.periods[period_id]["ended_at"] is None
             self._write_period_rows(stats, infos, players)
             self.awards = [a for a in self.awards if a[0] != period_id] + [(period_id, k, e, r, v) for k, e, r, v in awards]
             self.periods[period_id].update(ended_at=ended_at, data=dict(data))
+            if breakdown_type_id is not None and first_close:
+                self._roll_up(self.periods[period_id], breakdown_type_id)
+
+    # ---- breakdowns (Repository.close_period / breakdown_*) ---------------------------------------------------
+    def _entity_type_id(self, entity_id):
+        return next((tid for (tid, _t), eid in self.entities.items() if eid == entity_id), None)
+
+    def _presence_seconds(self, period, player_id, end):
+        total = 0
+        for s in self.sessions.values():
+            if s["server_id"] != period["server_id"] or s["player_id"] != player_id or s["connected_at"] >= end:
+                continue
+            if s["disconnected_at"] is not None and s["disconnected_at"] <= period["started_at"]:
+                continue
+            stop = min(s["disconnected_at"] or end, end)
+            total += max(0, int((stop - max(s["connected_at"], period["started_at"])).total_seconds()))
+        return total
+
+    def _period_breakdown(self, period, player_type_id, end):
+        """What one period adds: ({(player, stat): value}, {player: seconds})."""
+        stats = {(e, st): v for (p, e, st), v in self.period_stats.items()
+                 if p == period["id"] and v != 0 and self._entity_type_id(e) == player_type_id}
+        seconds = {player: self._presence_seconds(period, player, end)
+                   for p, player in self.period_players if p == period["id"]}
+        return stats, seconds
+
+    def _roll_up(self, period, player_type_id):
+        if period["scope_entity_id"] is None:
+            return
+        scope, end = period["scope_entity_id"], period["ended_at"]
+        stats, seconds = self._period_breakdown(period, player_type_id, end)
+        for (player, stat), value in stats.items():
+            self.breakdown_stat_rows[(scope, player, stat)] = self.breakdown_stat_rows.get((scope, player, stat), 0.0) + value
+        for player, played in seconds.items():
+            row = self.breakdown_player_rows.setdefault((scope, player), {"periods": 0, "seconds": 0, "last_at": None})
+            row["periods"] += 1
+            row["seconds"] += played
+            row["last_at"] = end if row["last_at"] is None else max(row["last_at"], end)
+
+    def _live_periods(self, server_id, kind, scope_type_id):
+        return [p for p in self.periods.values()
+                if p["server_id"] == server_id and p["kind"] == kind and p["ended_at"] is None
+                and p["scope_entity_id"] is not None and self._entity_type_id(p["scope_entity_id"]) == scope_type_id]
+
+    def breakdown_presence(self, server_id, kind, scope_type_id, now, player_ids=None, scope_entity_id=None):
+        with self._lock:
+            wanted = lambda scope, player: ((player_ids is None or player in player_ids)
+                                            and (scope_entity_id is None or scope == scope_entity_id))
+            out: dict[tuple[int, int], dict] = {}
+            for (scope, player), row in self.breakdown_player_rows.items():
+                if wanted(scope, player) and self._entity_type_id(scope) == scope_type_id:
+                    out[(scope, player)] = dict(row)
+            for period in self._live_periods(server_id, kind, scope_type_id):
+                for p, player in self.period_players:
+                    if p != period["id"] or not wanted(period["scope_entity_id"], player):
+                        continue
+                    row = out.setdefault((period["scope_entity_id"], player), {"periods": 0, "seconds": 0, "last_at": None})
+                    row["periods"] += 1
+                    row["seconds"] += self._presence_seconds(period, player, now)
+                    row["last_at"] = now if row["last_at"] is None else max(row["last_at"], now)
+            names = {eid: t for (_tid, t), eid in self.entities.items()}
+            return [{"scope_entity_id": scope, "scope_target": names.get(scope), "player_id": player, **row}
+                    for (scope, player), row in out.items()]
+
+    def breakdown_stats(self, server_id, kind, scope_type_id, player_ids=None, scope_entity_id=None):
+        with self._lock:
+            wanted = lambda scope, player: ((player_ids is None or player in player_ids)
+                                            and (scope_entity_id is None or scope == scope_entity_id))
+            out: dict[tuple[int, int, int], float] = {}
+            for (scope, player, stat), value in self.breakdown_stat_rows.items():
+                if wanted(scope, player) and self._entity_type_id(scope) == scope_type_id:
+                    out[(scope, player, stat)] = value
+            for period in self._live_periods(server_id, kind, scope_type_id):
+                for (p, player, stat), value in self.period_stats.items():
+                    if p == period["id"] and value != 0 and wanted(period["scope_entity_id"], player):
+                        key = (period["scope_entity_id"], player, stat)
+                        out[key] = out.get(key, 0.0) + value
+            return [{"scope_entity_id": scope, "player_id": player, "stat_id": stat, "value": float(value)}
+                    for (scope, player, stat), value in out.items()]
+
+    def breakdown_ranking(self, server_id, kind, scope_type_id, scope_entity_id, now, order_by, descending=True,
+                          limit=50, offset=0, exclude_hidden_players=True):
+        presence = self.breakdown_presence(server_id, kind, scope_type_id, now, scope_entity_id=scope_entity_id)
+        if isinstance(order_by, str):
+            if order_by not in ("periods", "seconds"):
+                raise ValueError(f"Cannot rank a breakdown by {order_by!r}")
+            values = {row["player_id"]: float(row[order_by]) for row in presence}
+        else:
+            stats = {row["player_id"]: row["value"]
+                     for row in self.breakdown_stats(server_id, kind, scope_type_id, scope_entity_id=scope_entity_id)
+                     if row["stat_id"] == order_by}
+            values = {row["player_id"]: float(stats.get(row["player_id"], 0.0)) for row in presence}
+        with self._lock:
+            names = {eid: t for (_tid, t), eid in self.entities.items()}
+            rows = []
+            for player, value in values.items():
+                profile = self.players.get(player) or {}
+                if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                    continue
+                rows.append({"player_id": player, "target_name": names.get(player),
+                             "current_name": profile.get("current_name"), "value": value})
+        rows.sort(key=lambda r: ((-r["value"] if descending else r["value"]), r["player_id"]))
+        return rows[offset:offset + limit], len(rows)
 
     def abort_period(self, period_id, ended_at):
         with self._lock:

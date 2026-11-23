@@ -11,8 +11,10 @@
         {
             "code": "map",
             "display_name": "Maps",
+            "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
-                "auto_create": true
+                "auto_create": true,
+                "breakdown": {"period": "map"}
             }
         },
         {
@@ -1073,6 +1075,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "category": {
                     "entity_type": "team",
                     "target_name": "ct",
@@ -1098,6 +1101,7 @@
             "value_config": {
                 "type": "duration",
                 "initial": 0,
+                "period_tracked": true,
                 "category": {
                     "entity_type": "team",
                     "target_name": "t",

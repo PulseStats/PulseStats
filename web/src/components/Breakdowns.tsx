@@ -1,0 +1,222 @@
+/**
+ * A player's stats on each map, and a map's players.
+ *
+ * A type that keeps a breakdown (`data.breakdown` in the pack - the map in both CS:S packs) has, for every
+ * player, what they did on each of its entities: how many of its periods they played, for how long, and what
+ * they gained there in every stat that adds up. The daemon adds a period to those totals when it closes and
+ * reads the one still open on top, so the map being played is in both tables before it ends.
+ *
+ * Both tables have the same columns, and there can be fifty of them (a stat per weapon), so the ones the pack
+ * ranks players by are shown and the rest are one pick away rather than a table wider than any screen.
+ */
+import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import { serverPath } from "../api/client";
+import type { BreakdownColumn, PlayerBreakdown, ScopePlayers } from "../api/types";
+import { useApi } from "../hooks/useApi";
+import {
+  Card,
+  Chip,
+  Empty,
+  ErrorBox,
+  OnlineDot,
+  Pager,
+  Spinner,
+  Table,
+  Thumb,
+  formatAgo,
+  formatTypedValue,
+  type Column,
+} from "./ui";
+
+/** How many of the pack's own stats a table shows before anybody picks one, next to times and time played. */
+const DEFAULT_STAT_COLUMNS = 4;
+
+/** The columns shown by default: the breakdown's own two, then the stats the pack ranks by. */
+function defaultColumns(columns: BreakdownColumn[]): string[] {
+  const counts = columns.filter((column) => column.stat_key === "periods" || column.stat_key === "seconds");
+  const ranked = columns
+    .filter((column) => !counts.includes(column) && (column.is_main || column.is_leaderboard))
+    .slice(0, DEFAULT_STAT_COLUMNS);
+  return [...counts, ...ranked].map((column) => column.stat_key);
+}
+
+/** The shown columns plus a picker for the others: the state both tables share. */
+function useColumns(columns: BreakdownColumn[]) {
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const shown = picked ?? defaultColumns(columns);
+  const byKey = new Map(columns.map((column) => [column.stat_key, column]));
+  const visible = shown.map((key) => byKey.get(key)).filter((column): column is BreakdownColumn => !!column);
+  const hidden = columns.filter((column) => !shown.includes(column.stat_key));
+  const picker = (
+    <div className="row">
+      {visible
+        .filter((column) => column.stat_key !== "periods" && column.stat_key !== "seconds")
+        .map((column) => (
+          <Chip key={column.stat_key} onRemove={() => setPicked(shown.filter((key) => key !== column.stat_key))}>
+            {column.display_name}
+          </Chip>
+        ))}
+      {hidden.length > 0 && (
+        <select
+          className="input input-narrow"
+          aria-label="Add a column"
+          value=""
+          onChange={(event) => event.target.value && setPicked([...shown, event.target.value])}
+        >
+          <option value="">Add a column…</option>
+          {hidden.map((column) => (
+            <option key={column.stat_key} value={column.stat_key}>
+              {column.display_name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+  return { visible, picker };
+}
+
+function cell(values: Record<string, number>, column: BreakdownColumn) {
+  return formatTypedValue(values[column.stat_key] ?? 0, column.type);
+}
+
+/** One player, one row per map: sorted here, it is one player's history and arrives whole. */
+export function PlayerBreakdownTable({
+  serverRef,
+  targetName,
+  code,
+}: {
+  serverRef: string;
+  targetName: string;
+  code: string;
+}) {
+  const { data, error, loading, reload } = useApi<PlayerBreakdown>(
+    serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/breakdowns/${encodeURIComponent(code)}`),
+  );
+  const [sort, setSort] = useState<{ by: string | null; desc: boolean }>({ by: null, desc: true });
+  const { visible, picker } = useColumns(data?.columns ?? []);
+
+  if (loading && !data) return <Spinner />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Empty />;
+
+  const rows = [...data.items];
+  if (sort.by === "name") {
+    rows.sort((left, right) => left.name.localeCompare(right.name) * (sort.desc ? -1 : 1));
+  } else if (sort.by === "last_at") {
+    rows.sort((left, right) => (left.last_at ?? "").localeCompare(right.last_at ?? "") * (sort.desc ? -1 : 1));
+  } else if (sort.by !== null) {
+    const key = sort.by;
+    rows.sort((left, right) => ((left.values[key] ?? 0) - (right.values[key] ?? 0)) * (sort.desc ? -1 : 1));
+  }
+  const columns: Column[] = [
+    { label: data.display_name.replace(/s$/, ""), sort: "name", numeric: false },
+    ...visible.map((column) => ({ label: column.display_name, sort: column.stat_key, align: "right" as const })),
+    { label: "Last played", sort: "last_at" },
+  ];
+
+  return (
+    <Card title={`${data.display_name}: what they did on each`} action={picker} bodyClassName="flush">
+      <Table
+        columns={columns}
+        empty={rows.length === 0}
+        sort={{ ...sort, onSort: (by, desc) => setSort({ by, desc }) }}
+      >
+        {rows.map((row) => (
+          <tr key={row.target_name}>
+            <td>
+              <span className="cell-main">
+                <Thumb src={row.image} name={row.name} size="xs" />
+                <Link
+                  className="truncate"
+                  to={`/servers/${serverRef}/types/${encodeURIComponent(data.entity_type)}/${encodeURIComponent(row.target_name)}?tab=players`}
+                >
+                  {row.name}
+                </Link>
+              </span>
+            </td>
+            {visible.map((column) => (
+              <td key={column.stat_key} className="numeric">
+                {cell(row.values, column)}
+              </td>
+            ))}
+            <td className="muted">{formatAgo(row.last_at)}</td>
+          </tr>
+        ))}
+      </Table>
+    </Card>
+  );
+}
+
+/** One map, its players ranked by any column: sorted and paged by the daemon, a map has every player. */
+export function ScopePlayersTable({
+  serverRef,
+  code,
+  targetName,
+}: {
+  serverRef: string;
+  code: string;
+  targetName: string;
+}) {
+  const [sort, setSort] = useState<{ by: string; desc: boolean }>({ by: "periods", desc: true });
+  const [offset, setOffset] = useState(0);
+  const { data, error, loading, reload } = useApi<ScopePlayers>(
+    serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/players`),
+    { sort: sort.by, order: sort.desc ? "desc" : "asc", offset, limit: 50 },
+  );
+  const { visible, picker } = useColumns(data?.columns ?? []);
+
+  if (loading && !data) return <Spinner />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Empty />;
+
+  // the column it is ranked by is always on screen, even one nobody picked: it is the answer being asked for
+  const ranked = data.columns.find((column) => column.stat_key === data.sort);
+  const shown = ranked && !visible.includes(ranked) ? [...visible, ranked] : visible;
+  const columns: Column[] = [
+    { label: "#", align: "right" },
+    { label: "Player" },
+    ...shown.map((column) => ({ label: column.display_name, sort: column.stat_key, align: "right" as const })),
+    { label: "Last played" },
+  ];
+
+  return (
+    <Card title="Who plays it" action={picker} bodyClassName="flush">
+      <Table
+        columns={columns}
+        empty={data.items.length === 0}
+        sort={{
+          by: sort.by,
+          desc: sort.desc,
+          onSort: (by, desc) => {
+            setSort({ by: by ?? "periods", desc });
+            setOffset(0);
+          },
+        }}
+      >
+        {data.items.map((row) => (
+          <tr key={row.target_name}>
+            <td className="numeric muted">{row.position}</td>
+            <td>
+              <span className="cell-main">
+                <OnlineDot online={row.online} label="" />
+                <Link className="truncate" to={`/servers/${serverRef}/players/${encodeURIComponent(row.target_name)}`}>
+                  {row.name}
+                </Link>
+              </span>
+            </td>
+            {shown.map((column) => (
+              <td key={column.stat_key} className="numeric">
+                {cell(row.values, column)}
+              </td>
+            ))}
+            <td className="muted">{formatAgo(row.last_at)}</td>
+          </tr>
+        ))}
+      </Table>
+      <Pager total={data.total} limit={data.limit} offset={data.offset} onChange={setOffset} />
+    </Card>
+  );
+}

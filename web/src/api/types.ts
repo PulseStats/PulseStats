@@ -266,7 +266,70 @@ export interface EntityDetail {
   awards_total?: number;
   /** The server's period kinds, finest first: what their trophies are grouped by. Players only. */
   period_kinds?: PeriodKind[];
+  /** The types that keep a per-player breakdown (their maps): one section of the profile each. Players only. */
+  breakdowns?: BreakdownType[];
+  /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
+  breakdown?: { period: string } | null;
   server?: { id: number; short_name: string; name: string };
+}
+
+/**
+ * A type that keeps a breakdown of its players' stats (`data.breakdown` in the pack): every time one of its
+ * `period` periods closes, what each player gained in it is added to their totals on that entity - their stats
+ * on each map, kept for as long as the map exists.
+ */
+export interface BreakdownType {
+  entity_type: string;
+  display_name: string;
+  period: string;
+}
+
+/** A column of a breakdown: its own `periods` (times played) and `seconds` (time played), then every stat that adds up. */
+export interface BreakdownColumn {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  is_main: boolean;
+  is_leaderboard: boolean;
+}
+
+/** One player's row per map: GET /players/{id}/breakdowns/{type}. */
+export interface PlayerBreakdown {
+  entity_type: string;
+  display_name: string;
+  period: string;
+  target_name: string;
+  columns: BreakdownColumn[];
+  items: {
+    target_name: string;
+    name: string;
+    image: string | null;
+    periods: number;
+    seconds: number;
+    last_at: string | null;
+    /** Every column they have a total for; a stat they never moved there is absent, which reads as 0. */
+    values: Record<string, number>;
+  }[];
+  favourite: Favourite;
+}
+
+/** One map's players, ranked by a column: GET /entities/{type}/{name}/players. */
+export interface ScopePlayers extends Page<{
+  position: number;
+  target_name: string;
+  name: string;
+  online: boolean;
+  value: number;
+  periods: number;
+  seconds: number;
+  last_at: string | null;
+  values: Record<string, number>;
+}> {
+  entity_type: string;
+  target_name: string;
+  sort: string;
+  order: "asc" | "desc";
+  columns: BreakdownColumn[];
 }
 
 /** The same Steam account in the spellings people paste elsewhere. Null for a bot, which has no SteamID. */

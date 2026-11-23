@@ -152,6 +152,8 @@ def validate_pack(bundle: dict) -> list[str]:
         label = f"entity_types[{item.get('code')}]"
         def check(item=item):
             validate_data(EntityType.FIELDS, item)
+            if "data" in item:
+                EntityType.check_data(item["data"])
             types[item["code"]] = EntityType(0, item["code"], item["display_name"], item.get("data"))
         guard(label, check)
 
@@ -443,6 +445,22 @@ def validate_pack(bundle: dict) -> list[str]:
                 raise ValueError("level must be an integer (higher = wider: a period nests in the open period of the nearest higher level)")
             kinds[item["kind"]] = item
         guard(label, check)
+
+    # ---- breakdowns (EntityType.breakdown_period): the period kind must exist and be scoped to this very type ----
+    for code, entity_type in types.items():
+        kind = entity_type.breakdown_period
+        if kind is None:
+            continue
+        def check(code=code, kind=kind):
+            item = kinds.get(kind)
+            if item is None:
+                raise ValueError(f"breakdown: unknown period kind '{kind}'")
+            role = item.get("scope_role")
+            event = events.get(item.get("open_event"))
+            scoped = event.roles.get(role) if event is not None and role else None
+            if scoped is None or scoped.entity_type.code != code:
+                raise ValueError(f"breakdown: '{kind}' periods are not scoped to a '{code}'")
+        guard(f"entity_types[{code}]", check)
 
     # ---- award definitions ---------------------------------------------------------------------------------
     numeric = {(it.get("entity_type"), it.get("stat_key")) for it in bundle.get("stats") or []
