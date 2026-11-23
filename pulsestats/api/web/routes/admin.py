@@ -156,14 +156,20 @@ async def update_settings(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"These settings have no row yet (restart the daemon once): {', '.join(missing)}")
 
+    # A few of them the running daemon can adopt now - the Steam ones, which it had to, because the panel
+    # reported a Web API key as live while the avatar lookup was built once at startup (#193).
+    applied = context.handler.apply_settings(changed)
     await context.audit(viewer, "settings.update", "settings", changed, client_ip(request))
+    pending = sorted(key for key in changed if key not in applied)
     return {
         "success": True,
         "changed": changed,
+        "applied_now": applied,
         "restart_required": sorted(key for key in changed if key in _RESTART_KEYS),
         # an environment variable PULSESTATS__<Section>__<key> wins over the database: these writes have no effect
         "overridden_by_environment": sorted(key for key in changed if key in context.config.overrides),
-        "note": "Settings are read when the daemon starts: restart it to apply them.",
+        "note": ("Most settings are read when the daemon starts: restart it to apply them."
+                 if pending else "Applied to the running daemon."),
     }
 
 

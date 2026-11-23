@@ -184,6 +184,16 @@ export default function EntityPage() {
       : null,
     { kind: kind || undefined, limit: 30 },
   );
+  // Which stat sections the reader opened or closed by hand (the Stats tab groups them, #166). Without it
+  // React re-applies the computed `open` on every re-render - every keystroke in the filter - and a section
+  // the reader just opened snaps shut. While something IS being searched for every section is open whatever
+  // this says: a filter that hides its own matches behind a closed section is worse than no filter.
+  //
+  // It lives up here with the other hooks and not next to the markup that reads it, which is the whole of
+  // issue #193: below the three early returns, this `useState` ran on the render that has data and not on
+  // the one that showed the spinner, and React answered the second render with "Rendered more hooks than
+  // during the previous render" - an error page instead of the entity. A hook cannot sit after a `return`.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
@@ -291,11 +301,6 @@ export default function EntityPage() {
   // renders exactly one section, which is the table it had before.
   const statGroups = groupByCategory(shownStats);
   const bigGroup = 10;        // a section longer than this opens closed: the point is not to scroll it
-  // What the reader opened or closed by hand. Without it React re-applies the computed `open` on every
-  // re-render - every keystroke in the filter - and a section the reader just opened snaps shut.
-  // While something IS being searched for, every section is open whatever this says: a filter that hides
-  // its own matches behind a closed section is worse than no filter.
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const groupOpen = (group: StatGroup): boolean =>
     Boolean(needle) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
 

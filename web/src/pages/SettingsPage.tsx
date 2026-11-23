@@ -77,12 +77,21 @@ export default function SettingsPage() {
       if ("value" in result) values[key] = result.value;
     }
     try {
-      const response = await api.put<{ restart_required: string[] }>("/api/settings", { values });
+      const response = await api.put<{ restart_required: string[]; applied_now: string[] }>("/api/settings", {
+        values,
+      });
       setEdits({});
+      // What was saved and what is actually in effect are two different answers, and saying only the first is
+      // how somebody ends up believing a Steam Web API key is live when it is not (#193). The daemon now takes
+      // the Steam settings immediately and says which keys those were.
+      const appliedNow = response.applied_now ?? [];
+      const pending = Object.keys(values).filter((key) => !appliedNow.includes(key));
       setMessage(
-        response.restart_required.length
-          ? `Saved. Restart the daemon to apply: ${response.restart_required.join(", ")}.`
-          : "Saved. Restart the daemon to apply the change.",
+        pending.length === 0
+          ? `Saved and applied to the running daemon: ${appliedNow.join(", ")}.`
+          : response.restart_required.length
+            ? `Saved. Restart the daemon to apply: ${response.restart_required.join(", ")}.`
+            : "Saved. Restart the daemon to apply the change.",
       );
       toast.success(`${Object.keys(values).length} setting(s) saved`);
       reload();

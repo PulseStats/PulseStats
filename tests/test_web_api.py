@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from pulsestats.Constants import COUNTRY_DEFAULT_IMAGE
+from pulsestats.Constants import BUILTIN_TYPE_IMAGES, COUNTRY_DEFAULT_IMAGE
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
@@ -812,6 +812,40 @@ class WriteRoutesTests(WebBase):
         self.assertEqual(good.status, 200, good.text)
         self.assertEqual(self.repo.settings["CleanupTimeDays"], 14)
 
+    async def test_a_steam_key_saved_here_works_without_a_restart(self):
+        """
+        Settings are read at startup, and the panel said so - except for the Steam ones, where it said the
+        opposite: `SteamAvatars` was built once from the config, so saving a Web API key did nothing at all
+        until somebody happened to restart the daemon, which is #193's "players are not getting their avatar
+        from steam". The daemon adopts those now and the answer says which keys it took.
+        """
+        admin = await self.as_admin()
+        avatars = self.handler.steam_avatars
+        self.assertFalse(avatars.enabled)
+
+        response = await admin.put("/api/settings", {"values": {"Steam.WebAPIKey": "a-real-key",
+                                                               "Steam.AvatarSize": "medium"}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["applied_now"], ["Steam.AvatarSize", "Steam.WebAPIKey"])
+        self.assertTrue(avatars.enabled)
+        self.assertEqual((avatars.api_key, avatars.size), ("a-real-key", "medium"))
+        self.assertEqual(self.handler.config.get("Steam.WebAPIKey"), "a-real-key")
+
+        # a setting the daemon cannot adopt is still "restart to apply", and says so
+        other = await admin.put("/api/settings", {"values": {"CleanupTimeDays": 14}})
+        self.assertEqual(other.json()["applied_now"], [])
+        self.assertIn("restart", other.json()["note"].lower())
+
+    async def test_a_setting_an_environment_variable_pins_is_not_applied_live(self):
+        """The operator said "whatever the database says, use this": the panel reports it, nothing adopts it."""
+        admin = await self.as_admin()
+        self.handler.config.overrides["Steam.WebAPIKey"] = "from-the-environment"
+        response = await admin.put("/api/settings", {"values": {"Steam.WebAPIKey": "from-the-panel"}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["applied_now"], [])
+        self.assertEqual(response.json()["overridden_by_environment"], ["Steam.WebAPIKey"])
+        self.assertFalse(self.handler.steam_avatars.enabled)
+
     async def test_server_config_override_applies_immediately(self):
         admin = await self.as_admin()
         response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": 5}})
@@ -1477,6 +1511,28 @@ class SchemaEditorTests(WebBase):
         response = await admin.get("/api/servers/test1/entities/country/FR")
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(response.json()["image"], "/api/images/flags/h32/fr.png")
+
+    async def test_the_types_the_daemon_creates_itself_carry_their_icon(self):
+        """
+        `player`, `server` and `country` are the daemon's, not a pack's, and it used to create them with no
+        picture - so "Players" was a blank square in the sidebar, the types listing and its own page on every
+        server a pack had not been applied over (#193).
+        """
+        for code in ("player", "server", "country"):
+            with self.subTest(type=code):
+                self.assertEqual(self.type_of(code).data.get("type_image"), BUILTIN_TYPE_IMAGES[code])
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/entity-types/player")).json()
+        self.assertEqual(payload["type_image"], BUILTIN_TYPE_IMAGES["player"])
+        # the type's own icon, not a default picture for every player: those are two settings
+        self.assertIsNone(payload["image"])
+
+    async def test_an_icon_somebody_chose_is_not_replaced_on_the_next_start(self):
+        manager = self.server.entity_manager
+        player_type = self.type_of("player")
+        player_type.data = {**player_type.data, "type_image": "/api/images/uploads/our-logo.png"}
+        manager._ensure_builtin_types()
+        self.assertEqual(self.type_of("player").data.get("type_image"), "/api/images/uploads/our-logo.png")
 
     async def test_a_pack_registering_a_type_without_an_image_keeps_the_stored_one(self):
         await self.add_type("boss", auto_create=True, image="/img/boss.png")

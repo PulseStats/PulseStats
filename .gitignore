@@ -13,3 +13,7 @@ htmlcov/
 
 # GeoIP2 / GeoLite2 databases: a local file pointed at by GeoIP2DatabasePath, never ours to ship
 *.mmdb
+
+# Pictures uploaded through the panel (WebAPI.ImagesPath + "uploads/", see api/web/routes/images.py).
+# They are an operator's own files, next to the ones that ship here - not part of the repository.
+pulsestats_images/uploads/

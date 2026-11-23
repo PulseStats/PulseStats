@@ -13,6 +13,7 @@ import time
 from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import (
+    BUILTIN_TYPE_IMAGES,
     COUNTRY_DEFAULT_IMAGE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
@@ -111,10 +112,15 @@ class EntityManager:
                 continue
             data = dict(existing.data) if existing is not None else {}
             data["auto_create"] = True
-            if existing is None and code == COUNTRY_ENTITY_TYPE:
-                # a new country type draws its flags (Constants.COUNTRY_DEFAULT_IMAGE); an existing one keeps
-                # whatever it has, which may be an admin's own choice - migrations/007 gave the older ones theirs
-                data["image"] = COUNTRY_DEFAULT_IMAGE
+            if existing is None:
+                # A type the daemon makes gets its icon, the same way a new country type gets its flags: these
+                # three are not a pack's, so nothing else was ever going to give them one, and "Players" was a
+                # blank square on every server until a pack was applied over it (#193). An existing type keeps
+                # whatever it has, which may be an admin's own choice - migrations/007 and /010 gave the older
+                # ones theirs, once.
+                if code == COUNTRY_ENTITY_TYPE:
+                    data["image"] = COUNTRY_DEFAULT_IMAGE
+                data["type_image"] = BUILTIN_TYPE_IMAGES[code]
             type_id = self.repository.upsert_entity_type(self.server.id, code, display_name, data)
             self._apply_entity_type(type_id, code, display_name, data)
 

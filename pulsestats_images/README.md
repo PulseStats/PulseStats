@@ -14,6 +14,7 @@ daemon and plugin already use, so `weapon = "ak47"` means `weapons/light/svg/ak4
 | `countries.json` | `[{"code": "us", "name": "United States"}, ...]` sorted by name (for dropdowns and filters). |
 | `weapons.json` | per weapon: display_name, category, slot, price, team, kill_award, image: the values for the weapon infos in `games/css_default.json`. |
 | `hitgroups.json` | display name and damage multiplier per hit group. |
+| `types/` | one icon per entity type a pack defines - `player server country map team weapon boss chat` - as the picture of the TYPE (`data.type_image`), not of its entities. One neutral palette for all of them, because an `<img>` cannot inherit the page's colour and the same file has to read on a light and on a dark panel. |
 | `previews/` | contact sheets so you can see everything at a glance. |
 | `tools/download_flat_flags.py` | optional: downloads rectangular flags (see below). |
 
