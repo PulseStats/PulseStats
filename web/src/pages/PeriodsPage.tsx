@@ -222,31 +222,49 @@ export default function PeriodsPage() {
         </button>
       </div>
 
+      {/* The open periods are the live ones, so they lead and they are not a table row: a card each says
+          what it is about, how long it has been running and what it has counted, which is what somebody
+          opening this page is checking (#168). */}
       {(data?.open ?? []).length > 0 && (
         <Card title="Running now" bodyClassName="flush">
-          <Table
-            head={["Kind", "Scope", "Started", "Players", "Counters", ""]}
-            align={[undefined, undefined, undefined, "right", "right"]}
-          >
+          <div className="period-open-grid">
             {(data?.open ?? []).map((period) => (
-              <tr key={period.id}>
-                <td>
-                  <Link to={`/servers/${serverRef}/periods/${period.id}`}>{period.display_name}</Link>
-                </td>
-                <td className="muted">{period.scope_target_name ?? "—"}</td>
-                <td className="muted">{formatAgo(period.started_at)}</td>
-                <td className="numeric">{period.players_count}</td>
-                <td className="numeric">{period.counters_count}</td>
-                <td>
-                  <Can permission="periods.manage">
-                    <button type="button" className="button ghost small" onClick={() => close(period.kind)}>
+              <article key={period.id} className="period-open">
+                <header className="period-open-head">
+                  <span className="dot online" aria-hidden="true" />
+                  <Link to={`/servers/${serverRef}/periods/${period.id}`} className="period-open-name truncate">
+                    {period.display_name}
+                  </Link>
+                  <span className="spacer" />
+                  <span className="muted nowrap" title={formatDate(period.started_at)}>
+                    {formatAgo(period.started_at)}
+                  </span>
+                </header>
+                {period.scope_target_name && (
+                  <p className="period-open-scope truncate" title={period.scope_target_name}>
+                    {period.scope_target_name}
+                  </p>
+                )}
+                <dl className="period-open-figures">
+                  <div>
+                    <dt>Players</dt>
+                    <dd>{period.players_count.toLocaleString()}</dd>
+                  </div>
+                  <div>
+                    <dt>Counters</dt>
+                    <dd>{period.counters_count.toLocaleString()}</dd>
+                  </div>
+                </dl>
+                <Can permission="periods.manage">
+                  <footer className="period-open-foot">
+                    <button type="button" className="button quiet small" onClick={() => close(period.kind)}>
                       Close now
                     </button>
-                  </Can>
-                </td>
-              </tr>
+                  </footer>
+                </Can>
+              </article>
             ))}
-          </Table>
+          </div>
         </Card>
       )}
 

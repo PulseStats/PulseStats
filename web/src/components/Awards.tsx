@@ -14,9 +14,9 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import type { Award, AwardWinner, PeriodKind } from "../api/types";
+import type { Award, AwardGiven, AwardWinner, PeriodKind } from "../api/types";
 import { IconChevronDown } from "./icons";
-import { formatAgo, formatValue, imageSource } from "./ui";
+import { Thumb, formatAgo, formatValue, imageSource } from "./ui";
 
 /** One section of awards: everything given by periods of one kind. `kind` is null for awards from no period. */
 export interface AwardPeriodGroup<T> {
@@ -382,3 +382,97 @@ export function AwardPastLine({
     </li>
   );
 }
+
+/** One award as this period gave it: the trophy, then its podium, one line per placing. */
+export function AwardGivenCard({ given, serverRef }: { given: AwardGiven; serverRef: string }) {
+  const href = (target: string | null, type: string | null): string | null => {
+    if (!target) return null;
+    if (type === "player") return `/servers/${serverRef}/players/${encodeURIComponent(target)}`;
+    return type ? `/servers/${serverRef}/types/${encodeURIComponent(type)}/${encodeURIComponent(target)}` : null;
+  };
+  return (
+    <article className="award-given">
+      <header className="award-given-head">
+        <AwardMark src={given.image} name={given.display_name} size="sm" />
+        <span className="award-given-name truncate" title={given.description ?? given.display_name}>
+          {given.display_name}
+        </span>
+      </header>
+      <ul className="award-given-winners">
+        {given.winners.map((winner) => {
+          const target = href(winner.target_name, winner.entity_type);
+          return (
+            <li key={`${winner.rank}-${winner.target_name}`}>
+              <Medal rank={winner.rank} />
+              <Thumb
+                src={winner.image}
+                name={winner.name ?? winner.target_name ?? "?"}
+                size="xs"
+                rounded={winner.entity_type === "player"}
+              />
+              {target ? (
+                <Link to={target} className="truncate">
+                  {winner.name ?? winner.target_name}
+                </Link>
+              ) : (
+                <span className="truncate">{winner.name ?? "—"}</span>
+              )}
+              <span className="spacer" />
+              <span className="award-given-value">{formatValue(winner.value)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </article>
+  );
+}
+
+/**
+ * A period's flat `Award[]` as one entry per award, each with its podium.
+ *
+ * The awards listing asks the API for this shape already (`GET .../awards/periods`); a period's own detail
+ * answers a flat list of placings, because that is what the awards table holds. Grouping it here means both
+ * read the same way without a second endpoint: "best killer: Alice, Bob, Carl" rather than three rows that
+ * repeat the award's name.
+ */
+export function groupGivenAwards(awards: AwardGivenInput[]): AwardGiven[] {
+  const given = new Map<string, AwardGiven>();
+  for (const award of awards) {
+    let entry = given.get(award.award_key);
+    if (!entry) {
+      entry = {
+        award_key: award.award_key,
+        display_name: award.display_name ?? award.award_key,
+        description: award.description ?? null,
+        image: award.award_image ?? null,
+        winners: [],
+      };
+      given.set(award.award_key, entry);
+    }
+    entry.winners.push({
+      rank: award.rank,
+      value: award.value,
+      target_name: award.target_name ?? null,
+      name: award.name ?? null,
+      image: award.image ?? null,
+      entity_type: award.entity_type ?? null,
+    });
+  }
+  // a pending award is computed in rank order already; a stored one is not guaranteed to be
+  for (const entry of given.values()) entry.winners.sort((a, b) => a.rank - b.rank);
+  return [...given.values()];
+}
+
+/** What groupGivenAwards needs: a stored Award, or the leaner shape an open period's pending awards have. */
+export type AwardGivenInput = {
+  award_key: string;
+  display_name?: string | null;
+  description?: string | null;
+  award_image?: string | null;
+  rank: number;
+  value: number;
+  target_name?: string | null;
+  name?: string | null;
+  image?: string | null;
+  entity_type?: string | null;
+};
