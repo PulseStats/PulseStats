@@ -3550,3 +3550,80 @@ th.center .th-sort {
   max-width: 50%;
   opacity: 0.85;
 }
+
+/* ---------------------------------------------------------------------------------------------------
+   Stats by category (#166)
+
+   A pack puts a damage counter per weapon and a hit counter per body part on a player, so an entity's
+   stats tab was one table of fifty rows. Each category group is a section of its own now: the same card
+   surface, a summary that stays readable when it is closed, and the table unchanged inside it.
+   --------------------------------------------------------------------------------------------------- */
+.stat-group {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stat-group > summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-2);
+  list-style: none;              /* the default triangle is replaced by the one below */
+  padding: var(--space-3) var(--space-4);
+  user-select: none;
+}
+
+.stat-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* a caret that turns, drawn from a border so it needs no asset and follows the text colour */
+.stat-group > summary::before {
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  content: "";
+  flex: none;
+  height: 0.42em;
+  margin-right: var(--space-1);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+  width: 0.42em;
+}
+
+.stat-group[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.stat-group > summary:hover {
+  background: var(--bg-raised);
+}
+
+.stat-group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.stat-group-name {
+  font-weight: 600;
+}
+
+.stat-group-total {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.stat-group[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+/* the table draws its own padding, as it does in a flush card */
+.stat-group-body {
+  min-width: 0;
+  overflow-x: auto;
+}
