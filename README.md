@@ -48,6 +48,14 @@ cp .env.example .env            # set PULSESTATS_DB_PASSWORD (and PULSESTATS_DB_
 docker compose up --build       # the daemon only, listening on 27132
 ```
 
+Or the whole of it on one machine - MySQL, the daemon and the panel (`web/Dockerfile`: the built panel behind Caddy,
+`/api/` forwarded to the daemon), on http://localhost:8080 with your HTTPS reverse proxy in front:
+
+```bash
+cp .env.example .env            # PULSESTATS_DB_PASSWORD, MYSQL_ROOT_PASSWORD, PULSESTATS_WEB_ADMIN_PASSWORD
+docker compose -f docker-compose.stack.yml up -d --build
+```
+
 In the container, `127.0.0.1` is the container itself: the default `PULSESTATS_DB_HOST=host.docker.internal` reaches
 a MySQL running on the same machine (the compose file maps that name on Linux too). That MySQL must accept connections
 from the Docker network (`bind-address` other than `127.0.0.1`, and a user allowed from there).

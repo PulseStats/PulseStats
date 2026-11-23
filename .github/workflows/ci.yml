@@ -36,10 +36,14 @@ jobs:
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
-      - name: Dockerfile (hadolint)
-        run: docker run --rm -i hadolint/hadolint:v2.15.1 < Dockerfile
-      - name: docker-compose.yml
-        run: PULSESTATS_DB_PASSWORD=ci docker compose config --quiet
+      - name: Dockerfiles (hadolint)
+        run: |
+          docker run --rm -i hadolint/hadolint:v2.15.1 < Dockerfile
+          docker run --rm -i hadolint/hadolint:v2.15.1 < web/Dockerfile
+      - name: docker-compose.yml and docker-compose.stack.yml
+        run: |
+          PULSESTATS_DB_PASSWORD=ci docker compose config --quiet
+          PULSESTATS_DB_PASSWORD=ci MYSQL_ROOT_PASSWORD=ci docker compose -f docker-compose.stack.yml config --quiet
 
   test:
     name: Tests (Python ${{ matrix.python-version }})

@@ -1,0 +1,59 @@
+# The whole of PulseStats on one machine: MySQL, the daemon (game servers connect to :27132) and the panel
+# (http://<host>:8080, put your HTTPS reverse proxy in front of it).
+#   cp .env.example .env    # set PULSESTATS_DB_PASSWORD, MYSQL_ROOT_PASSWORD and PULSESTATS_WEB_ADMIN_PASSWORD
+#   docker compose -f docker-compose.stack.yml up -d --build
+# docker-compose.yml stays the daemon alone, for a MySQL you already run.
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${PULSESTATS_DB_NAME:-pulsestats}
+      MYSQL_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      MYSQL_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--skip-name-resolve"]
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  daemon:
+    build: .
+    image: pulsestats:local
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PULSESTATS_DB_HOST: db
+      PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
+      PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+      PULSESTATS_WEB_ADMIN_PASSWORD: ${PULSESTATS_WEB_ADMIN_PASSWORD:-}
+      # the web API listens for the panel container, which is the only client allowed to say who the visitor is
+      PULSESTATS__WebAPI__host: 0.0.0.0
+      PULSESTATS__WebAPI__TrustedProxies: '["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]'
+    volumes:
+      - ./pulsestats_images:/app/pulsestats_images:ro
+    ports:
+      - "${PULSESTATS_PORT:-27132}:27132"
+
+  web:
+    build: ./web
+    image: pulsestats-web:local
+    restart: unless-stopped
+    depends_on:
+      - daemon
+    environment:
+      PULSESTATS_API: daemon:5000
+    ports:
+      - "${PULSESTATS_WEB_PORT:-8080}:8080"
+
+volumes:
+  db:
