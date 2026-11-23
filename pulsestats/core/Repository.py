@@ -121,6 +121,16 @@ class Repository:
         )
         return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
 
+    def load_game_config_defaults(self, game_id: int) -> dict[str, Any]:
+        """
+        key -> value of the game's `pulsestats_servers_config_defaults`: a pack's `server_config`, written by the
+        panel's "Load a pack" or by tools/import_pack_to_defaults.py. Every server of the game starts from them.
+        """
+        rows = self.db.fetch_all(
+            "SELECT config_key, config_value FROM pulsestats_servers_config_defaults WHERE game_id = %s", (game_id,)
+        )
+        return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
+
     def update_server_runtime(self, server_id: int, **fields: Any) -> None:
         data = {k: v for k, v in fields.items() if k in _SERVER_RUNTIME_COLUMNS}
         if data:

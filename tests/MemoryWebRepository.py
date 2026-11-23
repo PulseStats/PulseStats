@@ -1107,6 +1107,9 @@ class MemoryWebRepository:
     def set_server_config(self, server_id: int, key: str, value: Any) -> None:
         self.repository.server_config.setdefault(int(server_id), {})[key] = value
 
+    def set_game_config_default(self, game_id: int, key: str, value: Any) -> None:
+        self.repository.game_config_defaults.setdefault(int(game_id), {})[key] = value
+
     def delete_server_config(self, server_id: int, key: str) -> int:
         return 1 if self.repository.server_config.get(int(server_id), {}).pop(key, None) is not None else 0
 

@@ -1326,6 +1326,14 @@ class WebRepository:
             (server_id, key, json.dumps(value)),
         )
 
+    def set_game_config_default(self, game_id: int, key: str, value: Any) -> None:
+        """One key of the game's defaults (`pulsestats_servers_config_defaults`), which every server of it reads."""
+        self.db.execute(
+            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)",
+            (game_id, key, json.dumps(value)),
+        )
+
     def delete_server_config(self, server_id: int, key: str) -> int:
         return self.db.execute(
             "DELETE FROM pulsestats_servers_config WHERE server_id = %s AND config_key = %s", (server_id, key)

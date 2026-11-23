@@ -3330,6 +3330,36 @@ class ApplyPackTests(WebBase):
         self.assertEqual(second["errors"], [])
         self.assertEqual(second["counts"], first["counts"])
 
+    async def test_the_packs_server_config_becomes_the_games_defaults(self):
+        """The values the pack's rules read (config.SkillMode...) reach the server: before, every skill rule failed."""
+        # the test server starts with overrides of its own (IntegrationBase): drop them to see the game's layer
+        self.repo.server_config[self.server.id] = {}
+        self.server.config.set_overrides({})
+        body = (await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})).json()
+        self.assertEqual(body["errors"], [])
+        self.assertTrue(body["counts"]["server_config"])
+        game_id = self.server.game.id
+        self.assertEqual(self.repo.game_config_defaults[game_id]["SkillMode"], 4)
+        self.assertEqual(self.server.config.get("SkillMode"), 4)
+        self.assertEqual(self.server.config.to_context()["ChatTag"], "{green}[PulseStats]{default}")
+        # stored for the game, not as an override of this server
+        self.assertEqual(self.repo.server_config[self.server.id], {})
+        config = (await self.admin.get("/api/servers/test1/config")).json()
+        sources = {item["key"]: item["source"] for item in config["items"]}
+        self.assertEqual(sources["SkillMode"], "game")
+
+    async def test_a_server_override_still_wins_over_the_games_default(self):
+        await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
+        response = await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": 2}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("SkillMode"), 2)
+
+    async def test_the_games_defaults_are_read_again_when_the_server_connects(self):
+        self.repo.server_config[self.server.id] = {}
+        self.repo.game_config_defaults[self.server.game.id] = {"SkillMaxChange": 30}
+        await self.client()
+        self.assertEqual(self.server.config.get("SkillMaxChange"), 30)
+
     async def test_an_entity_keeps_a_picture_somebody_set_by_hand(self):
         await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
         weapon = self.server.entity_manager.get_entity_type(code="weapon")
