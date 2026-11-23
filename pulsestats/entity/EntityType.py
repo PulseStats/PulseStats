@@ -11,6 +11,8 @@ share definitions or entities
 from __future__ import annotations
 
 import logging
+import math
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
@@ -18,6 +20,58 @@ from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.utils.common import is_identifier
+
+
+MAX_FAVOURITES = 32           # favourites a type can declare: each one is a block of a profile
+
+
+@dataclass(frozen=True)
+class FavouriteSpec:
+    """
+    How one favourite is decided (`data.favourites.<key>` of the type whose favourites they are, see
+    EntityType.favourite_specs): from a category `group` of its own stats, or from the `breakdown` another type
+    keeps of them (the maps), scored by `score` - a weight per stat key - when it is given.
+    """
+    key: str
+    group: str | None = None
+    breakdown: str | None = None
+    score: dict[str, float] | None = None
+    display_name: str | None = None
+
+
+def parse_favourites(raw: Any) -> list[FavouriteSpec]:
+    """`data.favourites` as specs, in the order they were written; ValueError says what is wrong with it."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("data.favourites must be an object: {\"<name>\": {\"group\": ...} or {\"breakdown\": ...}}")
+    if len(raw) > MAX_FAVOURITES:
+        raise ValueError(f"data.favourites: at most {MAX_FAVOURITES} favourites")
+    specs = []
+    for key, entry in raw.items():
+        label = f"data.favourites.{key}"
+        if not is_identifier(key):
+            raise ValueError(f"{label}: the name must be an identifier")
+        if not isinstance(entry, dict) or not set(entry) <= {"group", "breakdown", "score", "display_name"}:
+            raise ValueError(f"{label} must be an object with group or breakdown, and optional score and display_name")
+        group, breakdown = entry.get("group"), entry.get("breakdown")
+        if (group is None) == (breakdown is None):
+            raise ValueError(f"{label} needs exactly one of group (a category group) or breakdown (a type)")
+        source = group if group is not None else breakdown
+        if not isinstance(source, str) or not is_identifier(source):
+            raise ValueError(f"{label}: group / breakdown must be an identifier")
+        score = entry.get("score")
+        if score is not None:
+            if not isinstance(score, dict) or not score:
+                raise ValueError(f"{label}.score must be an object of stat key: weight")
+            for stat_key, weight in score.items():
+                if not is_identifier(stat_key) or isinstance(weight, bool) or not isinstance(weight, (int, float)) \
+                        or not math.isfinite(weight):
+                    raise ValueError(f"{label}.score.{stat_key} must be a stat key with a finite number")
+            score = {stat_key: float(weight) for stat_key, weight in score.items()}
+        display_name = entry.get("display_name")
+        if display_name is not None and (not isinstance(display_name, str) or not 0 < len(display_name) <= 128):
+            raise ValueError(f"{label}.display_name must be a non-empty string (max 128)")
+        specs.append(FavouriteSpec(key, group, breakdown, score, display_name))
+    return specs
 
 
 class EntityType:
@@ -166,6 +220,40 @@ class EntityType:
             if not isinstance(config, dict) or set(config) != {"period"} or not isinstance(config["period"], str) \
                     or not is_identifier(config["period"]):
                 raise ValueError('data.breakdown must be {"period": "<period kind>"}')
+        if "favourites" in data:
+            parse_favourites(data["favourites"])
+
+    @property
+    def favourite_specs(self) -> list[FavouriteSpec] | None:
+        """
+        How this type's favourites are decided, when the pack says so: `data.favourites`, one entry per favourite
+        a profile shows, in that order.
+
+            "favourites": {
+              "team":   {"group": "playtime", "display_name": "Favourite team"},
+              "weapon": {"group": "weapon"},
+              "map":    {"breakdown": "map", "score": {"periods": 1, "infections": 1, "damage_total": 0.001}}}
+
+        - `group` is a category group of this type's stats (StatCategory.group): the favourite is the category
+          entity they add up highest for. Without `score` every stat of the group counts with its own category
+          weight; with it, **only** the stats it names count, each with the weight it gives - which is how a pack
+          decides that a favourite team is about time played and not about kills, without retagging the stats.
+        - `breakdown` is a type that keeps a breakdown of this type's stats (EntityType.breakdown_period: the
+          map): the favourite is the entity of that type whose totals score highest. `score` names the
+          breakdown's columns - `periods` (times played), `seconds` (time played) and any stat that adds up -
+          and defaults to times played.
+
+        None when the pack says nothing: then every category group is a favourite, and every breakdown one scored
+        by times played - #147's answer, unchanged. A stored value of the wrong shape reads as None too (the
+        writes refuse one: check_data).
+        """
+        raw = self.data.get("favourites")
+        if raw is None:
+            return None
+        try:
+            return parse_favourites(raw)
+        except ValueError:
+            return None
 
     @property
     def category_groups(self) -> dict[str, list[EntityStatDefinition]]:
@@ -189,7 +277,7 @@ class EntityType:
 
     def favourites(self, values: Callable[[EntityStatDefinition], Any]) -> list[dict[str, Any]]:
         """
-        One entity's favourite in each of its type's category groups: its favourite team, its favourite weapon.
+        One entity's favourite for each category group it is asked about: its favourite team, its favourite weapon.
 
         `values` reads one stat of the entity being asked about - `entity.get_stat_value` for a cached entity,
         a lookup in a row for one that is not. Each group's totals are the weighted sum of its stats per
@@ -197,31 +285,58 @@ class EntityType:
         rather than an arbitrary one, so a player who has never played reads as nothing instead of as the
         alphabetically first team.
 
+        Which groups, and with which weights, is favourite_specs (`data.favourites`) when the pack says, every
+        group with its stats' own category weights otherwise. A spec whose group has no stat is left out: a
+        pack loads its stats after its types, and a favourite of nothing is not one. Breakdown favourites (the
+        map) are not here - they need the database (entity/breakdown.py favourite).
+
+        Each entry of the ranking carries the `stats` that made its total, with their value and weight: the
+        favourite's own page shows them, so "AK-47: 12,400" says where the number comes from.
+
         The daemon does not know what a team is here. It knows that these stats were tagged as being about one,
         which is the whole point of #147: the pack decides what the groups are and the answer follows.
         """
+        groups = self.category_groups
+        specs = self.favourite_specs
+        if specs is None:
+            specs = [FavouriteSpec(group, group=group) for group in sorted(groups)]
         results = []
-        for group, definitions in sorted(self.category_groups.items()):
+        for spec in specs:
+            definitions = groups.get(spec.group) if spec.group is not None else None
+            if not definitions:
+                continue
             entity_type_code = definitions[0].category.entity_type       # type: ignore[union-attr]
+            weights = (dict(spec.score) if spec.score is not None
+                       else {definition.stat_key: definition.category.weight              # type: ignore[union-attr]
+                             for definition in definitions})
             totals: dict[str, float] = {}
-            contributors: dict[str, list[str]] = {}
+            contributors: dict[str, list[dict[str, Any]]] = {}
             for definition in definitions:
                 category = definition.category
                 assert category is not None
+                if definition.stat_key not in weights:
+                    continue                                              # the score leaves this one out
                 value = values(definition)
                 if not isinstance(value, (int, float)) or isinstance(value, bool):
                     continue
-                totals[category.target_name] = totals.get(category.target_name, 0.0) + value * category.weight
-                contributors.setdefault(category.target_name, []).append(definition.stat_key)
+                weight = weights[definition.stat_key]
+                totals[category.target_name] = totals.get(category.target_name, 0.0) + value * weight
+                contributors.setdefault(category.target_name, []).append({
+                    "stat_key": definition.stat_key, "display_name": definition.display_name,
+                    "type": definition.stat_type.value, "value": value, "weight": weight})
             ranking = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
             best = ranking[0] if ranking and ranking[0][1] > 0 else None
             results.append({
-                "group": group,
+                "group": spec.key,
+                "display_name": spec.display_name,
+                "source": {"group": spec.group},
+                "score": weights,
                 "entity_type": entity_type_code,
                 "target_name": best[0] if best else None,
                 "value": best[1] if best else None,
-                "stat_keys": contributors.get(best[0], []) if best else [],
-                "ranking": [{"target_name": name, "value": total} for name, total in ranking],
+                "stat_keys": [stat["stat_key"] for stat in contributors.get(best[0], [])] if best else [],
+                "ranking": [{"target_name": name, "value": total, "stats": contributors.get(name, [])}
+                            for name, total in ranking],
             })
         return results
 

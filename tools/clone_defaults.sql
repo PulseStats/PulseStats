@@ -21,6 +21,19 @@ SELECT @srv, code, display_name, data
 FROM pulsestats_entity_types_defaults
 WHERE game_id = @game;
 
+-- 1b. the favourites a pack decides (data.favourites, EntityType.favourite_specs) on a type the server already has:
+--     the daemon creates `player` itself when it loads a server, so step 1 never gives it the pack's `data`. Only a
+--     type with no favourites of its own gets them - a server's own choice is kept, like everything else here.
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.favourites',
+                    (SELECT JSON_EXTRACT(d.data, '$.favourites') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.favourites') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.favourites') IS NOT NULL);
+
 -- 2. infos
 INSERT IGNORE INTO pulsestats_info_definitions
     (server_id, entity_type_id, info_key, display_name, description, value_type, default_value, value_config, is_hidden, web_only)

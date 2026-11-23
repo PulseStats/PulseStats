@@ -18,7 +18,7 @@ import re
 import time
 from datetime import datetime
 from urllib.parse import quote
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
@@ -831,10 +831,16 @@ def entity_favourites(entity_object: Entity, values: Mapping[str, Any],
                                entity_manager)
 
 
-def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None) -> list[dict[str, Any]]:
+def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None, with_stats: bool = False,
+                        hidden: Collection[str] = ()) -> list[dict[str, Any]]:
     """
     Favourite rows (EntityType.favourites, entity/breakdown.py favourite) as a page shows them: each winner and
     each ranked entity with its display name and picture, and the type's own label.
+
+    `with_stats` keeps, on every ranked entity, the stats its total was made of - the favourite's own page
+    shows them; a profile's row of tiles does not, and a player with three hundred maps would carry them all.
+    `hidden` are stat keys the viewer may not see: their values are left out of those stats (the totals keep
+    them, as a favourite is the sum of its group whoever looks).
     """
     def described(category_type: Any, target_name: Any) -> dict[str, Any]:
         """A target name as a page shows it: the entity's own name and picture when its type is at hand."""
@@ -853,6 +859,10 @@ def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None) 
         row.update(described(category_type, row["target_name"]))
         for ranked in row["ranking"]:
             ranked.update(described(category_type, ranked["target_name"]))
+            if not with_stats:
+                ranked.pop("stats", None)
+            elif hidden:
+                ranked["stats"] = [stat for stat in ranked.get("stats", []) if stat["stat_key"] not in hidden]
     return rows
 
 

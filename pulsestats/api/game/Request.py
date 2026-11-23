@@ -676,16 +676,21 @@ class GetRequest(Request):
         em = self.server.entity_manager
         repository = self.handler.repository
         now = utcnow()
+        player_type = em.player_entity_type
         favourites = result.get("favourites") or {}
-        for scope_type in breakdown.breakdown_types(em):
-            presence = await asyncio.to_thread(repository.breakdown_presence, self.server.id,
-                                               scope_type.breakdown_period, scope_type.id, now, [entity.id])
-            row = breakdown.favourite(scope_type, {one["scope_entity_id"]: one for one in presence})
+        for scope_type, spec in breakdown.favourite_specs(player_type, em):
+            presence, stats = await asyncio.to_thread(breakdown.read_player, repository, self.server.id,
+                                                      scope_type.id, scope_type.breakdown_period, entity.id, now)
+            totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
+            row = breakdown.favourite(scope_type, totals, spec, player_type)
             favourites[row["group"]] = {"entity_type": row["entity_type"], "target_name": row["target_name"],
                                         "name": self._category_name(em, row["entity_type"], row["target_name"]),
                                         "value": row["value"]}
         if favourites:
-            result["favourites"] = favourites
+            # in the order the pack declared them (data.favourites), so a plugin listing them reads them that way
+            order = [row["group"] for row in breakdown.order_favourites(
+                player_type, [{"group": key} for key in favourites])]
+            result["favourites"] = {key: favourites[key] for key in order}
 
         code = get.get("breakdown")
         if code is None:

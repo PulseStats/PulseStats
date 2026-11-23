@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pulsestats.entity.EntityType import EntityType                      # noqa: E402
 from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
-from pulsestats.entity.stat.stat import EntityStatDefinition             # noqa: E402
+from pulsestats.Constants import ValueType                                # noqa: E402
+from pulsestats.entity.stat.stat import EntityStatDefinition, StatCategory  # noqa: E402
 from pulsestats.event.Event import Event                                  # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
 from pulsestats.period.PeriodManager import award_config, parse_award_config  # noqa: E402
@@ -460,6 +461,42 @@ def validate_pack(bundle: dict) -> list[str]:
             scoped = event.roles.get(role) if event is not None and role else None
             if scoped is None or scoped.entity_type.code != code:
                 raise ValueError(f"breakdown: '{kind}' periods are not scoped to a '{code}'")
+        guard(f"entity_types[{code}]", check)
+
+    # ---- favourites (EntityType.favourite_specs): each one names a group / breakdown that exists, and scores it
+    # with columns it has - a typo would otherwise be a favourite that silently never names anybody ----------
+    categories: dict[str, dict[str, set[str]]] = {}         # type -> group -> its stat keys
+    cumulative: dict[str, set[str]] = {}                    # type -> its stats that add up over a period
+    for item in bundle.get("stats") or []:
+        config = item.get("value_config") if isinstance(item.get("value_config"), dict) else {}
+        try:
+            category = StatCategory.parse(config.get("category"), str(item.get("stat_key")))
+            value_type = ValueType(config.get("type"))
+        except (ValueError, TypeError):
+            continue                                        # the stat's own check reports it
+        if category is not None:
+            categories.setdefault(item.get("entity_type"), {}).setdefault(category.group, set()).add(item["stat_key"])
+        if value_type.is_cumulative and "formula" not in config:
+            cumulative.setdefault(item.get("entity_type"), set()).add(item["stat_key"])
+    for code, entity_type in types.items():
+        def check(code=code, entity_type=entity_type):
+            for spec in entity_type.favourite_specs or []:
+                where = f"favourites.{spec.key}"
+                if spec.group is not None:
+                    group = categories.get(code, {}).get(spec.group)
+                    if group is None:
+                        raise ValueError(f"{where}: no stat of '{code}' has a category in group '{spec.group}'")
+                    wrong = sorted(set(spec.score or {}) - group)
+                    if wrong:
+                        raise ValueError(f"{where}: {wrong} are not stats of group '{spec.group}'")
+                    continue
+                scope = types.get(spec.breakdown)
+                if scope is None or scope.breakdown_period is None or not entity_type.is_player:
+                    raise ValueError(f"{where}: '{spec.breakdown}' keeps no breakdown of the players' stats")
+                wrong = sorted(set(spec.score or {}) - {"periods", "seconds"} - cumulative.get(code, set()))
+                if wrong:
+                    raise ValueError(f"{where}: {wrong} are not columns of a breakdown (periods, seconds or a "
+                                     f"player stat that adds up)")
         guard(f"entity_types[{code}]", check)
 
     # ---- award definitions ---------------------------------------------------------------------------------

@@ -356,13 +356,48 @@ the stats it came from and the full ranking), and in the game plugin's `get enti
 favourite team, and the alphabetically first one would be an answer nobody asked for. The panel shows them as a
 row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each linking to that entity's page.
 
-`games/css_ze.json` ships three groups for a player: `weapon` (from the 26 `damage_weapon_*` stats), `hitgroup`
-(from the eight `*_hits` stats - where this player actually shoots people) and `playtime` (humans vs zombies).
-
 A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
-keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - the group named
-after the type (`map`), won by the map the player has played the most periods of (the longest time played breaks
-a tie). It is in the same `favourites` everywhere: the payloads above, and `favourites.map` in `get entity`.
+keeps a [breakdown](#a-players-stats-on-each-map-breakdown) answers its own favourite instead - won by the map
+the player has played the most periods of by default (the longest time played breaks a tie). It is in the same
+`favourites` everywhere: the payloads above, and `favourites.map` in `get entity`.
+
+**What decides each favourite** is the pack's, on the type whose favourites they are (`data.favourites` of
+`player`). Without it every category group is a favourite and every breakdown one, as above. With it, exactly the
+favourites it names are answered, in its order:
+
+```json
+{"code": "player", "display_name": "Players", "data": {"auto_create": true, "favourites": {
+  "team":     {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
+  "weapon":   {"group": "weapon", "display_name": "Favourite weapon"},
+  "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
+  "map":      {"breakdown": "map", "display_name": "Favourite map",
+               "score": {"damage_total": 0.001, "infections": 1, "periods": 1}}}}}
+```
+
+- The key is the favourite's name: `favourites.team` in `get entity`, the `group` of the API's rows, the page's URL.
+- `group` takes a category group of the type's stats; `breakdown` takes a type that keeps a breakdown of them
+  (the maps). Exactly one of the two.
+- `score` is how it is scored: a weight per stat key. For a group, **only** the stats it names count, each with
+  its weight - so a pack can decide a favourite team is about time played rather than kills without retagging a
+  stat. Without it, every stat of the group counts with its category `weight`. For a breakdown, it names the
+  breakdown's columns: `periods` (times played), `seconds` (time played) or any player stat that adds up. Without
+  it, times played.
+- `display_name` is the title the profile and the page show.
+- The import checks every name: a group no stat is in, a score stat that is not in the group, a breakdown no
+  type keeps, a column a breakdown does not have. Any of these would be a favourite that never names anybody.
+
+What the packs ship (#172): on `games/css_ze.json`, the favourite team is the side they spend their time on
+(`playtime`), the weapon the one they deal the most defending damage with (the 26 `damage_weapon_*`), the hit
+group where they hit zombies most (the eight `*_hits`), and the map the one they defend, infect and come back to
+most. Defending damage is weighted `0.001`, a point per 1000 damage like the defense points
+(`css_zescape.human_damage_required`), so one infection or one more time played counts as much as 1000 damage.
+On `games/css_default.json`: the team by time played, the hit group by hits, and the map by times played.
+`tools/clone_defaults.sql` gives a server's types the pack's `favourites` when they have none of their own: the
+daemon creates the `player` type itself, so cloning never gave it the pack's `data`.
+
+**Each favourite has a page** (`/servers/<ref>/players/<id>/favourites/<name>`, linked from the profile's tiles):
+the podium of the three they lean on most, then the whole ranking with every stat its score was made of and the
+formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
 
 ### The online scoreboard's columns (`scoreboard`)
 
@@ -903,6 +938,7 @@ A few rules keep the permissions honest:
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../players/{id}/breakdowns/{code}` | a player's [breakdown](#a-players-stats-on-each-map-breakdown) over a type that keeps one: one row per map they played with `periods` (times played), `seconds` (time played), `last_at` and `values` - their total there in every column of `columns` (the two counts, then every player stat that adds up; one they never moved there is absent). `favourite` is the map they played most. A profile lists the types that keep one in `breakdowns`, and adds each one's favourite to its `favourites` |
+| `.../players/{id}/favourites/{name}` | one of a player's [favourites](#what-a-stat-is-about-category-and-the-favourites-it-answers) in full: the winner, the whole `ranking` with each entry's `stats` (value and weight: what its score was made of), the `score` and its `score_columns` with their labels, the `source` (a category group or a breakdown) and the `others` they have. A profile's own `favourites` carry the ranking without the stats |
 | `.../entities/{code}/{target_name}/players` | the other side: everybody who played this map, ranked by any column (`?sort=periods` by default, `seconds` or a stat key, `?order=`), paged, each row with all of its `values`. `hide_rank` / `hide_profile` keep a player out as on the leaderboards. An entity of a type that keeps a breakdown says so with `breakdown` in its payload |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
 | `.../players/daily` | the players of ONE day, ranked by what they gained in it: today by default, or `?day=YYYY-MM-DD` for any of the 28 days before it. `days` lists the dates there is a daily period for (newest first), which is what the players page offers in its day picker; a day is a date, so two periods of the same date are summed. `?stat=` picks the stored stat to rank by (the server's own by default), the type's other main stats follow as what each of them gained that day, and `hide_rank` / `hide_profile` keep a player out exactly as on the leaderboard. Today is read from what the last flush wrote. No daily window: a null `daily_kind` and nobody ranked |

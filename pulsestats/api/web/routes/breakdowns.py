@@ -15,7 +15,7 @@ is a hidden rank, exactly like the leaderboards (players.view_sensitive sees the
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Collection
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -59,17 +59,23 @@ def describe_types(server: Any) -> list[dict[str, Any]]:
             for scope_type in breakdown.breakdown_types(server.entity_manager)]
 
 
-async def player_favourites(context: WebContext, server: Any, player_id: int) -> list[dict[str, Any]]:
+async def player_favourites(context: WebContext, server: Any, player_id: int, with_stats: bool = False,
+                            hidden: Collection[str] = ()) -> list[dict[str, Any]]:
     """
-    A player's favourite of each breakdown type - their favourite map - in the shape of the categorised ones, so
-    the profile's row of favourites has it next to their favourite team and weapon.
+    A player's breakdown favourites - their favourite map - in the shape of the categorised ones, so the
+    profile's row of favourites has it next to their favourite team and weapon. Which ones and how they are
+    scored is the player type's `data.favourites` (EntityType.favourite_specs), times played without it.
     """
+    player_type = server.entity_manager.player_entity_type
     rows = []
-    for scope_type in breakdown.breakdown_types(server.entity_manager):
-        presence = await context.run(context.repository.breakdown_presence, server.id, scope_type.breakdown_period,
-                                     scope_type.id, utcnow(), [player_id])
-        rows.append(breakdown.favourite(scope_type, {row["scope_entity_id"]: row for row in presence}))
-    return ser.describe_favourites(rows, server.entity_manager)
+    now = utcnow()
+    for scope_type, spec in breakdown.favourite_specs(player_type, server.entity_manager):
+        presence, stats = await context.run(breakdown.read_player, context.repository, server.id, scope_type.id,
+                                            scope_type.breakdown_period, player_id, now)
+        # every stat, hidden ones included: a favourite is the same answer whoever asks
+        totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
+        rows.append(breakdown.favourite(scope_type, totals, spec, player_type))
+    return ser.describe_favourites(rows, server.entity_manager, with_stats, hidden)
 
 
 def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -85,6 +91,14 @@ def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
         "last_at": ser.iso(row["last_at"]),
         "values": row["values"],
     }
+
+
+def _favourite_of(server: Any, scope_type: Any, rows: dict[int, dict[str, Any]]) -> dict[str, Any]:
+    """The favourite this table answers: the pack's first one about this type, or the default (times played)."""
+    player_type = server.entity_manager.player_entity_type
+    spec = next((spec for one_type, spec in breakdown.favourite_specs(player_type, server.entity_manager)
+                 if one_type is scope_type), None)
+    return breakdown.favourite(scope_type, rows, spec, player_type)
 
 
 @router.get("/{server_ref}/players/{target_name}/breakdowns/{code}")
@@ -122,7 +136,7 @@ async def player_breakdown(
         "target_name": target_name,
         "columns": breakdown.stat_columns(player_type, include_hidden),
         "items": items,
-        "favourite": ser.describe_favourites([breakdown.favourite(scope_type, rows)], server.entity_manager)[0],
+        "favourite": ser.describe_favourites([_favourite_of(server, scope_type, rows)], server.entity_manager)[0],
     }
 
 

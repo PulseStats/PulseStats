@@ -223,7 +223,12 @@ export default function PlayerPage() {
 
       {tab === "overview" && (
         <>
-          <Favourites favourites={data.favourites ?? []} serverRef={serverRef} title="What they play" />
+          <Favourites
+            favourites={data.favourites ?? []}
+            serverRef={serverRef}
+            title="What they play"
+            player={targetName}
+          />
           <Card
             title="How they are doing"
             action={

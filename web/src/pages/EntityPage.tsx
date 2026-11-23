@@ -320,7 +320,11 @@ export default function EntityPage() {
             </div>
           )}
 
-          <Favourites favourites={data.favourites ?? []} serverRef={serverRef} />
+          <Favourites
+            favourites={data.favourites ?? []}
+            serverRef={serverRef}
+            player={data.type === "player" ? data.target_name : undefined}
+          />
           <Card
             title="How it has been going"
             action={
