@@ -66,7 +66,7 @@ There is no configuration file.
 | Where | What |
 |---|---|
 | **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
-| **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change. |
+| **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change — except the `Steam.*` and `Website.*` ones, which the running daemon adopts at once (`PUT /api/settings` answers with the keys it took in `applied_now`). |
 | **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. The name is matched case-insensitively, because Windows upper-cases every variable it passes to a process. |
 | **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the defaults a plugin registers. |
 
@@ -91,7 +91,7 @@ Settings (`pulsestats_settings`):
 | `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
 | `ServerConfig_Default.PeriodTrackAllStats` | `false` | Keep **every** countable stat in the periods instead of only the main, rankable and award ones — what every server did before a stat could choose. A stat whose `value_config.period_tracked` is `false` is still left out. See [Which stats a period keeps](#which-stats-a-period-keeps). |
 | `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
-| `Steam.WebAPIKey` | empty | A [Steam Web API key](https://steamcommunity.com/dev/apikey). With one, a player's own Steam picture becomes their picture on the website; without one they keep their initials and Steam is never contacted. Only a full administrator may read or change it, and the panel shows everyone else its last four characters. |
+| `Steam.WebAPIKey` | empty | A [Steam Web API key](https://steamcommunity.com/dev/apikey). With one, a player's own Steam picture becomes their picture on the website; without one they keep their initials and Steam is never contacted. Saving it in the panel takes effect at once — no restart — and the next player to connect is looked up. Only a full administrator may read or change it, and the panel shows everyone else its last four characters. |
 | `Steam.Avatars` / `Steam.AvatarSize` / `Steam.AvatarRefreshDays` | `true` / `full` / `14` | Look a player's avatar up when they connect (`full` = 184px, `medium` = 64px, `small` = 32px) and keep it this many days before asking again (0 = only once). A picture set by hand in the panel is marked `manual` and never overwritten; clearing it hands it back to Steam, and `POST .../players/{id}/avatar` fetches one right now. |
 | `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](#web-api-and-panel)). |
 | `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
@@ -1102,6 +1102,12 @@ a speech bubble for `chat`), drawn in one neutral palette so the same file reads
 panel — an `<img>` cannot inherit the page's colour. The `hitgroup` type takes the body overview
 (`/api/images/hitgroups/svg/overview.svg`) while each hit group carries its own body part — which a pattern
 could not do, since the groups are numbered `0`-`7` and the files are named.
+
+`player`, `server` and `country` are the exception, because they are not a pack's types: the daemon creates
+them itself whether or not a pack ever registers one (a connecting player, this server and a player's GeoIP
+country all need their type to exist), so it carries their icons itself — `Constants.BUILTIN_TYPE_IMAGES`, and
+`migrations/010_type_images.sql` gave the types that already existed theirs, once. Only a type being *created*
+is given one; an existing type keeps whatever it has, which may be somebody's own choice.
 
 The `weapon` type takes a **pattern** instead, `/api/images/weapons/light/svg/{target_name_lower}.svg`, so all
 29 weapons of either pack get their own drawing without a single `image` set by hand. The repository's weapon

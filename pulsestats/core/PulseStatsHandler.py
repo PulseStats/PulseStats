@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 import logging
-from typing import Any
+from typing import Any, Mapping
 
 import geoip2.database
 
@@ -93,6 +93,33 @@ class PulseStatsHandler:
             size=str(self.config.get("Steam.AvatarSize", "full") or "full"),
             timeout=float(self.config.get("Steam.RequestTimeoutSeconds", 5) or 5),
         )
+
+    # ----------------------------------------------------------------------------------
+    def apply_settings(self, changed: Mapping[str, Any]) -> list[str]:
+        """
+        Adopt settings that were just written to `pulsestats_settings`, and answer which ones were taken.
+
+        Almost everything here is read once, at startup, and that is the documented bargain: a setting that
+        decides where the daemon listens or which database it talks to cannot change under a running daemon.
+        The Steam ones can, and had to - the panel reported `Steam.WebAPIKey` as live while `SteamAvatars` was
+        built once from the config, so saving a key did nothing at all until somebody happened to restart
+        (#193). A key a page says it saved has to work.
+
+        A key an environment variable overrides is left alone and not reported: the operator pinned it, and
+        `Config.set_runtime` refuses it for that reason.
+        """
+        applied: list[str] = []
+        for key, value in changed.items():
+            if key.startswith("Steam.") and self.config.set_runtime(key, value):
+                applied.append(key)
+        if applied:
+            self.steam_avatars.configure(
+                api_key=str(self.config.get("Steam.WebAPIKey", "") or ""),
+                size=str(self.config.get("Steam.AvatarSize", "full") or "full"),
+                timeout=float(self.config.get("Steam.RequestTimeoutSeconds", 5) or 5),
+            )
+            self.logger.info("Applied without a restart: %s", ", ".join(sorted(applied)))
+        return sorted(applied)
 
     # ----------------------------------------------------------------------------------
     async def start(self) -> None:

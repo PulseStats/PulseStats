@@ -366,6 +366,32 @@ class Config:
             node = node[part]
         return node
 
+    def set_runtime(self, dotted: str, value: Any) -> bool:
+        """
+        Change one value in the config the daemon is running with. Returns whether it was taken.
+
+        Settings are read at startup, and that is still true of almost all of them: this is for the handful the
+        daemon can adopt without being rebuilt (`PulseStatsHandler.apply_settings`), so that saving a Steam Web
+        API key in the panel does something other than nothing until the next restart.
+
+        An **environment override** wins and is not touched: `PULSESTATS__Steam__WebAPIKey` is the operator
+        saying "whatever the database says, use this", and quietly replacing it here would make the panel look
+        like it had worked while the next restart undid it. The settings endpoint already reports those keys as
+        `overridden_by_environment`.
+        """
+        if dotted in self.overrides:
+            return False
+        parts = dotted.split(".")
+        node: Any = self.config
+        for part in parts[:-1]:
+            if not isinstance(node, dict) or part not in node:
+                return False
+            node = node[part]
+        if not isinstance(node, dict) or parts[-1] not in node:
+            return False
+        node[parts[-1]] = value
+        return True
+
     def path(self, key: str) -> Path:
         """The bootstrap paths: 'sql_schema' and 'sql_migrations'."""
         return Path(str(self.get(key, "")))

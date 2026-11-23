@@ -5,6 +5,7 @@ Nothing here talks to Steam: `_fetch` is replaced, which is also the point of ha
 """
 import asyncio
 import json
+import threading
 import unittest
 import urllib.error
 from unittest import mock
@@ -158,6 +159,92 @@ class ConnectAvatarTests(IntegrationBase):
         await self.connect()
         self.assertEqual(self.fetched, [])
         self.assertNotIn("image", self.player().data)
+
+
+class SteamSettingsAppliedLiveTests(unittest.IsolatedAsyncioTestCase):
+    """A Web API key saved in the panel has to work without a restart (#193)."""
+
+    def setUp(self):
+        FAST_BATCH.start()
+        self.addCleanup(FAST_BATCH.stop)
+
+    async def test_configure_turns_it_on_and_forgets_what_was_cached_without_a_key(self):
+        service = SteamAvatars(api_key="")
+        self.assertFalse(service.enabled)
+        # the cache holds "Steam has nothing for this id" as an answer too, and this one was recorded while
+        # there was no key to ask with
+        self.assertEqual(await service.urls([A]), {})
+
+        self.assertTrue(service.configure(api_key="a-key", size="medium", timeout=9))
+        self.assertTrue(service.enabled)
+        self.assertEqual((service.size, service.timeout), ("medium", 9.0))
+        self.assertEqual(service._cache, {})
+
+        service._fetch = lambda ids: {steam_id: f"https://avatars/{steam_id}.jpg" for steam_id in ids}
+        self.assertEqual(await service.url(A), f"https://avatars/{A}.jpg")
+
+    async def test_configuring_the_same_values_again_changes_nothing(self):
+        service = SteamAvatars(api_key="a-key", size="full")
+        service._cache["x"] = (0.0, "")
+        self.assertFalse(service.configure(api_key="a-key", size="full"))
+        self.assertIn("x", service._cache)                       # nothing to invalidate
+
+    async def test_an_unknown_size_falls_back_rather_than_breaking_the_lookup(self):
+        service = SteamAvatars(api_key="a-key")
+        service.configure(api_key="a-key", size="enormous")
+        self.assertEqual(service.size, "full")
+
+
+class SteamAvatarBatchRaceTests(unittest.IsolatedAsyncioTestCase):
+    """An id asked for in the instant a batch finishes must still be answered (#193)."""
+
+    def setUp(self):
+        FAST_BATCH.start()
+        self.addCleanup(FAST_BATCH.stop)
+
+    async def test_the_batch_task_is_released_as_soon_as_it_has_nothing_waiting(self):
+        """
+        The invariant the fix rests on.
+
+        A caller only starts a batch when there is none (or it is done), so an id that arrived while a task
+        existed but had already popped everything it meant to fetch waited on a future nobody would ever
+        resolve - a player whose avatar is never looked up, and a task that never ends. `_batch` is cleared
+        from inside the coroutine now, before the task is marked done, so there is no instant in which a
+        caller can see a batch that is not going to serve it.
+        """
+        service = SteamAvatars(api_key="key")
+        service._fetch = lambda ids: {steam_id: f"https://avatars/{steam_id}.jpg" for steam_id in ids}
+        self.assertEqual(await service.url(A), f"https://avatars/{A}.jpg")
+        self.assertIsNone(service._batch)
+        self.assertEqual(service._waiting, {})
+        # and the next id is served by a new batch rather than waiting on the old one
+        service.forget(A)
+        self.assertEqual(await service.url(B), f"https://avatars/{B}.jpg")
+
+    async def test_an_id_that_arrives_while_a_fetch_is_in_flight_is_served_by_the_same_task(self):
+        """The other half: the task keeps going while anything is waiting, so B needs no batch of its own."""
+        service = SteamAvatars(api_key="key")
+        calls, in_fetch, carry_on = [], asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def fetch(ids):
+            calls.append(list(ids))
+            if len(calls) == 1:
+                loop.call_soon_threadsafe(in_fetch.set)
+                carry_on.wait(2)
+            return {steam_id: f"https://avatars/{steam_id}.jpg" for steam_id in ids}
+
+        service._fetch = fetch
+        first = asyncio.ensure_future(service.url(A))
+        await asyncio.wait_for(in_fetch.wait(), timeout=2)      # A's call is out; B asks now
+        second = asyncio.ensure_future(service.url(B))
+        await asyncio.sleep(0)
+        carry_on.set()
+
+        self.assertEqual(await asyncio.wait_for(first, timeout=2), f"https://avatars/{A}.jpg")
+        self.assertEqual(await asyncio.wait_for(second, timeout=2), f"https://avatars/{B}.jpg")
+        self.assertEqual(calls, [[A], [B]])                     # B went out as a second call of the same task
+        self.assertIsNone(service._batch)
 
 
 if __name__ == "__main__":

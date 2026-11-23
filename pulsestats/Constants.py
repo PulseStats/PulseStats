@@ -54,6 +54,24 @@ COUNTRY_ENTITY_TYPE: str = "country"
 # It is the country type's default image, which an admin can change like any other type's.
 COUNTRY_DEFAULT_IMAGE: str = "/api/images/flags/h32/{target_name_lower}.png"
 
+# The icon of each type the DAEMON creates itself (EntityManager._ensure_builtin_types), from
+# pulsestats_images/types/, which the web API serves under /api/images/ (WebAPI.ImagesPath).
+#
+# These three types are not a pack's: a connecting player, this server and a player's GeoIP country all need
+# their type to exist whether or not a pack ever registers one, so the daemon makes them - and until now it
+# made them with no picture at all, which is why "Players" was a blank square in the panel on every server
+# that had not had a pack applied over it (#193). A type's own icon is a separate setting from the default
+# image of its entities (`type_image` vs `image`): a pattern that draws every flag draws nothing for
+# "Countries", and a figure for "Players" is not anybody's avatar.
+#
+# Only a type being CREATED gets one. An existing one keeps whatever it has, which may be an admin's own
+# choice; migrations/010 gave the older ones theirs, once.
+BUILTIN_TYPE_IMAGES: dict[str, str] = {
+    PLAYER_ENTITY_TYPE: "/api/images/types/player.svg",
+    SERVER_ENTITY_TYPE: "/api/images/types/server.svg",
+    COUNTRY_ENTITY_TYPE: "/api/images/types/country.svg",
+}
+
 # Which team a player is on, as a game pack writes it: an `entity_<team type>` info on the player. The daemon
 # hard-codes no team - a game has whatever sides it has - but it does need to know where to look to time them,
 # so the key is a convention rather than a setting. The website reads the same one (api/web/serializers.py).
