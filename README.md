@@ -340,6 +340,23 @@ goes: an operation, a `then` / `else`, a variable.
   reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
 - It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
 
+**What the shipped packs do with it (#215): one event, not one per player.** Something that happens to a whole
+side is pushed once, and the pack's loop finds the players it is about, rather than the plugin pushing one copy of
+the event per player — 30 requests for a round end on a full server.
+
+- `games/css_ze.json`: the round's winners are the players **alive** on the winning side when `round_end` arrives.
+  The server's `round_winners` loop gives each of them `human_wins` or `zombie_wins`; `small_team_winners` counts
+  them first (a loop in a variable) and, when there are 1, 2 or 3 of them, gives each one `human_solo_wins`,
+  `human_duo_wins` or `human_trio_wins` (`zombie_*` for the zombies) on top. Those eight player stats have no rule
+  of their own: only the loops write them. A round nobody won (`winner: "none"`) gives nothing.
+- `games/css_default.json`: a team reward (`cts_win`, `terrorists_win`, `target_bombed`, `bomb_defused`,
+  `all_hostages_rescued`, `escaped_as_vip`, `assassinated_the_vip`) is one event naming the team, and the team's
+  `rewarded_players` loop gives every online player on it the skill, dead or alive, as the game rewards a round.
+  `pulsestats_css` up to 1.1.2 also pushed one copy per player with `attacker` set: the event still declares that
+  role so those copies are accepted, and nothing reacts to them any more, so an old plugin gives no skill twice.
+  The other way round needs the pack updated: 1.1.3 with the old pack gives no team reward skill at all.
+- A stat changed through `entity_manager` is not one of the event's changes, so these wins and rewards are not in
+  the chat line a player is shown for the event (the team's own broadcast is unchanged).
 ### Sending a message from a rule (`player_manager.send_notification`)
 
 A rule's [`notification`](#stat-event-notifications) is sent when the rule changes its stat, to the roles of the

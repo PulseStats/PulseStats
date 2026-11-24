@@ -8,6 +8,8 @@
  *   weapon_fire    attacker: added up per shooter and sent with the hits, `shots` saying how many
  *   bomb, hostage, MVP and kill events    individual CSS actions
  *   round_end      winner: "t", "ct" or "none", plus round outcome actions
+ *   team rewards   cts_win, terrorists_win, target_bombed, bomb_defused, all_hostages_rescued, escaped_as_vip,
+ *                  assassinated_the_vip: ONE event naming the team, the pack hands each of its players the skill
  *   map_start / map_end    map (opens and closes the "map" period; map_start also sets server.current_map)
  *   player_team    player, team, oldteam: "t", "ct", "spec" or "none" (sets the player's current_team)
  *   team_score / player_score    the game's own scoreboard: each team's score, and each player's score and
@@ -39,7 +41,7 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S)",
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
-	version     = "1.1.2",
+	version     = "1.1.3",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -335,7 +337,7 @@ public void Event_BombExploded(Event event, const char[] name, bool dontBroadcas
 		return;
 
 	g_bTargetBombedRewardSent = true;
-	PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T);
+	PulseStats_PushTeamReward("target_bombed", TEAM_T);
 }
 
 public void Event_BombDropped(Event event, const char[] name, bool dontBroadcast)
@@ -375,17 +377,17 @@ public void Event_HostageKilled(Event event, const char[] name, bool dontBroadca
 
 public void Event_HostagesRescuedAll(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_PushTeamRewardToPlayers("all_hostages_rescued", TEAM_CT);
+	PulseStats_PushTeamReward("all_hostages_rescued", TEAM_CT);
 }
 
 public void Event_VipEscaped(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_PushTeamRewardToPlayers("escaped_as_vip", TEAM_CT);
+	PulseStats_PushTeamReward("escaped_as_vip", TEAM_CT);
 }
 
 public void Event_VipKilled(Event event, const char[] name, bool dontBroadcast)
 {
-	PulseStats_PushTeamRewardToPlayers("assassinated_the_vip", TEAM_T);
+	PulseStats_PushTeamReward("assassinated_the_vip", TEAM_T);
 }
 
 public void Event_RoundMVP(Event event, const char[] name, bool dontBroadcast)
@@ -439,12 +441,12 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	if (winner == TEAM_T)
 	{
 		PulseStats_PushCssRoundEnd("t", "t");
-		PulseStats_PushTeamRewardToPlayers("terrorists_win", TEAM_T);
+		PulseStats_PushTeamReward("terrorists_win", TEAM_T);
 	}
 	else if (winner == TEAM_CT)
 	{
 		PulseStats_PushCssRoundEnd("ct", "ct");
-		PulseStats_PushTeamRewardToPlayers("cts_win", TEAM_CT);
+		PulseStats_PushTeamReward("cts_win", TEAM_CT);
 	}
 	else
 		PulseStats_PushCssRoundEnd("none");
@@ -456,10 +458,10 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 			if (!g_bTargetBombedRewardSent)
 			{
 				g_bTargetBombedRewardSent = true;
-				PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T);
+				PulseStats_PushTeamReward("target_bombed", TEAM_T);
 			}
 		}
-		case CSRoundEnd_BombDefused: PulseStats_PushTeamRewardToPlayers("bomb_defused", TEAM_CT);
+		case CSRoundEnd_BombDefused: PulseStats_PushTeamReward("bomb_defused", TEAM_CT);
 	}
 
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
@@ -545,17 +547,13 @@ void PulseStats_PushCssRoundStart()
 	PulseStats_PushJsonEvent("round_start", data);
 }
 
-void PulseStats_PushTeamRewardToPlayers(const char[] action, int team)
-{
-	PulseStats_PushTeamRewardAnnouncement(action, team);
-	for (int client = 1; client <= MaxClients; client++)
-	{
-		if (IsClientInGame(client) && GetClientTeam(client) == team)
-			PulseStats_PushCssAction(action, client);
-	}
-}
-
-void PulseStats_PushTeamRewardAnnouncement(const char[] action, int team)
+/**
+ * A team reward (a round win, the bomb, the hostages, the VIP) is ONE event naming the team (#215). The pack's
+ * `rewarded_players` team stat goes through the online players on that team and gives each one the skill: this
+ * used to push one more copy of the event per player of the team as well, so a round end on a full server was
+ * a burst of 30 requests for what the daemon can work out from one.
+ */
+void PulseStats_PushTeamReward(const char[] action, int team)
 {
 	JSON_Object data = new JSON_Object();
 	data.SetString("team", team == TEAM_T ? "t" : "ct");
