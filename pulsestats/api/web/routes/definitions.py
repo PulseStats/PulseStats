@@ -609,6 +609,9 @@ CONTEXT_SCOPES: tuple[tuple[str, str], ...] = (
      "Read a stat of another entity; null when the daemon is not holding it. `get_entity_info` likewise."),
     ("entity_manager.entity_exists(type, name)", "Whether the daemon is holding that entity."),
     ("player_manager.is_online(steamid)", "Whether that player is on the server; `players_online()` is how many."),
+    ("player_manager.send_notification(recipient, message)",
+     "Send a chat message: recipient is 'broadcast' or a player (a SteamID, a role, a loop item). Sent once the "
+     "event's rules are done; false when the player is not on the server."),
 )
 
 # The change variables EventManager._change_variables builds for a notification template.

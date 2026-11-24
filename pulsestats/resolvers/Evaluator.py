@@ -168,7 +168,7 @@ class Evaluator:
         "entity_manager": frozenset({
             "set_entity_stat", "set_entity_info", "get_entity_stat", "get_entity_info", "entity_exists",
         }),
-        "player_manager": frozenset({"is_online", "players_online"}),
+        "player_manager": frozenset({"is_online", "players_online", "send_notification"}),
     }
 
     ALLOWED_NODES: tuple[type, ...] = (
