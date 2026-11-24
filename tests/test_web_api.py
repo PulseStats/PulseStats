@@ -16,6 +16,7 @@ from pulsestats.Constants import BUILTIN_TYPE_IMAGES, COUNTRY_DEFAULT_IMAGE
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
+from pulsestats.api.web.schemas import WEBSITE_THEMES
 from pulsestats.api.web.repository import text_match_clause
 from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
 from pulsestats.core.Config import Config
@@ -3150,6 +3151,49 @@ class WebsiteSettingsTests(WebBase):
     async def test_a_bad_theme_is_refused(self):
         admin = await self.as_admin()
         self.assertEqual((await admin.put("/api/website", {"theme": "neon"})).status, 422)
+
+    async def test_every_panel_theme_can_be_the_default(self):
+        """The themes the panel ships (#217): each one is a default an operator may pick, and so is system."""
+        admin = await self.as_admin()
+        for theme in (*WEBSITE_THEMES, "system"):
+            with self.subTest(theme=theme):
+                saved = await admin.put("/api/website", {"theme": theme})
+                self.assertEqual(saved.status, 200, saved.text)
+                self.assertEqual((await WebClient(self.app).get("/api/website")).json()["theme"], theme)
+
+    async def test_a_theme_is_not_forced_until_the_operator_says_so(self):
+        payload = (await self.web.get("/api/website")).json()
+        self.assertIs(payload["theme_forced"], False)
+
+    async def test_a_forced_theme_is_what_every_visitor_is_told(self):
+        """
+        Forcing is a flag beside the default, not a second theme: the panel hides the visitor's picker and
+        ignores their stored choice when it reads `theme_forced`, so a visitor who is not signed in has to get it.
+        """
+        admin = await self.as_admin()
+        saved = await admin.put("/api/website", {"theme": "sandstone", "theme_forced": True})
+        self.assertEqual(saved.status, 200, saved.text)
+        self.assertIn("Website.ThemeForced", saved.json()["changed"])
+        payload = (await WebClient(self.app).get("/api/website")).json()
+        self.assertEqual((payload["theme"], payload["theme_forced"]), ("sandstone", True))
+        # and turning it off leaves the default where it was
+        await admin.put("/api/website", {"theme_forced": False})
+        payload = (await WebClient(self.app).get("/api/website")).json()
+        self.assertEqual((payload["theme"], payload["theme_forced"]), ("sandstone", False))
+
+    async def test_forcing_needs_a_yes_or_a_no(self):
+        admin = await self.as_admin()
+        self.assertEqual((await admin.put("/api/website", {"theme_forced": "please"})).status, 422)
+
+    async def test_a_stored_theme_the_panel_no_longer_has_reads_as_system(self):
+        """
+        A row the API did not write - by hand, or kept from a panel that had a theme this one dropped - must not
+        reach the panel as an id the stylesheet has no block for, and forcing it would force nothing.
+        """
+        self.web_repo.update_setting("Website.Theme", "neon")
+        self.web_repo.update_setting("Website.ThemeForced", True)
+        payload = (await WebClient(self.app).get("/api/website")).json()
+        self.assertEqual((payload["theme"], payload["theme_forced"]), ("system", False))
 
     async def test_writing_needs_the_permission(self):
         viewer = await self.as_role("Viewer")

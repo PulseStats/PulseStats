@@ -18,6 +18,7 @@ This is a structural check, not a linter: it says the file parses, not that the 
 """
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -108,6 +109,64 @@ class StylesheetTests(unittest.TestCase):
                     depth -= 1
                     while at_rule_depth and at_rule_depth[-1] >= depth:
                         at_rule_depth.pop()
+
+
+THEMES_TS = STYLESHEET.parent / "site" / "themes.ts"
+
+
+def theme_blocks(css: str) -> dict[str, dict[str, str]]:
+    """
+    Every `[data-theme="<id>"]` block of the stylesheet (comments already stripped): the custom properties it
+    sets, by theme id. The prefers-color-scheme copy of Light is keyed "system-light".
+    """
+    blocks: dict[str, dict[str, str]] = {}
+    for match in re.finditer(r"([^{}]*)\{([^{}]*)\}", css):
+        selector, body = match.group(1), match.group(2)
+        ids = re.findall(r'\[data-theme="([a-z0-9-]+)"\]', selector)
+        if ":root:not([data-theme])" in selector:
+            ids = ["system-light"]
+        tokens = {name: " ".join(value.split()) for name, value in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body)}
+        for theme in ids:
+            blocks.setdefault(theme, {}).update(tokens)
+    return blocks
+
+
+class ThemeRegistryTests(unittest.TestCase):
+    """
+    A theme exists in three places (#217): its block of variables here, its entry in the panel's list
+    (web/src/site/themes.ts, which the picker and the Website page show), and the daemon's WEBSITE_THEMES, which
+    is what an operator may choose. One missing from any of them is a theme nobody can pick, or one the daemon
+    accepts and the stylesheet paints as the default dark theme.
+    """
+
+    def setUp(self):
+        from pulsestats.api.web.schemas import WEBSITE_THEMES
+        self.daemon = set(WEBSITE_THEMES)
+        self.panel = set(re.findall(r'\{ id: "([a-z0-9-]+)"', THEMES_TS.read_text(encoding="utf-8")))
+        css, _unclosed = strip_comments(STYLESHEET.read_text(encoding="utf-8"))
+        self.blocks = theme_blocks(css)
+
+    def test_the_panel_and_the_daemon_know_the_same_themes(self):
+        self.assertTrue(self.panel, f"no theme found in {THEMES_TS.name}")
+        self.assertEqual(self.panel, self.daemon)
+
+    def test_every_theme_has_its_block_of_variables(self):
+        styled = set(self.blocks) - {"system-light"}
+        self.assertEqual(styled, self.daemon, "a theme without its [data-theme] block, or a block for no theme")
+
+    def test_every_theme_sets_every_colour_the_default_does(self):
+        """
+        A token a theme forgets is inherited from the default dark one - on a light theme, that is light-grey
+        text on a white card. Every colour the Dark block sets, every other theme sets too.
+        """
+        expected = set(self.blocks["dark"]) - {"--ring"}
+        for theme, tokens in self.blocks.items():
+            with self.subTest(theme=theme):
+                self.assertEqual(sorted(expected - set(tokens)), [], f"{theme} does not set these")
+
+    def test_the_system_light_copy_matches_the_light_theme(self):
+        """Light is written twice (picked, and followed from the device): the two copies must not drift."""
+        self.assertEqual(self.blocks["system-light"], self.blocks["light"])
 
 
 if __name__ == "__main__":
