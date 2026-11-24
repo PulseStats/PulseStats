@@ -1131,7 +1131,7 @@ export interface WebsiteSettings {
   logo: string;
   /** The browser tab's icon; empty keeps the built-in one. */
   icon: string;
-  /** `system` (Dark or Light, as the device prefers) or a theme id from site/themes.ts. */
+  /** `system` (Dark or Light, as the device prefers), a theme id from site/themes.ts, or an imported one. */
   theme: string;
   /** Everyone gets `theme`: the visitor's picker is hidden and their stored choice ignored (#217). */
   theme_forced: boolean;
@@ -1141,6 +1141,29 @@ export interface WebsiteSettings {
   message_tone: "info" | "warn" | "danger";
   show_games: boolean;
   show_charts: boolean;
+}
+
+/** A theme an operator imported on the Website page (#229), as every visitor is told about it. */
+export interface CustomThemeInfo {
+  /** `custom-<name>`: what `data-theme` and `theme` hold. */
+  id: string;
+  label: string;
+  /** The built-in theme every variable the file does not set comes from. */
+  base: string;
+  description: string;
+}
+
+/** `GET /api/website/themes/{id}`: the same, with the file itself (settings.view). */
+export interface CustomThemeSource extends CustomThemeInfo {
+  css: string;
+  updated_at: string | null;
+}
+
+/** `GET /api/website` as it comes: the form's fields, and the imported themes, which have their own editor. */
+export interface WebsitePayload extends WebsiteSettings {
+  custom_themes: CustomThemeInfo[];
+  /** Changes whenever an imported theme does; "" when there is none. */
+  custom_themes_version: string;
 }
 
 export interface ConfigRow {

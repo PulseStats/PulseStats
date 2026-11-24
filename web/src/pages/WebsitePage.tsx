@@ -2,8 +2,9 @@
  * What the public site looks like: its name, its theme, its accent colour and the notice on the dashboard.
  *
  * The theme is the default every visitor starts in, and - when "force" is on - the only one: the sidebar's
- * picker disappears and a visitor's own choice stops counting until it is turned off again (#217). The themes
- * themselves are site/themes.ts plus one block of styles.css each; this page only lists them.
+ * picker disappears and a visitor's own choice stops counting until it is turned off again (#217). The built-in
+ * themes are site/themes.ts plus one block of styles.css each; the imported ones (#229) are edited here, in
+ * components/CustomThemes.tsx, and can be the default like any other.
  *
  * These are `Website.*` rows of `pulsestats_settings`, and they are the one family the API reads on every
  * request instead of at startup — so saving here changes the site immediately, with no restart. Everything on
@@ -18,8 +19,9 @@ import { api } from "../api/client";
 import type { WebsiteSettings } from "../api/types";
 import { onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
+import CustomThemes from "../components/CustomThemes";
 import { ThemeSwatch } from "../components/ThemePicker";
-import { SYSTEM_THEME, THEMES } from "../site/themes";
+import { SYSTEM_THEME } from "../site/themes";
 import {
   Can,
   Card,
@@ -31,11 +33,12 @@ import {
   useToast,
 } from "../components/ui";
 
-/** "Follow the system" and then every theme: the choices for the default. */
-const THEME_CHOICES = [
-  { id: SYSTEM_THEME, label: "Follow the device", description: "Dark or Light, whichever the visitor's device asks for." },
-  ...THEMES,
-];
+/** "Follow the system", first of the choices for the default; every theme follows it, imported ones included. */
+const SYSTEM_CHOICE = {
+  id: SYSTEM_THEME,
+  label: "Follow the device",
+  description: "Dark or Light, whichever the visitor's device asks for.",
+};
 
 const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
   { value: "info", label: "Information" },
@@ -47,7 +50,8 @@ const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
 const SUGGESTED = ["#4c8dff", "#1baf7a", "#eb6834", "#9085e9", "#e34948", "#eda100"];
 
 export default function WebsitePage() {
-  const { site, loading, apply } = useSite();
+  const { site, loading, apply, themes } = useSite();
+  const themeChoices = [SYSTEM_CHOICE, ...themes];
   const [draft, setDraft] = useState<WebsiteSettings>(site);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +194,7 @@ export default function WebsitePage() {
           <fieldset className="field theme-field">
             <legend className="field-label">Default theme</legend>
             <div className="theme-options">
-              {THEME_CHOICES.map((choice) => (
+              {themeChoices.map((choice) => (
                 <label key={choice.id} className="theme-option">
                   <input
                     type="radio"
@@ -265,6 +269,8 @@ export default function WebsitePage() {
           </div>
         </Card>
       </div>
+
+      <CustomThemes />
 
       <Card title="Dashboard notice">
         <Field
