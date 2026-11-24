@@ -14,7 +14,7 @@ every dependency would have been more code than the app. What it does have:
 | `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling, aborted when the page moves on), `useDebounced`, `useStored` |
 | `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Tile>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, `<SearchInput>` / `<AdvancedSearch>`, `<Field>` / `<SwitchRow>`, `<Tabs>`, `<Thumb>` / `<Banner>`, `useToast()`, badges and the value/date formatting |
 | `src/components/icons.tsx` | the icons, as inline SVG: twenty line icons that inherit `currentColor` and the font size of whatever they sit in, instead of an icon package |
-| `src/components/Layout.tsx` | the sidebar (a drawer on phones): server picker, permission-filtered navigation, the theme picker |
+| `src/components/Layout.tsx` | the sidebar (a drawer on phones): the servers of the game being browsed, permission-filtered navigation, the theme picker |
 | `src/site/themes.ts` | the themes (id, name, light or dark) and which one a page is shown in: forced, the visitor's choice, the site's default |
 | `src/components/RuleBuilder.tsx` | the rule editor: the form half of a stat's or an info's `value_config` |
 | `src/components/JsonEditor.tsx` | a textarea that edits one JSON object, with its parse error under it |
@@ -360,8 +360,9 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   throws it away. An error toast stays until it is dismissed; a success disappears on its own. A dialog *also*
   shows the API's message inline, because that is where the mistake is.
 * **Phones get the same pages, not fewer.** The sidebar is a drawer, a dialog is a bottom sheet with room for the
-  home bar, a toolbar's controls each take a full row, and a wide table scrolls inside its own `.table-wrap`
-  rather than widening the page. There is no mobile-only page and no hidden column.
+  home bar, a toolbar's controls each take a full row, and a wide table scrolls sideways inside its own
+  `.table-wrap` rather than widening the page. Only sideways, on every screen: the page is the one thing that
+  scrolls up and down, so the wheel or a finger on a table never gets stuck in it. There is no mobile-only page and no hidden column.
 
 ## Adding a page
 

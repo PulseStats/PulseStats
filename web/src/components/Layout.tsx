@@ -1,9 +1,15 @@
 /**
- * The frame around every page: the sidebar (server picker + navigation), the theme picker and who is signed in.
+ * The frame around every page: the sidebar (servers + navigation), the theme picker and who is signed in.
  *
- * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The server
- * picker remembers the last server in localStorage: the server-scoped pages are the ones people live in. On a
- * phone the sidebar is an off-canvas drawer behind a menu button in a compact top bar.
+ * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The sidebar
+ * lists the servers of the game being browsed, and the server being looked at is remembered in localStorage:
+ * the server-scoped pages are the ones people live in. On a phone the sidebar is an off-canvas drawer behind a
+ * menu button in a compact top bar.
+ *
+ * There used to be a <select> of every server at the top of the sidebar, with the chosen server repeated in a
+ * card under it - two controls for one thing, and the card's name ran into its own status line (#217). The
+ * servers are now nav entries like everything else: one click, the current one highlighted, and only the ones
+ * of the game the visitor is in (another game's servers are one click away on Games).
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -14,7 +20,7 @@ import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
-import type { EntityTypeSummary, ServerSummary, WebsiteSettings } from "../api/types";
+import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
   IconAwards,
@@ -70,6 +76,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
+  const gameMatch = useMatch("/games/:gameRef");
   const [lastServer, setLastServer] = useStored<string | null>("pulsestats.server", null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -99,11 +106,34 @@ export default function Layout() {
     if (routeServer && routeServer.short_name !== lastServer) setLastServer(routeServer.short_name);
   }, [routeServer, lastServer, setLastServer]);
 
-  // ...and is only trusted when it still exists and is visible: otherwise the first visible server
+  // The game being browsed: the one of the server on screen, the one whose page this is, or else the one of the
+  // remembered server (and failing that the first visible server's). Its servers are the sidebar's list.
+  const remembered = find(lastServer);
   const fallback = items.find((server) => !server.hidden) ?? items[0];
-  const current = routeRef ?? (servers.data ? (find(lastServer)?.short_name ?? fallback?.short_name ?? null) : null);
+  const gameRef = gameMatch?.params.gameRef ?? null;
+  const currentGame =
+    routeServer?.game_short_name ??
+    (gameRef !== null
+      ? (items.find((server) => server.game_short_name === gameRef || String(server.game_id) === gameRef)
+          ?.game_short_name ?? gameRef)
+      : (remembered ?? fallback)?.game_short_name ?? null);
+  const gameServers = items.filter((server) => server.game_short_name === currentGame);
+
+  // ...and the server whose pages the sidebar links to: the one on screen, else the remembered one while it
+  // still exists and belongs to that game, else the game's first visible server
+  const sameGame = remembered && remembered.game_short_name === currentGame ? remembered : undefined;
+  const current =
+    routeRef ??
+    (servers.data
+      ? ((sameGame ?? gameServers.find((server) => !server.hidden) ?? gameServers[0])?.short_name ?? null)
+      : null);
   const currentServer = routeServer ?? find(current);
-  const pickerValue = currentServer?.short_name ?? "";
+
+  // The game's name is only worth a request when there is more than one game to tell apart: most communities
+  // have one, and "Servers" says everything then.
+  const severalGames = new Set(items.map((server) => server.game_short_name)).size > 1;
+  const games = useApi<{ items: Game[] }>(severalGames && can("games.view") ? "/api/games" : null);
+  const gameName = games.data?.items.find((game) => game.short_name === currentGame)?.name ?? currentGame;
 
   // The entity types of the server being looked at, so the sidebar can list them instead of only pointing at
   // the page that lists them. A pack's types ARE the server's menu — maps, weapons, teams, bosses — and hiding
@@ -174,7 +204,7 @@ export default function Layout() {
           <span className="truncate">{site.title}</span>
         </Link>
         {currentServer && (
-          <span className="muted truncate" style={{ marginLeft: "auto" }}>
+          <span className="muted truncate topbar-server">
             <OnlineDot online={currentServer.is_online} label="" /> {currentServer.name}
           </span>
         )}
@@ -201,46 +231,40 @@ export default function Layout() {
           </NavLink>
         </nav>
 
-        {can("servers.view") && (
+        {can("servers.view") && (servers.loading && !servers.data ? (
+          <Spinner label="Loading servers…" />
+        ) : gameServers.length > 0 && (
           <div className="sidebar-section">
-            <label className="side-label" htmlFor="server-picker">
-              Server
-            </label>
-            {servers.loading && !servers.data ? (
-              <Spinner label="Loading servers…" />
-            ) : (
-              <>
-                <select
-                  id="server-picker"
-                  className="input"
-                  value={pickerValue}
-                  onChange={(event) => {
-                    setLastServer(event.target.value);
-                    navigate(`/servers/${event.target.value}`);
-                  }}
+            <span className="side-label side-label-row">
+              <span className="truncate">{severalGames ? gameName : "Servers"}</span>
+              <span className="nav-count">{gameServers.length}</span>
+            </span>
+            <nav aria-label={severalGames ? `Servers of ${gameName}` : "Servers"}>
+              {gameServers.map((server) => (
+                <NavLink
+                  key={server.id}
+                  to={`/servers/${server.short_name}`}
+                  className="nav-item nav-server"
+                  // not `end`: the server's own pages light it up too, it is "where you are"
+                  title={server.name}
                 >
-                  {pickerValue === "" && <option value="">Pick a server…</option>}
-                  {items.map((server) => (
-                    <option key={server.id} value={server.short_name}>
-                      {server.name}
-                      {server.is_online ? "" : " (offline)"}
-                    </option>
-                  ))}
-                </select>
-                {currentServer && (
-                  <Link to={`/servers/${currentServer.short_name}`} className="who">
-                    <Thumb src={currentServer.thumbnail ?? currentServer.image} name={currentServer.name} size="sm" />
-                    <span className="who-name">
-                      <strong className="truncate">{currentServer.name}</strong>
-                      <span className="muted">
-                        <OnlineDot online={currentServer.is_online} label="" />{" "}
-                        {currentServer.is_online ? `${currentServer.players_online} online` : "offline"}
-                      </span>
-                    </span>
-                  </Link>
-                )}
-              </>
-            )}
+                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
+                  <span className="truncate">{server.name}</span>
+                  <span className="nav-server-state">
+                    <OnlineDot online={server.is_online} label="" />
+                    {server.is_online && <span className="nav-server-players">{server.players_online}</span>}
+                  </span>
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        ))}
+
+        {can("servers.view") && currentServer && (
+          <div className="sidebar-section">
+            <span className="side-label truncate" title={currentServer.name}>
+              {currentServer.name}
+            </span>
             <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
                 <div key={item.to} className="nav-group">
