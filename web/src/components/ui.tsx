@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -1095,14 +1096,16 @@ export function teamColor(color?: string | null): string | undefined {
   return GAME_COLORS[value];
 }
 
-/** The tint behind the initials of a thing with no image: stable per name, so one weapon is always one colour. */
-function tintOf(name: string): string {
+/**
+ * The hue of the tint behind the initials of a thing with no image: stable per name, so one weapon is always one
+ * colour. Only the hue: how saturated and how light it is belongs to the theme (`--tint-*` in styles.css), so a
+ * theme switch recolours every thumbnail without re-rendering one (#217). Asking the document which theme it
+ * was in, here, painted the initials of a light page with the dark theme's tint until something re-rendered.
+ */
+function tintHue(name: string): number {
   let hash = 0;
   for (let index = 0; index < name.length; index += 1) hash = (hash * 31 + name.charCodeAt(index)) % 360;
-  const light = window.matchMedia?.("(prefers-color-scheme: light)").matches ?? false;
-  const pinned = document.documentElement.dataset.theme;
-  const lightness = (pinned ? pinned === "light" : light) ? "88%" : "22%";
-  return `hsl(${hash} 45% ${lightness})`;
+  return hash;
 }
 
 /**
@@ -1138,8 +1141,11 @@ export function Thumb({
   const showing = Boolean(href) && !broken;
   return (
     <span
-      className={`thumb ${size} fit-${fit}`}
-      style={{ borderRadius: rounded ? "50%" : undefined, background: showing ? undefined : tintOf(name) }}
+      className={`thumb ${size} fit-${fit}${showing ? "" : " tinted"}`}
+      style={{
+        borderRadius: rounded ? "50%" : undefined,
+        ...(showing ? {} : ({ "--tint-hue": tintHue(name) } as CSSProperties)),
+      }}
       title={name}
     >
       {showing ? (

@@ -1,6 +1,10 @@
 /**
  * What the public site looks like: its name, its theme, its accent colour and the notice on the dashboard.
  *
+ * The theme is the default every visitor starts in, and - when "force" is on - the only one: the sidebar's
+ * picker disappears and a visitor's own choice stops counting until it is turned off again (#217). The themes
+ * themselves are site/themes.ts plus one block of styles.css each; this page only lists them.
+ *
  * These are `Website.*` rows of `pulsestats_settings`, and they are the one family the API reads on every
  * request instead of at startup — so saving here changes the site immediately, with no restart. Everything on
  * the Settings page decides how the daemon *runs* and is read once; this decides how it *looks*.
@@ -14,6 +18,8 @@ import { api } from "../api/client";
 import type { WebsiteSettings } from "../api/types";
 import { onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
+import { ThemeSwatch } from "../components/ThemePicker";
+import { SYSTEM_THEME, THEMES } from "../site/themes";
 import {
   Can,
   Card,
@@ -25,10 +31,10 @@ import {
   useToast,
 } from "../components/ui";
 
-const THEMES: { value: WebsiteSettings["theme"]; label: string; hint: string }[] = [
-  { value: "system", label: "Follow the system", hint: "Light or dark, whichever the visitor's device asks for." },
-  { value: "light", label: "Light", hint: "Light unless the visitor picks otherwise." },
-  { value: "dark", label: "Dark", hint: "Dark unless the visitor picks otherwise." },
+/** "Follow the system" and then every theme: the choices for the default. */
+const THEME_CHOICES = [
+  { id: SYSTEM_THEME, label: "Follow the device", description: "Dark or Light, whichever the visitor's device asks for." },
+  ...THEMES,
 ];
 
 const TONES: { value: WebsiteSettings["message_tone"]; label: string }[] = [
@@ -181,29 +187,43 @@ export default function WebsitePage() {
         </Card>
 
         <Card title="Appearance">
-          <Field label="Default theme" htmlFor="site-theme" hint={THEMES.find((entry) => entry.value === draft.theme)?.hint}>
-            <select
-              id="site-theme"
-              className="input"
-              value={draft.theme}
-              onChange={(event) => set("theme", event.target.value as WebsiteSettings["theme"])}
-            >
-              {THEMES.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
+          <fieldset className="field theme-field">
+            <legend className="field-label">Default theme</legend>
+            <div className="theme-options">
+              {THEME_CHOICES.map((choice) => (
+                <label key={choice.id} className="theme-option">
+                  <input
+                    type="radio"
+                    className="visually-hidden"
+                    name="site-theme"
+                    value={choice.id}
+                    checked={draft.theme === choice.id}
+                    onChange={() => set("theme", choice.id)}
+                  />
+                  <ThemeSwatch theme={choice.id} />
+                  <span className="theme-option-text">
+                    <strong>{choice.label}</strong>
+                    <span className="muted">{choice.description}</span>
+                  </span>
+                </label>
               ))}
-            </select>
-          </Field>
-          <p className="muted">
-            A visitor who picks a theme with the sidebar's toggle keeps their own choice; this is what everyone
-            else gets.
-          </p>
+            </div>
+          </fieldset>
+          <SwitchRow
+            label="Force this theme for everybody"
+            hint={
+              draft.theme_forced
+                ? "Visitors cannot pick another theme: the sidebar's picker is hidden, and the choice they had made is ignored until this is turned off."
+                : "Off: this is only where visitors start, and each can pick another theme in the sidebar (kept in their browser)."
+            }
+            checked={draft.theme_forced}
+            onChange={(value) => set("theme_forced", value)}
+          />
 
           <Field
             label="Accent colour"
             htmlFor="site-accent"
-            hint="Links, buttons and the charts. Empty keeps the built-in blue."
+            hint="Links, buttons and the charts, in every theme. Empty keeps each theme's own."
             error={badAccent ? "A hex colour, like #4c8dff." : undefined}
           >
             <div className="row">

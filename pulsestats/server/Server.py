@@ -142,6 +142,8 @@ class Server:
             "player_manager": {
                 "is_online": self.player_manager.is_online,
                 "players_online": lambda: self.player_manager.counted_count,
+                # a chat message, queued and sent once the event's rules are done: see EventManager.send_notification
+                "send_notification": self.event_manager.send_notification,
             },
         }
 

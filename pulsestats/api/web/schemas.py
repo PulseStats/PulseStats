@@ -205,13 +205,24 @@ class AwardPresentationBody(Body):
                               description="The scope this award variant belongs to ('' = the global one)")
 
 
+# The panel's themes (#217), by the id the panel puts in `data-theme`. The panel has the same list with their
+# names (web/src/site/themes.ts) and one block of CSS variables per theme (web/src/styles.css); this copy is
+# what an operator's choice is checked against, so a typo cannot leave every visitor on a theme that does not
+# exist. tests/test_panel_styles.py fails when the three disagree. "system" is not a theme: it is "Dark or
+# Light, whichever the visitor's device prefers".
+WEBSITE_THEMES: tuple[str, ...] = ("dark", "light", "nebula", "sandstone")
+SYSTEM_THEME = "system"
+
+
 class WebsiteSettingsBody(Body):
     """What `PUT /api/website` takes. Every field is optional: one sent is one changed."""
     title: str | None = Field(None, max_length=64)
     tagline: str | None = Field(None, max_length=160)
     logo: str | None = Field(None, max_length=256, description="A path or a URL; empty uses the title's letter")
     icon: str | None = Field(None, max_length=256, description="The browser tab icon; empty uses the built-in one")
-    theme: str | None = Field(None, pattern="^(system|light|dark)$")
+    theme: str | None = Field(None, pattern=f"^({'|'.join((SYSTEM_THEME, *WEBSITE_THEMES))})$",
+                              description="system, or one of the panel's themes")
+    theme_forced: bool | None = Field(None, description="Every visitor gets `theme`; their own choice is ignored")
     accent: str | None = Field(None, max_length=32, description="A hex colour (#4c8dff); empty keeps the built-in one")
     message: str | None = Field(None, max_length=1000, description="A notice on the dashboard; empty for none")
     message_tone: str | None = Field(None, pattern="^(info|warn|danger)$")

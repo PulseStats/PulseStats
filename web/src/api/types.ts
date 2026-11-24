@@ -1028,8 +1028,10 @@ export interface PeriodDetail extends Period {
     /** Where it stood before the first change and after the last one. Null for a stat with no stored value. */
     start_value?: unknown;
     end_value?: unknown;
-    /** The entity's picture, when it has one. */
+    /** The entity's picture (a player's Steam avatar, a weapon's icon), or its type's default (#213). */
     image?: string | null;
+    /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+    image_fit?: ImageFit;
   }[];
   awards: Award[];
   pending_awards?: {
@@ -1040,6 +1042,9 @@ export interface PeriodDetail extends Period {
     value: number;
     target_name: string | null;
     name?: string | null;
+    /** The winner's picture, as on a stored award (#200). */
+    image?: string | null;
+    image_fit?: ImageFit;
   }[];
 }
 
@@ -1126,7 +1131,10 @@ export interface WebsiteSettings {
   logo: string;
   /** The browser tab's icon; empty keeps the built-in one. */
   icon: string;
-  theme: "system" | "light" | "dark";
+  /** `system` (Dark or Light, as the device prefers) or a theme id from site/themes.ts. */
+  theme: string;
+  /** Everyone gets `theme`: the visitor's picker is hidden and their stored choice ignored (#217). */
+  theme_forced: boolean;
   /** A hex colour that replaces the built-in accent; empty keeps it. */
   accent: string;
   message: string;

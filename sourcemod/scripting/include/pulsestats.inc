@@ -133,9 +133,10 @@ forward void PulseStats_OnStop();
 
 /**
  * Notifications of an event the daemon fired itself (period_start, period_end, award_given, player_connect...): no
- * event push waits for them, so the daemon sends them on their own.
+ * event push waits for them, so the daemon sends them on their own. The messages a rule sends with
+ * `player_manager.send_notification` come the same way, after the rules of their event (any event) have run.
  *
- * @param event_name   The daemon's event, e.g. "award_given".
+ * @param event_name   The daemon's event, e.g. "award_given", or the event whose rule sent the message.
  * @param result       {"event": "...", "notifications": [{"recipient": "player", "target_name": "7656...", "message": "..."}]},
  *                     what PulseStats_ShowConfiguredEvent (pulsestats_game.inc) reads.
  */

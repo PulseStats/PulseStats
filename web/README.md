@@ -14,7 +14,8 @@ every dependency would have been more code than the app. What it does have:
 | `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling, aborted when the page moves on), `useDebounced`, `useStored` |
 | `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Tile>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, `<SearchInput>` / `<AdvancedSearch>`, `<Field>` / `<SwitchRow>`, `<Tabs>`, `<Thumb>` / `<Banner>`, `useToast()`, badges and the value/date formatting |
 | `src/components/icons.tsx` | the icons, as inline SVG: twenty line icons that inherit `currentColor` and the font size of whatever they sit in, instead of an icon package |
-| `src/components/Layout.tsx` | the sidebar (a drawer on phones): server picker, permission-filtered navigation, theme toggle |
+| `src/components/Layout.tsx` | the sidebar (a drawer on phones): the servers of the game being browsed, permission-filtered navigation, the theme picker |
+| `src/site/themes.ts` | the themes (id, name, light or dark) and which one a page is shown in: forced, the visitor's choice, the site's default |
 | `src/components/RuleBuilder.tsx` | the rule editor: the form half of a stat's or an info's `value_config` |
 | `src/components/JsonEditor.tsx` | a textarea that edits one JSON object, with its parse error under it |
 | `src/components/SchemaForms.tsx` | the dialogs that write a schema: entity type, stat, info, entity, event type |
@@ -301,8 +302,10 @@ are for — and `SiteProvider` reads it once per load. It drives:
   demand, since `index.html` ships without one;
 * the accent colour, by overriding the `--accent` tokens on `<html>`, so one row recolours links, buttons and
   every chart line at once;
-* the **default** theme. Two layers: the operator picks what a visitor gets before they choose, and the
-  sidebar's toggle stores that visitor's own choice, which always wins. Clearing it ("Default") hands them back.
+* the **default** theme, and whether it is **forced**. Three layers (`site/themes.ts`): a forced theme is
+  everyone's and hides the sidebar's picker; otherwise the visitor's own choice (the picker, kept in their
+  browser) wins, and without one they get the operator's default — `system` meaning Dark or Light as their
+  device prefers. Un-forcing hands visitors back the choice they had made: it is ignored, never deleted.
 * the dashboard notice, and whether the dashboard shows its games section and its per-server graphs.
 
 Editing is `/website`, behind `settings.view` to open and `settings.manage` to save.
@@ -341,10 +344,15 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   `formatDuration` in `components/ui.tsx` are the only place that decides how they read.
 * **Errors are shown, not swallowed.** `<ErrorBox>` prints the API's message, including "your role is missing
   `x.manage`" — a blank page with a console error is never acceptable.
-* **Themes are CSS variables.** With no choice stored the palette follows the system (`prefers-color-scheme`);
-  the sidebar's toggle cycles System / Light / Dark and pins `data-theme="dark" | "light"` on `<html>` (a small
-  script in `index.html` applies it before the first paint). `src/styles.css` defines both palettes and nothing
-  else branches on the theme.
+* **Themes are CSS variables.** Every colour, shadow, radius and font in `src/styles.css` is a token, and a theme
+  is one `[data-theme="<id>"]` block redefining them: Dark (the default), Light, Nebula and Sandstone. The theme
+  goes on `<html>` as `data-theme` (a small script in `index.html` applies it before the first paint, from
+  localStorage, so there is no flash), and no `data-theme` at all means "follow `prefers-color-scheme`" between
+  Dark and Light. Nothing else branches on the theme: a component that needs a colour asks for a token, the
+  charts included, and a thumbnail's tint takes only its hue from the name. **Adding a theme** is an entry in
+  `src/site/themes.ts`, its block in `src/styles.css`, and its id in `WEBSITE_THEMES`
+  (`pulsestats/api/web/schemas.py`), which is what the daemon accepts; `tests/test_panel_styles.py` fails when
+  the three disagree.
 * **Confirmations are dialogs, not `window.confirm`.** `const [dialog, confirm] = useConfirm()`, render `{dialog}`
   once, and say in the dialog what the action will do.
 * **A write that worked says so in a toast.** `useToast()`: `toast.success("Saved")`, `toast.failure("Could not
@@ -352,8 +360,9 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   throws it away. An error toast stays until it is dismissed; a success disappears on its own. A dialog *also*
   shows the API's message inline, because that is where the mistake is.
 * **Phones get the same pages, not fewer.** The sidebar is a drawer, a dialog is a bottom sheet with room for the
-  home bar, a toolbar's controls each take a full row, and a wide table scrolls inside its own `.table-wrap`
-  rather than widening the page. There is no mobile-only page and no hidden column.
+  home bar, a toolbar's controls each take a full row, and a wide table scrolls sideways inside its own
+  `.table-wrap` rather than widening the page. Only sideways, on every screen: the page is the one thing that
+  scrolls up and down, so the wheel or a finger on a table never gets stuck in it. There is no mobile-only page and no hidden column.
 
 ## Adding a page
 

@@ -42,7 +42,7 @@ from pulsestats.api.web.dependencies import (
     require,
     web_repository,
 )
-from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
 from pulsestats.api.web.routes import breakdowns
 from pulsestats.entity import breakdown
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
@@ -119,6 +119,12 @@ async def list_entities(
     info: str | None = Query(None, description="Only entities whose `info` holds exactly `info_value`"),
     info_value: str | None = Query(None, max_length=255, description="The value `info` must hold (needs ?info=)"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
+    text: str | None = Query(None, max_length=128,
+                             description="Only entities whose own text holds this (a chat message's words), "
+                                         "case-insensitive and taken literally - never a name or an id"),
+    text_match: str = Query("contains", pattern="^(contains|words|exact)$",
+                            description="How ?text= is read: the phrase as typed, anywhere (contains); every "
+                                        "word of it, in any order (words); or the whole text (exact)"),
     min_value: float | None = Query(None, description="Only entities whose `stat` is at least this (needs ?stat=)"),
     max_value: float | None = Query(None, description="Only entities whose `stat` is at most this (needs ?stat=)"),
     created_since: Annotated[datetime | None, NAIVE_UTC,
@@ -151,6 +157,11 @@ async def list_entities(
     `?search=` covers the text of those infos too, and `?info=player&info_value=<steamid>` is "only the ones
     this player sent".
 
+    `?text=` is the search a player's chat history has (#216): only the text infos themselves, never the name of
+    who said it - on a history narrowed to Alice, `?search=Alice` matches every line she ever wrote, because
+    she is the sender of all of them. `?text_match=` says how it is read (the phrase anywhere, every word in any
+    order, or the whole message), and `created_since`/`created_before` are the date range of the same search.
+
     A country also carries what its players did together (#162): `players_stats` lists the players' main
     stats as columns, each row's `players_stats` holds the country's combined value of each - summed, the latest
     for a point in time, a derived stat computed from the totals - and `?players_stat=<player stat>` ranks the
@@ -174,6 +185,16 @@ async def list_entities(
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
+    # ...and which ones ?text= does: the type's own words only. An entity info holds a SteamID or a map's
+    # target name, which is who or where, not what was said (#216).
+    text = (text or "").strip() or None
+    text_infos = [definition.id for definition in info_definitions if definition.value_type == ValueType.STRING]
+    if text and not text_infos:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' has no text info for ?text= to search")
+    if text and text_match == "words" and len(text.split()) > TEXT_MAX_WORDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"A search for every word takes at most {TEXT_MAX_WORDS} of them: search the "
+                            "phrase instead")
 
     # "search the chat for Alice". A message row holds the sender's SteamID and not their name, so the senders
     # whose name matches are resolved first and their target names become the filter - without this, searching a
@@ -235,7 +256,7 @@ async def list_entities(
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
                                     filter_info_id, info_value, search_info_targets, holders_info_id,
-                                    holders_sort)
+                                    holders_sort, text, text_infos, text_match)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)

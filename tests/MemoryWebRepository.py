@@ -218,9 +218,11 @@ class MemoryWebRepository:
                       info_id: int | None = None, info_value: str | None = None,
                       search_info_targets: Any = None,
                       holders_info_id: int | None = None,
-                      holders_sort: Any = None) -> tuple[list[dict], int]:
+                      holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
+                      text_match: str = "contains") -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
+        wanted_text_infos = {int(one) for one in text_info_ids}
         for (entity_type_id, name), entity_id in self.repository.entities.items():
             if entity_type_id != int(type_id):
                 continue
@@ -245,8 +247,23 @@ class MemoryWebRepository:
                 stored = self.repository.info_values.get((entity_id, int(info_id)))
                 if stored is None or str(stored) != str(info_value):
                     continue
+            if text:
+                # like the SQL (text_match_clause): only the text infos, case-insensitive, `%` and `_` literal -
+                # which `in` on a str already is
+                texts = [str(value).lower() for (eid, iid), value in self.repository.info_values.items()
+                         if eid == entity_id and iid in wanted_text_infos]
+                needle = text.lower()
+                if text_match == "exact":
+                    found = any(one == needle for one in texts)
+                elif text_match == "words":
+                    found = any(all(word in one for word in needle.split()) for one in texts)
+                else:
+                    found = any(needle in one for one in texts)
+                if not found:
+                    continue
             row = {"id": entity_id, "target_name": name, "data": self._data_of(entity_id),
-                   "created_at": utcnow(), "updated_at": None,
+                   # when it was created, as the daemon recorded it, so a date range has something to narrow
+                   "created_at": self.repository.entity_created_at.get(entity_id) or utcnow(), "updated_at": None,
                    "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen")}
             if holders_info_id is not None and sort_stat_id is None:
                 # like the SQL: how many entities point at this row through that info (the players of a country)
@@ -805,6 +822,7 @@ class MemoryWebRepository:
             type_id_value = row_type_id
             rows.append({"entity_id": entity_id, "stat_id": sid, "value": value, "start_value": None,
                          "end_value": None, "target_name": target_name, "type_id": type_id_value,
+                         "entity_data": self._data_of(entity_id),
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
@@ -905,7 +923,7 @@ class MemoryWebRepository:
         names = self._entity_ids()
         return [{"award_key": award[1], "rank_position": award[3], "value": award[4], "entity_id": award[2],
                  "target_name": names.get(award[2], (0, ""))[1], "type_id": names.get(award[2], (0, ""))[0],
-                 "entity_data": {},
+                 "entity_data": self._data_of(award[2]),
                  "current_name": (self.repository.players.get(award[2]) or {}).get("current_name")}
                 for award in self.repository.awards if award[0] == int(period_id)]
 
