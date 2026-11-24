@@ -8,14 +8,20 @@
  * Radio buttons underneath, so the arrow keys move between the chips and a screen reader announces "Theme,
  * Nebula, 3 of 5". It is not rendered at all when the operator forced a theme: a choice that changes nothing is
  * worse than no choice.
+ *
+ * The themes an operator imported (#229) are chips like the others, after the built-in ones: their CSS is in the
+ * page already (SiteContext), and the chip carries their base too, for what their file does not set.
  */
 import { useId } from "react";
 
-import { findTheme, SYSTEM_THEME, THEMES } from "../site/themes";
+import { useSite } from "../site/SiteContext";
+import { findTheme, SYSTEM_THEME } from "../site/themes";
 
 export function ThemeSwatch({ theme }: { theme: string }) {
+  const { themes } = useSite();
+  const definition = findTheme(theme, themes);
   // "system" is Dark and Light side by side: which one a visitor gets is their device's business
-  if (!findTheme(theme)) {
+  if (!definition) {
     return (
       <span className="theme-swatch split" aria-hidden="true">
         <span data-theme="dark" />
@@ -24,7 +30,7 @@ export function ThemeSwatch({ theme }: { theme: string }) {
     );
   }
   return (
-    <span className="theme-swatch" data-theme={theme} aria-hidden="true">
+    <span className="theme-swatch" data-theme={theme} data-base-theme={definition.base} aria-hidden="true">
       <span />
     </span>
   );
@@ -41,13 +47,16 @@ export default function ThemePicker({
   onChange: (theme: string | null) => void;
 }) {
   const name = useId();
+  const { themes } = useSite();
   const defaultLabel =
-    siteDefault === SYSTEM_THEME ? "Site default (follows your device)" : `Site default (${findTheme(siteDefault)?.label ?? "Dark"})`;
+    siteDefault === SYSTEM_THEME
+      ? "Site default (follows your device)"
+      : `Site default (${findTheme(siteDefault, themes)?.label ?? "Dark"})`;
   const options = [
     { id: null, label: defaultLabel, swatch: siteDefault },
-    ...THEMES.map((theme) => ({ id: theme.id as string | null, label: theme.label, swatch: theme.id })),
+    ...themes.map((theme) => ({ id: theme.id as string | null, label: theme.label, swatch: theme.id })),
   ];
-  const chosen = options.find((option) => option.id === (findTheme(value) ? value : null)) ?? options[0];
+  const chosen = options.find((option) => option.id === (findTheme(value, themes) ? value : null)) ?? options[0];
 
   return (
     <fieldset className="theme-picker">

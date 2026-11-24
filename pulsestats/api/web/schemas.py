@@ -220,14 +220,32 @@ class WebsiteSettingsBody(Body):
     tagline: str | None = Field(None, max_length=160)
     logo: str | None = Field(None, max_length=256, description="A path or a URL; empty uses the title's letter")
     icon: str | None = Field(None, max_length=256, description="The browser tab icon; empty uses the built-in one")
-    theme: str | None = Field(None, pattern=f"^({'|'.join((SYSTEM_THEME, *WEBSITE_THEMES))})$",
-                              description="system, or one of the panel's themes")
+    # the pattern is only the shape of an id: whether it is a theme (built in, or imported on the Website page,
+    # #229) is checked by the route, which knows the imported ones
+    theme: str | None = Field(None, pattern=r"^[a-z][a-z0-9-]{0,47}$",
+                              description="system, one of the panel's themes, or an imported one (custom-...)")
     theme_forced: bool | None = Field(None, description="Every visitor gets `theme`; their own choice is ignored")
     accent: str | None = Field(None, max_length=32, description="A hex colour (#4c8dff); empty keeps the built-in one")
     message: str | None = Field(None, max_length=1000, description="A notice on the dashboard; empty for none")
     message_tone: str | None = Field(None, pattern="^(info|warn|danger)$")
     show_games: bool | None = None
     show_charts: bool | None = None
+
+
+class CustomThemeBody(Body):
+    """
+    A theme imported on the Website page (#229): its name, the built-in theme it starts from, and the CSS. What
+    the CSS may say is checked by api/web/themes.py, which answers with the line of the first problem.
+    """
+    label: str = Field(min_length=1, max_length=40)
+    base: str = Field("dark", pattern=f"^({'|'.join(WEBSITE_THEMES)})$",
+                      description="The built-in theme every variable the CSS does not set comes from")
+    description: str = Field("", max_length=160)
+    css: str = Field(min_length=1, max_length=64 * 1024)
+
+
+class CustomThemePreviewBody(Body):
+    css: str = Field(min_length=1, max_length=64 * 1024)
 
 
 class ServerConfigUpdateBody(Body):

@@ -72,6 +72,11 @@ def _mask(value: Any) -> Any:
     text = str(value or "")
     return f"{'*' * 12}{text[-4:]}" if len(text) > 4 else "*" * len(text)
 
+# Rows another page edits, with checks this one does not have: the imported themes (#229) are CSS that every
+# visitor is served, validated by the Website page's routes. Listed here they would be one JSON blob, editable
+# around those checks (a write here is refused anyway: the key is not in Config.DEFAULTS).
+_OWN_EDITOR_KEYS = ("Website.CustomThemes",)
+
 _RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
                  "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath",
                  "WebAPI.ImagesPath")
@@ -101,6 +106,8 @@ async def list_settings(
     full_admin = perms.has_permission(viewer.granted, perms.WILDCARD)
     for row in rows:
         key = row["setting_key"]
+        if key in _OWN_EDITOR_KEYS:
+            continue
         secret = key in _SECRET_KEYS and not full_admin
         items.append({
             "key": key,

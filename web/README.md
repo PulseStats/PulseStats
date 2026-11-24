@@ -306,6 +306,10 @@ are for — and `SiteProvider` reads it once per load. It drives:
   everyone's and hides the sidebar's picker; otherwise the visitor's own choice (the picker, kept in their
   browser) wins, and without one they get the operator's default — `system` meaning Dark or Light as their
   device prefers. Un-forcing hands visitors back the choice they had made: it is ignored, never deleted.
+* the **imported themes** (#229, `components/CustomThemes.tsx`): import a `.css` file, or start from the starter
+  file (every variable with the values of the theme it is based on), edit it with a live check and a sample
+  painted in it (`POST /api/website/themes/preview` saves nothing), try it on the page, save. They join the
+  picker and the default theme's choices like the built-in ones;
 * the dashboard notice, and whether the dashboard shows its games section and its per-server graphs.
 
 Editing is `/website`, behind `settings.view` to open and `settings.manage` to save.
@@ -352,7 +356,10 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
   charts included, and a thumbnail's tint takes only its hue from the name. **Adding a theme** is an entry in
   `src/site/themes.ts`, its block in `src/styles.css`, and its id in `WEBSITE_THEMES`
   (`pulsestats/api/web/schemas.py`), which is what the daemon accepts; `tests/test_panel_styles.py` fails when
-  the three disagree.
+  the three disagree. An **imported** theme (#229) is the same block written by an operator, served by the
+  daemon as `/api/website/themes.css` (cached in localStorage for the first paint): it goes on `<html>` with
+  `data-base-theme="<built-in id>"` beside its `data-theme`, every built-in block also matches its base
+  attribute, so what the imported file does not set comes from that base.
 * **Confirmations are dialogs, not `window.confirm`.** `const [dialog, confirm] = useConfirm()`, render `{dialog}`
   once, and say in the dialog what the action will do.
 * **A write that worked says so in a toast.** `useToast()`: `toast.success("Saved")`, `toast.failure("Could not

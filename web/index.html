@@ -11,6 +11,8 @@
       // choice, then the site's default. Nothing usable, or storage refused (private window): leave data-theme
       // unset and the CSS follows prefers-color-scheme. An id the stylesheet does not know only paints Dark
       // until the panel loads and corrects it.
+      // Imported themes (#229): their CSS is the copy the last visit cached (site/themes.ts, installCustomCss),
+      // put in a <style> here, and their base goes in data-base-theme from the cached list of them.
       (function () {
         function read(key) {
           try {
@@ -25,7 +27,23 @@
         var site = read("pulsestats.site-theme") || {};
         var visitor = read("pulsestats.theme");
         var theme = site.forced ? site.theme : valid(visitor) ? visitor : site.theme;
-        if (valid(theme)) document.documentElement.setAttribute("data-theme", theme);
+        if (!valid(theme)) return;
+        var root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+        if (theme.indexOf("custom-") !== 0) return;
+        var imported = Array.isArray(site.imported) ? site.imported : [];
+        for (var index = 0; index < imported.length; index++) {
+          if (imported[index] && imported[index].id === theme && valid(imported[index].base)) {
+            root.setAttribute("data-base-theme", imported[index].base);
+          }
+        }
+        var custom = read("pulsestats.custom-themes");
+        if (custom && typeof custom.css === "string") {
+          var style = document.createElement("style");
+          style.id = "pulsestats-custom-themes";
+          style.textContent = custom.css;
+          document.head.appendChild(style);
+        }
       })();
     </script>
   </head>

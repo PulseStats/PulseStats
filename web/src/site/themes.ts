@@ -18,7 +18,16 @@
  * index.html applies the same rule before the first paint, from localStorage alone: it cannot wait for
  * `/api/website`, so the site's choice is cached there too (SITE_THEME_KEY) each time it is read. A visit after
  * the operator changed it paints the previous choice for the moment the request takes, once.
+ *
+ * IMPORTED THEMES (#229). An operator can also import themes from a .css file (Website page). They are not in
+ * THEMES - the daemon lists them in `GET /api/website` (`custom_themes`) and serves their CSS compiled as
+ * `/api/website/themes.css` - so every function here takes the list to look in, built by `withImported`. An
+ * imported theme names a built-in `base`: `applyTheme` puts it in `data-base-theme`, which every built-in block
+ * of styles.css also matches, so what the imported file does not set comes from that base. Their CSS is cached
+ * in localStorage too (CUSTOM_CSS_KEY), so index.html can paint an imported theme before the panel loads.
  */
+import type { CustomThemeInfo } from "../api/types";
+
 
 export interface ThemeDefinition {
   /** The value of `data-theme`, the stored choice and `Website.Theme`. Lowercase letters, digits and dashes. */
@@ -28,6 +37,8 @@ export interface ThemeDefinition {
   scheme: "light" | "dark";
   /** One line, for the Website page. */
   description: string;
+  /** Imported themes only (#229): the built-in theme whatever the imported file does not set comes from. */
+  base?: string;
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
@@ -42,11 +53,35 @@ export const SYSTEM_THEME = "system";
 
 /** The visitor's own choice (a theme id, or null for "the site's default"). */
 export const THEME_KEY = "pulsestats.theme";
-/** The site's `{ theme, forced }`, cached for index.html's first paint. */
+/** The site's `{ theme, forced, imported }`, cached for index.html's first paint. */
 export const SITE_THEME_KEY = "pulsestats.site-theme";
+/** The imported themes' compiled CSS, `{ version, css }`, cached for index.html's first paint (#229). */
+export const CUSTOM_CSS_KEY = "pulsestats.custom-themes";
+/** The <style> element that carries it. index.html creates it with the same id. */
+export const CUSTOM_STYLE_ID = "pulsestats-custom-themes";
 
-export function findTheme(id: string | null | undefined): ThemeDefinition | undefined {
-  return THEMES.find((theme) => theme.id === id);
+export function findTheme(
+  id: string | null | undefined,
+  themes: readonly ThemeDefinition[] = THEMES,
+): ThemeDefinition | undefined {
+  return themes.find((theme) => theme.id === id);
+}
+
+/** The built-in themes and then the imported ones, each imported one light or dark like its base. */
+export function withImported(imported: readonly CustomThemeInfo[]): ThemeDefinition[] {
+  return [
+    ...THEMES,
+    ...imported.map((theme) => {
+      const base = findTheme(theme.base) ?? THEMES[0];
+      return {
+        id: theme.id,
+        label: theme.label,
+        scheme: base.scheme,
+        description: theme.description || `Imported, based on ${base.label}.`,
+        base: base.id,
+      };
+    }),
+  ];
 }
 
 /**
@@ -54,35 +89,92 @@ export function findTheme(id: string | null | undefined): ThemeDefinition | unde
  * stylesheet's prefers-color-scheme block decides). See the three layers above. An id that is not a theme any
  * more - a stored choice from a build that had one, a setting written by hand - counts as no choice at all.
  */
-export function resolveTheme(visitor: string | null, siteTheme: string, forced: boolean): string | null {
-  const site = findTheme(siteTheme)?.id ?? null;
+export function resolveTheme(
+  visitor: string | null,
+  siteTheme: string,
+  forced: boolean,
+  themes: readonly ThemeDefinition[] = THEMES,
+): string | null {
+  const site = findTheme(siteTheme, themes)?.id ?? null;
   if (forced) return site;
-  return findTheme(visitor)?.id ?? site;
+  return findTheme(visitor, themes)?.id ?? site;
 }
 
-/** Put the theme on <html>: the stylesheet does the rest. */
-export function applyTheme(theme: string | null): void {
-  const root = document.documentElement;
-  if (theme) root.dataset.theme = theme;
+/** Put the theme on <html> (and an imported theme's base beside it): the stylesheet does the rest. */
+export function applyTheme(theme: ThemeDefinition | null | undefined, root: HTMLElement = document.documentElement): void {
+  if (theme) root.dataset.theme = theme.id;
   else delete root.dataset.theme;
+  if (theme?.base) root.dataset.baseTheme = theme.base;
+  else delete root.dataset.baseTheme;
+}
+
+export interface CachedSiteTheme {
+  theme: string;
+  forced: boolean;
+  /** The imported themes as last listed, so the first paint knows their base. */
+  imported: CustomThemeInfo[];
 }
 
 /** The site's choice as it was last read, until `/api/website` answers (also what index.html paints with). */
-export function cachedSiteTheme(): { theme: string; forced: boolean } {
+export function cachedSiteTheme(): CachedSiteTheme {
   try {
-    const cached = JSON.parse(localStorage.getItem(SITE_THEME_KEY) ?? "null") as { theme?: unknown; forced?: unknown };
-    if (cached && typeof cached.theme === "string") return { theme: cached.theme, forced: cached.forced === true };
+    const cached = JSON.parse(localStorage.getItem(SITE_THEME_KEY) ?? "null") as {
+      theme?: unknown;
+      forced?: unknown;
+      imported?: unknown;
+    };
+    if (cached && typeof cached.theme === "string") {
+      return {
+        theme: cached.theme,
+        forced: cached.forced === true,
+        imported: Array.isArray(cached.imported) ? (cached.imported as CustomThemeInfo[]) : [],
+      };
+    }
   } catch {
     /* nothing cached, or storage refused */
   }
-  return { theme: SYSTEM_THEME, forced: false };
+  return { theme: SYSTEM_THEME, forced: false, imported: [] };
 }
 
 /** Remember the site's choice for the next first paint (index.html reads it before React exists). */
-export function cacheSiteTheme(theme: string, forced: boolean): void {
+export function cacheSiteTheme(theme: string, forced: boolean, imported: readonly CustomThemeInfo[]): void {
   try {
-    localStorage.setItem(SITE_THEME_KEY, JSON.stringify({ theme, forced }));
+    localStorage.setItem(SITE_THEME_KEY, JSON.stringify({ theme, forced, imported }));
   } catch {
     /* a private window refuses to store: the next load paints the default for a moment, nothing worse */
+  }
+}
+
+/** The imported themes' CSS as last downloaded (`version` is the one `GET /api/website` announced). */
+export function cachedCustomCss(): { version: string; css: string } {
+  try {
+    const cached = JSON.parse(localStorage.getItem(CUSTOM_CSS_KEY) ?? "null") as { version?: unknown; css?: unknown };
+    if (cached && typeof cached.version === "string" && typeof cached.css === "string") {
+      return { version: cached.version, css: cached.css };
+    }
+  } catch {
+    /* nothing cached */
+  }
+  return { version: "", css: "" };
+}
+
+/** Put the imported themes' CSS in the page (one <style>, replaced as a whole) and keep it for the next visit. */
+export function installCustomCss(version: string, css: string): void {
+  let style = document.getElementById(CUSTOM_STYLE_ID) as HTMLStyleElement | null;
+  if (!css) {
+    style?.remove();
+  } else {
+    if (!style) {
+      style = document.createElement("style");
+      style.id = CUSTOM_STYLE_ID;
+      document.head.appendChild(style);
+    }
+    if (style.textContent !== css) style.textContent = css;
+  }
+  try {
+    if (css) localStorage.setItem(CUSTOM_CSS_KEY, JSON.stringify({ version, css }));
+    else localStorage.removeItem(CUSTOM_CSS_KEY);
+  } catch {
+    /* too big for the storage, or refused: the next visit downloads it again before painting it */
   }
 }
