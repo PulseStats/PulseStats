@@ -12,19 +12,31 @@ and is read once, on purpose.
 `GET` is public. It has to be: a visitor who is not signed in is exactly who the title, the theme and the notice
 are for, and the panel asks for it before it knows who is looking. Nothing here is operator information — it is
 the text and the colours of the front page. Writing needs `settings.manage`.
+
+The themes an operator imports (#229) are here too: `Website.CustomThemes` holds their source, `GET /api/website`
+lists them (id, name, base) and `GET /api/website/themes.css` serves them compiled, for everybody. What a theme
+file may say, and how it is kept to its theme, is api/web/themes.py.
 """
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, require, web_repository
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.schemas import SYSTEM_THEME, WEBSITE_THEMES, WebsiteSettingsBody
+from pulsestats.api.web import themes as custom_themes
+from pulsestats.api.web.schemas import (
+    SYSTEM_THEME,
+    WEBSITE_THEMES,
+    CustomThemeBody,
+    CustomThemePreviewBody,
+    WebsiteSettingsBody,
+)
 from pulsestats.core.Config import Config
 
 router = APIRouter(prefix="/api", tags=["website"])
@@ -59,8 +71,9 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
     # A theme that is not one any more (a panel that dropped it, a row written by hand) is "system" rather than
     # an id the stylesheet has no block for - which would paint the default dark theme under another name -
     # and it is not forced either: forcing a theme nobody can see is forcing nothing.
+    imported = custom_themes.stored_themes(stored.get(custom_themes.SETTING_KEY))
     theme = str(value("Website.Theme") or SYSTEM_THEME)
-    known = theme == SYSTEM_THEME or theme in WEBSITE_THEMES
+    known = theme in _theme_ids(imported)
     return {
         "title": str(value("Website.Title") or "PulseStats"),
         "tagline": str(value("Website.Tagline") or ""),
@@ -73,7 +86,16 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
         "message_tone": str(value("Website.MessageTone") or "info"),
         "show_games": bool(value("Website.ShowGames")),
         "show_charts": bool(value("Website.ShowCharts")),
+        # the imported themes (#229): what the picker and the Website page list; their CSS is themes.css, and
+        # the version tells the panel whether the copy it cached is still that
+        "custom_themes": [custom_themes.summary(entry) for entry in imported],
+        "custom_themes_version": custom_themes.version(imported),
     }
+
+
+def _theme_ids(imported: list[dict[str, Any]]) -> set[str]:
+    """Every id `Website.Theme` may hold: system, the built-in themes and the imported ones."""
+    return {SYSTEM_THEME, *WEBSITE_THEMES, *(entry["id"] for entry in imported)}
 
 
 async def _stored(context: WebContext, repository: WebRepository) -> dict[str, Any]:
@@ -115,6 +137,12 @@ async def update_website(
     if not fields:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change")
 
+    if "theme" in fields:
+        imported = custom_themes.stored_themes((await _stored(context, repository)).get(custom_themes.SETTING_KEY))
+        if fields["theme"] not in _theme_ids(imported):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"There is no theme '{fields['theme']}': system, a built-in theme or an imported one")
+
     accent = fields.get("accent")
     if accent not in (None, "") and not _HEX_COLOUR.match(str(accent).strip()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -135,3 +163,166 @@ async def update_website(
     context.invalidate(("website_settings",))
     await context.audit(viewer, "website.update", "website", changed, client_ip(request))
     return {"success": True, "changed": changed, **_payload(await _stored(context, repository))}
+
+
+# ---- imported themes (#229) ---------------------------------------------------------------------------
+
+def _sync_stylesheet(repository: WebRepository) -> tuple[str, str]:
+    imported = custom_themes.stored_themes(_sync_stored(repository).get(custom_themes.SETTING_KEY))
+    return custom_themes.version(imported), custom_themes.full_stylesheet(imported)
+
+
+@router.get("/website/themes.css")
+async def get_custom_stylesheet(
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> Response:
+    """
+    Every imported theme, compiled into one stylesheet. Public like `GET /api/website`: a visitor who picked an
+    imported theme has to be able to paint it. The ETag is the version `GET /api/website` announces, so a
+    browser that has it gets a 304.
+    """
+    version, css = await context.cached(("website_themes_css",), 5.0, _sync_stylesheet, repository)
+    etag = f'"{version or "none"}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(css, media_type="text/css; charset=utf-8", headers=headers)
+
+
+async def _imported(context: WebContext, repository: WebRepository) -> list[dict[str, Any]]:
+    return custom_themes.stored_themes((await _stored(context, repository)).get(custom_themes.SETTING_KEY))
+
+
+async def _save_imported(context: WebContext, repository: WebRepository, imported: list[dict[str, Any]]) -> None:
+    key = custom_themes.SETTING_KEY
+    if not await context.run(repository.update_setting, key, imported):
+        await context.run(repository.create_setting, key, imported,
+                          "The themes imported on the Website page (edit them there, not here).")
+    context.invalidate(("website_settings",))
+    context.invalidate(("website_themes_css",))
+
+
+def _checked(body: CustomThemeBody | CustomThemePreviewBody) -> custom_themes.CompiledTheme:
+    try:
+        return custom_themes.compile_theme(body.css)
+    except custom_themes.ThemeError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@router.post("/website/themes/preview")
+async def preview_custom_theme(
+    body: CustomThemePreviewBody,
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+) -> dict:
+    """
+    Check a theme without saving it, and hand back what it compiles to under the id `custom-preview`: the
+    Website page shows it on a sample before anybody gets it. A problem is a 400 with its line.
+    """
+    compiled = _checked(body)
+    return {
+        "css": custom_themes.stylesheet("custom-preview", "preview", compiled),
+        "variables": len(compiled.variables),
+        "rules": len(compiled.scoped) + len(compiled.global_rules),
+    }
+
+
+@router.get("/website/themes/{theme_id}")
+async def get_custom_theme(
+    theme_id: str,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """An imported theme with its source, to edit it or to download it again."""
+    for entry in await _imported(context, repository):
+        if entry["id"] == theme_id:
+            return entry
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No such theme")
+
+
+@router.post("/website/themes", status_code=status.HTTP_201_CREATED)
+async def create_custom_theme(
+    body: CustomThemeBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """Import a theme. Its id is made from its name (`custom-<name>`) and never changes afterwards."""
+    _checked(body)
+    imported = await _imported(context, repository)
+    if len(imported) >= custom_themes.MAX_THEMES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"There are already {custom_themes.MAX_THEMES} imported themes: delete one first")
+    entry = {
+        "id": custom_themes.new_id(body.label, {item["id"] for item in imported}),
+        "label": body.label.strip(),
+        "base": body.base,
+        "description": body.description.strip(),
+        "css": body.css,
+        "updated_at": _now(),
+    }
+    imported.append(entry)
+    await _save_imported(context, repository, imported)
+    await context.audit(viewer, "website.theme.create", "website", {"id": entry["id"], "label": entry["label"]},
+                        client_ip(request))
+    return entry
+
+
+@router.put("/website/themes/{theme_id}")
+async def update_custom_theme(
+    theme_id: str,
+    body: CustomThemeBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """Replace an imported theme's name, base, description and CSS. Visitors who use it get the new one."""
+    _checked(body)
+    imported = await _imported(context, repository)
+    for entry in imported:
+        if entry["id"] == theme_id:
+            entry.update(label=body.label.strip(), base=body.base, description=body.description.strip(),
+                         css=body.css, updated_at=_now())
+            await _save_imported(context, repository, imported)
+            await context.audit(viewer, "website.theme.update", "website", {"id": theme_id, "label": entry["label"]},
+                                client_ip(request))
+            return entry
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No such theme")
+
+
+@router.delete("/website/themes/{theme_id}")
+async def delete_custom_theme(
+    theme_id: str,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    viewer: Viewer = Depends(require(perms.PERM_SETTINGS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Delete an imported theme. When it was the site's default, the default goes back to system and is no longer
+    forced: forcing a theme that does not exist would force nothing. A visitor who had picked it gets the
+    site's default (the panel drops an id it does not know).
+    """
+    imported = await _imported(context, repository)
+    kept = [entry for entry in imported if entry["id"] != theme_id]
+    if len(kept) == len(imported):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such theme")
+    await _save_imported(context, repository, kept)
+    stored = await _stored(context, repository)
+    reset = stored.get("Website.Theme") == theme_id
+    if reset:
+        await context.run(repository.update_setting, "Website.Theme", SYSTEM_THEME)
+        await context.run(repository.update_setting, "Website.ThemeForced", False)
+        context.invalidate(("website_settings",))
+    await context.audit(viewer, "website.theme.delete", "website", {"id": theme_id, "default_reset": reset},
+                        client_ip(request))
+    return {"success": True, "default_reset": reset}
