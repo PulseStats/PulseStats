@@ -5,14 +5,14 @@
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. A session is opened on the game's own `player_connect` and closed on its `player_disconnect`, so it covers the download and the load too; after a reconnection to the daemon (or a reload of the plugin) the players already on the server are announced as `resumed`, which opens their session without counting a new connection; a client who is still loading keeps the `active` their session started with until they are in game. It is also the one place that decides who is away (see **AFK** below). Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
 | `pulsestats_css` | Counter-Strike: Source: player death/hurt and weapon shots (added up, below), bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), the game's own scoreboard (`team_score` / `player_score`: each team's `GetTeamScore`, and each player's frags and deaths, at the start of a round and a second after one ends, stored as their `current_score` and the player's `current_deaths` infos), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_css_ze` | CS:S Zombie Escape with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_ze_super_infect_window`), human → zombie damage added up per attacker, victim, weapon and hitgroup (below), optional boss-fight stats (`boss_damage`/`boss_dead`/`boss_fight_end`) while [BossHP](https://github.com/srcdslab/sm-plugin-BossHP) is loaded, and chat logging (below). Team entities use `humans`/`zombies` labels, and it pushes the same `team_score` / `player_score` scoreboard as `pulsestats_css`. Use it **instead of** `pulsestats_css`. |
-| `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` (below). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, and `!session` / `!periods` read the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards and the running period, so the three are reachable without knowing they exist. Optional. |
+| `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` (below). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, and `!session` / `!periods` read the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards and the running period, so the three are reachable without knowing they exist. Each one also answers to a `ps` name no other plugin takes (`!psstats`, `!psrank`, `!pstop`, `!psawards`, `!pssession`, `!psperiods`), for a server where GunGame, HLstatsX or RankMe already owns `!top` and `!rank`. Optional. |
 
 ## Build
 
 CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.
 The Python tests also read the plugins' source (`tests/test_plugin_contract.py`): a game plugin may keep its schema in
-an optional `#define FALLBACK_SCHEMA "..."`; its pack file is the default of a `sm_<name>_pack` cvar, and every
-event and info it sends must be registered with the pack. Plugins with a fallback are also checked without it.
+an optional `#define FALLBACK_SCHEMA "..."`; its pack is listed in the test's `PACKS`, and every event and info it
+sends must be registered with the pack. Plugins with a fallback are also checked without it.
 
 To build them yourself with SourceMod 1.12, put these includes next to SourceMod's:
 - [sm-json](https://github.com/clugg/sm-json) v5.0.2 (`json.inc` and `json/`),
@@ -37,12 +37,12 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 2. **The game server.** Install the [socket extension](https://github.com/srcdslab/sm-ext-socket/releases), then copy
    `pulsestats_core.smx` and `pulsestats_css.smx` (or `pulsestats_css_ze.smx`) into `addons/sourcemod/plugins/`, and
    `pulsestats_commands.smx` for the player commands.
-3. **The pack.** For standard CS:S, copy `games/css_default.json` to
-   `addons/sourcemod/configs/pulsestats/css_default.json`. The plugin registers the stats and named action events from the pack
-   on every connection. It does not use a fallback schema when the file is missing or invalid. The pack's `entities` section
-   lists suggested default team and weapon entities, including each weapon's `multiplier` info; add those entities and infos
-   to your database separately if you want to seed them. The plugin and daemon can still auto-create entities at runtime.
-   For Zombie Escape, import `games/css_ze.json` and use `pulsestats_css_ze` instead.
+3. **The pack.** The plugins do not register a pack (they stopped in #83, and nothing reads a file in
+   `configs/pulsestats/`): the daemon must have it. In the panel, open the server and *Load a pack*
+   `css_default.json` (`POST /api/servers/<ref>/apply-pack`): its types, stats, events, periods, awards, named entities
+   (teams, weapons with their `multiplier`, hit groups) and its `server_config` (the values its rules read, stored as
+   the game's defaults). Without the panel, `tools/import_pack_to_defaults.py` and `tools/clone_defaults.sql` (main
+   README, "Game packs and defaults"). For Zombie Escape, load `css_ze.json` and use `pulsestats_css_ze` instead.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"

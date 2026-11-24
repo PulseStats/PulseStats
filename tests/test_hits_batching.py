@@ -8,6 +8,7 @@ the plugin's timer cuts it, must end with the same value in every stat of every 
 open periods and the same awards. Both packs, through the real daemon and its protocol.
 """
 import json
+import logging
 import random
 import unittest
 from collections import Counter, defaultdict
@@ -201,6 +202,21 @@ class CssDefaultBatchingTests(BatchingBase):
         self.assertEqual(stats[("hitgroup", "0", "hits_count")], sum(1 for h in hurts if h["hitgroup"] == 0))
         self.assertEqual(stats[("server", "test1", "ct_shots")], sum(1 for s in shots if s["attacker"] == A))
         self.assertEqual(stats[("map", "de_dust2", "ts_shots")], sum(1 for s in shots if s["attacker"] != A))
+
+    async def test_a_fall_is_no_teams_hit_and_warns_nothing(self):
+        """A hit with no attacker (a fall, the world) skips the team hit rules instead of failing on `attacker.infos`."""
+        await self.both(
+            {"name": "map_start", "data": {"map": "de_dust2"}},
+            {"name": "player_team", "data": {"player": B, "team": "t", "oldteam": "none"}},
+        )
+        client = self.clients_by_mode["single"]
+        with self.assertNoLogs("EventManager", logging.WARNING):
+            await client.push_events(
+                {"name": "player_hurt", "data": {"victim": B, "hitgroup": 0, "damage": 12, "map": "de_dust2"}})
+        stats = self.stats("single")
+        self.assertEqual(stats.get(("server", "test1", "ts_hits"), 0), 0)
+        self.assertEqual(stats.get(("server", "test1", "ct_hits"), 0), 0)
+        self.assertEqual(stats[("hitgroup", "0", "hits_count")], 1)
 
     async def test_a_hit_without_hits_counts_one(self):
         client = self.clients_by_mode["single"]

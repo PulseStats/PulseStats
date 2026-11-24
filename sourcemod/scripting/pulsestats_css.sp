@@ -15,8 +15,8 @@
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
- * Schema: copy games/css_default.json to addons/sourcemod/configs/pulsestats/css_default.json. The plugin registers
- * the whole pack (stats, events, config defaults) on every connection.
+ * Schema: the plugin does not register its pack. Load games/css_default.json into the server from the panel ("Load a
+ * pack") or import it into the game's defaults (tools/import_pack_to_defaults.py --pack games/css_default.json --game css).
  */
 
 #pragma semicolon 1
@@ -39,7 +39,7 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S)",
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
-	version     = "1.1.0",
+	version     = "1.1.2",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -196,7 +196,10 @@ bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = IN
 	}
 	// If the attacker is a player but not authorized then stop
 	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
+	{
+		json_cleanup_and_delete(data);
 		return false;
+	}
 
 	bool attackerPresent = attacker > 0;
 

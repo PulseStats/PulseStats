@@ -162,11 +162,11 @@ class MissingRoleTests(IntegrationBase):
                     "role": "attacker", "increment": 1,
                     "notification": {"attacker": "[{victim.current_name}]"}}}}}}})
         self.assertTrue(registration["success"], registration)
-        messages = await self.killed(12)
+        # a template that cannot be read is logged once, so it is the first death that has to be watched
+        with self.assertLogs("EventManager", level="WARNING") as logs:
+            messages = await self.killed(12)
         self.assertIn("[{victim.current_name}]", messages)      # still visible, but no longer "Undefined variable"
-        with self.assertLogs(level="WARNING") as logs:
-            await self.c.push_events(
-                {"name": "player_death", "seq": 9, "data": {"attacker": A, "victim": 12, "weapon": "ak47"}})
+        self.assertIn("Cannot read '.current_name' of a NoneType", " ".join(logs.output))
         self.assertNotIn("Undefined variable key: victim", " ".join(logs.output))
 
 

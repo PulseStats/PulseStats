@@ -16,7 +16,7 @@ from typing import Any, Collection
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Batch import FlushBatch
-from pulsestats.core.DatabaseHandler import DatabaseHandler
+from pulsestats.core.DatabaseHandler import DatabaseHandler, retry_on_lock_conflict
 from pulsestats.utils.common import json_loads_maybe, utcnow
 
 # Columns of pulsestats_servers that update_server_runtime() may write.
@@ -121,6 +121,16 @@ class Repository:
         )
         return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
 
+    def load_game_config_defaults(self, game_id: int) -> dict[str, Any]:
+        """
+        key -> value of the game's `pulsestats_servers_config_defaults`: a pack's `server_config`, written by the
+        panel's "Load a pack" or by tools/import_pack_to_defaults.py. Every server of the game starts from them.
+        """
+        rows = self.db.fetch_all(
+            "SELECT config_key, config_value FROM pulsestats_servers_config_defaults WHERE game_id = %s", (game_id,)
+        )
+        return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
+
     def update_server_runtime(self, server_id: int, **fields: Any) -> None:
         data = {k: v for k, v in fields.items() if k in _SERVER_RUNTIME_COLUMNS}
         if data:
@@ -143,6 +153,7 @@ class Repository:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows
 
+    @retry_on_lock_conflict  # one transaction
     def upsert_entity_type(self, server_id: int, code: str, display_name: str, data: dict) -> int:
         with self.db.transaction() as cur:
             cur.execute(
@@ -168,6 +179,7 @@ class Repository:
                 row[flag] = bool(row[flag])
         return rows
 
+    @retry_on_lock_conflict  # one transaction
     def upsert_stat_definition(
         self, server_id: int, entity_type_id: int, stat_key: str, display_name: str, description: str | None,
         value_config: dict, is_main: bool, is_leaderboard: bool, is_hidden: bool,
@@ -199,6 +211,7 @@ class Repository:
             row["is_hidden"] = bool(row["is_hidden"])
         return rows
 
+    @retry_on_lock_conflict  # one transaction
     def upsert_info_definition(
         self, server_id: int, entity_type_id: int, info_key: str, display_name: str, description: str | None,
         value_type: str, default_value: Any, is_hidden: bool, value_config: dict[str, Any] | None = None,
@@ -240,6 +253,7 @@ class Repository:
             (server_id,),
         )
 
+    @retry_on_lock_conflict  # one transaction
     def upsert_event_type(
         self, server_id: int, event_name: str, event_displayname: str, event_entity_type_id: int | None,
         event_data: dict, event_override_name: str | None, description: str | None, is_active: bool,
@@ -258,6 +272,7 @@ class Repository:
             )
             return int(cur.lastrowid)
 
+    @retry_on_lock_conflict  # one transaction
     def replace_event_roles(self, event_type_id: int, roles: list[tuple[str, int]]) -> None:
         """roles = [(role_key, entity_type_id), ...] replaces ALL roles of the event atomically."""
         with self.db.transaction() as cur:
@@ -272,6 +287,7 @@ class Repository:
     # ======================================================================================
     # Entities
     # ======================================================================================
+    @retry_on_lock_conflict  # one transaction
     def get_or_create_entity(self, server_id: int, type_id: int, target_name: str) -> int:
         with self.db.transaction() as cur:
             cur.execute(
@@ -281,6 +297,7 @@ class Repository:
             )
             return int(cur.lastrowid)
 
+    @retry_on_lock_conflict  # one transaction
     def create_entity_with_data(self, server_id: int, type_id: int, target_name: str,
                                 data: dict[str, Any]) -> tuple[int, bool]:
         """
@@ -499,6 +516,7 @@ class Repository:
     # ======================================================================================
     # Flush (the hot write path)
     # ======================================================================================
+    @retry_on_lock_conflict  # one transaction
     def write_batch(self, batch: FlushBatch) -> None:
         """Write a FlushBatch in ONE transaction (all or nothing)."""
         with self.db.transaction() as cur:
@@ -565,6 +583,7 @@ class Repository:
         rows = self.db.fetch_all("SELECT setting_key, setting_value FROM pulsestats_settings")
         return {r["setting_key"]: json_loads_maybe(r["setting_value"]) for r in rows}
 
+    @retry_on_lock_conflict  # one transaction
     def seed_settings(self, rows: dict[str, tuple[Any, str | None]]) -> None:
         """Insert the defaults that are missing ({key: (value, description)}); never overwrites an edited setting."""
         with self.db.transaction() as cur:
@@ -575,6 +594,7 @@ class Repository:
     # ======================================================================================
     # Player sessions
     # ======================================================================================
+    @retry_on_lock_conflict  # one transaction
     def open_player_session(self, server_id: int, player_id: int, connected_at: Any) -> int:
         with self.db.transaction() as cur:
             cur.execute(
@@ -652,12 +672,14 @@ class Repository:
         return [int(r["player_id"]) for r in self.db.fetch_all(
             "SELECT player_id FROM pulsestats_period_players WHERE period_id = %s", (period_id,))]
 
+    @retry_on_lock_conflict  # one transaction
     def insert_period(self, server_id: int, kind: str, scope_entity_id: int | None, started_at: Any, parent_id: int | None = None) -> int:
         with self.db.transaction() as cur:
             cur.execute("INSERT INTO pulsestats_periods (server_id, kind, parent_id, scope_entity_id, started_at) VALUES (%s, %s, %s, %s, %s)",
                         (server_id, kind, parent_id, scope_entity_id, started_at))
             return int(cur.lastrowid)
 
+    @retry_on_lock_conflict  # one transaction
     def close_period(self, period_id: int, ended_at: Any, data: dict, stats: list[tuple], infos: list[tuple],
                      players: list[tuple], awards: list[tuple], breakdown_type_id: int | None = None) -> None:
         """

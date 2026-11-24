@@ -17,7 +17,38 @@ ZE_CONFIG = {"css_zescape.zombie_infect_points_normal": 2, "css_zescape.zombie_i
              "css_zescape.zombie_infect_points_nemesis": 2, "css_zescape.zombie_infect_points_max_nemesis": 25,
              "css_zescape.human_damage_required": 1000, "css_zescape.human_damage_points": 1,
              "SkillMinChange": 2, "SkillMaxChange": 25, "SkillRatioCap": 0.0, "SkillMode": 4}
+# what a clone of the defaults gives a server: the pack's server_config (ChatTag, the skill settings...) as its
+# config rows, with the test values above on top
+SERVER_CONFIG = {**PACK.get("server_config", {}), **ZE_CONFIG}
 A, B, C = "76561198000000001", "76561198000000002", "76561198000000003"
+# The Zombie Escape rules a few tests are about: a derived stat read from the config, a stat capped by the config and
+# a skill rule on an infection. They came from games/css.json, the test pack #144 removed; the shipped packs have no
+# capped stat and their own messages, so the tests that need these rules register them (StatsTests.add_ze_rules).
+ZE_RULES = {
+    "events": [{"event_name": "player_infect", "event_displayname": "Zombie infected a human",
+                "roles": {"attacker": "player", "victim": "player"},
+                "event_data": {"mother": {"type": "bool", "default": False}}}],
+    "stats": [
+        {"entity_type": "player", "stat_key": "damage_total", "display_name": "Damage dealt", "value_config": {
+            "type": "int", "initial": 0, "events": {"player_hurt": {
+                "role": "attacker", "increment": [{"if": "attacker.target_name != victim.target_name",
+                                                   "then": "event.damage"}]}}}},
+        {"entity_type": "player", "stat_key": "damage_points", "display_name": "Damage points", "value_config": {
+            "type": "int", "initial": 0, "formula": "stats.damage_total // config.css_zescape.human_damage_required"
+                                                    " * config.css_zescape.human_damage_points"}},
+        {"entity_type": "player", "stat_key": "infect_points", "display_name": "Infection points", "value_config": {
+            "type": "int", "initial": 0, "max": "config.css_zescape.zombie_infect_points_max_normal",
+            "events": {"player_infect": {"role": "attacker",
+                                         "increment": "config.css_zescape.zombie_infect_points_normal"}}}},
+    ],
+}
+SKILL_ON_INFECTION = {
+    "role": "attacker",
+    "increment": {"variable": "attacker_skill_change", "value": [
+        {"if": "attacker.target_name != victim.target_name", "then": "config.css_zescape.zombie_infect_points_normal"}]},
+    "notification": {"attacker": "{green}[PulseStats]{default} You infected {lightgreen}{victim.current_name}{default}. "
+                                 "Your skill: {olive}{attacker.stats.skill} ({variables.attacker_skill_change})."},
+}
 
 
 class FakeGameServer:
@@ -105,7 +136,7 @@ class IntegrationBase(unittest.IsolatedAsyncioTestCase):
         # built-in defaults + overrides; the per-server values live in the (memory) database
         config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})   # free port; tests flush explicitly
         for server_id in {srv["id"] for srv in repo.servers}:
-            repo.server_config.setdefault(server_id, dict(ZE_CONFIG))
+            repo.server_config.setdefault(server_id, dict(SERVER_CONFIG))
         handler = PulseStatsHandler(config, repository=repo)
         await handler.start()
         # the daemon does not load packs: the tests install the pack like a clone of the defaults would
@@ -222,6 +253,14 @@ class StatsTests(IntegrationBase):
         await self.c.connect_player(A, "Alice", userid=11)
         await self.c.connect_player(B, "Bob", userid=12)
 
+    async def add_ze_rules(self):
+        _, errors = await self.server.apply_schema_bundle(ZE_RULES)
+        self.assertEqual(errors, [])
+        reply = await self.c.request({"method": "edit", "edit": {
+            "type": "stat", "entity_type": "player", "stat_key": "skill",
+            "fields": {"value_config": {"events": {"player_infect": SKILL_ON_INFECTION}}}}})
+        self.assertTrue(reply["success"], reply)
+
     async def test_kill_updates_every_stat_of_every_role(self):
         r = await self.c.push_events(death(1, A, B, headshot=True))
         self.assertEqual((r["data"]["processed"], r["data"]["duplicates"], r["data"]["errors"]), (1, 0, []))
@@ -250,6 +289,7 @@ class StatsTests(IntegrationBase):
         self.assertEqual(self.stat("player", B, "skill"), 1000)
 
     async def test_infection_updates_skill_and_infection_points(self):
+        await self.add_ze_rules()
         reply = await self.c.push_events({
             "name": "player_infect", "seq": 1,
             "data": {"attacker": A, "victim": B, "mother": False},
@@ -342,6 +382,7 @@ class StatsTests(IntegrationBase):
         self.assertEqual([e["seq"] for e in r["data"]["errors"]], [1, 2])
 
     async def test_derived_stat_and_config_in_expressions(self):
+        await self.add_ze_rules()
         await self.c.push_events({"name": "player_hurt", "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 600}},
                                  {"name": "player_hurt", "data": {"attacker": A, "victim": B, "hitgroup": "1", "damage": 600}})
         reply = await self.c.get_entity("player", A)
@@ -353,6 +394,7 @@ class StatsTests(IntegrationBase):
         self.assertEqual(reply["data"]["stats"]["damage_points"], 3)
 
     async def test_max_clamp_from_config(self):
+        await self.add_ze_rules()
         events = [{"name": "player_infect", "data": {"attacker": A, "victim": B}} for _ in range(20)]
         await self.c.push_events(*events)                                # 20 * 2 = 40, capped at 25
         self.assertEqual(self.stat("player", A, "infect_points"), 25)
@@ -465,8 +507,9 @@ class PersistenceTests(IntegrationBase):
         self.assertEqual(len(death_events), 2)
         self.assertEqual(len(self.repo.events), 4)                      # + the two built-in player_connect events
         death_ids = {e["id"] for e in death_events}
+        # the pack's player_death also names the server (srv) and the map, which is unset: no map participant
         self.assertEqual({role for eid, role, _ in self.repo.participants if eid in death_ids},
-                         {"attacker", "victim", "weapon"})
+                         {"attacker", "victim", "weapon", "srv"})
         self.assertEqual(self.repo.servers[0]["last_event_seq"], 2)
         self.assertEqual(await self.server.flush(), 0)                    # nothing dirty any more -> nothing written
 

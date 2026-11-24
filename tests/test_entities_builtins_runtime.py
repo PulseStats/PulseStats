@@ -258,6 +258,30 @@ class RuntimeTests(IntegrationBase):
         self.assertTrue(reply["success"], reply)
         self.assertEqual(reply["data"], {"old": "unknown", "new": "primary"})
 
+    async def test_geoip_city_database_is_read_with_city(self):
+        """A GeoLite2-City file (what game servers ship) refuses country(): the daemon reads it with city()."""
+        class FakeCityReader:
+            def metadata(self):
+                return SimpleNamespace(database_type="GeoLite2-City")
+
+            def country(self, ip):
+                raise TypeError("The country method cannot be used with the GeoLite2-City database")
+
+            def city(self, ip):
+                return SimpleNamespace(country=SimpleNamespace(iso_code="FR", name="France"))
+
+            def close(self):
+                pass
+
+        self.handler.geoip_reader = FakeCityReader()
+        client = await self.client()
+        await client.connect_player(A, "Alice", 1)
+
+        player = self.server.player_manager.get_player(A)
+        country = self.server.entity_manager.get_entity_type(code=COUNTRY_ENTITY_TYPE).get_entity_by_targetname("FR")
+        self.assertEqual(player.get_info_value("country"), "FR")
+        self.assertEqual(country.get_info_value("name"), "France")
+
     async def test_connect_sets_last_connected(self):
         await self.client()
         self.assertIsNotNone(self.repo.server_runtime[1].get("last_connected"))

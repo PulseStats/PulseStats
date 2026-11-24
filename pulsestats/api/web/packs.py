@@ -129,7 +129,45 @@ async def apply_rest(context: Any, repository: Any, server: Any,
         except Exception as e:                      # noqa: BLE001
             errors.append(f"entities[{_label(row, 'target_name')}]: {_message(e)}")
 
+    counts["server_config"] = 0
+    server_config = bundle.get("server_config") or {}
+    if not isinstance(server_config, dict):
+        errors.append("server_config: must be an object {'key': value}")
+        server_config = {}
+    game = getattr(server, "game", None)
+    for key, value in server_config.items():
+        try:
+            await _apply_game_config_default(context, repository, server, game, key, value)
+            counts["server_config"] += 1
+        except Exception as e:                      # noqa: BLE001
+            errors.append(f"server_config[{key}]: {_message(e)}")
+
     return counts, errors
+
+
+async def _apply_game_config_default(context: Any, repository: Any, server: Any, game: Any, key: Any,
+                                     value: Any) -> None:
+    """
+    One key of the pack's `server_config`, stored as a default of the server's GAME and applied to every
+    running server of that game.
+
+    These are the values the pack's own rules read (`config.SkillMode`, `config.ChatTag`...). Since the game
+    plugins stopped registering their pack (#83) nothing else put them anywhere, and every rule that read one
+    failed on every event with "Key 'SkillMode' not found" - the skill of a pack applied from the panel never
+    moved. They are the game's defaults, not this server's overrides: an override row would freeze them and
+    hide a later pack's value, so they go to `pulsestats_servers_config_defaults` and a server's own override
+    still wins over them.
+    """
+    if not isinstance(key, str) or not server.config.valid_key(key):
+        raise ValueError("the key must be dotted identifiers")
+    if not isinstance(value, (str, int, float, bool)):
+        raise ValueError("the value must be a string, a number or a boolean")
+    if game is None:
+        raise ValueError("the server has no game")
+    await context.run(repository.set_game_config_default, game.id, key, value)
+    for other in context.handler.server_manager.servers.values():
+        if getattr(getattr(other, "game", None), "id", None) == game.id:
+            other.config.set_game_default(key, value)
 
 
 async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str, Any]) -> None:

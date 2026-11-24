@@ -51,7 +51,12 @@ npm run typecheck    # tsc --noEmit
 
 ## Deploy it
 
-`npm run build` produces static files in `web/dist/`. Two sane setups:
+**With Docker.** `web/Dockerfile` builds the panel and serves it with Caddy on port 8080, forwarding `/api/` to
+the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`). `docker-compose.stack.yml` at the root
+runs it next to the daemon and MySQL; put your HTTPS reverse proxy in front of port 8080 and set
+`WebAPI.SessionCookieSecure` once it is on HTTPS. The image believes `X-Forwarded-For` from private networks only.
+
+Otherwise `npm run build` produces static files in `web/dist/`. Two sane setups:
 
 **One origin (recommended).** Serve `dist/` and forward `/api` to the daemon from the same host name, e.g. nginx:
 

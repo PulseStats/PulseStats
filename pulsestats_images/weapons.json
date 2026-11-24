@@ -306,6 +306,15 @@
    "team": "any",
    "kill_award": 0,
    "image": "weapons/light/svg/unknown.svg"
+  },
+  "world": {
+   "display_name": "World",
+   "category": "unknown",
+   "slot": "unknown",
+   "price": 0,
+   "team": "any",
+   "kill_award": 0,
+   "image": "weapons/light/svg/world.svg"
   }
  }
 }

@@ -148,7 +148,8 @@ async def get_config(
     defaults = dict(context.config.get("ServerConfig_Default", {}) or {})
     items = []
     for key in sorted(merged):
-        source = "override" if key in overrides else ("default" if key in defaults else "plugin")
+        source = "override" if key in overrides else ("default" if key in defaults else
+                                                      (server.config.source_of(key) or "plugin"))
         items.append({"key": key, "value": merged[key], "source": source,
                       "override": overrides.get(key), "default": defaults.get(key)})
     return {"items": items, "overrides": overrides}
@@ -290,9 +291,9 @@ async def apply_pack(
     not throw away stats - the values stay with the definitions.
 
     What it covers: entity types, infos, stats, events (`apply_schema_bundle`), then the pack's period types,
-    award definitions and its named entities. What it does NOT cover is the pack's `server_config` defaults:
-    those are the game's defaults in `pulsestats_settings`, not this server's overrides, and writing them as
-    overrides here would freeze them (the same reason `config/copy` only copies overrides). The answer says so.
+    award definitions and its named entities, and its `server_config`: those are the GAME's defaults
+    (`pulsestats_servers_config_defaults`, read by every server of the game), not this server's overrides -
+    writing them as overrides would freeze them (the same reason `config/copy` only copies overrides).
     """
     try:
         bundle = packs.load(body.pack)
@@ -309,8 +310,8 @@ async def apply_pack(
     await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
                         {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))
     return {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors,
-            "note": "the pack's server_config defaults are not applied: they belong to the game, not to this "
-                    "server's overrides"}
+            "note": "the pack's server_config is stored as the defaults of the game (every server of it reads "
+                    "them); a server's own overrides still win"}
 
 
 @router.post("/{server_ref}/token")

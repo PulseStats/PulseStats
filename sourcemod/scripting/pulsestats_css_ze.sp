@@ -49,7 +49,7 @@ public Plugin myinfo =
 	name        = "PulseStats (CS:S Zombie Escape)",
 	author      = "Dolly",
 	description = "Zombie Escape events for PulseStats",
-	version     = "1.1.0",
+	version     = "1.1.1",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
