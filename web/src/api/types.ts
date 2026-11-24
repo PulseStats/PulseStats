@@ -1131,7 +1131,10 @@ export interface WebsiteSettings {
   logo: string;
   /** The browser tab's icon; empty keeps the built-in one. */
   icon: string;
-  theme: "system" | "light" | "dark";
+  /** `system` (Dark or Light, as the device prefers) or a theme id from site/themes.ts. */
+  theme: string;
+  /** Everyone gets `theme`: the visitor's picker is hidden and their stored choice ignored (#217). */
+  theme_forced: boolean;
   /** A hex colour that replaces the built-in accent; empty keeps it. */
   accent: string;
   message: string;

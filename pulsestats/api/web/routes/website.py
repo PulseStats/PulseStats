@@ -24,7 +24,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import client_ip, get_context, get_viewer, require, web_repository
 from pulsestats.api.web.repository import WebRepository
-from pulsestats.api.web.schemas import WebsiteSettingsBody
+from pulsestats.api.web.schemas import SYSTEM_THEME, WEBSITE_THEMES, WebsiteSettingsBody
 from pulsestats.core.Config import Config
 
 router = APIRouter(prefix="/api", tags=["website"])
@@ -38,6 +38,7 @@ _FIELDS: dict[str, str] = {
     "logo": "Website.Logo",
     "icon": "Website.Icon",
     "theme": "Website.Theme",
+    "theme_forced": "Website.ThemeForced",
     "accent": "Website.Accent",
     "message": "Website.Message",
     "message_tone": "Website.MessageTone",
@@ -55,12 +56,18 @@ def _payload(stored: dict[str, Any]) -> dict[str, Any]:
     def value(key: str) -> Any:
         return stored.get(key, defaults.get(key))
 
+    # A theme that is not one any more (a panel that dropped it, a row written by hand) is "system" rather than
+    # an id the stylesheet has no block for - which would paint the default dark theme under another name -
+    # and it is not forced either: forcing a theme nobody can see is forcing nothing.
+    theme = str(value("Website.Theme") or SYSTEM_THEME)
+    known = theme == SYSTEM_THEME or theme in WEBSITE_THEMES
     return {
         "title": str(value("Website.Title") or "PulseStats"),
         "tagline": str(value("Website.Tagline") or ""),
         "logo": str(value("Website.Logo") or ""),
         "icon": str(value("Website.Icon") or ""),
-        "theme": str(value("Website.Theme") or "system"),
+        "theme": theme if known else SYSTEM_THEME,
+        "theme_forced": known and bool(value("Website.ThemeForced")),
         "accent": str(value("Website.Accent") or ""),
         "message": str(value("Website.Message") or ""),
         "message_tone": str(value("Website.MessageTone") or "info"),

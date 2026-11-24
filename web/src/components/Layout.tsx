@@ -1,19 +1,26 @@
 /**
- * The frame around every page: the sidebar (server picker + navigation), the theme toggle and who is signed in.
+ * The frame around every page: the sidebar (servers + navigation), the theme picker and who is signed in.
  *
- * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The server
- * picker remembers the last server in localStorage: the server-scoped pages are the ones people live in. On a
- * phone the sidebar is an off-canvas drawer behind a menu button in a compact top bar.
+ * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The sidebar
+ * lists the servers of the game being browsed, and the server being looked at is remembered in localStorage:
+ * the server-scoped pages are the ones people live in. On a phone the sidebar is an off-canvas drawer behind a
+ * menu button in a compact top bar.
+ *
+ * There used to be a <select> of every server at the top of the sidebar, with the chosen server repeated in a
+ * card under it - two controls for one thing, and the card's name ran into its own status line (#217). The
+ * servers are now nav entries like everything else: one click, the current one highlighted, and only the ones
+ * of the game the visitor is in (another game's servers are one click away on Games).
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
+import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
-import type { EntityTypeSummary, ServerSummary, WebsiteSettings } from "../api/types";
+import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
   IconAwards,
@@ -29,7 +36,6 @@ import {
   IconSchedules,
   IconServer,
   IconSettings,
-  IconTheme,
   IconTypes,
   IconUsers,
   IconWebsite,
@@ -57,10 +63,6 @@ interface NavItem {
   children?: { to: string; label: string; image?: string | null }[];
 }
 
-type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
-const THEME_LABEL = { system: "Default", light: "Light", dark: "Dark" } as const;
-const NEXT_THEME: Record<string, Theme> = { system: "light", light: "dark", dark: null };
-
 /** `/login?next=<here>`, so signing in comes back to the page that needed it. */
 export function loginHref(location: { pathname: string; search: string }): string {
   const here = `${location.pathname}${location.search}`;
@@ -70,29 +72,17 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
-  const { site } = useSite();
+  const { site, visitorTheme, setVisitorTheme } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
-  const [theme, setTheme] = useStored<Theme>("pulsestats.theme", null);
+  const gameMatch = useMatch("/games/:gameRef");
   const [lastServer, setLastServer] = useStored<string | null>("pulsestats.server", null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
     refreshMs: 30000,
   });
-
-  // The theme lives on <html> (index.html sets it before the first paint; this keeps it in sync afterwards).
-  // Two layers: the operator's default for anyone who has never chosen, and this visitor's own stored choice,
-  // which always wins. Clearing the choice ("System") hands them back to whatever the operator set.
-  const effectiveTheme = theme ?? (site.theme === "system" ? null : site.theme);
-  useEffect(() => {
-    if (effectiveTheme === "light" || effectiveTheme === "dark") {
-      document.documentElement.dataset.theme = effectiveTheme;
-    } else {
-      delete document.documentElement.dataset.theme;
-    }
-  }, [effectiveTheme]);
 
   // the drawer closes when a link is followed and on Escape
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -116,11 +106,34 @@ export default function Layout() {
     if (routeServer && routeServer.short_name !== lastServer) setLastServer(routeServer.short_name);
   }, [routeServer, lastServer, setLastServer]);
 
-  // ...and is only trusted when it still exists and is visible: otherwise the first visible server
+  // The game being browsed: the one of the server on screen, the one whose page this is, or else the one of the
+  // remembered server (and failing that the first visible server's). Its servers are the sidebar's list.
+  const remembered = find(lastServer);
   const fallback = items.find((server) => !server.hidden) ?? items[0];
-  const current = routeRef ?? (servers.data ? (find(lastServer)?.short_name ?? fallback?.short_name ?? null) : null);
+  const gameRef = gameMatch?.params.gameRef ?? null;
+  const currentGame =
+    routeServer?.game_short_name ??
+    (gameRef !== null
+      ? (items.find((server) => server.game_short_name === gameRef || String(server.game_id) === gameRef)
+          ?.game_short_name ?? gameRef)
+      : (remembered ?? fallback)?.game_short_name ?? null);
+  const gameServers = items.filter((server) => server.game_short_name === currentGame);
+
+  // ...and the server whose pages the sidebar links to: the one on screen, else the remembered one while it
+  // still exists and belongs to that game, else the game's first visible server
+  const sameGame = remembered && remembered.game_short_name === currentGame ? remembered : undefined;
+  const current =
+    routeRef ??
+    (servers.data
+      ? ((sameGame ?? gameServers.find((server) => !server.hidden) ?? gameServers[0])?.short_name ?? null)
+      : null);
   const currentServer = routeServer ?? find(current);
-  const pickerValue = currentServer?.short_name ?? "";
+
+  // The game's name is only worth a request when there is more than one game to tell apart: most communities
+  // have one, and "Servers" says everything then.
+  const severalGames = new Set(items.map((server) => server.game_short_name)).size > 1;
+  const games = useApi<{ items: Game[] }>(severalGames && can("games.view") ? "/api/games" : null);
+  const gameName = games.data?.items.find((game) => game.short_name === currentGame)?.name ?? currentGame;
 
   // The entity types of the server being looked at, so the sidebar can list them instead of only pointing at
   // the page that lists them. A pack's types ARE the server's menu — maps, weapons, teams, bosses — and hiding
@@ -163,7 +176,6 @@ export default function Layout() {
     navItems.filter(
       (item) => !item.permission || [item.permission].flat().some((permission) => can(permission)),
     );
-  const themeKey = theme ?? "system";
 
   // the first /me decides what the whole panel shows: wait for it instead of flashing the visitor's view
   if (auth.loading && !me) {
@@ -192,7 +204,7 @@ export default function Layout() {
           <span className="truncate">{site.title}</span>
         </Link>
         {currentServer && (
-          <span className="muted truncate" style={{ marginLeft: "auto" }}>
+          <span className="muted truncate topbar-server">
             <OnlineDot online={currentServer.is_online} label="" /> {currentServer.name}
           </span>
         )}
@@ -219,46 +231,40 @@ export default function Layout() {
           </NavLink>
         </nav>
 
-        {can("servers.view") && (
+        {can("servers.view") && (servers.loading && !servers.data ? (
+          <Spinner label="Loading servers…" />
+        ) : gameServers.length > 0 && (
           <div className="sidebar-section">
-            <label className="side-label" htmlFor="server-picker">
-              Server
-            </label>
-            {servers.loading && !servers.data ? (
-              <Spinner label="Loading servers…" />
-            ) : (
-              <>
-                <select
-                  id="server-picker"
-                  className="input"
-                  value={pickerValue}
-                  onChange={(event) => {
-                    setLastServer(event.target.value);
-                    navigate(`/servers/${event.target.value}`);
-                  }}
+            <span className="side-label side-label-row">
+              <span className="truncate">{severalGames ? gameName : "Servers"}</span>
+              <span className="nav-count">{gameServers.length}</span>
+            </span>
+            <nav aria-label={severalGames ? `Servers of ${gameName}` : "Servers"}>
+              {gameServers.map((server) => (
+                <NavLink
+                  key={server.id}
+                  to={`/servers/${server.short_name}`}
+                  className="nav-item nav-server"
+                  // not `end`: the server's own pages light it up too, it is "where you are"
+                  title={server.name}
                 >
-                  {pickerValue === "" && <option value="">Pick a server…</option>}
-                  {items.map((server) => (
-                    <option key={server.id} value={server.short_name}>
-                      {server.name}
-                      {server.is_online ? "" : " (offline)"}
-                    </option>
-                  ))}
-                </select>
-                {currentServer && (
-                  <Link to={`/servers/${currentServer.short_name}`} className="who">
-                    <Thumb src={currentServer.thumbnail ?? currentServer.image} name={currentServer.name} size="sm" />
-                    <span className="who-name">
-                      <strong className="truncate">{currentServer.name}</strong>
-                      <span className="muted">
-                        <OnlineDot online={currentServer.is_online} label="" />{" "}
-                        {currentServer.is_online ? `${currentServer.players_online} online` : "offline"}
-                      </span>
-                    </span>
-                  </Link>
-                )}
-              </>
-            )}
+                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
+                  <span className="truncate">{server.name}</span>
+                  <span className="nav-server-state">
+                    <OnlineDot online={server.is_online} label="" />
+                    {server.is_online && <span className="nav-server-players">{server.players_online}</span>}
+                  </span>
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        ))}
+
+        {can("servers.view") && currentServer && (
+          <div className="sidebar-section">
+            <span className="side-label truncate" title={currentServer.name}>
+              {currentServer.name}
+            </span>
             <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
                 <div key={item.to} className="nav-group">
@@ -300,15 +306,10 @@ export default function Layout() {
         )}
 
         <div className="sidebar-foot">
-          <button
-            type="button"
-            className="button ghost small"
-            aria-label={`Theme: ${THEME_LABEL[themeKey]}. Switch to ${THEME_LABEL[NEXT_THEME[themeKey] ?? "system"]}`}
-            onClick={() => setTheme(NEXT_THEME[themeKey])}
-          >
-            <IconTheme />
-            {THEME_LABEL[themeKey]}
-          </button>
+          {/* a forced theme is the operator's decision for everybody: nothing to pick */}
+          {!site.theme_forced && (
+            <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
+          )}
           {signedIn ? (
             <div className="who">
               <Thumb src={null} name={me?.display_name || me?.username || "?"} size="sm" rounded />
