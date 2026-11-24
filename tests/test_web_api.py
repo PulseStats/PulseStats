@@ -2024,6 +2024,17 @@ class ChartsTests(WebBase):
         response = await self.web.get("/api/servers/test1/charts/entities/player/STEAM_0:0:999")
         self.assertEqual(response.status, 404, response.text)
 
+    async def test_the_overview_counts_new_players_without_the_charts(self):
+        """
+        The dashboard's "new players today" tile comes from /api/overview, not from the chart.
+
+        It used to be the sum of the new-players series, which the panel only fetches when the site enables
+        charts and the viewer may see them - so with charts off the tile read 0 however many people had joined.
+        """
+        await self.play_a_map()
+        payload = (await self.web.get("/api/overview")).json()
+        self.assertEqual(payload["totals"]["new_players_24h"], 2)        # Alice and Bob, both first seen now
+
     async def test_the_overview_answers_for_every_server(self):
         await self.play_a_map()
         payload = (await self.web.get("/api/overview/charts", hours=3)).json()

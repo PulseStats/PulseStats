@@ -12,6 +12,7 @@ Like MemoryRepository it is deliberately dumb: it does not validate SQL, only be
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, Collection, Sequence
 
 from pulsestats.utils.common import utcnow
@@ -652,6 +653,15 @@ class MemoryWebRepository:
                          "players": sum(1 for (pid, _) in self.repository.period_players if pid == period["id"])})
         rows.sort(key=lambda row: row["id"])
         return rows[-int(limit):]
+
+    def new_players_count(self, server_ids, hours: int = 24) -> int:
+        # like new_players_per_hour here: the in-memory repository keeps one server's worth of rows, so there
+        # is nothing to filter by server_id
+        if not list(server_ids):
+            return 0
+        cutoff = utcnow() - timedelta(hours=int(hours))
+        return sum(1 for profile in self.repository.players.values()
+                   if profile.get("first_joined") is not None and profile["first_joined"] >= cutoff)
 
     def new_players_per_hour(self, server_id: int, hours: int = 24) -> list[dict]:
         counts: dict[str, int] = {}
