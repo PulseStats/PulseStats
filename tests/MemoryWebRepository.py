@@ -822,6 +822,7 @@ class MemoryWebRepository:
             type_id_value = row_type_id
             rows.append({"entity_id": entity_id, "stat_id": sid, "value": value, "start_value": None,
                          "end_value": None, "target_name": target_name, "type_id": type_id_value,
+                         "entity_data": self._data_of(entity_id),
                          "current_name": (self.repository.players.get(entity_id) or {}).get("current_name")})
         rows.sort(key=lambda row: row["value"], reverse=True)
         return rows[:limit]
@@ -922,7 +923,7 @@ class MemoryWebRepository:
         names = self._entity_ids()
         return [{"award_key": award[1], "rank_position": award[3], "value": award[4], "entity_id": award[2],
                  "target_name": names.get(award[2], (0, ""))[1], "type_id": names.get(award[2], (0, ""))[0],
-                 "entity_data": {},
+                 "entity_data": self._data_of(award[2]),
                  "current_name": (self.repository.players.get(award[2]) or {}).get("current_name")}
                 for award in self.repository.awards if award[0] == int(period_id)]
 

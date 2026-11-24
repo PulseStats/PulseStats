@@ -165,11 +165,14 @@ export default function PeriodPage() {
                   <ol className="period-stat-rows">
                     {rows.map((row) => (
                       <li key={`${row.entity_id}-${group.key}`}>
+                        {/* the entity's own picture - a player's Steam avatar - as everywhere else, not
+                            initials for everybody (#213) */}
                         <Thumb
-                          src={null}
+                          src={row.image}
                           name={row.name ?? row.target_name ?? "?"}
                           size="xs"
                           rounded={row.entity_type === "player"}
+                          fit={row.image_fit === "cover" ? "cover" : "contain"}
                         />
                         {row.target_name && row.entity_type ? (
                           <Link
