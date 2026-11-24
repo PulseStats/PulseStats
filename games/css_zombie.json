@@ -1,0 +1,2278 @@
+{
+    "_comment": "Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infections, the damage humans deal to zombies, favourite weapons and hit groups, rounds and the game's own scoreboard. It is games/css_ze.json without the Zombie Escape half - no bosses, no top defenders - so a Zombie Riot or Zombie Plague server has a pack of its own instead of one that declares events its plugins never push (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie. Use it INSTEAD of games/css_default.json, with pulsestats_zombie instead of pulsestats_css. A Zombie Escape server loads games/css_ze.json instead: that is this pack plus what pulsestats_ze adds.",
+    "entity_types": [
+        {
+            "code": "player",
+            "display_name": "Players",
+            "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zombie.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
+            "data": {
+                "type_image": "/api/images/types/player.svg",
+                "auto_create": true,
+                "favourites": {
+                    "team": {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
+                    "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
+                    "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
+                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"damage_total": 0.001, "infections": 1, "periods": 1}}
+                }
+            }
+        },
+        {
+            "code": "weapon",
+            "display_name": "Weapons",
+            "data": {
+                "type_image": "/api/images/types/weapon.svg",
+                "image": "/api/images/weapons/light/svg/{target_name_lower}.svg",
+                "auto_create": true
+            }
+        },
+        {
+            "code": "map",
+            "display_name": "Maps",
+            "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
+            "data": {
+                "type_image": "/api/images/types/map.svg",
+                "image_fit": "cover",
+                "auto_create": true,
+                "breakdown": {"period": "map"}
+            }
+        },
+        {
+            "code": "team",
+            "display_name": "Teams",
+            "data": {
+                "type_image": "/api/images/types/team.svg",
+                "auto_create": true
+            }
+        },
+        {
+            "code": "country",
+            "display_name": "Countries",
+            "data": {
+                "type_image": "/api/images/types/country.svg",
+                "auto_create": true,
+                "image": "/api/images/flags/h32/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "chat",
+            "display_name": "Chat messages",
+            "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
+            "data": {
+                "type_image": "/api/images/types/chat.svg",
+                "auto_create": true,
+                "keep_in_memory": false,
+                "is_log": true
+            }
+        },
+        {
+            "code": "hitgroup",
+            "display_name": "Hit Groups",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/hitgroups/svg/overview.svg"
+            }
+        }
+    ],
+    "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_team",
+            "display_name": "Current team",
+            "description": "The team the player is currently on",
+            "value_config": {
+                "initial": "",
+                "type": "entity_team",
+                "events": {
+                    "player_team": {
+                        "role": "player",
+                        "absolute": "team.target_name"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "scoreboard": 1,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.score"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "current_deaths",
+            "display_name": "Current deaths",
+            "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "scoreboard": 2,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.deaths"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "country",
+            "display_name": "Country",
+            "description": "The country the player is from",
+            "value_type": "entity_country",
+            "default_value": ""
+        },
+        {
+            "entity_type": "player",
+            "info_key": "is_mz",
+            "display_name": "Mother Zombie",
+            "description": "Whether the player is the Mother Zombie of the current round",
+            "value_config": {
+                "initial": false,
+                "scoreboard": true,
+                "type": "bool",
+                "events": {
+                    "player_infect": {
+                        "role": "victim",
+                        "absolute": [
+                            {
+                                "if": "event.mother == true",
+                                "then": true
+                            },
+                            {
+                                "else": false
+                            }
+                        ]
+                    },
+                    "round_start": {
+                        "role": "this",
+                        "absolute": false
+                    },
+                    "player_connect": {
+                        "role": "player",
+                        "absolute": false
+                    },
+                    "player_team": {
+                        "role": "player",
+                        "absolute": [
+                            {
+                                "if": "this.infos.is_mz == true",
+                                "then": false
+                            }
+                        ]
+                    },
+                    "player_death": {
+                        "role": "victim",
+                        "absolute": false
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "info_key": "current_map",
+            "display_name": "Current map",
+            "description": "The map the game server is currently running",
+            "value_config": {
+                "initial": "",
+                "type": "entity_map",
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "absolute": "map.target_name"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "info_key": "color",
+            "display_name": "Team Color",
+            "description": "Hex or display color code representing the team",
+            "value_type": "string",
+            "default_value": "#FFFFFF"
+        },
+        {
+            "entity_type": "team",
+            "info_key": "name",
+            "display_name": "Team Name",
+            "description": "The display name of the team",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "team",
+            "info_key": "order",
+            "display_name": "Scoreboard Order",
+            "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
+            "value_type": "int",
+            "default_value": 0
+        },
+        {
+            "entity_type": "team",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_score": {
+                        "role": "team",
+                        "absolute": "event.score"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "country",
+            "info_key": "name",
+            "display_name": "Country Name",
+            "description": "The display name of the country",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "chat",
+            "info_key": "text",
+            "display_name": "Message",
+            "description": "What was said",
+            "value_config": {
+                "initial": "",
+                "type": "string",
+                "events": {
+                    "chat_message": {
+                        "role": "chat",
+                        "absolute": "event.text"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "chat",
+            "info_key": "player",
+            "display_name": "Sent by",
+            "value_config": {
+                "initial": "",
+                "type": "entity_player",
+                "events": {
+                    "chat_message": {
+                        "role": "chat",
+                        "absolute": "player.target_name"
+                    }
+                }
+            }
+        }
+    ],
+    "events": [
+        {
+            "event_name": "chat_message",
+            "event_displayname": "Chat message",
+            "event_entity_type": "chat",
+            "description": "Buffered by the plugin and pushed every sm_pulsestats_chat_batch_interval seconds (default 5), not per line.",
+            "roles": {
+                "player": "player",
+                "chat": "chat"
+            },
+            "event_data": {
+                "text": {
+                    "type": "string",
+                    "required": true
+                },
+                "team_only": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "player_infect",
+            "event_displayname": "Zombie infected a human",
+            "event_entity_type": "player",
+            "description": "victim: the newly infected player. attacker: absent for the Mother Zombie's own infection. super: the player who infected 'attacker' within the super-infection window, only present on a chain infection.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "super": "player",
+                "srv": "server"
+            },
+            "event_data": {
+                "mother": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "player_hurt",
+            "event_displayname": "Human damaged a zombie",
+            "event_entity_type": "player",
+            "description": "Human -> zombie damage only (see pulsestats_zombie.sp), added up per attacker, victim, weapon and hitgroup: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "weapon": "weapon",
+                "hitgroup": "hitgroup",
+                "srv": "server"
+            },
+            "event_data": {
+                "damage": {
+                    "type": "int",
+                    "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
+                }
+            }
+        },
+        {
+            "event_name": "player_death",
+            "event_displayname": "Player death",
+            "event_entity_type": "player",
+            "description": "attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here).",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "weapon": "weapon",
+                "srv": "server"
+            }
+        },
+        {
+            "event_name": "player_team",
+            "event_displayname": "Player team",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "oldteam": "team"
+            }
+        },
+        {
+            "event_name": "round_start",
+            "event_displayname": "Round start",
+            "roles": {
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "round_end",
+            "event_displayname": "Round end",
+            "roles": {
+                "srv": "server",
+                "map": "map",
+                "team": "team"
+            },
+            "event_data": {
+                "winner": {
+                    "type": "string",
+                    "default": "none"
+                }
+            }
+        },
+        {
+            "event_name": "team_score",
+            "event_displayname": "Team score",
+            "description": "The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted",
+            "roles": {
+                "team": "team"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "player_score",
+            "event_displayname": "Player score",
+            "description": "One player's score on the game's own scoreboard, pushed with the team scores",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                },
+                "deaths": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "map_start",
+            "event_displayname": "Map started",
+            "description": "Opens the 'map' period. The map role is the map name, e.g. {\"map\": \"de_dust2\"}",
+            "roles": {
+                "map": "map",
+                "srv": "server"
+            },
+            "event_data": {
+                "is_change": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "map_end",
+            "event_displayname": "Map ended",
+            "description": "Closes the 'map' period and gives its awards",
+            "roles": {
+                "map": "map"
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "display_name": "Skill",
+            "is_main": true,
+            "is_leaderboard": true,
+            "description": "Points earned from infecting, defending and killing zombies. All configurable (server_config css_zombie.*).",
+            "value_config": {
+                "type": "int",
+                "initial": 1000,
+                "scoreboard": 3,
+                "min": 0,
+                "events": {
+                    "player_infect": [
+                        {
+                            "role": "attacker",
+                            "increment": {
+                                "variable": "attacker_skill_change",
+                                "value": "config.css_zombie.infect_skill_points"
+                            },
+                            "notification": {
+                                "attacker": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+                                "victim": "{config.ChatTag} {olive}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for infecting {lightgreen}{victim.current_name if victim else 'a human'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
+                            }
+                        },
+                        {
+                            "role": "super",
+                            "increment": {
+                                "variable": "super_skill_change",
+                                "value": "config.css_zombie.super_infect_skill_points"
+                            },
+                            "notification": {
+                                "super": "{config.ChatTag} {olive}{attacker.current_name}{default} carried your infection to {lightgreen}{victim.current_name if victim else 'a human'}{default}: you got {yellow}{variables.super_skill_change} point(s){default} {grey}({format_num(super.stats.skill)}){default}"
+                            }
+                        }
+                    ],
+                    "player_hurt": {
+                        "role": "attacker",
+                        "variables": {
+                            "milestones_before": "this.stats.damage_total // config.css_zombie.human_damage_required",
+                            "milestones_after": "(this.stats.damage_total + event.damage) // config.css_zombie.human_damage_required"
+                        },
+                        "increment": {
+                            "variable": "attacker_skill_change",
+                            "value": [
+                                {
+                                    "if": "variables.milestones_after > variables.milestones_before",
+                                    "then": "(variables.milestones_after - variables.milestones_before) * config.css_zombie.human_damage_points"
+                                },
+                                {
+                                    "else": 0
+                                }
+                            ]
+                        },
+                        "notification": {
+                            "attacker": {
+                                "message": "{config.ChatTag} Your defending damage earned you {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}",
+                                "enabled": "variables.attacker_skill_change > 0"
+                            }
+                        }
+                    },
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": {
+                            "variable": "attacker_skill_change",
+                            "value": "config.css_zombie.zombie_kill_skill_points"
+                        },
+                        "notification": {
+                            "attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
+                            "victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "infections",
+            "display_name": "Infections",
+            "is_leaderboard": true,
+            "description": "Humans this player infected as a zombie (the Mother Zombie's own first infection does not count: it has no attacker).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_infect": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "infections_super",
+            "display_name": "Super infections",
+            "is_leaderboard": true,
+            "description": "Chain infections credited to this player: someone they infected went on to infect another human within the super-infection window.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_infect": {
+                        "role": "super",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_total",
+            "display_name": "Defending damage",
+            "is_leaderboard": true,
+            "description": "Total damage this human dealt to zombies (excludes AFK zombies and the Mother Zombie/nemesis: see pulsestats_zombie.sp)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_counter",
+            "display_name": "Defense points",
+            "description": "DERIVED: css_zombie.human_damage_points for every css_zombie.human_damage_required of damage_total",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "formula": "stats.damage_total // config.css_zombie.human_damage_required * config.css_zombie.human_damage_points"
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_kills",
+            "display_name": "Zombie kills",
+            "is_leaderboard": true,
+            "description": "Zombies this human killed (attacker is only present on player_death when a human killed a zombie)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "connections",
+            "display_name": "Connections",
+            "description": "Uses the BUILT-IN player_connect event",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_connect": {
+                        "increment": 1,
+                        "notification": {
+                            "broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}",
+                            "enabled": "config.ConnectAnnounce and not player.is_bot"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "playtime",
+            "display_name": "Play time",
+            "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "events": {
+                    "player_disconnect": {
+                        "increment": "event.playtime"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "afk_time",
+            "display_name": "Time AFK",
+            "description": "Uses the BUILT-IN player_state event: every span they spent away, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'afk'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spec_time",
+            "display_name": "Time spectating",
+            "description": "Uses the BUILT-IN player_state event: every span they spent in the spectators, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'spec'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "humans_time",
+            "display_name": "Time as a human",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the humans",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "humans",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'humans'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombies_time",
+            "display_name": "Time as a zombie",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on the zombies",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "zombies",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'zombies'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_wins",
+            "display_name": "Human wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won while this player was alive on their side. Given by the server's round_winners rule at round_end (one loop over the online players, #215), not by an event of its own.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_solo_wins",
+            "display_name": "Human solo wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 1 of them alive, this player the only one. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_duo_wins",
+            "display_name": "Human duo wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 2 of them alive, this player one of the last two. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_trio_wins",
+            "display_name": "Human trio wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_wins",
+            "display_name": "Zombie wins",
+            "is_leaderboard": true,
+            "description": "Rounds the zombies won while this player was alive on their side. Given by the server's round_winners rule at round_end (one loop over the online players, #215), not by an event of its own.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_solo_wins",
+            "display_name": "Zombie solo wins",
+            "description": "Rounds the zombies won with 1 of them alive, this player the only one. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_duo_wins",
+            "display_name": "Zombie duo wins",
+            "description": "Rounds the zombies won with 2 of them alive, this player one of the last two. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_trio_wins",
+            "display_name": "Zombie trio wins",
+            "description": "Rounds the zombies won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "stat_key": "kills",
+            "display_name": "Zombies killed with this weapon",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "stat_key": "damage",
+            "display_name": "Damage dealt with this weapon",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_usp",
+            "display_name": "Damage with H&K USP .45 Tactical",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "usp",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'usp'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_glock",
+            "display_name": "Damage with Glock 18 Select Fire",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "glock",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'glock'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_deagle",
+            "display_name": "Damage with Desert Eagle .50AE",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "deagle",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'deagle'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_p228",
+            "display_name": "Damage with Sig Sauer P-228",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "p228",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'p228'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_m3",
+            "display_name": "Damage with Benelli M3 Super 90 Combat",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "m3",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'm3'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_xm1014",
+            "display_name": "Damage with Benelli/H&K M4 Super 90 XM1014",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "xm1014",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'xm1014'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_mp5navy",
+            "display_name": "Damage with H&K MP5-Navy",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "mp5navy",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'mp5navy'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_tmp",
+            "display_name": "Damage with Steyr Tactical Machine Pistol",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "tmp",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'tmp'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_p90",
+            "display_name": "Damage with FN P90",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "p90",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'p90'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_m4a1",
+            "display_name": "Damage with Colt M4A1 Carbine",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "m4a1",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'm4a1'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_ak47",
+            "display_name": "Damage with Kalashnikov AK-47",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "ak47",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'ak47'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_sg552",
+            "display_name": "Damage with Sig Sauer SG-552 Commando",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "sg552",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'sg552'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_scout",
+            "display_name": "Damage with Steyr Scout",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "scout",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'scout'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_awp",
+            "display_name": "Damage with Arctic Warfare Magnum (Police)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "awp",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'awp'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_g3sg1",
+            "display_name": "Damage with H&K G3/SG1 Sniper Rifle",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "g3sg1",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'g3sg1'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_m249",
+            "display_name": "Damage with M249 PARA Light Machine Gun",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "m249",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'm249'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_hegrenade",
+            "display_name": "Damage with High Explosive Grenade",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "hegrenade",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'hegrenade'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_flashbang",
+            "display_name": "Damage with Flashbang",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "flashbang",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'flashbang'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_elite",
+            "display_name": "Damage with Dual Beretta 96G Elite",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "elite",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'elite'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_aug",
+            "display_name": "Damage with Steyr Aug",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "aug",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'aug'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_mac10",
+            "display_name": "Damage with Ingram MAC-10",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "mac10",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'mac10'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_fiveseven",
+            "display_name": "Damage with FN Five-Seven",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "fiveseven",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'fiveseven'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_ump45",
+            "display_name": "Damage with H&K UMP45",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "ump45",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'ump45'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_sg550",
+            "display_name": "Damage with Sig SG-550 Sniper",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "sg550",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'sg550'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_famas",
+            "display_name": "Damage with Fusil Automatique",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "famas",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'famas'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "damage_weapon_galil",
+            "display_name": "Damage with Galil",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "weapon",
+                    "target_name": "galil",
+                    "group": "weapon"
+                },
+                "events": {
+                    "player_hurt": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.weapon == 'galil'",
+                                "then": "event.damage"
+                            },
+                            {
+                                "else": 0
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "generic_hits",
+            "display_name": "Generic Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "0",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '0'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "head_hits",
+            "display_name": "Head Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "1",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '1'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "chest_hits",
+            "display_name": "Chest Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "2",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '2'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "stomach_hits",
+            "display_name": "Stomach Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "3",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '3'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_arm_hits",
+            "display_name": "Left-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "4",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '4'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_arm_hits",
+            "display_name": "Right-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "5",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '5'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_leg_hits",
+            "display_name": "Left-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "6",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '6'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_leg_hits",
+            "display_name": "Right-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "7",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '7'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "played",
+            "display_name": "Times played",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_start": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "last_played",
+            "display_name": "Last played",
+            "description": "When this map was last on, so a nomination menu can show the ones nobody has played lately",
+            "value_config": {
+                "type": "time",
+                "initial": "never",
+                "events": {
+                    "map_start": {
+                        "absolute": "now"
+                    },
+                    "map_end": {
+                        "absolute": "now"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "damage_total",
+            "display_name": "Total defending damage",
+            "description": "Every player's player_hurt damage, added up for the server",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "srv",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "sessions_played",
+            "display_name": "Map sessions played",
+            "description": "How many times a map was started on this server",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "rounds_played",
+            "display_name": "Rounds played",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "round_winners",
+            "display_name": "Round wins given",
+            "description": "Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner (#215). Winner 'none', dead or on the other side: nothing.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner in ['humans', 'zombies']",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                            "then": "entity_manager.set_entity_stat('player', player, 'human_wins' if event.winner == 'humans' else 'zombie_wins', 'increment', 1)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "small_team_winners",
+            "display_name": "Solo, duo and trio wins given",
+            "description": "Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their <side>_solo/duo/trio_wins (#215).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "variables": {
+                            "round_alive_winners": [
+                                {
+                                    "if": "event.winner in ['humans', 'zombies']",
+                                    "then": {
+                                        "for": "player in server.online_players",
+                                        "do": [
+                                            {
+                                                "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                "then": 1
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        "increment": [
+                            {
+                                "if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                            "then": "entity_manager.set_entity_stat('player', player, ('human_' if event.winner == 'humans' else 'zombie_') + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "stat_key": "hits_count",
+            "display_name": "Total Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "hitgroup",
+                        "increment": "event.hits"
+                    }
+                }
+            }
+        }
+    ],
+    "period_types": [
+        {
+            "kind": "round",
+            "display_name": "Round",
+            "open_event": "round_start",
+            "close_event": "round_end"
+        },
+        {
+            "kind": "map",
+            "display_name": "Map",
+            "open_event": "map_start",
+            "close_event": "map_end",
+            "scope_role": "map",
+            "level": 10
+        },
+        {
+            "kind": "day",
+            "display_name": "Day",
+            "interval_days": 1,
+            "level": 30
+        },
+        {
+            "kind": "week",
+            "display_name": "Week",
+            "interval_days": 7,
+            "level": 40
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "map",
+            "award_key": "best_zombie_killer",
+            "display_name": "Best zombie killer",
+            "entity_type": "player",
+            "value_expression": "zombie_kills",
+            "top_n": 3
+        },
+        {
+            "period_kind": "map",
+            "award_key": "best_infector",
+            "display_name": "Best infector",
+            "entity_type": "player",
+            "value_expression": "infections",
+            "top_n": 3
+        },
+        {
+            "period_kind": "map",
+            "award_key": "best_defender",
+            "display_name": "Best defender",
+            "entity_type": "player",
+            "value_expression": "damage_total",
+            "min_value": 1000
+        },
+        {
+            "period_kind": "day",
+            "award_key": "player_of_the_day",
+            "display_name": "Player of the day",
+            "entity_type": "player",
+            "value_expression": "zombie_kills + infections",
+            "top_n": 3
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_top",
+            "display_name": "Top of the week",
+            "entity_type": "player",
+            "value_expression": "skill",
+            "top_n": 3
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_super_infector",
+            "display_name": "Super infector of the week",
+            "entity_type": "player",
+            "value_expression": "infections_super",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "server_config": {
+        "MainPlayerStat": "skill",
+        "css_zombie.infect_skill_points": 2,
+        "css_zombie.super_infect_skill_points": 2,
+        "css_zombie.zombie_kill_skill_points": 5,
+        "css_zombie.human_damage_required": 1000,
+        "css_zombie.human_damage_points": 1,
+        "ChatTag": "{green}[PulseStats]{default}",
+        "ConnectAnnounce": true
+    },
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "zombies",
+            "display_name": "Zombies",
+            "infos": {
+                "name": "Zombies",
+                "color": "olive",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "humans",
+            "display_name": "Humans",
+            "infos": {
+                "name": "Humans",
+                "color": "lightgreen",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "spec",
+            "display_name": "Spectator",
+            "infos": {
+                "name": "Spectator",
+                "color": "grey"
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "none",
+            "display_name": "None",
+            "infos": {
+                "name": "None"
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "usp",
+            "display_name": "H&K USP .45 Tactical"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "glock",
+            "display_name": "Glock 18 Select Fire"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "deagle",
+            "display_name": "Desert Eagle .50AE"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p228",
+            "display_name": "Sig Sauer P-228"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m3",
+            "display_name": "Benelli M3 Super 90 Combat"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "xm1014",
+            "display_name": "Benelli/H&K M4 Super 90 XM1014"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp5navy",
+            "display_name": "H&K MP5-Navy"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tmp",
+            "display_name": "Steyr Tactical Machine Pistol"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p90",
+            "display_name": "FN P90"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4a1",
+            "display_name": "Colt M4A1 Carbine"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ak47",
+            "display_name": "Kalashnikov AK-47"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sg552",
+            "display_name": "Sig Sauer SG-552 Commando"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "scout",
+            "display_name": "Steyr Scout"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "awp",
+            "display_name": "Arctic Warfare Magnum (Police)"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "g3sg1",
+            "display_name": "H&K G3/SG1 Sniper Rifle"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m249",
+            "display_name": "M249 PARA Light Machine Gun"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hegrenade",
+            "display_name": "High Explosive Grenade"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flashbang",
+            "display_name": "Flashbang"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "elite",
+            "display_name": "Dual Beretta 96G Elite"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "aug",
+            "display_name": "Steyr Aug"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mac10",
+            "display_name": "Ingram MAC-10"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fiveseven",
+            "display_name": "FN Five-Seven"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ump45",
+            "display_name": "H&K UMP45"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sg550",
+            "display_name": "Sig SG-550 Sniper"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "famas",
+            "display_name": "Fusil Automatique"
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "galil",
+            "display_name": "Galil"
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "0",
+            "display_name": "Generic Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/generic.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "1",
+            "display_name": "Head Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/head.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "2",
+            "display_name": "Chest Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/chest.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "3",
+            "display_name": "Stomach Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/stomach.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "4",
+            "display_name": "Left-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_arm.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "5",
+            "display_name": "Right-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_arm.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "6",
+            "display_name": "Left-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_leg.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "7",
+            "display_name": "Right-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_leg.svg"
+            }
+        }
+    ]
+}

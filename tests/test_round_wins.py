@@ -155,9 +155,19 @@ class ZombieEscapeRoundWinsTests(PackBase):
         self.assertEqual(self.stat("server", self.server.short_name, "rounds_played"), 1)
 
     def test_the_pack_has_no_per_player_win_event(self):
-        """The wins come from round_end and nowhere else: no event a plugin would push once per winner."""
-        events = {event["event_name"] for event in self.pack["events"]}
-        self.assertFalse({name for name in events if "win" in name}, events)
+        """
+        The wins come from round_end and nowhere else: no event a plugin would push once per winner.
+
+        `boss_win` is a win of a different kind - the boss wiped the humans (#225) - and it is pushed once,
+        naming the boss and the zombies: what makes an event "per player" is a player role, so that is what is
+        checked rather than the word in its name.
+        """
+        for event in self.pack["events"]:
+            if "win" not in event["event_name"]:
+                continue
+            with self.subTest(event=event["event_name"]):
+                players = [key for key, code in (event.get("roles") or {}).items() if code == "player"]
+                self.assertEqual(players, [], "a win event with a player role is one push per winner")
         for stat in self.pack["stats"]:
             if stat["stat_key"] in ZE_WIN_STATS:
                 with self.subTest(stat=stat["stat_key"]):

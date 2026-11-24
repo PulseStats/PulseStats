@@ -24,9 +24,21 @@ jobs:
       SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
       ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
       MULTICOLORS: "2788ce59971727980285444f952d87a67d3640d3"   # https://github.com/srcdslab/sm-plugin-MultiColors
-      BOSSHP: "efaf1a5b665b962d43e9539ae7ac84d772d88cd8"        # https://github.com/srcdslab/sm-plugin-BossHP
+      # BossHP, TopDefenders and TopInfectors are COMPILED here, not only included: sourcemod/scripting holds a
+      # copy of each with the PulseStats pushes added (sourcemod/scripting/FORKS.md). These are the commits
+      # those copies were taken from - keep them in step with the table in FORKS.md - and the includes of
+      # their own dependencies, which are now ours too. BossHud is gone: BossHP ranks the hitters itself.
+      BOSSHP: "b59f22bfacdfa55bfdc378a96bf5ac75049994de"        # https://github.com/srcdslab/sm-plugin-BossHP
+      TOPDEFENDERS: "ede742d79afeddd6ec5f75e2c2234c99541066d9"  # https://github.com/srcdslab/sm-plugin-TopDefenders
+      TOPINFECTORS: "2ad3ee77015f2d8f8ca62c18aee8c267ea105173"  # https://github.com/srcdslab/sm-plugin-TopInfectors
       BASIC: "7f96b9db91c0ebcc990e8c359c8b840ea31ed993"         # https://github.com/srcdslab/sm-plugin-basic
-      BOSSHUD: "a60b0aadb44d44108f9c67d702793eb2e04115fa"       # https://github.com/srcdslab/sm-plugin-BossHud
+      SMLIB: "cb2483896a72762c8c1f25d62151d75554902676"         # https://github.com/srcdslab/sm-plugin-smlib
+      LOGHELPER: "bdb6c18b1ff3c2bad9448f92771d85bffb834982"     # https://github.com/srcdslab/sm-plugin-LogHelper
+      UTILSHELPER: "1de5e752a58c1b1593c3030a94c988de6b78433b"   # https://github.com/srcdslab/sm-plugin-UtilsHelper
+      OUTPUTINFO: "7bf8f3ee74e28e7916590eb5568f341e7f167a72"    # https://github.com/srcdslab/sm-ext-outputinfo
+      DYNAMICCHANNELS: "bf306ee607fc1c1aa5c550eb7da1983505cfb7d7" # https://github.com/srcdslab/sm-plugin-DynamicChannels
+      AFKMANAGER: "ad31cf3225854f68238ce15b42cc28eb21fb9131"    # https://github.com/srcdslab/sm-plugin-AFKManager
+      KNIFEMODE: "6e9725f1e79c5f49734aa4421ce9ea10838fcc55"     # https://github.com/srcdslab/sm-plugin-KnifeMode
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -57,10 +69,23 @@ jobs:
           curl -sSfLo "$INC/BossHP.inc" "$BOSSHP_INC/BossHP.inc"
           curl -sSfLo "$INC/CBoss.inc" "$BOSSHP_INC/CBoss.inc"
           curl -sSfLo "$INC/CConfig.inc" "$BOSSHP_INC/CConfig.inc"
-          BOSSHUD_INC="https://raw.githubusercontent.com/srcdslab/sm-plugin-BossHud/${BOSSHUD}/addons/sourcemod/scripting/include"
-          curl -sSfLo "$INC/BossHUD.inc" "$BOSSHUD_INC/BossHUD.inc"
-          curl -sSfLo "$INC/CEntity.inc" "$BOSSHUD_INC/CEntity.inc"
-          curl -sSfLo "$INC/basic.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-basic/${BASIC}/addons/sourcemod/scripting/include/basic.inc"
+          curl -sSfLo "$INC/TopDefenders.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-TopDefenders/${TOPDEFENDERS}/addons/sourcemod/scripting/include/TopDefenders.inc"
+          curl -sSfLo "$INC/TopInfectors.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-TopInfectors/${TOPINFECTORS}/addons/sourcemod/scripting/include/TopInfectors.inc"
+
+          # ...and what the three forked plugins themselves are built on. One tarball each, pinned above; the
+          # same list their own CI installs, so a copy here compiles exactly as it does upstream.
+          deps() {    # repo, commit, folder the includes are in
+            curl -sSfL "https://github.com/srcdslab/$1/archive/$2.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+            cp -R "$RUNNER_TEMP/$1-$2/$3/." "$INC/"
+          }
+          deps sm-plugin-basic "$BASIC" addons/sourcemod/scripting/include
+          deps sm-plugin-smlib "$SMLIB" addons/sourcemod/scripting/include
+          deps sm-plugin-LogHelper "$LOGHELPER" addons/sourcemod/scripting/include
+          deps sm-plugin-UtilsHelper "$UTILSHELPER" addons/sourcemod/scripting/include
+          deps sm-ext-outputinfo "$OUTPUTINFO" package/addons/sourcemod/scripting/include
+          deps sm-plugin-DynamicChannels "$DYNAMICCHANNELS" scripting/include
+          deps sm-plugin-AFKManager "$AFKMANAGER" addons/sourcemod/scripting/include
+          deps sm-plugin-KnifeMode "$KNIFEMODE" addons/sourcemod/scripting/include
 
           SPCOMP="$SP/spcomp64"
           [ -x "$SPCOMP" ] || SPCOMP="$SP/spcomp"

@@ -31,8 +31,24 @@ FUNCTION_RE = re.compile(r"^(?:(?:public|stock|static)\s+)*\w+\s+(\w+)\(([^)]*)\
 DEFINE_RE = re.compile(r"^#define\s+(\w+)\s+(\S+)", re.M)
 FALLBACK_RE = re.compile(r'^#define\s+FALLBACK_SCHEMA\s+"((?:[^"\\]|\\.)*)"', re.M)
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
-# the pack of every game plugin: the plugins no longer register it, its defaults are imported into the database
-PACKS = {"pulsestats_css.sp": "css_default.json", "pulsestats_css_ze.sp": "css_ze.json"}
+# a plugin split into modules it #includes by path (BossHP): they are part of its source, not of SourceMod's
+LOCAL_INCLUDE_RE = re.compile(r'^#include\s+"([^"]+\.sp)"', re.M)
+# The packs of every game plugin: the plugins no longer register them, their defaults are imported into the
+# database. A plugin can be run with more than one, and then every one of them has to declare what it sends:
+# pulsestats_zombie is the zombie half of a ZE server (games/css_ze.json) as well as the whole of a plain
+# zombie one (games/css_zombie.json), and the first of the list is the plugin's own pack (#225).
+PACKS = {
+    "pulsestats_css.sp": ("css_default.json",),
+    "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
+    # the forked plugins (sourcemod/scripting/FORKS.md): the Zombie Escape half comes from them
+    "BossHP.sp": ("css_ze.json",),
+    "TopDefenders.sp": ("css_ze.json",),
+    "TopInfectors.sp": ("css_ze.json",),
+}
+# The plugins that are a game's whole event stream: they announce the map, push the game's own scoreboard and
+# add up the hits. pulsestats_ze is an ADD-ON next to pulsestats_zombie - the Zombie Escape half and nothing
+# else - so none of that is true of it, and the tests below that are about a whole stream say so.
+MAIN_PLUGINS = ("pulsestats_css.sp", "pulsestats_zombie.sp")
 PUSH_RE = re.compile(r'PulseStats_PushJsonEvent(?:Shown)?\((\w+|"\w+"),\s*(\w+)[,)]')
 
 
@@ -76,25 +92,40 @@ class GamePlugin:
     def __init__(self, path: Path):
         self.name = path.name
         text = code(path)
+        # ...and the modules it includes by path: BossHP keeps its boss lifecycle, its hits table and its
+        # PulseStats pushes in BossHP/*.sp, and the pushes of a plugin are what these tests read
+        for included in LOCAL_INCLUDE_RE.findall(text):
+            module = SCRIPTING / included
+            if module.is_file():
+                text += "\n" + code(module)
         fallback = FALLBACK_RE.search(text)
         if self.name not in PACKS:
             raise AssertionError(f"{self.name}: add its pack to PACKS")
         self.fallback = json.loads(re.sub(r"\\(.)", r"\1", fallback.group(1))) if fallback else None
-        self.pack_path = ROOT / "games" / PACKS[self.name]
+        self.pack_paths = [ROOT / "games" / name for name in PACKS[self.name]]
+        self.pack_path = self.pack_paths[0]
 
-        # its own functions, then every helper of pulsestats_game.inc they call (and the helpers those call)
+        # its own functions, then every helper of pulsestats_game.inc they use (and the helpers those use):
+        # named without a `(` as well, because a helper is also reached by being handed over as a callback
+        # (`CreateTimer(..., PulseStats_Timer_FlushChat)`), and the chat buffer's push hangs off one of those
         self.code = functions(text)
         todo = list(self.code.values())
         while todo:
             _, body = todo.pop()
-            for called in re.findall(r"\b(PulseStats_\w+)\(", body):
+            for called in re.findall(r"\b(PulseStats_\w+)", body):
                 if called in HELPERS and called not in self.code:
                     self.code[called] = HELPERS[called]
                     todo.append(HELPERS[called])
 
     @property
     def pack(self) -> dict:
+        """The plugin's own pack: the first of its PACKS entry."""
         return imp.load_pack(self.pack_path)
+
+    @property
+    def packs(self) -> list[tuple[str, dict]]:
+        """Every pack it may be run with, named, so a subTest can say which one failed."""
+        return [(path.name, imp.load_pack(path)) for path in self.pack_paths]
 
     def bodies(self):
         return (body for _, body in self.code.values())
@@ -134,11 +165,18 @@ class GamePlugin:
 
 
 PLUGINS = [GamePlugin(path) for path in sorted(SCRIPTING.glob("*.sp")) if "#include <pulsestats_game>" in code(path)]
+MAIN = [plugin for plugin in PLUGINS if plugin.name in MAIN_PLUGINS]
+
+
 def plugin_code(name: str) -> dict[str, tuple[list[str], str]]:
     return next(plugin for plugin in PLUGINS if plugin.name == name).code
 
 
-CSS_ZE_ENABLED = any(plugin.name == "pulsestats_css_ze.sp" for plugin in PLUGINS)
+def one(name: str) -> GamePlugin:
+    return next(plugin for plugin in PLUGINS if plugin.name == name)
+
+
+ZOMBIE_ENABLED = any(plugin.name == "pulsestats_zombie.sp" for plugin in PLUGINS)
 
 
 def by_key(bundle: dict, kind: str) -> dict:
@@ -220,10 +258,11 @@ class GamePluginTests(unittest.TestCase):
         self.assertTrue(others)
         self.assertEqual(sorted(p.name for p in PLUGINS), others)
 
-    def test_every_game_plugin_has_its_pack(self):
+    def test_every_game_plugin_has_its_packs(self):
         for plugin in PLUGINS:
-            with self.subTest(plugin=plugin.name):
-                self.assertTrue(plugin.pack_path.is_file(), plugin.pack_path)
+            for path in plugin.pack_paths:
+                with self.subTest(plugin=plugin.name, pack=path.name):
+                    self.assertTrue(path.is_file(), path)
 
     def test_the_fallback_schema_is_valid(self):
         for plugin in PLUGINS:
@@ -251,49 +290,62 @@ class GamePluginTests(unittest.TestCase):
     def test_every_pushed_event_is_registered_with_or_without_the_pack(self):
         for plugin in PLUGINS:
             pushed = plugin.pushed_events()
-            self.assertIn("player_death", pushed, plugin.name)     # the source reader still finds the events
-            bundles = [("pack", plugin.pack)]
+            self.assertTrue(pushed, plugin.name)                   # the source reader still finds the events
+            bundles = list(plugin.packs)
             if plugin.fallback is not None:
                 bundles.append(("fallback", plugin.fallback))
             for kind, bundle in bundles:
                 with self.subTest(plugin=plugin.name, schema=kind):
                     self.assertEqual(set(pushed) - set(by_key(bundle, "events")), set())
 
+    def test_a_plugin_of_a_whole_game_pushes_its_deaths(self):
+        """The reader is regular expressions over the source: this is what says it still reads a push."""
+        for plugin in MAIN:
+            with self.subTest(plugin=plugin.name):
+                self.assertIn("player_death", plugin.pushed_events())
+
     def test_the_event_data_has_the_keys_of_the_event(self):
         for plugin in PLUGINS:
-            events = by_key(plugin.pack, "events")
-            for name, keys in plugin.pushed_events().items():
-                with self.subTest(plugin=plugin.name, event=name):
-                    self.assertTrue(keys)
-                    self.assertIn(name, events, "the pack does not have this event")
-                    if plugin.name == "pulsestats_css.sp" and name not in {
-                        "player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire",
-                    }:
-                        continue
-                    event = events[name]
-                    declared = set(event.get("roles") or {}) | set(event.get("event_data") or {})
-                    self.assertEqual(keys - declared, set(), "keys the event does not declare")
-                    required = {k for k, d in (event.get("event_data") or {}).items() if d.get("required")}
-                    self.assertEqual(required - keys, set(), "required keys the plugin never sends")
+            for pack_name, bundle in plugin.packs:
+                events = by_key(bundle, "events")
+                for name, keys in plugin.pushed_events().items():
+                    with self.subTest(plugin=plugin.name, pack=pack_name, event=name):
+                        self.assertTrue(keys)
+                        self.assertIn(name, events, "the pack does not have this event")
+                        if plugin.name == "pulsestats_css.sp" and name not in {
+                            "player_death", "player_hurt", "round_end", "map_start", "map_end", "weapon_fire",
+                        }:
+                            continue
+                        event = events[name]
+                        declared = set(event.get("roles") or {}) | set(event.get("event_data") or {})
+                        self.assertEqual(keys - declared, set(), "keys the event does not declare")
+                        required = {k for k, d in (event.get("event_data") or {}).items() if d.get("required")}
+                        self.assertEqual(required - keys, set(), "required keys the plugin never sends")
 
     def test_every_info_set_is_registered_with_or_without_the_pack(self):
         for plugin in PLUGINS:
             infos = plugin.infos_set()
-            self.assertIn(("server", "current_map"), infos, plugin.name)
-            with self.subTest(plugin=plugin.name, schema="pack"):
-                self.assertEqual(infos - set(by_key(plugin.pack, "infos")), set())
+            for pack_name, bundle in plugin.packs:
+                with self.subTest(plugin=plugin.name, schema=pack_name):
+                    self.assertEqual(infos - set(by_key(bundle, "infos")), set())
             if plugin.fallback is not None:
                 with self.subTest(plugin=plugin.name, schema="fallback and team schema"):
                     self.assertEqual(infos - plugin.infos_registered_without_pack(), set())
 
-    @unittest.skipUnless(CSS_ZE_ENABLED, "pulsestats_css_ze.sp is commented out while it is rewritten")
-    def test_css_ze_does_not_register_a_fallback_schema(self):
-        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+    def test_a_plugin_of_a_whole_game_announces_the_map(self):
+        """`server.current_map` is what every pack's map rules read: the stream that opens a map sets it."""
+        for plugin in MAIN:
+            with self.subTest(plugin=plugin.name):
+                self.assertIn(("server", "current_map"), plugin.infos_set())
+
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_the_zombie_plugin_does_not_register_a_fallback_schema(self):
+        plugin = one("pulsestats_zombie.sp")
         self.assertIsNone(plugin.fallback)
 
-    @unittest.skipUnless(CSS_ZE_ENABLED, "pulsestats_css_ze.sp is commented out while it is rewritten")
-    def test_css_ze_suppresses_infection_deaths_and_uses_configured_notifications(self):
-        plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_the_zombie_plugin_suppresses_infection_deaths_and_uses_configured_notifications(self):
+        plugin = one("pulsestats_zombie.sp")
         source = read(SCRIPTING / plugin.name)
         death_body = plugin.code["Event_PlayerDeath"][1]
         report_body = plugin.code["PulseStats_ShowEventChanges"][1]
@@ -331,9 +383,9 @@ class GamePluginTests(unittest.TestCase):
                 # rendered, so it never has to know which stat the notification is about. Both plugins used to
                 # cache it in a g_sMainPlayerStat nothing ever read.
                 self.assertNotIn("PulseStats_GetServerMainPlayerStat", source)
-        if CSS_ZE_ENABLED:
-            ze = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css_ze.sp")
-            self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / ze.name))
+        if ZOMBIE_ENABLED:
+            zombie = one("pulsestats_zombie.sp")
+            self.assertIn("PulseStats_ShowEventChanges", read(SCRIPTING / zombie.name))
         css = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         self.assertIn("PulseStats_AddHit(", css.code["Event_PlayerHurt"][1])
         self.assertIn("PulseStats_ShowConfiguredEvent", css.code["Event_PlayerDeath"][1])
@@ -354,7 +406,7 @@ class GamePluginTests(unittest.TestCase):
         Not from inside round_end: the game increments the team score once the round has been counted, so the
         value read there is always one round behind.
         """
-        for plugin in PLUGINS:
+        for plugin in MAIN:
             with self.subTest(plugin=plugin.name):
                 self.assertIn("PushTeamScore(", plugin.code["PushScores"][1])
                 self.assertIn("PushPlayerScore(", plugin.code["PushScores"][1])
@@ -374,7 +426,7 @@ class GamePluginTests(unittest.TestCase):
         What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player,
         and `current_deaths` for the player's other number. Each one reads its own key of the same event.
         """
-        for plugin in PLUGINS:
+        for plugin in MAIN:
             infos = by_key(plugin.pack, "infos")
             for entity_type, info_key, event_name, role, source in (
                 ("team", "current_score", "team_score", "team", "event.score"),
@@ -388,7 +440,7 @@ class GamePluginTests(unittest.TestCase):
                     self.assertEqual(config["events"][event_name], {"role": role, "absolute": source})
 
     def test_both_css_plugins_push_player_name_changes(self):
-        for plugin in PLUGINS:
+        for plugin in MAIN:
             source = read(SCRIPTING / plugin.name)
             with self.subTest(plugin=plugin.name):
                 self.assertIn('HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post)', source)
@@ -403,7 +455,7 @@ class GamePluginTests(unittest.TestCase):
         helper = HELPERS["PulseStats_AddHit"][1]
         self.assertIn("hit.hits++;", helper)
         self.assertIn("hit.damage += damage;", helper)
-        for plugin in PLUGINS:
+        for plugin in MAIN:
             with self.subTest(plugin=plugin.name):
                 self.assertIn("PulseStats_AddHit(", plugin.code["Event_PlayerHurt"][1])
                 self.assertNotIn("PulseStats_PushJsonEvent", plugin.code["Event_PlayerHurt"][1])
@@ -594,6 +646,314 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('if (!PulseStats_SetClient(data, "player", client))', push)
         self.assertIn('PulseStats_PushJsonEvent("player_team", data)', push)
         self.assertIn('PushClientTeam(client, event.GetInt("team"), oldteam)', plugin.code["Event_PlayerTeam"][1])
+
+
+class ZombieEscapeTests(unittest.TestCase):
+    """
+    #225: the zombie half and the Zombie Escape half.
+
+    `pulsestats_css_ze` was both at once - the infections of every zombie mod and the boss fights of Zombie
+    Escape - so a Zombie Riot server ran a plugin named after a mode it does not have, against a pack that
+    declared boss events nothing would ever push. It is `pulsestats_zombie` with games/css_zombie.json now,
+    and the Zombie Escape half comes from the three plugins that already own it: a copy of BossHP,
+    TopDefenders and TopInfectors with the pushes added (sourcemod/scripting/FORKS.md), against
+    games/css_ze.json - the zombie pack plus that half.
+    """
+
+    BOSS_EVENTS = {"boss_start", "boss_damage", "boss_hurt", "boss_kill", "boss_dead", "boss_fight_end",
+                   "boss_win"}
+
+    def setUp(self):
+        self.zombie = one("pulsestats_zombie.sp")
+        self.boss = one("BossHP.sp")
+        self.defenders = one("TopDefenders.sp")
+        self.infectors = one("TopInfectors.sp")
+
+    # ---- the two halves ------------------------------------------------------------------------------
+    def test_the_zombie_plugin_has_no_escape_code_left(self):
+        source = read(SCRIPTING / self.zombie.name)
+        for gone in ("BossHP", "BossHUD", "CBoss", "GetBossName", "TopDefenders", "TopInfectors"):
+            self.assertNotIn(gone, source, f"{gone} belongs to the forked plugins now")
+        self.assertEqual(set(self.zombie.pushed_events()) & self.BOSS_EVENTS, set())
+
+    def test_the_zombie_plugin_still_pushes_everything_it_always_did(self):
+        """
+        What the zombie half does is untouched: only the boss code came out of it. `player_hurt` above all -
+        the pack's defending points are a milestone of event.damage, so a human is told what their damage
+        earned them within sm_pulsestats_hits_interval of dealing it, not at the end of the round.
+        """
+        pushed = set(self.zombie.pushed_events())
+        self.assertEqual(pushed, {"chat_message", "player_infect", "player_hurt", "player_death",
+                                  "player_team", "round_start", "round_end", "team_score", "player_score",
+                                  "map_start", "map_end"})
+        self.assertNotIn("boss_damage", pushed)
+        self.assertIn("PulseStats_AddHit(", self.zombie.code["Event_PlayerHurt"][1])
+        skill = next(stat for stat in imp.load_pack(ROOT / "games" / "css_ze.json")["stats"]
+                     if (stat["entity_type"], stat["stat_key"]) == ("player", "skill"))
+        self.assertIn("player_hurt", skill["value_config"]["events"])
+
+    def test_the_zombie_pack_declares_nothing_only_escape_pushes(self):
+        pack = imp.load_pack(ROOT / "games" / "css_zombie.json")
+        names = {event["event_name"] for event in pack["events"]}
+        self.assertEqual(names & (self.BOSS_EVENTS | {"round_top_defender", "round_top_infector"}), set())
+        self.assertNotIn("boss", {entry["code"] for entry in pack["entity_types"]})
+
+    def test_each_fork_pushes_exactly_its_own_half(self):
+        self.assertEqual(set(self.boss.pushed_events()), self.BOSS_EVENTS)
+        self.assertEqual(set(self.defenders.pushed_events()), {"round_top_defender"})
+        self.assertEqual(set(self.infectors.pushed_events()), {"round_top_infector"})
+
+    def test_a_fork_without_the_core_is_upstreams_plugin_and_nothing_else(self):
+        """
+        They are BossHP, TopDefenders and TopInfectors first: a server that runs them without PulseStats
+        must not even notice. `<pulsestats>` is included with REQUIRE_PLUGIN undefined (which marks its
+        natives optional) and every push is behind PS_Ready(), which asks whether the core is there at all.
+        """
+        for plugin in (self.boss, self.defenders, self.infectors):
+            source = read(SCRIPTING / plugin.name)
+            with self.subTest(plugin=plugin.name):
+                self.assertRegex(source, r"#undef REQUIRE_PLUGIN(?:.|\n)*?#include <pulsestats>(?:.|\n)*?"
+                                         r"#define REQUIRE_PLUGIN")
+                self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent")',
+                              plugin.code["PS_Ready"][1])
+            guarded = {name for name, (_, body) in plugin.code.items() if "PS_Ready()" in body}
+            # ...and a function every one of whose callers is guarded is guarded too
+            for _ in range(4):
+                guarded |= {name for name, (_, body) in plugin.code.items()
+                            if name.startswith("PS_")
+                            and (callers := [other for other, (_, text) in plugin.code.items()
+                                             if other != name and f"{name}(" in text])
+                            and all(caller in guarded for caller in callers)}
+            for function, (_, body) in plugin.code.items():
+                if "PulseStats_PushJsonEvent" not in body or function.startswith("PulseStats_"):
+                    continue
+                with self.subTest(plugin=plugin.name, function=function):
+                    self.assertIn(function, guarded, "a push that nothing puts behind PS_Ready()")
+
+    def test_a_fork_is_not_a_second_plugin_to_show_the_notifications(self):
+        """
+        The core fires PulseStats_OnNotify in EVERY plugin that has it, and all four run at once on a ZE
+        server: a second one would print the daemon's every message twice. The same goes for the chat
+        buffer, which would send every line twice.
+        """
+        for plugin in (self.boss, self.defenders, self.infectors):
+            source = code(SCRIPTING / plugin.name)       # without the comments: its header explains this
+            with self.subTest(plugin=plugin.name):
+                self.assertNotIn("PulseStats_OnNotify", source)
+                self.assertNotIn("PulseStats_HookChat", source)
+        zombie = code(SCRIPTING / self.zombie.name)
+        self.assertIn("PulseStats_OnNotify", zombie)
+        self.assertIn("PulseStats_HookChat()", zombie)
+
+    def test_every_fork_is_a_replacement_and_says_so(self):
+        """A fork that did not keep the library, the natives and the .smx name would be a second plugin."""
+        for plugin, library in ((self.boss, "BossHP"), (self.defenders, "TopDefenders"),
+                                (self.infectors, "TopInfectors")):
+            header = read(SCRIPTING / plugin.name)
+            whole = "\n".join([header] + [read(module) for module in sorted(SCRIPTING.glob(f"{library}/*.sp"))])
+            with self.subTest(plugin=plugin.name):
+                self.assertEqual(plugin.name, f"{library}.sp")       # ...so it compiles to <library>.smx
+                self.assertIn(f'RegPluginLibrary("{library}")', whole)
+                self.assertIn("forked for PulseStats", header)
+                self.assertIn("FORKS.md", header)
+        forks = (ROOT / "sourcemod" / "scripting" / "FORKS.md").read_text(encoding="utf-8")
+        self.assertIn("GPL-3.0", forks)
+        self.assertTrue((ROOT / "sourcemod" / "scripting" / "LICENSE.GPL-3.0").is_file())
+
+    def test_the_only_edits_to_the_forks_are_marked(self):
+        """
+        Every line of them but the pushes is upstream's, and a merge from upstream has to be able to find
+        the ones that are not: each edit carries a `// PulseStats` comment, and BossHP's own module is the
+        one file of the fork that is ours.
+        """
+        for path in sorted((SCRIPTING / "BossHP").glob("*.sp")) + [SCRIPTING / "BossHP.sp",
+                                                                   SCRIPTING / "TopDefenders.sp",
+                                                                   SCRIPTING / "TopInfectors.sp"]:
+            text = read(path)
+            if "PulseStats" not in text:
+                continue                                  # an upstream module this fork does not touch
+            with self.subTest(file=path.name):
+                if path.name == "pulsestats.sp":
+                    self.assertIn("The only file of this fork that is not upstream's", text)
+                    continue
+                self.assertIn("// PulseStats", text)
+
+    # ---- the boss fight -----------------------------------------------------------------------------
+    def test_the_boss_damage_hangs_off_the_one_place_every_hit_goes_through(self):
+        """
+        Inside BossHP, "a player hit the boss" is Hits_Add(): an entity output, a hurttrigger and the health
+        of a breakable boss all end there, with the right number for the kind of boss it is. That is the
+        reason to push from the plugin instead of from outside it - and the push is added up per boss and
+        per player, because a human emptying a P90 into a boss is sixty health changes a second.
+        """
+        self.assertIn("PS_OnBossHit(Boss, client, iAmount)", self.boss.code["Hits_Add"][1])
+        hit = self.boss.code["PS_OnBossHit"][1]
+        self.assertIn("iDamage[client] += iAmount;", hit)
+        self.assertIn("iHits[client]++;", hit)
+        self.assertNotIn("PulseStats_PushJsonEvent", hit)
+        self.assertIn("hits", self.boss.pushed_events()["boss_damage"])
+        self.assertIn("hits", self.boss.pushed_events()["boss_hurt"])
+
+    def test_the_fights_damage_is_sent_before_what_should_see_it(self):
+        for function in ("PS_OnBossDead", "PS_OnRoundEnd", "PS_OnRoundStart", "PS_OnMapEnd",
+                         "PS_OnClientDisconnect"):
+            with self.subTest(function=function):
+                self.assertRegex(self.boss.code[function][1], r"\bPS_Flush(Boss|Taken)?\(", function)
+        dead = self.boss.code["PS_OnBossDead"][1]
+        self.assertLess(dead.index("PS_FlushBoss(Boss, sName)"), dead.index("PulseStats_PushJsonEvent"))
+        death = self.boss.code["PS_Event_PlayerDeath"][1]
+        self.assertLess(death.index("PS_FlushTaken(victim)"), death.index("PulseStats_PushJsonEvent"))
+        # and the map's damage goes before the bosses are freed with the map
+        on_map_end = self.boss.code["OnMapEnd"][1]
+        self.assertLess(on_map_end.index("PS_OnMapEnd()"), on_map_end.index("Bosses_Cleanup()"))
+
+    def test_the_damage_of_two_bosses_at_once_is_not_mixed_up(self):
+        """A map can run two: the pending damage is kept ON the boss, beside the hits table it mirrors."""
+        self.assertIn('Boss.SetArray("aPsDamage"', self.boss.code["PS_SetPending"][1])
+        self.assertIn('Boss.GetArray("aPsDamage"', self.boss.code["PS_GetPending"][1])
+        self.assertIn("g_aBoss.Get(i)", self.boss.code["PS_Flush"][1])
+
+    def test_a_boss_hits_through_its_maps_triggers_so_that_is_what_is_attributed_to_it(self):
+        """
+        A boss damages the humans with a trigger_hurt, a laser or a point_hurt of its own map, and the
+        plugin owns none of those: "the boss hurt me" cannot be read off an inflictor, inside the plugin any
+        more than outside it. What it is read off is the fight - damage a human takes from something that is
+        not another player while one is on - with the strict reading behind a cvar.
+        """
+        hook = self.boss.code["PS_OnClientTakeDamage"][1]
+        self.assertIn("if (!g_bPsFight", hook)
+        self.assertIn("attacker >= 1 && attacker <= MaxClients", hook)   # a player's damage is not the boss's
+        self.assertIn("DMG_FALL | DMG_DROWN", hook)                      # nor is their own fall
+        self.assertIn("GetClientTeam(victim) != PS_TEAM_HUMANS", hook)
+        self.assertIn("g_cvPsOwnEntities.BoolValue", hook)
+        self.assertIn("SDKHook(client, SDKHook_OnTakeDamage, PS_OnClientTakeDamage)",
+                      self.boss.code["PS_OnClientPutInServer"][1])
+
+    def test_a_death_under_the_bosss_damage_is_the_bosss_kill(self):
+        death = self.boss.code["PS_Event_PlayerDeath"][1]
+        self.assertIn("g_cvPsKillWindow.FloatValue", death)
+        self.assertIn('PulseStats_PushJsonEvent("boss_kill", kill)', death)
+
+    def test_the_humans_losing_the_round_mid_fight_is_the_bosss_win(self):
+        round_end = self.boss.code["PS_OnRoundEnd"][1]
+        self.assertIn('event.GetInt("winner") == PS_TEAM_ZOMBIES', round_end)
+        self.assertIn('win.SetString("team", "zombies")', round_end)
+        # ...and it is called from the plugin's own handler, which resets the bosses right after: a hook of
+        # our own would run second and find the round's last seconds of damage already freed
+        own = self.boss.code["OnRoundEnd"][1]
+        self.assertLess(own.index("PS_OnRoundEnd(event)"), own.index("Bosses_Reset()"))
+        self.assertIn('HookEvent("round_end", OnRoundEnd, EventHookMode_Post)',
+                      read(SCRIPTING / "BossHP.sp"))
+
+    def test_the_ranked_hitters_are_the_plugins_own_ranking(self):
+        """`rank` is BossHP's own order of its hitters, not a second opinion worked out from the events."""
+        top = self.boss.code["PS_PushFightEnd"][1]
+        self.assertIn("Hits_Get(Boss, iHits)", top)
+        self.assertIn("Hits_GetRanking(iHits, aClients)", top)
+        self.assertIn("rank", self.boss.pushed_events()["boss_fight_end"])
+
+    # ---- the podiums ---------------------------------------------------------------------------------
+    def test_the_podium_that_is_rewarded_is_the_one_the_plugin_crowned(self):
+        """
+        TopDefenders and TopInfectors each have their own idea of what a defender is (damage or kills, by
+        cvar) and announce it on everybody's screen. Rewarding a different player from the one the server
+        just crowned is worse than rewarding nobody, so the push is in the loop that crowns them.
+        """
+        defenders = self.defenders.code["OnRoundEnding"][1]
+        self.assertIn("PS_PushTopDefender(i + 1, g_iSortedList[i][0])", defenders)
+        self.assertIn("g_iPlayerWinner[i] = GetSteamAccountID(g_iSortedList[i][0]);", defenders)
+        infectors = self.infectors.code["Event_OnRoundEnd"][1]
+        self.assertIn("PS_PushTopInfector(i + 1, g_iSortedList[i][0], g_iSortedList[i][1])", infectors)
+        self.assertIn("g_iTopInfector[g_iSortedList[i][0]] = i;", infectors)
+        for plugin, event, keys in (
+            (self.defenders, "round_top_defender", {"player", "team", "map", "rank", "damage", "kills"}),
+            (self.infectors, "round_top_infector", {"player", "team", "map", "rank", "infections"}),
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(plugin.pushed_events()[event], keys)
+
+    # ---- the two packs -------------------------------------------------------------------------------
+    def test_the_escape_pack_is_the_zombie_pack_plus_the_escape_half(self):
+        """
+        The zombie plugin is run with both packs, so what it pushes has to mean the same thing in both: the
+        two were one file and the shared half must not drift. Every definition of games/css_zombie.json is in
+        games/css_ze.json, unchanged apart from the name of the config group it reads
+        (`css_zombie.*` / `css_zescape.*`) - except that a stat of the shared half may react to MORE events
+        there, which is exactly what `skill` does with the boss fights and the podiums.
+        """
+        zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
+        escape = imp.load_pack(ROOT / "games" / "css_ze.json")
+
+        def normalized(value):
+            text = json.dumps(value, sort_keys=True)
+            for name in ("css_zombie.", "css_zescape."):
+                text = text.replace(name, "<config>.")
+            for name in ("games/css_zombie.json", "games/css_ze.json"):
+                text = text.replace(name, "<pack>")
+            return text
+
+        for kind, key in (("entity_types", lambda d: d["code"]),
+                          ("infos", lambda d: (d["entity_type"], d["info_key"])),
+                          ("events", lambda d: d["event_name"]),
+                          ("period_types", lambda d: d["kind"]),
+                          ("awards", lambda d: (d["period_kind"], d["award_key"])),
+                          ("entities", lambda d: (d["entity_type"], d["target_name"]))):
+            theirs = {key(d): d for d in escape.get(kind) or []}
+            for definition in zombie.get(kind) or []:
+                with self.subTest(kind=kind, key=key(definition)):
+                    self.assertIn(key(definition), theirs)
+                    mine, other = dict(definition), dict(theirs[key(definition)])
+                    # a description may name the plugin that pushes it, which is not the same on both sides
+                    mine.pop("description", None)
+                    other.pop("description", None)
+                    self.assertEqual(normalized(mine), normalized(other))
+
+        theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
+        for stat in zombie["stats"]:
+            name = (stat["entity_type"], stat["stat_key"])
+            with self.subTest(stat=name):
+                self.assertIn(name, theirs)
+                mine, other = dict(stat), dict(theirs[name])
+                rules = (mine.pop("value_config"), other.pop("value_config"))
+                mine.pop("description", None)
+                other.pop("description", None)
+                self.assertEqual(normalized(mine), normalized(other))
+                events = [dict(config).pop("events", {}) or {} for config in rules]
+                for config in rules:
+                    config.pop("events", None)
+                self.assertEqual(normalized(rules[0]), normalized(rules[1]))
+                # the shared half's rule for a shared event is the same rule; the escape half may add events
+                for event_name, rule in events[0].items():
+                    self.assertIn(event_name, events[1])
+                    self.assertEqual(normalized(rule), normalized(events[1][event_name]))
+
+        for key in zombie["server_config"]:
+            with self.subTest(config=key):
+                self.assertIn(key.replace("css_zombie.", "css_zescape."), escape["server_config"])
+
+    def test_the_escape_pack_rewards_every_human_for_a_boss_kill_with_one_loop(self):
+        """
+        The issue's own shape (#225): boss_dead is pushed ONCE and the humans team's loop over the players who
+        are on the server gives each of them the points - and tells each of them, because a stat changed
+        through entity_manager is not one of the event's changes and so has no notification of its own.
+        """
+        escape = imp.load_pack(ROOT / "games" / "css_ze.json")
+        stats = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
+        rewarded = stats[("team", "rewarded_players")]["value_config"]["events"]["boss_dead"]
+        self.assertEqual(rewarded["role"], "team")
+        loop = rewarded["increment"]
+        self.assertEqual(loop["for"], "player in server.online_players")
+        branch = loop["do"][0]
+        self.assertEqual(branch["if"], "player.infos.current_team.target_name == team.target_name")
+        self.assertIn("entity_manager.set_entity_stat('player', player, 'skill', 'increment', "
+                      "config.css_zescape.boss_kill_skill_points)", branch["then"])
+        self.assertIn("player_manager.send_notification(player,", branch["then"])
+        # ...and the boss takes points of its own for every human it kills and for a wipe
+        points = stats[("boss", "points")]["value_config"]["events"]
+        self.assertEqual(points["boss_kill"]["increment"]["value"],
+                         "config.css_zescape.boss_human_kill_points")
+        self.assertEqual(points["boss_win"]["increment"]["value"], "config.css_zescape.boss_wipe_points")
+        self.assertIn("broadcast", points["boss_win"]["notification"])
 
 
 class CommandPluginTests(unittest.TestCase):
