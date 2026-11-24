@@ -845,6 +845,91 @@
             }
         },
         {
+            "entity_type": "player",
+            "stat_key": "human_wins",
+            "display_name": "Human wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won while this player was alive on their side. Given by the server's round_winners rule at round_end (one loop over the online players, #215), not by an event of its own.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_solo_wins",
+            "display_name": "Human solo wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 1 of them alive, this player the only one. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_duo_wins",
+            "display_name": "Human duo wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 2 of them alive, this player one of the last two. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "human_trio_wins",
+            "display_name": "Human trio wins",
+            "is_leaderboard": true,
+            "description": "Rounds the humans won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of human_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_wins",
+            "display_name": "Zombie wins",
+            "is_leaderboard": true,
+            "description": "Rounds the zombies won while this player was alive on their side. Given by the server's round_winners rule at round_end (one loop over the online players, #215), not by an event of its own.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_solo_wins",
+            "display_name": "Zombie solo wins",
+            "description": "Rounds the zombies won with 1 of them alive, this player the only one. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_duo_wins",
+            "display_name": "Zombie duo wins",
+            "description": "Rounds the zombies won with 2 of them alive, this player one of the last two. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "zombie_trio_wins",
+            "display_name": "Zombie trio wins",
+            "description": "Rounds the zombies won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
             "entity_type": "weapon",
             "stat_key": "kills",
             "display_name": "Zombies killed with this weapon",
@@ -1894,6 +1979,80 @@
                     "round_end": {
                         "role": "srv",
                         "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "round_winners",
+            "display_name": "Round wins given",
+            "description": "Round wins given at round_end: ONE loop over the online players gives everyone alive on the winning side their human_wins or zombie_wins, instead of one event per winner (#215). Winner 'none', dead or on the other side: nothing.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner in ['humans', 'zombies']",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                            "then": "entity_manager.set_entity_stat('player', player, 'human_wins' if event.winner == 'humans' else 'zombie_wins', 'increment', 1)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "small_team_winners",
+            "display_name": "Solo, duo and trio wins given",
+            "description": "Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their <side>_solo/duo/trio_wins (#215).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "variables": {
+                            "round_alive_winners": [
+                                {
+                                    "if": "event.winner in ['humans', 'zombies']",
+                                    "then": {
+                                        "for": "player in server.online_players",
+                                        "do": [
+                                            {
+                                                "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                                "then": 1
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        "increment": [
+                            {
+                                "if": "'round_alive_winners' in variables and variables.round_alive_winners <= 3",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.is_alive and player.infos.current_team.target_name == event.winner",
+                                            "then": "entity_manager.set_entity_stat('player', player, ('human_' if event.winner == 'humans' else 'zombie_') + ['solo', 'duo', 'trio'][variables.round_alive_winners - 1] + '_wins', 'increment', 1)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
                     }
                 }
             }
