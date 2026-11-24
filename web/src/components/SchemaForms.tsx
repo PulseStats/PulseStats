@@ -28,6 +28,7 @@ import type {
   ValueConfig,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { groupsOf } from "./CategoryField";
 import ValueConfigEditor from "./RuleBuilder";
 import { ImageInput } from "./ImageInput";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
@@ -483,6 +484,9 @@ export function StatDialog({
           value={valueConfig}
           onChange={setValueConfig}
           reference={reference}
+          // the groups this type's stats already use, so "comparable within" suggests them instead of being
+          // typed from memory. Only the detail payload carries each stat's category, which this dialog has.
+          categoryGroups={groupsOf(entityType.stats)}
         />
       </form>
     </Modal>

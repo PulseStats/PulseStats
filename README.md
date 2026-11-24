@@ -424,6 +424,20 @@ daemon creates the `player` type itself, so cloning never gave it the pack's `da
 the podium of the three they lean on most, then the whole ranking with every stat its score was made of and the
 formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
 
+**Both are editable from the panel** (#199), which is what a pack author or an admin without SQL actually has:
+
+- A type's page has a **Favourites** card beside its definitions: one block per favourite, each a choice of the
+  two sources above (a category group of the type's stats, or the breakdown another type keeps), the optional
+  score as a list of values and weights, the name it is shown under, and the order they are drawn in. It saves
+  the type's `data` through `PATCH .../entity-types/{code}`, so `parse_favourites` checks it and a bad entry
+  comes back as the daemon's own message. Declaring none removes the key, which is back to "every group".
+- A stat's editor has **What it is about**: the type it is about, which entity of it (free text with
+  suggestions - a pack legitimately tags `team:zombies` before that entity exists), the group it is comparable
+  within (empty = the type it is about) and its weight. A non-numeric stat says why it cannot have one.
+
+Before this the only way to write either was the JSON tab, replacing a whole `data` object or a whole
+`value_config` by hand.
+
 ### The online scoreboard's columns (`scoreboard`)
 
 A server's "Online now" list is a scoreboard, and which numbers it shows is the pack's choice: a **player** stat

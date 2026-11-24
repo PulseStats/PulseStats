@@ -3428,3 +3428,119 @@ class ApplyPackTests(WebBase):
         viewer = await self.as_role("Viewer")
         self.assertIn((await viewer.post("/api/servers/test1/apply-pack",
                                          {"pack": "css_default.json"})).status, (401, 403))
+
+
+class FavouritesAndCategoriesFromThePanelTests(WebBase):
+    """
+    Deciding what a profile's favourites are, and what a stat is about, from the panel (#199).
+
+    Both have been the daemon's for a while and neither had a form: `data.favourites` could only be written by
+    replacing a type's whole `data` object in the JSON tab, and `value_config.category` only through the rule
+    editor's JSON. These are the writes the two new editors make - what matters is that the running daemon
+    changes, not that a row was stored, because a favourite is computed on every read from the live definitions.
+    """
+
+    def players(self):
+        return self.server.entity_manager.player_entity_type
+
+    async def patch_type(self, data: dict, code: str = "player"):
+        admin = await self.as_admin()
+        return await admin.patch(f"/api/servers/test1/entity-types/{code}", {"data": data})
+
+    # ---- how the favourites are counted ------------------------------------------------------
+    async def test_the_favourites_of_a_type_can_be_rewritten(self):
+        players = self.players()
+        before = [spec.key for spec in players.favourite_specs or []]
+        self.assertIn("weapon", before)                      # the shipped pack declares them
+
+        data = {**players.data, "favourites": {
+            "gun": {"group": "weapon", "display_name": "Weapon of choice"},
+            "side": {"group": "playtime", "score": {"ct_time": 1, "t_time": 2}},
+        }}
+        response = await self.patch_type(data)
+        self.assertEqual(response.status, 200, response.text)
+
+        specs = {spec.key: spec for spec in self.players().favourite_specs}
+        self.assertEqual(list(specs), ["gun", "side"])        # in the order they were written
+        self.assertEqual(specs["gun"].display_name, "Weapon of choice")
+        self.assertEqual(specs["side"].score, {"ct_time": 1.0, "t_time": 2.0})
+
+    async def test_removing_them_goes_back_to_every_group(self):
+        """No favourites declared is not 'no favourites': it is the default, every category group."""
+        data = {key: value for key, value in self.players().data.items() if key != "favourites"}
+        response = await self.patch_type(data)
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIsNone(self.players().favourite_specs)
+
+    async def test_a_favourite_that_cannot_be_one_is_refused_with_the_reason(self):
+        for favourites, expected in (
+            ({"weapon": {}}, "exactly one of group"),
+            ({"weapon": {"group": "weapon", "breakdown": "map"}}, "exactly one of group"),
+            ({"bad name": {"group": "weapon"}}, "identifier"),
+            ({"weapon": {"group": "weapon", "score": {"kills": "lots"}}}, "finite number"),
+            ({}, "must be an object"),
+        ):
+            response = await self.patch_type({**self.players().data, "favourites": favourites})
+            self.assertEqual(response.status, 400, f"{favourites}: {response.text}")
+            self.assertIn(expected, response.text, favourites)
+        # and the live type kept what it had
+        self.assertIn("weapon", [spec.key for spec in self.players().favourite_specs])
+
+    async def test_changing_them_needs_the_permission(self):
+        response = await self.web.patch("/api/servers/test1/entity-types/player",
+                                        {"data": {"favourites": {"gun": {"group": "weapon"}}}})
+        self.assertIn(response.status, (401, 403), response.text)
+
+    # ---- what a stat is about ------------------------------------------------------------------
+    async def test_a_stat_can_be_tagged_with_what_it_is_about(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "nemesis_kills", "display_name": "Nemesis kills",
+            "value_config": {"type": "int", "initial": 0,
+                             "category": {"entity_type": "team", "target_name": "nemesis", "weight": 2}},
+        })
+        self.assertEqual(response.status, 201, response.text)
+        category = self.players().stats["nemesis_kills"].category
+        self.assertEqual((category.entity_type, category.target_name), ("team", "nemesis"))
+        self.assertEqual(category.group, "team")              # absent: it defaults to the type it is about
+        self.assertEqual(category.weight, 2.0)
+        # and the stat is in that group, which is what a favourite is computed from
+        self.assertIn("nemesis_kills", [d.stat_key for d in self.players().category_groups["team"]])
+        self.assertEqual(response.json()["category"]["group"], "team")
+
+    async def test_a_group_of_its_own_separates_two_ways_of_counting(self):
+        """Seconds and counts about the same type are two questions: naming a group is how a pack says so."""
+        admin = await self.as_admin()
+        for key, category in (("side_time", {"entity_type": "team", "target_name": "ct", "group": "playtime"}),
+                              ("side_kills", {"entity_type": "team", "target_name": "ct"})):
+            created = await admin.post("/api/servers/test1/entity-types/player/stats", {
+                "stat_key": key, "display_name": key,
+                "value_config": {"type": "int", "initial": 0, "category": category}})
+            self.assertEqual(created.status, 201, created.text)
+        groups = self.players().category_groups
+        self.assertIn("side_time", [d.stat_key for d in groups["playtime"]])
+        self.assertIn("side_kills", [d.stat_key for d in groups["team"]])
+
+    async def test_a_category_that_cannot_be_one_is_refused(self):
+        admin = await self.as_admin()
+        for category, expected in (
+            ({"entity_type": "team", "target_name": "ct", "group": ""}, "group"),
+            ({"entity_type": "", "target_name": "ct"}, "entity_type"),
+            ({"entity_type": "team", "target_name": "ct", "weight": "heavy"}, "weight"),
+            ({"entity_type": "team", "target_name": "ct", "nonsense": 1}, "unknown keys"),
+        ):
+            response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+                "stat_key": "tagged", "display_name": "Tagged",
+                "value_config": {"type": "int", "initial": 0, "category": category}})
+            self.assertEqual(response.status, 400, f"{category}: {response.text}")
+            self.assertIn(expected, response.text, category)
+
+    async def test_only_a_numeric_stat_can_be_about_something(self):
+        """A favourite is the biggest total in a group, and text has no biggest - the form says so too."""
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers/test1/entity-types/player/stats", {
+            "stat_key": "last_weapon", "display_name": "Last weapon",
+            "value_config": {"type": "string", "initial": "",
+                             "category": {"entity_type": "weapon", "target_name": "ak47"}}})
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIn("numeric", response.text)
