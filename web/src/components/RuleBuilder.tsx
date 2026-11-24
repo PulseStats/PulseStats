@@ -23,8 +23,9 @@
 import { useMemo, useRef, useState } from "react";
 
 import { api, serverPath } from "../api/client";
-import type { ConditionRow, EventRule, RuleCheck, RuleReference, ValueConfig } from "../api/types";
+import type { ConditionRow, EventRule, RuleCheck, RuleReference, StatCategory, ValueConfig } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import CategoryField from "./CategoryField";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
 import { IconPlus, IconTrash } from "./icons";
 import { Badge, Chip, Field, KeyInput, SwitchRow, Tabs, errorText, freeKey } from "./ui";
@@ -782,6 +783,7 @@ export default function ValueConfigEditor({
   value,
   onChange,
   reference,
+  categoryGroups = [],
 }: {
   serverRef: string;
   entityTypeCode: string;
@@ -790,6 +792,8 @@ export default function ValueConfigEditor({
   value: ValueConfig;
   onChange: (value: ValueConfig) => void;
   reference: RuleReference | null;
+  /** The category groups this type's stats already use: what the category block's "within" field suggests. */
+  categoryGroups?: string[];
 }) {
   const [view, setView] = useState<"form" | "json">("form");
   const [check, setCheck] = useState<RuleCheck | null>(null);
@@ -916,6 +920,23 @@ export default function ValueConfigEditor({
               </>
             )}
           </div>
+
+          {/* What the stat is ABOUT, which is a fact about the stat rather than a rule for an event - so it
+              sits here and not in a card below. It is also the only way a favourite can exist (#199). */}
+          {kind === "stat" && (
+            <>
+              <h4 className="flush">What it is about</h4>
+              <CategoryField
+                serverRef={serverRef}
+                entityTypeCode={entityTypeCode}
+                reference={reference}
+                groups={categoryGroups}
+                valueType={value.type}
+                value={(value.category as StatCategory | null | undefined) ?? null}
+                onChange={(next) => onChange(withKey(value, "category", next ?? undefined))}
+              />
+            </>
+          )}
 
           {kind === "stat" && (
             <SwitchRow

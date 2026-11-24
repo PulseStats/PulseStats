@@ -17,6 +17,7 @@ import type {
   EntityRow,
   InfoColumn,
   EntityTypeDetail,
+  EntityTypeSummary,
   InfoDefinition,
   LeaderboardRow,
   ListedStat,
@@ -27,6 +28,7 @@ import type {
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import FavouritesEditor from "../components/FavouritesEditor";
 import { useRuleReference } from "../components/RuleBuilder";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
@@ -152,6 +154,11 @@ export default function EntityTypePage() {
 
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
+  // the server's types, for the favourites editor: the ones that keep a breakdown of this type's stats are
+  // the second of the two ways a favourite can be decided. Same tab, same one request.
+  const allTypes = useApi<{ items: EntityTypeSummary[] }>(
+    tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
+  );
 
   const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend?: TrendMeta }>(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
@@ -874,6 +881,15 @@ export default function EntityTypePage() {
         {tab === "definitions" && (
           <>
             {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
+            {/* What this type's profiles prefer, and how each one is worked out. It belongs with the
+                definitions because that is what it is - a property of the type, decided from the stats listed
+                right below it - and it was previously only writable as raw JSON (#199). */}
+            <FavouritesEditor
+              serverRef={serverRef}
+              detail={detail}
+              types={allTypes.data?.items ?? []}
+              onSaved={type.reload}
+            />
             <Card
               title={`Stats (${detail.stats.length})`}
               action={

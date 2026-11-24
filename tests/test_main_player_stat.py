@@ -32,14 +32,20 @@ class MainPlayerStatTests(IntegrationBase):
 
     async def test_the_pack_decides_when_no_server_does(self):
         self.server.main_player_stat = None
-        self.choose("skill")
-        self.assertEqual(self.ranked_by(), "skill")
+        self.choose("deaths")
+        self.assertEqual(self.ranked_by(), "deaths")
 
-    async def test_the_shipped_pack_ranks_by_what_it_says(self):
-        # games/css_default.json says kills, which is also what is_main gave before the key existed
-        self.assertEqual(self.server.config.get("MainPlayerStat"), "kills")
+    async def test_the_shipped_pack_ranks_players_by_skill(self):
+        """
+        games/css_default.json says `skill`, so that is the ranking out of the box: !top, the website's default
+        leaderboard and the rank a connect announces.
+
+        Without the key it was whichever stat happened to carry `is_main`, which is `kills` - a count of kills
+        is a measure of how long somebody has played, and skill is a measure of how well.
+        """
+        self.assertEqual(self.server.config.get("MainPlayerStat"), "skill")
         self.server.main_player_stat = None
-        self.assertEqual(self.ranked_by(), "kills")
+        self.assertEqual(self.ranked_by(), "skill")
 
     async def test_the_server_column_still_wins(self):
         """An admin's per-server choice is not something a pack may take back."""
@@ -52,7 +58,7 @@ class MainPlayerStatTests(IntegrationBase):
         self.choose("nonsense")
         with self.assertLogs("Server", level="WARNING") as logs:
             first = self.ranked_by()
-        self.assertEqual(first, "kills")                      # the fallback, not nothing
+        self.assertEqual(first, "kills")                      # is_main, the layer below: a fallback, not nothing
         self.assertIn("config.MainPlayerStat", logs.output[0])
         # and not once per leaderboard request
         with self.assertNoLogs("Server", level="WARNING"):

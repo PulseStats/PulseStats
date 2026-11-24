@@ -198,21 +198,23 @@ class MainStatTests(ReportBase):
     async def leaderboard(self, **get):
         return await self.c.request({"method": "get", "get": {"type": "leaderboard", **get}})
 
-    async def test_without_stat_key_players_are_ranked_by_the_is_main_stat(self):
+    async def test_without_stat_key_players_are_ranked_by_the_stat_the_pack_names(self):
+        """css_default's `server_config.MainPlayerStat` is `skill`, so that is what !top opens on (#207)."""
         await self.c.push_events(death(1, A, B))
         r = await self.leaderboard()                        # entity_type defaults to player
         self.assertEqual((r["data"]["entity_type"], r["data"]["stat_key"], r["data"]["display_name"]),
-                         ("player", "kills", "Kills"))
-        self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [(A, 1)])
+                         ("player", "skill", "Skill"))
+        self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [(A, 1005), (B, 997)])
 
     async def test_main_player_stat_of_the_server_wins(self):
-        self.server.main_player_stat = "skill"
+        """The server's own column beats the pack's choice: an admin's per-server answer is the last word."""
+        self.server.main_player_stat = "kills"
         await self.c.push_events(death(1, A, B))
         r = await self.leaderboard(entity_type="player")
-        self.assertEqual(r["data"]["stat_key"], "skill")
-        self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [(A, 1005), (B, 997)])
+        self.assertEqual(r["data"]["stat_key"], "kills")
+        self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [(A, 1)])
         info = await self.c.request({"method": "get", "get": {"type": "server"}})
-        self.assertEqual(info["data"]["main_player_stat"], "skill")
+        self.assertEqual(info["data"]["main_player_stat"], "kills")
 
     async def test_a_main_player_stat_that_cannot_rank_falls_back(self):
         await self.server.apply_schema_bundle(ZE_RULES)                      # damage_points, a derived stat
@@ -221,7 +223,7 @@ class MainStatTests(ReportBase):
                 self.server.main_player_stat = key
                 with self.assertLogs("Server", "WARNING") if key == "nope" else self.assertNoLogs("Server", "WARNING"):
                     definition = self.server.main_stat(self.server.entity_manager.player_entity_type)
-                self.assertEqual(definition.stat_key, "kills")
+                self.assertEqual(definition.stat_key, "skill")       # the pack's choice, which is the next layer
 
     async def test_other_types_use_their_first_leaderboard_stat(self):
         await self.c.push_events({"name": "map_start", "seq": 1, "data": {"map": "ze_test"}},

@@ -1355,6 +1355,37 @@ textarea.input {
 }
 
 /* a bordered block inside a card: one rule, one condition, one notification */
+/* ---- what a type's profiles prefer (FavouritesEditor, #199) ----------------------------
+ * The declared favourites as a read-first list: the name somebody writes a link against, then what decides
+ * it in words. One line each, because the question a reader has is "which ones are there and how is each one
+ * worked out", not "what is the JSON".
+ */
+.favourite-specs {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.favourite-specs li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.favourite-specs code {
+  flex: none;
+}
+
+/* the value a weight belongs to, in the score rows: a fixed column so the inputs line up under each other */
+.score-key {
+  flex: none;
+  min-width: 9rem;
+}
+
 .panel {
   background: var(--bg-raised);
   border: 1px solid var(--border);
