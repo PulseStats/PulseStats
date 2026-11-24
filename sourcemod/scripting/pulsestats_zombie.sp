@@ -1,9 +1,11 @@
 /**
- * PulseStats (CS:S Zombie Escape)
+ * PulseStats (zombie mods)
  *
- * Zombie Escape events for PulseStats, with zombiereloaded. Needs pulsestats_core. Use it INSTEAD of pulsestats_css.
+ * Zombie-mod events for PulseStats, with zombiereloaded: infections, human -> zombie damage, zombie kills,
+ * rounds and the game's own scoreboard. Needs pulsestats_core. Use it INSTEAD of pulsestats_css.
  *   player_infect   a zombie infected a human: victim, attacker (absent for the Mother Zombie's own infection),
- *                   super (the player who infected 'attacker' within sm_pulsestats_ze_super_infect_window, a chain)
+ *                   super (the player who infected 'attacker' within sm_pulsestats_zombie_super_infect_window,
+ *                   a chain)
  *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
  *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
@@ -11,15 +13,18 @@
  *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
  *                   deaths, at the start of a round and once the round that just ended has been counted
  *   map_start / map_end        opens and closes the "map" period
- *   boss_start / boss_damage / boss_dead / boss_fight_end    BossHP fights (optional: only fires while BossHP
- *                   is loaded; boss_fight_end also needs BossHud, which is what ranks the top hitters)
  *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds
  *
  * After player events, affected players see the configured stat changes from the daemon's notifications.
  *
+ * This is every mod where humans are infected and turn into zombies - Zombie Riot, Zombie Plague, Zombie
+ * Escape - and nothing in it is about escaping: it was `pulsestats_css_ze` while the boss fights of Zombie
+ * Escape were in it, and those moved to `pulsestats_ze` with the rest of what only ZE has (#225). A ZE server
+ * runs this plugin AND that one; every other zombie server runs this one alone.
+ *
  * Schema: the pack is imported into the game's defaults, not registered by the plugin (see tools/
- * import_pack_to_defaults.py --pack games/css_ze.json --game css_ze). Needs zombiereloaded.inc; BossHP and
- * BossHud are optional (boss_* events and bosses_fights_count simply never fire without them).
+ * import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie). Needs zombiereloaded.inc.
+ * On a Zombie Escape server, load games/css_ze.json instead: it is this pack plus what pulsestats_ze adds.
  */
 
 #pragma semicolon 1
@@ -30,26 +35,18 @@
 #include <json>
 #include <multicolors>
 #include <zombiereloaded>
-// optional, as the header says: a ZE server without them still gets every other event, instead of a plugin
-// that refuses to load. The boss_* forwards only fire while BossHP is loaded, so they gate themselves; the one
-// native called by hand (BossHud's top hitters) is checked with GetFeatureStatus before it is used.
-#undef REQUIRE_PLUGIN
-#include <BossHP>
-#include <BossHUD>
-#define REQUIRE_PLUGIN
 #include <pulsestats>
 #include <pulsestats_game>
 
 #define TEAM_ZOMBIES   2
 #define TEAM_HUMANS    3
-#define MAX_BOSS_ENTS  2048
 
 public Plugin myinfo =
 {
-	name        = "PulseStats (CS:S Zombie Escape)",
+	name        = "PulseStats (zombie mods)",
 	author      = "Dolly",
-	description = "Zombie Escape events for PulseStats",
-	version     = "1.1.1",
+	description = "Zombie-mod events for PulseStats (zombiereloaded)",
+	version     = "1.2.0",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -63,8 +60,8 @@ float g_fInfectedAt[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
-	AutoExecConfig(true, "pulsestats_css_ze");
-	g_cvSuperInfectWindow = CreateConVar("sm_pulsestats_ze_super_infect_window", "30.0",
+	AutoExecConfig(true, "pulsestats_zombie");
+	g_cvSuperInfectWindow = CreateConVar("sm_pulsestats_zombie_super_infect_window", "30.0",
 		"Seconds after being infected during which infecting someone else credits the original infector too.", _, true, 0.0);
 
 	HookEvent("player_death", Event_PlayerDeath);
@@ -235,7 +232,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 }
 
 /** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all. */
-void PushZeHurt(PulseStatsHits hit)
+void PushZombieHurt(PulseStatsHits hit)
 {
 	JSON_Object data = new JSON_Object();
 	data.SetString("victim", hit.victimId);
@@ -255,7 +252,7 @@ void FlushHits(int client = 0)
 	for (int i = 0; i < hits.Length; i++)
 	{
 		hits.GetArray(i, hit);
-		PushZeHurt(hit);
+		PushZombieHurt(hit);
 	}
 	delete hits;
 }
@@ -313,7 +310,7 @@ public Action Timer_PushScores(Handle timer)
 void PushTeamScore(int team)
 {
 	char teamStr[8];
-	GetZeTeamName(team, teamStr, sizeof(teamStr));
+	GetZombieTeamName(team, teamStr, sizeof(teamStr));
 
 	JSON_Object data = new JSON_Object();
 	data.SetString("team", teamStr);
@@ -390,14 +387,14 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 	}
 
 	char teamStr[8], oldTeamStr[8];
-	GetZeTeamName(team, teamStr, sizeof(teamStr));
-	GetZeTeamName(oldteam, oldTeamStr, sizeof(oldTeamStr));
+	GetZombieTeamName(team, teamStr, sizeof(teamStr));
+	GetZombieTeamName(oldteam, oldTeamStr, sizeof(oldTeamStr));
 	data.SetString("team", teamStr);
 	data.SetString("oldteam", oldTeamStr);
 	PulseStats_PushJsonEvent("player_team", data);
 }
 
-void GetZeTeamName(int team_id, char[] buff, int max_len)
+void GetZombieTeamName(int team_id, char[] buff, int max_len)
 {
 	switch (team_id)
 	{
@@ -406,128 +403,4 @@ void GetZeTeamName(int team_id, char[] buff, int max_len)
 		case 1:            strcopy(buff, max_len, "spec");
 		default:           strcopy(buff, max_len, "none");
 	}
-}
-
-public void BossHP_OnBossInitialized(CBoss boss)
-{
-	int entity = boss.iEntity;
-	if (entity < 0 || entity >= MAX_BOSS_ENTS)
-		return;
-
-	char bossName[PLATFORM_MAX_PATH];
-	GetBossName(boss, bossName, sizeof(bossName));
-	if (!bossName[0])
-		return;
-
-	int humansCount, zombiesCount;
-	GetTeamsCount(humansCount, zombiesCount);
-
-	JSON_Object data = new JSON_Object();
-	data.SetString("boss", bossName);
-	data.SetString("map", g_sMap);
-	// how full the server was when the fight started: games/css_ze.json declares both as required, and a stat
-	// about a boss fight is meaningless without knowing how many people were in it
-	data.SetInt("humans_count", humansCount);
-	data.SetInt("zombies_count", zombiesCount);
-	PulseStats_PushJsonEvent("boss_start", data);
-/*
-	// Edit the display name of the boss. (it's guranteed that the boss entity will exist)
-	JSON_Object super_data = new JSON_Object();
-	JSON_Object edit_data = new JSON_Object();
-	edit_data.SetString("type", "entity");
-	edit_data.
-	RequestManager.Edit()
-*/
-}
-
-public void BossHP_OnBossDamaged(CBoss boss, CConfig config, int activator, float damage)
-{
-	int entity = boss.iEntity;
-	if (entity < 0 || entity >= MAX_BOSS_ENTS)
-		return;
-
-	char bossName[PLATFORM_MAX_PATH];
-	GetBossName(boss, bossName, sizeof(bossName));
-
-	JSON_Object data = new JSON_Object();
-	data.SetString("boss", bossName);
-	if (activator >= 1 && activator <= MaxClients && IsClientInGame(activator))
-		PulseStats_SetClient(data, "attacker", activator);
-
-	data.SetInt("damage", RoundToNearest(damage));
-	PulseStats_PushJsonEvent("boss_damage", data);
-}
-
-public void BossHP_OnBossDead(CBoss boss)
-{
-	int entity = boss.iEntity;
-	if (entity < 0 || entity >= MAX_BOSS_ENTS)
-		return;
-
-	char bossName[PLATFORM_MAX_PATH];
-	GetBossName(boss, bossName, sizeof(bossName));
-	if (!bossName[0])
-		return;
-
-	int humansCount, zombiesCount;
-	GetTeamsCount(humansCount, zombiesCount);
-
-	JSON_Object data = new JSON_Object();
-	data.SetString("boss", bossName);
-	data.SetString("map", g_sMap);
-	data.SetInt("humans_count", humansCount);
-	data.SetInt("zombies_count", zombiesCount);
-
-	PulseStats_PushJsonEvent("boss_dead", data);
-
-	// one boss_fight_end per top hitter, in BossHud's own order: that order IS the rank. BossHP can be loaded
-	// without BossHud, and the native is optional, so it is only called once it is actually there.
-	if (GetFeatureStatus(FeatureType_Native, "BossHUD_GetBossTopHits") != FeatureStatus_Available)
-		return;
-
-	int max = MaxClients + 1;
-	int[] clients = new int[max];
-	int hitters = BossHUD_GetBossTopHits(entity, max, clients);
-	for (int i = 0; i < hitters && i < max; i++)
-	{
-		int client = clients[i];
-		if (client < 1 || client > MaxClients || !IsClientInGame(client))
-			continue;
-
-		JSON_Object fightData = new JSON_Object();
-		fightData.SetString("boss", bossName);
-		fightData.SetString("map", g_sMap);
-		fightData.SetInt("humans_count", humansCount);
-		fightData.SetInt("zombies_count", zombiesCount);
-		fightData.SetInt("rank", i + 1);
-		if (!PulseStats_SetClient(fightData, "attacker", client))
-		{
-			json_cleanup_and_delete(fightData);
-			continue;
-		}
-
-		PulseStats_PushJsonEvent("boss_fight_end", fightData, PulseStats_ShowEventChanges, 0);
-	}
-}
-
-void GetTeamsCount(int &humans, int &zombies)
-{
-	for (int i = 1; i <= MaxClients; i++)
-	{
-		if (!IsClientInGame(i) || !IsPlayerAlive(i))
-			continue;
-
-		if (ZR_IsClientHuman(i))
-			humans++;
-		else
-			zombies++;
-	}
-}
-
-void GetBossName(CBoss boss, char[] buff, int maxlen)
-{
-	char bossName[64];
-	boss.dConfig.GetName(bossName, sizeof(bossName));
-
-	FormatEx(buff, maxlen, "%s_%s", g_sMap, bossName);
 }

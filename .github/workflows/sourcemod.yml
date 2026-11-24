@@ -24,9 +24,12 @@ jobs:
       SOCKET: "v3.0.2-a949f55"             # https://github.com/srcdslab/sm-ext-socket
       ZOMBIERELOADED: "v3.10.0"            # https://github.com/srcdslab/sm-plugin-zombiereloaded
       MULTICOLORS: "2788ce59971727980285444f952d87a67d3640d3"   # https://github.com/srcdslab/sm-plugin-MultiColors
-      BOSSHP: "efaf1a5b665b962d43e9539ae7ac84d772d88cd8"        # https://github.com/srcdslab/sm-plugin-BossHP
+      # BossHP ranks the hitters of a fight itself now (BossHP_GetBossTopHits and the other top-hits natives),
+      # so pulsestats_ze no longer needs BossHud for that and that include is gone (#225)
+      BOSSHP: "b59f22bfacdfa55bfdc378a96bf5ac75049994de"        # https://github.com/srcdslab/sm-plugin-BossHP
       BASIC: "7f96b9db91c0ebcc990e8c359c8b840ea31ed993"         # https://github.com/srcdslab/sm-plugin-basic
-      BOSSHUD: "a60b0aadb44d44108f9c67d702793eb2e04115fa"       # https://github.com/srcdslab/sm-plugin-BossHud
+      TOPDEFENDERS: "ede742d79afeddd6ec5f75e2c2234c99541066d9"  # https://github.com/srcdslab/sm-plugin-TopDefenders
+      TOPINFECTORS: "2ad3ee77015f2d8f8ca62c18aee8c267ea105173"  # https://github.com/srcdslab/sm-plugin-TopInfectors
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -57,10 +60,11 @@ jobs:
           curl -sSfLo "$INC/BossHP.inc" "$BOSSHP_INC/BossHP.inc"
           curl -sSfLo "$INC/CBoss.inc" "$BOSSHP_INC/CBoss.inc"
           curl -sSfLo "$INC/CConfig.inc" "$BOSSHP_INC/CConfig.inc"
-          BOSSHUD_INC="https://raw.githubusercontent.com/srcdslab/sm-plugin-BossHud/${BOSSHUD}/addons/sourcemod/scripting/include"
-          curl -sSfLo "$INC/BossHUD.inc" "$BOSSHUD_INC/BossHUD.inc"
-          curl -sSfLo "$INC/CEntity.inc" "$BOSSHUD_INC/CEntity.inc"
           curl -sSfLo "$INC/basic.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-basic/${BASIC}/addons/sourcemod/scripting/include/basic.inc"
+
+          # the round's podiums: pulsestats_ze asks them for the ranks the players were shown
+          curl -sSfLo "$INC/TopDefenders.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-TopDefenders/${TOPDEFENDERS}/addons/sourcemod/scripting/include/TopDefenders.inc"
+          curl -sSfLo "$INC/TopInfectors.inc" "https://raw.githubusercontent.com/srcdslab/sm-plugin-TopInfectors/${TOPINFECTORS}/addons/sourcemod/scripting/include/TopInfectors.inc"
 
           SPCOMP="$SP/spcomp64"
           [ -x "$SPCOMP" ] || SPCOMP="$SP/spcomp"

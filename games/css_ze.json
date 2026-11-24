@@ -1,5 +1,5 @@
 {
-    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favorite weapons, and boss fights. Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json, with pulsestats_css_ze instead of pulsestats_css.",
+    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favourite weapons, boss fights and the round's top defender and top infector. It is games/css_zombie.json plus the Zombie Escape half, so a ZE server runs pulsestats_zombie AND pulsestats_ze and loads this pack; every other zombie server loads games/css_zombie.json and runs pulsestats_zombie alone (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json.",
     "entity_types": [
         {
             "code": "player",
@@ -325,7 +325,7 @@
             "event_name": "player_hurt",
             "event_displayname": "Human damaged a zombie",
             "event_entity_type": "player",
-            "description": "Human -> zombie damage only (see pulsestats_css_ze.sp), added up per attacker, victim, weapon and hitgroup: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
+            "description": "Human -> zombie damage only (see pulsestats_zombie.sp), added up per attacker, victim, weapon and hitgroup: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -450,7 +450,7 @@
             "event_name": "boss_start",
             "event_displayname": "Boss Start",
             "event_entity_type": "boss",
-            "description": "Fired once a boss fight starts.",
+            "description": "Fired once a boss fight starts (BossHP_OnBossInitialized, pulsestats_ze.sp). `max_health` is the health the fight started with.",
             "roles": {
                 "boss": "boss",
                 "srv": "server",
@@ -464,6 +464,10 @@
                 "zombies_count": {
                     "type": "int",
                     "required": true
+                },
+                "max_health": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         },
@@ -471,17 +475,22 @@
             "event_name": "boss_damage",
             "event_displayname": "Boss damaged",
             "event_entity_type": "boss",
-            "description": "One per BossHP_OnBossDamaged call; attacker is absent when the damage had no player activator.",
+            "description": "Damage a human dealt to a boss, added up per attacker: `hits` is how many hits the event stands for and `damage` their total. `attacker` is absent when the damage had no player activator; `team` is the attacker's side, always the humans.",
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
                 "srv": "server",
-                "map": "map"
+                "map": "map",
+                "team": "team"
             },
             "event_data": {
                 "damage": {
                     "type": "int",
                     "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
                 }
             }
         },
@@ -489,11 +498,12 @@
             "event_name": "boss_dead",
             "event_displayname": "Boss defeated",
             "event_entity_type": "boss",
-            "description": "Fired once per boss fight (BossHP_OnBossDead).",
+            "description": "The boss was defeated (BossHP_OnBossDead). `team` is the humans, who are the side that killed it: the pack's reward for everybody on it hangs off this event (team.rewarded_players).",
             "roles": {
                 "boss": "boss",
                 "srv": "server",
-                "map": "map"
+                "map": "map",
+                "team": "team"
             },
             "event_data": {
                 "humans_count": {
@@ -510,7 +520,7 @@
             "event_name": "boss_fight_end",
             "event_displayname": "Player fought a boss",
             "event_entity_type": "player",
-            "description": "Fired once per player who damaged the boss during the fight, right after boss_dead.",
+            "description": "Fired once per player who damaged the boss during the fight, right after boss_dead, in BossHP's own order of its top hitters: `rank` 1 is the player who hit it most and `hits` is how many hits BossHP counted for them.",
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
@@ -529,6 +539,116 @@
                 "rank": {
                     "type": "int",
                     "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 0
+                }
+            }
+        },
+        {
+            "event_name": "boss_hurt",
+            "event_displayname": "Boss damaged a human",
+            "event_entity_type": "boss",
+            "description": "Damage a boss dealt to a human, added up per victim: `hits` is how many hits it stands for and `damage` their total. pulsestats_ze.sp attributes what a human takes from the boss's own entities while a fight is on.",
+            "roles": {
+                "victim": "player",
+                "boss": "boss",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "damage": {
+                    "type": "int",
+                    "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
+                }
+            }
+        },
+        {
+            "event_name": "boss_kill",
+            "event_displayname": "Boss killed a human",
+            "event_entity_type": "boss",
+            "description": "The damage of boss_hurt killed the human: one event per human the boss kills. A human killed by a zombie is player_infect and a human killed by anything else is nothing, so this is the only event that gives a boss a kill.",
+            "roles": {
+                "victim": "player",
+                "boss": "boss",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "boss_win",
+            "event_displayname": "Boss wiped the humans",
+            "event_entity_type": "boss",
+            "description": "The round ended with the zombies winning while a boss fight was still on: the humans failed to kill it. `humans_count` is how many of them were alive when the fight started and `team` is the zombies, the side the boss won it for.",
+            "roles": {
+                "boss": "boss",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "humans_count": {
+                    "type": "int",
+                    "required": true
+                },
+                "zombies_count": {
+                    "type": "int",
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "round_top_defender",
+            "event_displayname": "Top defender of the round",
+            "event_entity_type": "player",
+            "description": "One event per player on TopDefenders' podium when the round ends, best first: `rank` 1 is the top defender of the round, `damage` and `kills` what they did to the zombies. `team` is the humans.",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "rank": {
+                    "type": "int",
+                    "required": true
+                },
+                "damage": {
+                    "type": "int",
+                    "default": 0
+                },
+                "kills": {
+                    "type": "int",
+                    "default": 0
+                }
+            }
+        },
+        {
+            "event_name": "round_top_infector",
+            "event_displayname": "Top infector of the round",
+            "event_entity_type": "player",
+            "description": "One event per player on TopInfectors' podium when the round ends, best first: `rank` 1 is the top infector of the round and `infections` how many humans they turned. `team` is the zombies.",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "rank": {
+                    "type": "int",
+                    "required": true
+                },
+                "infections": {
+                    "type": "int",
+                    "default": 0
                 }
             }
         }
@@ -540,7 +660,7 @@
             "display_name": "Skill",
             "is_main": true,
             "is_leaderboard": true,
-            "description": "Points earned from infecting, defending, killing zombies and fighting bosses. All configurable (server_config css_zescape.*).",
+            "description": "Points earned from infecting, defending, killing zombies, fighting bosses and topping the round's defenders or infectors. The skill of a boss kill is given by the humans team's rewarded_players loop. Configurable: server_config css_zescape.*",
             "value_config": {
                 "type": "int",
                 "initial": 1000,
@@ -610,10 +730,54 @@
                         "role": "attacker",
                         "increment": {
                             "variable": "attacker_skill_change",
-                            "value": "config.css_zescape.boss_fight_skill_points"
+                            "value": [
+                                {
+                                    "if": "event.rank == 1",
+                                    "then": "config.css_zescape.boss_fight_skill_points + config.css_zescape.boss_top_hitter_skill_points"
+                                },
+                                {
+                                    "else": "config.css_zescape.boss_fight_skill_points"
+                                }
+                            ]
                         },
                         "notification": {
-                            "attacker": "{config.ChatTag} You helped take down {purple}{boss.name if boss else 'the boss'}{default}: you got {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}"
+                            "attacker": "{config.ChatTag} You helped take down {purple}{boss.name if boss else 'the boss'}{default}{yellow}{' as its top hitter' if event.rank == 1 else ''}{default}: you got {yellow}{variables.attacker_skill_change} point(s){default} {grey}({format_num(attacker.stats.skill)}){default}"
+                        }
+                    },
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": {
+                            "variable": "player_skill_change",
+                            "value": [
+                                {
+                                    "if": "event.rank == 1",
+                                    "then": "config.css_zescape.top_defender_skill_points"
+                                },
+                                {
+                                    "else": "config.css_zescape.top_defender_podium_points"
+                                }
+                            ]
+                        },
+                        "notification": {
+                            "player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders {grey}({format_num(event.damage)} damage){default}: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                        }
+                    },
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": {
+                            "variable": "player_skill_change",
+                            "value": [
+                                {
+                                    "if": "event.rank == 1",
+                                    "then": "config.css_zescape.top_infector_skill_points"
+                                },
+                                {
+                                    "else": "config.css_zescape.top_infector_podium_points"
+                                }
+                            ]
+                        },
+                        "notification": {
+                            "player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors {grey}({event.infections} infection(s)){default}: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
                         }
                     }
                 }
@@ -658,7 +822,7 @@
             "stat_key": "damage_total",
             "display_name": "Defending damage",
             "is_leaderboard": true,
-            "description": "Total damage this human dealt to zombies (excludes AFK zombies and the Mother Zombie/nemesis: see pulsestats_css_ze.sp)",
+            "description": "Total damage this human dealt to zombies (excludes AFK zombies and the Mother Zombie/nemesis: see pulsestats_zombie.sp)",
             "value_config": {
                 "type": "int",
                 "initial": 0,
@@ -1904,6 +2068,170 @@
             }
         },
         {
+            "entity_type": "player",
+            "stat_key": "boss_damage",
+            "display_name": "Boss damage",
+            "is_leaderboard": true,
+            "description": "Damage this player dealt to bosses, from the batched boss_damage events.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_damage": {
+                        "role": "attacker",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "boss_hits",
+            "display_name": "Boss hits",
+            "description": "How many times this player hit a boss (event.hits of the batched boss_damage events).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_damage": {
+                        "role": "attacker",
+                        "increment": "event.hits"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "boss_top_hits",
+            "display_name": "Boss fights topped",
+            "is_leaderboard": true,
+            "description": "Boss fights this player hit more than anybody else (rank 1 of BossHP's top hitters).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_fight_end": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "boss_damage_taken",
+            "display_name": "Damage taken from bosses",
+            "description": "Damage the bosses dealt to this human.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_hurt": {
+                        "role": "victim",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "boss_deaths",
+            "display_name": "Killed by a boss",
+            "is_leaderboard": true,
+            "description": "How many times a boss killed this human.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_kill": {
+                        "role": "victim",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_defender_rounds",
+            "display_name": "Top defender rounds",
+            "is_leaderboard": true,
+            "description": "Rounds this player was THE top defender (rank 1).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_defender_podiums",
+            "display_name": "Top defender podiums",
+            "description": "Rounds this player was anywhere on the top defenders' podium.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_infector_rounds",
+            "display_name": "Top infector rounds",
+            "is_leaderboard": true,
+            "description": "Rounds this player was THE top infector (rank 1).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_infector_podiums",
+            "display_name": "Top infector podiums",
+            "description": "Rounds this player was anywhere on the top infectors' podium.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "map",
             "stat_key": "played",
             "display_name": "Times played",
@@ -1932,6 +2260,40 @@
                     },
                     "map_end": {
                         "absolute": "now"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "bosses_killed",
+            "display_name": "Bosses killed",
+            "is_leaderboard": true,
+            "description": "Bosses the humans took down on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_dead": {
+                        "role": "map",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "boss_wipes",
+            "display_name": "Boss wipes",
+            "is_leaderboard": true,
+            "description": "Fights the bosses of this map won.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "role": "map",
+                        "increment": 1
                     }
                 }
             }
@@ -2058,11 +2420,56 @@
             }
         },
         {
+            "entity_type": "server",
+            "stat_key": "bosses_killed",
+            "display_name": "Bosses killed",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_dead": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "boss_wipes",
+            "display_name": "Boss wipes",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "boss_damage_total",
+            "display_name": "Total boss damage",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_damage": {
+                        "role": "srv",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
             "entity_type": "boss",
             "stat_key": "fights_count",
             "display_name": "Fights",
             "is_leaderboard": true,
-            "description": "How many times this boss was defeated",
+            "description": "How many times this boss was defeated (boss_dead). Its fights_started says how many were attempted and its wins how many it won.",
             "value_config": {
                 "type": "int",
                 "initial": 0,
@@ -2089,6 +2496,137 @@
             }
         },
         {
+            "entity_type": "boss",
+            "stat_key": "fights_started",
+            "display_name": "Fights started",
+            "description": "How many times a fight against this boss began, won or lost.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_start": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "hits_taken",
+            "display_name": "Hits taken",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_damage": {
+                        "increment": "event.hits"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "damage_dealt",
+            "display_name": "Damage dealt",
+            "is_leaderboard": true,
+            "description": "Damage this boss dealt to the humans.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_hurt": {
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "kills",
+            "display_name": "Humans killed",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_kill": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "wins",
+            "display_name": "Fights won",
+            "is_leaderboard": true,
+            "description": "Fights this boss won: the round ended with the humans wiped and the boss still standing.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "humans_wiped",
+            "display_name": "Humans wiped",
+            "description": "Humans that were in the fight each time this boss won it.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "increment": "event.humans_count"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "points",
+            "display_name": "Boss points",
+            "is_main": true,
+            "is_leaderboard": true,
+            "description": "What the boss is worth as an opponent: css_zescape.boss_human_kill_points per human it kills and css_zescape.boss_wipe_points for wiping them. A boss that is defeated earns nothing, so this is the leaderboard of the bosses nobody beats.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_kill": {
+                        "increment": {
+                            "variable": "boss_points_change",
+                            "value": "config.css_zescape.boss_human_kill_points"
+                        }
+                    },
+                    "boss_win": {
+                        "increment": {
+                            "variable": "boss_points_change",
+                            "value": "config.css_zescape.boss_wipe_points"
+                        },
+                        "notification": {
+                            "broadcast": "{config.ChatTag} {purple}{boss.name}{default} wiped the humans {grey}({event.humans_count} of them){default} and took {yellow}{variables.boss_points_change} point(s){default} {grey}({format_num(boss.stats.points)}){default}"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "boss",
+            "stat_key": "win_rate",
+            "display_name": "Fights won (%)",
+            "description": "DERIVED: fights won out of the fights that ended one way or the other.",
+            "value_config": {
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.wins * 100 / (stats.wins + stats.fights_count), 1)"
+            }
+        },
+        {
             "entity_type": "hitgroup",
             "stat_key": "hits_count",
             "display_name": "Total Hits",
@@ -2099,6 +2637,172 @@
                     "player_hurt": {
                         "role": "hitgroup",
                         "increment": "event.hits"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "round_wins",
+            "display_name": "Round wins",
+            "is_leaderboard": true,
+            "description": "Rounds this side won.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "period_tracked": true,
+                "events": {
+                    "round_end": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "bosses_killed",
+            "display_name": "Bosses killed",
+            "is_leaderboard": true,
+            "description": "Bosses the humans took down.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_dead": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "boss_wipes",
+            "display_name": "Boss wipes",
+            "is_leaderboard": true,
+            "description": "Fights the zombies won because the boss wiped the humans.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "boss_damage_dealt",
+            "display_name": "Boss damage",
+            "description": "Damage this side dealt to the bosses.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_damage": {
+                        "role": "team",
+                        "increment": "event.damage"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "boss_deaths",
+            "display_name": "Killed by bosses",
+            "description": "Players of this side a boss killed.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_kill": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "humans_wiped",
+            "display_name": "Humans wiped",
+            "description": "Humans the zombies' bosses wiped.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_win": {
+                        "role": "team",
+                        "increment": "event.humans_count"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "top_defenders",
+            "display_name": "Top defenders",
+            "description": "Rounds a player of this side was THE top defender.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "team",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "top_infectors",
+            "display_name": "Top infectors",
+            "description": "Rounds a player of this side was THE top infector.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "team",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "rewarded_players",
+            "display_name": "Players rewarded",
+            "description": "Players of this side given the skill of a boss kill: boss_dead is pushed ONCE and this loops over the humans on the server (#215). Each turn also tells its player, since a stat changed through entity_manager has no notification of its own.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boss_dead": {
+                        "role": "team",
+                        "increment": {
+                            "for": "player in server.online_players",
+                            "do": [
+                                {
+                                    "if": "player.infos.current_team.target_name == team.target_name",
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.boss_kill_skill_points) and player_manager.send_notification(player, concat('{config.ChatTag} Your team took down the boss: {yellow}+', str(config.css_zescape.boss_kill_skill_points), ' point(s){default}'))"
+                                }
+                            ]
+                        }
                     }
                 }
             }
@@ -2191,6 +2895,55 @@
             "sort_order": "desc",
             "top_n": 1,
             "min_value": 1
+        },
+        {
+            "period_kind": "map",
+            "award_key": "boss_breaker",
+            "display_name": "Boss breaker",
+            "description": "Most damage dealt to the bosses of the map",
+            "entity_type": "player",
+            "value_expression": "boss_damage",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "map",
+            "award_key": "map_top_defender",
+            "display_name": "Top defender",
+            "description": "Most rounds topped as the defender of the humans",
+            "entity_type": "player",
+            "value_expression": "top_defender_rounds",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "map",
+            "award_key": "map_top_infector",
+            "display_name": "Top infector",
+            "description": "Most rounds topped as the infector of the zombies",
+            "entity_type": "player",
+            "value_expression": "top_infector_rounds",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "map",
+            "award_key": "boss_of_the_map",
+            "display_name": "Boss of the map",
+            "description": "The boss that took the most points off the humans",
+            "entity_type": "boss",
+            "value_expression": "points",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_boss_slayer",
+            "display_name": "Boss slayer of the week",
+            "entity_type": "player",
+            "value_expression": "boss_damage",
+            "top_n": 3,
+            "min_value": 1
         }
     ],
     "server_config": {
@@ -2202,7 +2955,15 @@
         "css_zescape.human_damage_required": 1000,
         "css_zescape.human_damage_points": 1,
         "ChatTag": "{green}[PulseStats]{default}",
-        "ConnectAnnounce": true
+        "ConnectAnnounce": true,
+        "css_zescape.boss_kill_skill_points": 5,
+        "css_zescape.boss_top_hitter_skill_points": 5,
+        "css_zescape.top_defender_skill_points": 10,
+        "css_zescape.top_defender_podium_points": 3,
+        "css_zescape.top_infector_skill_points": 10,
+        "css_zescape.top_infector_podium_points": 3,
+        "css_zescape.boss_human_kill_points": 2,
+        "css_zescape.boss_wipe_points": 25
     },
     "entities": [
         {

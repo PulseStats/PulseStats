@@ -139,7 +139,7 @@ kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat h
 arbitrary answer to a question a pack author has an opinion about. The resolution order is:
 
 1. for players, the server's `main_player_stat`;
-2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207), which both shipped packs set to
+2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207), which every shipped pack sets to
    `skill`. A pack's `server_config` becomes the game's defaults, so one line in the pack ranks the players of
    every server of that game, without touching a server row; an admin still overrides it per server with the
    column above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
@@ -161,7 +161,7 @@ their player entity on the next event, so the change needs no map change and no 
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
 - from the panel: the server's *Load a pack* (`POST /api/servers/<ref>/apply-pack`) loads `games/css_default.json`
-  (or `css_ze.json`) into it, its `server_config` included;
+  (or `css_zombie.json`, or `css_ze.json` for Zombie Escape) into it, its `server_config` included;
 - or import the pack into the game's defaults and clone them into the server: [Game packs and
   defaults](#game-packs-and-defaults).
 
@@ -179,7 +179,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Stat** | A value that events change: `int`, `float`, `bool`, `string`, `duration` or `time` (see [Durations and points in time](#durations-and-points-in-time)), with an `initial` value, rules per event, optional `min` / `max` (numbers or expressions), and flags `is_main` (the type's default ranking), `is_leaderboard`, `is_hidden`. `value_config.period_tracked` says whether the periods keep what it gains ([Which stats a period keeps](#which-stats-a-period-keeps)). A stat with a `formula` is **derived**: computed when it is read, never stored. |
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
-| **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time`, `player_state` and `player_alive` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in both packs - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_alive` fires when a player starts or stops being alive (`alive`, `previous`), though most rules want `<role>.is_alive` and `<role>.session` instead — see [Player sessions](#player-sessions). `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
+| **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time`, `player_state` and `player_alive` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in every pack - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_alive` fires when a player starts or stops being alive (`alive`, `previous`), though most rules want `<role>.is_alive` and `<role>.session` instead — see [Player sessions](#player-sessions). `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
 
 Values are kept in memory and written in one transaction every `FlushIntervalSeconds`. Ints must fit in 64 bits,
@@ -803,7 +803,7 @@ totals to be kept:
   counters, so a stat with `period_tracked: false`, or an unflagged one that is neither main nor ranked, has
   no per-map total either. A stat worth following per map is opted in with `"period_tracked": true`.
 
-Both packs ship it on `map`. A database from before it existed gets it from `migrations/008_player_breakdowns.sql`:
+Every shipped pack has it on `map`. A database from before it existed gets it from `migrations/008_player_breakdowns.sql`:
 the two tables, `breakdown` set on every server's `map` type that has a scoped `map` period (once, like the
 country flags of 007), and the map periods that still have their details (the last `PeriodCleanupTimeDays`) counted
 in, so the players do not start from zero.
@@ -1010,6 +1010,19 @@ A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`,
 `period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
 target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
 
+Three are shipped, one per game plugin:
+
+| Pack | For | With |
+|---|---|---|
+| `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
+| `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
+| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie` **and** `pulsestats_ze` |
+
+The last two were one file - a Zombie Riot server declared boss events nothing would ever push, and read the name
+of a mode it does not have on its plugin (#225). The escape half is now its own plugin and the zombie pack its own
+file; `games/css_ze.json` is that file plus the escape half, which `tests/test_plugin_contract.py` checks, so the
+half they share cannot drift.
+
 ```bash
 python tools/import_pack_to_defaults.py --pack games/css_default.json --game css --dry-run   # validate only
 python tools/import_pack_to_defaults.py --pack games/css_default.json --game css             # write the *_defaults of game 'css'
@@ -1029,7 +1042,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   game reads at once and at every start; a server's own overrides still win. They are not written as this server's
   overrides, which would freeze them.
 - One `server_config` key is read by the daemon rather than by a rule: **`MainPlayerStat`**, the stat the game's
-  servers rank players by when nobody names one (#207). **Both shipped packs set `"skill"`**: a count of kills
+  servers rank players by when nobody names one (#207). **Every shipped pack sets `"skill"`**: a count of kills
   measures how long somebody has played and skill measures how well, so the leaderboard a visitor lands on, the
   rank a connect announces and `!top` all open on skill. Change that one line and every server of the game
   follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
@@ -1198,7 +1211,7 @@ weapon silhouette has to stay a recognisable silhouette at 22px, and a flag crop
 country's flag. `cover` fills the box and crops to the middle, which is the only sensible thing to do with a
 **screenshot**: a map's 16:9 picture letterboxed into a square avatar is a thin band with empty space above
 and below it. It is a setting rather than a rule about wide pictures because those two cases are the same
-shape and want opposite treatment. Both packs set `cover` on `map`, and `migrations/011_map_image_fit.sql`
+shape and want opposite treatment. Every shipped pack sets `cover` on `map`, and `migrations/011_map_image_fit.sql`
 gives it to the maps that already exist.
 
 An entity type also has **a picture of its own**, `data.type_image`, served as `type_image` (with
@@ -1206,7 +1219,7 @@ An entity type also has **a picture of its own**, `data.type_image`, served as `
 types, at the top of its page — and it is a separate setting because the two are not the same picture: a
 pattern that draws every weapon draws nothing for "Weapons", and an icon for "Weapons" is not a weapon. Left
 unset, `type_image` falls back to the entities' default when that one *is* a single picture, so a type that
-only ever set `image` keeps the icon it had. **Both packs give every one of their types an icon** (`pulsestats_images/types/`: a figure for `player`, a
+only ever set `image` keeps the icon it had. **Every shipped pack gives every one of its types an icon** (`pulsestats_images/types/`: a figure for `player`, a
 rifle for `weapon`, a folded map, three figures for `team`, a globe for `country`, a crowned skull for `boss`,
 a speech bubble for `chat`), drawn in one neutral palette so the same file reads on a light and on a dark
 panel — an `<img>` cannot inherit the page's colour. The `hitgroup` type takes the body overview
@@ -1442,10 +1455,11 @@ and checks that the daemon tracks it.
 ## SourceMod plugins
 
 In [`sourcemod/`](sourcemod/README.md): `pulsestats_core` (the connection, the event queue, players, the callbacks of
-events), `pulsestats_css` (Counter-Strike: Source), `pulsestats_css_ze` (CS:S Zombie Escape with zombiereloaded), which
-show the players in chat how a kill changed their stats, and `pulsestats_commands` (`!stats`, `!top`, `!getstats`). The
-README there explains how to build them, how to test them on a CS:S server step by step, and how to write a plugin for
-another game.
+events), `pulsestats_css` (Counter-Strike: Source), `pulsestats_zombie` (zombie mods with zombiereloaded) and
+`pulsestats_ze` beside it on Zombie Escape (the boss fights and the round's podiums, #225), which show the players in
+chat how a kill changed their stats, and `pulsestats_commands` (`!stats`, `!top`, `!getstats`). The README there
+explains how to build them, how to test them on a CS:S server step by step, and how to write a plugin for another
+game.
 
 ## Development
 
