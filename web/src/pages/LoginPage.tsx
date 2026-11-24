@@ -2,6 +2,10 @@
  * Signing in. Nothing here is a secret: the public pages work without a login, this is the door to the panel.
  * The password is sent once and exchanged for a session cookie (the API never sends it back).
  *
+ * The form and nothing else. There used to be a note under it about how the first administrator is created and
+ * where its password is printed, which is setup documentation (it is in the README) addressed to the one person
+ * who has a shell on the machine, on the one page every visitor who clicks "sign in" sees (#224).
+ *
  * `?next=/servers/css1/config` brings the user back where they were. Only a path on this site is followed (it
  * starts with one "/"), so a crafted link cannot send someone elsewhere after they typed their password.
  */
@@ -88,10 +92,6 @@ export default function LoginPage() {
               {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
-            <p className="muted flush">
-              The first administrator is created when the daemon starts for the first time; its password is printed
-              once on the daemon's stderr (or comes from <code>PULSESTATS_WEB_ADMIN_PASSWORD</code>).
-            </p>
         </Card>
       </div>
     </div>

@@ -763,7 +763,8 @@ export default function EntityTypePage() {
                       })),
                       { label: stat || "First seen", align: "right" as const, sort: "created" },
                       { label: "Last change" },
-                      { label: "" },
+                      // the "in memory" badge: a schema author's column (#224)
+                      ...(schemaEditor ? [{ label: "" }] : []),
                       ...(rowActions ? [{ label: "" }] : []),
                     ]}
                     sort={sortState}
@@ -840,7 +841,7 @@ export default function EntityTypePage() {
                         })}
                         <td className="numeric">{stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}</td>
                         <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
-                        <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>
+                        {schemaEditor && <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>}
                         {rowActions && (
                           <td className="shrink">
                             <div className="row nowrap">
@@ -910,7 +911,9 @@ export default function EntityTypePage() {
                 columns={[
                   { label: "Stat" },
                   { label: "Type" },
-                  { label: "Changed by" },
+                  // which events move it: the rule, which is what a schema author came for. A reader wants
+                  // to know what "Infections" means, not that it is written by `player_infect` (#224).
+                  ...(schemaEditor ? [{ label: "Changed by" }] : []),
                   { label: "" },
                 ]}
                 empty={shownDefinitions.stats.length === 0}
@@ -927,9 +930,13 @@ export default function EntityTypePage() {
                             {definition.stat_key === detail.main_stat && <Badge tone="info">ranked by</Badge>}
                             {definition.is_main && <Badge tone="info">main</Badge>}
                             {definition.is_leaderboard && <Badge>leaderboard</Badge>}
-                            {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                            {definition.is_derived && <Badge tone="warn">derived</Badge>}
-                            {definition.scoreboard != null && <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>}
+                            {/* flags of the definition, not facts about the stat: a reader has no use for
+                                "derived" or for which scoreboard column a pack asked for (#224) */}
+                            {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                            {schemaEditor && definition.is_derived && <Badge tone="warn">derived</Badge>}
+                            {schemaEditor && definition.scoreboard != null && (
+                              <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
+                            )}
                           </>
                         }
                       />
@@ -940,13 +947,15 @@ export default function EntityTypePage() {
                         <span className="muted definition-sub">from {formatValue(definition.initial)}</span>
                       )}
                     </td>
-                    <td className="wrap">
-                      <RuleSummary
-                        derived={definition.is_derived}
-                        formula={definition.formula}
-                        events={Object.keys(definition.value_config?.events ?? {})}
-                      />
-                    </td>
+                    {schemaEditor && (
+                      <td className="wrap">
+                        <RuleSummary
+                          derived={definition.is_derived}
+                          formula={definition.formula}
+                          events={Object.keys(definition.value_config?.events ?? {})}
+                        />
+                      </td>
+                    )}
                     <td className="shrink">
                       <Can permission="definitions.manage">
                         <div className="row nowrap">
@@ -989,7 +998,12 @@ export default function EntityTypePage() {
               bodyClassName="flush"
             >
               <Table
-                columns={[{ label: "Info" }, { label: "Type" }, { label: "Changed by" }, { label: "" }]}
+                columns={[
+                  { label: "Info" },
+                  { label: "Type" },
+                  ...(schemaEditor ? [{ label: "Changed by" }] : []),
+                  { label: "" },
+                ]}
                 empty={shownDefinitions.infos.length === 0}
               >
                 {shownDefinitions.infos.map((definition) => (
@@ -1001,8 +1015,10 @@ export default function EntityTypePage() {
                         description={definition.description}
                         badges={
                           <>
-                            {definition.is_hidden && <Badge tone="warn">hidden</Badge>}
-                            {definition.scoreboard != null && <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>}
+                            {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
+                            {schemaEditor && definition.scoreboard != null && (
+                              <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
+                            )}
                           </>
                         }
                       />
@@ -1013,13 +1029,15 @@ export default function EntityTypePage() {
                         <span className="muted definition-sub">from {formatValue(definition.default)}</span>
                       )}
                     </td>
-                    <td className="wrap">
-                      <RuleSummary
-                        derived={false}
-                        formula={null}
-                        events={Object.keys(definition.value_config?.events ?? {})}
-                      />
-                    </td>
+                    {schemaEditor && (
+                      <td className="wrap">
+                        <RuleSummary
+                          derived={false}
+                          formula={null}
+                          events={Object.keys(definition.value_config?.events ?? {})}
+                        />
+                      </td>
+                    )}
                     <td className="shrink">
                       <Can permission="definitions.manage">
                         <div className="row nowrap">

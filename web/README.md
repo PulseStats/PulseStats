@@ -105,7 +105,7 @@ with two origins the browser sends a CORS preflight first: `WebAPI.CORSOrigins` 
 /servers/:ref/types/:code/:target   one entity: every stat and info, its name and image, editable with entities.manage
 /servers/:ref/periods[/:id]         periods and their counters/awards (open ones are live)
 /servers/:ref/awards                every award the server gave
-/servers/:ref/events                event types (the schema, editable) and the raw log (needs events.view)
+/servers/:ref/events                event types (the schema: definitions.manage) and the raw log (events.view)
 /servers/:ref/schedules             maintenance schedules
 /servers/:ref/config                per-server configuration, and the game-server token (needs servers.manage)
 /website                            what the public site looks like: name, theme, accent, dashboard notice
@@ -121,6 +121,11 @@ leaves out what a role may not use, but a link is not a lock: without the guard,
 mounted the configuration editor and only replaced it once the API answered 403, which reads as "I can see the
 server's settings". The API's own check is still the one that matters — this is about not showing somebody a
 page that was never theirs.
+
+Some of what is on a page is behind a permission for the same reason the page is: it is about the daemon rather
+than about the game (#224). A visitor is not shown how big the entity cache is, which events move a stat, what
+a server's events are called, whether a type is kept in memory, or a player's SteamID in the three spellings
+that exist to be pasted into a config. The README at the root lists them with the permission each one needs.
 
 ## Editing a schema
 

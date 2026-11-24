@@ -1078,6 +1078,20 @@ is simply a viewer with that role's permissions. Set it to `""` and the whole si
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
 profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
+**What a visitor is not shown about the daemon** (#224). The site is stats; how the daemon goes about producing
+them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission
+rather than on the public pages:
+
+| What | Who sees it |
+|---|---|
+| `GET /api/overview`'s `entities_cached` and its `daemon` block (the flush interval, the port the game servers connect to) | `settings.view` |
+| The event types a server knows — the "Events" page's schema half, and the card of them on a server's overview | `definitions.manage` (the raw log beside it needs `events.view`, so the page as a whole is staff-only) |
+| Which events move a stat, a definition's `hidden` / `derived` / `scoreboard` flags, "in memory", "not cached", "no auto-create", a type's JSON | `definitions.manage` |
+| A player's SteamID in its other three spellings (`STEAM_1:Y:Z`, `[U:1:N]`, the account id), which exist to be pasted into a config | `players.manage` |
+
+The numbers themselves are untouched: a stat means the same thing to a visitor and to an administrator, and the
+panel's own pages simply have one tile, one column or one card fewer.
+
 On the very first start, when there is no user yet, an administrator is created: username
 `WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
 printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
