@@ -624,12 +624,14 @@ class CommandPluginTests(unittest.TestCase):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         commands = functions(source)
         for request, get_type in (("RequestRank", "rank"), ("RequestAwards", "awards"),
-                                  ("RequestPeriod", "period")):
+                                  ("RequestPeriod", "period"), ("RequestSession", "session")):
             with self.subTest(request=request):
                 self.assertIn(f'get.SetString("type", "{get_type}")', commands[request][1])
                 self.assertIn("AddViewer(get, client)", commands[request][1])
-        # !session is !periods with a player in it: one request, one menu, the player decides which
-        self.assertIn('RequestPeriod(client, "", id, name)', commands["Command_Session"][1])
+        # !session is the visit and !periods is the period: two questions, two requests (#209). !session used
+        # to be !periods with a player in it, which answered with the map and its awards on top.
+        self.assertIn('RequestSession(client, id, name)', commands["Command_Session"][1])
+        self.assertNotIn("period", commands["RequestSession"][1])
         self.assertIn('RequestPeriod(client, "", "", "")', commands["Command_Periods"][1])
         # every command that takes an optional player resolves it the same way
         for command in ("Command_Rank", "Command_Awards", "Command_Session"):
@@ -646,10 +648,12 @@ class CommandPluginTests(unittest.TestCase):
         commands = functions(source)
         self.assertIn('#define PS_MENU_AWARDS "#awards"', source)       # a '#' starts no entity type code
         self.assertIn('#define PS_MENU_PERIOD "#period"', source)
+        self.assertIn('#define PS_MENU_SESSION "#session"', source)
         menu = commands["ShowEntityMenu"][1]
         self.assertIn(r"if (isPlayer && target[0] != '\0')", menu)
         self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target)', menu)
         self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target)', menu)
+        self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_SESSION, target)', menu)
         # the entity's own target name goes in, so reading somebody else's stats shows THEIR awards
         self.assertIn('result.GetString("target_name", entityTarget, sizeof(entityTarget))',
                       commands["OnEntity"][1])
@@ -659,6 +663,7 @@ class CommandPluginTests(unittest.TestCase):
         handler = commands["MenuHandler_Stats"][1]
         self.assertIn('RequestAwards(client, parts[1], "", false)', handler)
         self.assertIn('RequestPeriod(client, "", parts[1], "", false)', handler)
+        self.assertIn('RequestSession(client, parts[1], "", false)', handler)
 
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
