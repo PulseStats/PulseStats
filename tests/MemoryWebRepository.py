@@ -905,6 +905,7 @@ class MemoryWebRepository:
         names = self._entity_ids()
         return [{"award_key": award[1], "rank_position": award[3], "value": award[4], "entity_id": award[2],
                  "target_name": names.get(award[2], (0, ""))[1], "type_id": names.get(award[2], (0, ""))[0],
+                 "entity_data": {},
                  "current_name": (self.repository.players.get(award[2]) or {}).get("current_name")}
                 for award in self.repository.awards if award[0] == int(period_id)]
 

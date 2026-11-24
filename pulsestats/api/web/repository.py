@@ -876,7 +876,8 @@ class WebRepository:
 
     def period_awards(self, period_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, p.current_name "
+            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, "
+            "e.data AS entity_data, p.current_name "
             "FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE a.period_id = %s ORDER BY a.award_key, a.rank_position",
