@@ -521,7 +521,10 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
   `initial` value applies. Bots are included only with `IncludeBotsPlayers`.
 - Like every rule, all targets are computed from the values before the event, then applied. Each player has their
   own `variables`, so the same variable name in the rule is not a duplicate.
-- A value that does not change is not a change: no counter, no notification.
+- A value that does not change is not a change: no counter, no notification. The one exception is the first
+  event that gives an entity that stat: it is applied and reported even when the value equals the initial
+  one, because "never stored" and "stored, still at the initial value" are different states — only a stored
+  row puts the entity in that stat's leaderboard and ranks.
 - Stats follow `MinPlayers`; info rules still run below it (see [Configuration](#configuration)).
 - Info rules of an event are applied **before** its stat rules, so a stat rule on the same event that reads
   `this.infos.is_mz` sees the value the info rule just set.
