@@ -21,6 +21,7 @@ import type { EntityDetail, EntityHistory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { PlayerBreakdownTable } from "../components/Breakdowns";
+import { PlayerLogTable } from "../components/PlayerLog";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
@@ -49,8 +50,9 @@ import {
   formatTypedValue,
 } from "../components/ui";
 
-// `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of
-type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about" | `b-${string}`;
+// `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of,
+// and `l-<type>` for a log about them - their chat history (#202)
+type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about" | `b-${string}` | `l-${string}`;
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Overview" },
@@ -71,7 +73,7 @@ export default function PlayerPage() {
   const requested = params.get("tab") ?? "";
   // a breakdown tab is only known once the profile is loaded; until then the name in the URL is trusted
   const tab = (TABS.find((entry) => entry.value === requested)?.value ??
-    (requested.startsWith("b-") ? requested : "overview")) as Tab;
+    (requested.startsWith("b-") || requested.startsWith("l-") ? requested : "overview")) as Tab;
   const path = serverPath(serverRef, `/players/${encodeURIComponent(targetName)}`);
   const { data, error, loading, reload } = useApi<EntityDetail>(path, { sessions: 25 });
   const [message, setMessage] = useState<string | null>(null);
@@ -215,6 +217,12 @@ export default function PlayerPage() {
               label: entry.display_name,
             })),
             ...TABS.slice(2),
+            // the logs about them, after the sections about what they did: a chat history is a record of them
+            // rather than a measure of them (#202)
+            ...(data.logs ?? []).map((entry) => ({
+              value: `l-${entry.entity_type}` as Tab,
+              label: entry.display_name,
+            })),
           ]}
           label="Profile sections"
           idPrefix="profile"
@@ -379,6 +387,12 @@ export default function PlayerPage() {
       {tab.startsWith("b-") && (
         <PlayerBreakdownTable serverRef={serverRef} targetName={targetName} code={tab.slice(2)} />
       )}
+
+      {tab.startsWith("l-") &&
+        (() => {
+          const log = (data.logs ?? []).find((entry) => entry.entity_type === tab.slice(2));
+          return log ? <PlayerLogTable serverRef={serverRef} targetName={targetName} log={log} /> : <Empty />;
+        })()}
 
       {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}
       {tab === "daily" && (
