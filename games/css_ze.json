@@ -1,5 +1,5 @@
 {
-    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favourite weapons, boss fights and the round's top defender and top infector. It is games/css_zombie.json plus the Zombie Escape half, so a ZE server runs pulsestats_zombie AND pulsestats_ze and loads this pack; every other zombie server loads games/css_zombie.json and runs pulsestats_zombie alone (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json.",
+    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favourite weapons, boss fights and the round's top defender and top infector. It is games/css_zombie.json plus the Zombie Escape half: a ZE server runs pulsestats_zombie and the forked BossHP, TopDefenders and TopInfectors, which push their own fights and podiums (sourcemod/scripting/FORKS.md, #225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json.",
     "entity_types": [
         {
             "code": "player",
@@ -450,7 +450,7 @@
             "event_name": "boss_start",
             "event_displayname": "Boss Start",
             "event_entity_type": "boss",
-            "description": "Fired once a boss fight starts (BossHP_OnBossInitialized, pulsestats_ze.sp). `max_health` is the health the fight started with.",
+            "description": "A fight against this boss began, from the forked BossHP (sourcemod/scripting/FORKS.md). `max_health` is the health it started with, `humans_count` and `zombies_count` how full the server was.",
             "roles": {
                 "boss": "boss",
                 "srv": "server",
@@ -475,7 +475,7 @@
             "event_name": "boss_damage",
             "event_displayname": "Boss damaged",
             "event_entity_type": "boss",
-            "description": "Damage a human dealt to a boss, added up per attacker: `hits` is how many hits the event stands for and `damage` their total. `attacker` is absent when the damage had no player activator; `team` is the attacker's side, always the humans.",
+            "description": "Damage a human dealt to a boss, added up per boss and per player by the forked BossHP and sent every sm_bosshp_pulsestats_interval seconds: `hits` is how many hits the event stands for and `damage` their total. `team` is always the humans.",
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
@@ -520,7 +520,7 @@
             "event_name": "boss_fight_end",
             "event_displayname": "Player fought a boss",
             "event_entity_type": "player",
-            "description": "Fired once per player who damaged the boss during the fight, right after boss_dead, in BossHP's own order of its top hitters: `rank` 1 is the player who hit it most and `hits` is how many hits BossHP counted for them.",
+            "description": "One per player who damaged the boss during the fight, right after boss_dead, in BossHP's own ranking of its hitters: `rank` 1 is the player who hit it most and `hits` is what BossHP counted for them.",
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
@@ -550,7 +550,7 @@
             "event_name": "boss_hurt",
             "event_displayname": "Boss damaged a human",
             "event_entity_type": "boss",
-            "description": "Damage a boss dealt to a human, added up per victim: `hits` is how many hits it stands for and `damage` their total. pulsestats_ze.sp attributes what a human takes from the boss's own entities while a fight is on.",
+            "description": "Damage a boss dealt to a human, added up per victim the same way. A boss hurts through its map's own triggers, so what counts is damage a human takes from something that is not another player while a fight is on (sm_bosshp_pulsestats_own_entities).",
             "roles": {
                 "victim": "player",
                 "boss": "boss",
@@ -573,7 +573,7 @@
             "event_name": "boss_kill",
             "event_displayname": "Boss killed a human",
             "event_entity_type": "boss",
-            "description": "The damage of boss_hurt killed the human: one event per human the boss kills. A human killed by a zombie is player_infect and a human killed by anything else is nothing, so this is the only event that gives a boss a kill.",
+            "description": "The damage of boss_hurt killed the human, within sm_bosshp_pulsestats_kill_window of it: one event per human the boss kills. A human killed by a zombie is player_infect, so this is the only event that gives a boss a kill.",
             "roles": {
                 "victim": "player",
                 "boss": "boss",
@@ -608,7 +608,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One event per player on TopDefenders' podium when the round ends, best first: `rank` 1 is the top defender of the round, `damage` and `kills` what they did to the zombies. `team` is the humans.",
+            "description": "One event per player of the podium the forked TopDefenders crowns when a round ends, in its own order: `rank` 1 is the top defender, `damage` and `kills` what this round cost the zombies.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -634,7 +634,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One event per player on TopInfectors' podium when the round ends, best first: `rank` 1 is the top infector of the round and `infections` how many humans they turned. `team` is the zombies.",
+            "description": "One event per player of the podium the forked TopInfectors crowns when a round ends, in its own order: `rank` 1 is the top infector and `infections` how many humans they turned.",
             "roles": {
                 "player": "player",
                 "team": "team",

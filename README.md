@@ -1016,12 +1016,11 @@ Three are shipped, one per game plugin:
 |---|---|---|
 | `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
 | `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
-| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie` **and** `pulsestats_ze` |
+| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and the forked `BossHP` / `TopDefenders` / `TopInfectors` |
 
 The last two were one file - a Zombie Riot server declared boss events nothing would ever push, and read the name
-of a mode it does not have on its plugin (#225). The escape half is now its own plugin and the zombie pack its own
-file; `games/css_ze.json` is that file plus the escape half, which `tests/test_plugin_contract.py` checks, so the
-half they share cannot drift.
+of a mode it does not have on its plugin (#225). The zombie pack is its own file now, and `games/css_ze.json` is
+that file plus the escape half, which `tests/test_plugin_contract.py` checks, so the half they share cannot drift.
 
 ```bash
 python tools/import_pack_to_defaults.py --pack games/css_default.json --game css --dry-run   # validate only
@@ -1455,11 +1454,12 @@ and checks that the daemon tracks it.
 ## SourceMod plugins
 
 In [`sourcemod/`](sourcemod/README.md): `pulsestats_core` (the connection, the event queue, players, the callbacks of
-events), `pulsestats_css` (Counter-Strike: Source), `pulsestats_zombie` (zombie mods with zombiereloaded) and
-`pulsestats_ze` beside it on Zombie Escape (the boss fights and the round's podiums, #225), which show the players in
-chat how a kill changed their stats, and `pulsestats_commands` (`!stats`, `!top`, `!getstats`). The README there
-explains how to build them, how to test them on a CS:S server step by step, and how to write a plugin for another
-game.
+events), `pulsestats_css` (Counter-Strike: Source) and `pulsestats_zombie` (zombie mods with zombiereloaded), which
+show the players in chat how a kill changed their stats, plus `pulsestats_commands` (`!stats`, `!top`, `!getstats`).
+On Zombie Escape the boss fights and the round's podiums come from **BossHP, TopDefenders and TopInfectors
+themselves**: copies of srcdslab's three with the pushes added, which replace the originals (#225,
+[`sourcemod/scripting/FORKS.md`](sourcemod/scripting/FORKS.md)). The README there explains how to build them, how to
+test them on a CS:S server step by step, and how to write a plugin for another game.
 
 ## Development
 

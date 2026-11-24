@@ -5,7 +5,7 @@
 | `pulsestats_core` | The connection to the daemon (token, heartbeat, reconnection), the event queue and the callbacks of events, and player connect / disconnect / active-afk-spec for every game. A session is opened on the game's own `player_connect` and closed on its `player_disconnect`, so it covers the download and the load too; after a reconnection to the daemon (or a reload of the plugin) the players already on the server are announced as `resumed`, which opens their session without counting a new connection; a client who is still loading keeps the `active` their session started with until they are in game. It is also the one place that decides who is away (see **AFK** below). Game plugins use its API: [`include/pulsestats.inc`](scripting/include/pulsestats.inc). |
 | `pulsestats_css` | Counter-Strike: Source: player death/hurt and weapon shots (added up, below), bomb and hostage actions, round outcomes, MVP, headshots, kill streaks, domination/revenge, map events, team infos (`ct`, `t`, `spec`), the game's own scoreboard (`team_score` / `player_score`: each team's `GetTeamScore`, and each player's frags and deaths, at the start of a round and a second after one ends, stored as their `current_score` and the player's `current_deaths` infos), and chat logging (below). It updates server-wide counters plus per-map kill, round, win, bomb, shot, and hit stats. Server `map_*` counters are cumulative across maps. |
 | `pulsestats_zombie` | Zombie mods with zombiereloaded: the same events plus `player_infect` (with a `super` role for chain infections, `sm_pulsestats_zombie_super_infect_window`), human → zombie damage added up per attacker, victim, weapon and hitgroup (below), and chat logging (below). Team entities use `humans`/`zombies` labels, and it pushes the same `team_score` / `player_score` scoreboard as `pulsestats_css`. Use it **instead of** `pulsestats_css`, with `games/css_zombie.json`. It was `pulsestats_css_ze` until the Zombie Escape half moved out of it (#225): nothing in it is about escaping, so it is the plugin of Zombie Riot and Zombie Plague too. |
-| `pulsestats_ze` | **Zombie Escape only, next to `pulsestats_zombie`** (not instead of it), with `games/css_ze.json`. The boss fights — `boss_start`, `boss_damage` (what the humans deal, added up per attacker), `boss_hurt` / `boss_kill` (what the boss deals and who it kills), `boss_dead` with one `boss_fight_end` per top hitter, and `boss_win` when it wipes the humans — and `round_top_defender` / `round_top_infector`, one per player on the round's podium. [BossHP](https://github.com/srcdslab/sm-plugin-BossHP), [TopDefenders](https://github.com/srcdslab/sm-plugin-TopDefenders) and [TopInfectors](https://github.com/srcdslab/sm-plugin-TopInfectors) are each optional: the boss events need BossHP, and the podiums use the other two's ranks when they are loaded and this plugin's own count of the round when they are not. See **Zombie Escape** below. |
+| `BossHP`, `TopDefenders`, `TopInfectors` | **Zombie Escape only**, with `games/css_ze.json`. Not plugins of ours: copies of [srcdslab's](https://github.com/srcdslab) three, with the PulseStats pushes added, which **replace** the originals ([`scripting/FORKS.md`](scripting/FORKS.md)). BossHP pushes the fight — `boss_start`, `boss_damage` (added up per boss and per player), `boss_hurt` / `boss_kill`, `boss_dead` with one `boss_fight_end` per hitter in its own ranking, `boss_win` when it wipes the humans — and the other two push `round_top_defender` / `round_top_infector` for the podium each of them crowns. Each is upstream's plugin and nothing else without `pulsestats_core` loaded. See **Zombie Escape** below. |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` (below). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, `!session` is what one player has done since they connected (#209) and `!periods` is the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards, their visit and the running period, so none of them has to be known about to be found. Each one also answers to a `ps` name no other plugin takes (`!psstats`, `!psrank`, `!pstop`, `!psawards`, `!pssession`, `!psperiods`), for a server where GunGame, HLstatsX or RankMe already owns `!top` and `!rank`. Optional. |
 
 ## Build
@@ -20,7 +20,18 @@ To build them yourself with SourceMod 1.12, put these includes next to SourceMod
 - [`socket.inc`](https://github.com/srcdslab/sm-ext-socket) of srcdslab/sm-ext-socket,
 - [`multicolors.inc` and its `multicolors/` includes](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) for the two CSS plugins (CI pins commit `2788ce59971727980285444f952d87a67d3640d3`),
 - for the zombie and the ZE plugins, [`zombiereloaded.inc` and `zr/`](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include),
-- for the ZE plugin, [`BossHP.inc`, `CBoss.inc`, `CConfig.inc`](https://github.com/srcdslab/sm-plugin-BossHP/tree/master/addons/sourcemod/scripting/include) and the [`basic.inc`](https://github.com/srcdslab/sm-plugin-basic) class system they're built on, plus [`TopDefenders.inc`](https://github.com/srcdslab/sm-plugin-TopDefenders) and [`TopInfectors.inc`](https://github.com/srcdslab/sm-plugin-TopInfectors) (CI pins every one of them by commit; BossHud is no longer needed, BossHP ranks the hitters of a fight itself),
+- for the three forked plugins, their own includes and the includes they are built on: `BossHP.inc`,
+  `CBoss.inc`, `CConfig.inc`, `TopDefenders.inc`, `TopInfectors.inc`, and
+  [basic](https://github.com/srcdslab/sm-plugin-basic),
+  [smlib](https://github.com/srcdslab/sm-plugin-smlib),
+  [LogHelper](https://github.com/srcdslab/sm-plugin-LogHelper),
+  [UtilsHelper](https://github.com/srcdslab/sm-plugin-UtilsHelper),
+  [outputinfo](https://github.com/srcdslab/sm-ext-outputinfo),
+  [DynamicChannels](https://github.com/srcdslab/sm-plugin-DynamicChannels),
+  [AFKManager](https://github.com/srcdslab/sm-plugin-AFKManager) and
+  [KnifeMode](https://github.com/srcdslab/sm-plugin-KnifeMode) — the same list their own CI installs
+  (`.github/workflows/sourcemod.yml` pins every one of them by commit; BossHud is no longer needed, BossHP
+  ranks the hitters of a fight itself),
 
 then `spcomp pulsestats_core.sp -i include` (same for the two others).
 
@@ -37,15 +48,16 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
    `PulseStats.WhitelistedIPs` setting (table `pulsestats_settings`, e.g. `["203.0.113.10"]`).
 2. **The game server.** Install the [socket extension](https://github.com/srcdslab/sm-ext-socket/releases), then copy
    `pulsestats_core.smx` and `pulsestats_css.smx` into `addons/sourcemod/plugins/` — or `pulsestats_zombie.smx` for a
-   zombie mod, and `pulsestats_ze.smx` **as well** on Zombie Escape — and `pulsestats_commands.smx` for the player
-   commands.
+   zombie mod — and `pulsestats_commands.smx` for the player commands. On Zombie Escape, also copy
+   `BossHP.smx`, `TopDefenders.smx` and `TopInfectors.smx` **over** the ones from those plugins' own packages,
+   whose configs, translations and materials you still need ([`scripting/FORKS.md`](scripting/FORKS.md)).
 3. **The pack.** The plugins do not register a pack (they stopped in #83, and nothing reads a file in
    `configs/pulsestats/`): the daemon must have it. In the panel, open the server and *Load a pack*
    `css_default.json` (`POST /api/servers/<ref>/apply-pack`): its types, stats, events, periods, awards, named entities
    (teams, weapons with their `multiplier`, hit groups) and its `server_config` (the values its rules read, stored as
    the game's defaults). Without the panel, `tools/import_pack_to_defaults.py` and `tools/clone_defaults.sql` (main
    README, "Game packs and defaults"). For a zombie mod, load `css_zombie.json` and use `pulsestats_zombie` instead;
-   for Zombie Escape, load `css_ze.json` (the same pack plus the escape half) and run `pulsestats_ze` beside it.
+   for Zombie Escape, load `css_ze.json` — the same pack plus the escape half, which the three forked plugins push.
 4. **The config.** Start the server once, then edit `cfg/sourcemod/pulsestats_core.cfg`:
    ```
    sm_pulsestats_host "127.0.0.1"
@@ -118,36 +130,49 @@ configured player-stat reward separately.
 
 ## Zombie Escape
 
-`pulsestats_zombie` is the zombie half of a ZE server and `pulsestats_ze` is the escape half. Run both, load
-`games/css_ze.json`, and keep BossHP, TopDefenders and TopInfectors as they are: nothing here is a fork of them.
+`pulsestats_zombie` is the zombie half of a ZE server. The escape half comes from the three plugins that
+already own it — **BossHP, TopDefenders and TopInfectors, copied here with the pushes added**
+([`scripting/FORKS.md`](scripting/FORKS.md)): install our `.smx` over theirs, load `games/css_ze.json`, and
+every stat below follows. Why forked rather than driven from outside: a boss fight's hits, with the right
+number for the kind of boss it is, live in BossHP's own hits table, and the podium a round is rewarded for
+has to be the podium TopDefenders and TopInfectors just announced on everybody's screen.
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
 | A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive) | the boss's `fights_started` |
-| A human hits the boss | `boss_damage`, added up per attacker and sent every `sm_pulsestats_ze_boss_interval` seconds with `hits` | the player's `boss_damage` / `boss_hits`, the boss's `damage_taken` / `hits_taken`, the humans' `boss_damage_dealt` |
+| A human hits the boss | `boss_damage`, added up per boss and per player and sent every `sm_bosshp_pulsestats_interval` seconds with `hits` | the player's `boss_damage` / `boss_hits`, the boss's `damage_taken` / `hits_taken`, the humans' `boss_damage_dealt` |
 | The boss hits a human | `boss_hurt`, added up per victim the same way | the player's `boss_damage_taken`, the boss's `damage_dealt` |
 | …and kills them | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |
 | The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per top hitter with its `rank` | the humans team's `rewarded_players` loop gives **every human on the server** `css_zescape.boss_kill_skill_points` and tells them; the top hitters also get `boss_fight_skill_points` (`+ boss_top_hitter_skill_points` for rank 1) |
 | The boss wipes the humans | `boss_win` (`team`: the zombies) | the boss's `wins`, `humans_wiped` and `css_zescape.boss_wipe_points`, announced to everybody |
-| The round ends | `round_top_defender` / `round_top_infector`, one per player of the podium, best first | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
+| The round ends | `round_top_defender` / `round_top_infector`, one per player of the podium each plugin crowns | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
 The boss damage is batched for the same reason the hits are (below): a human emptying a P90 into a boss is sixty
-health changes a second, and BossHP reports every one of them. A line is sent early when something should see it
-first — the boss's death, the round, the map, an infection, a disconnection — so the rules of `boss_dead` run
+health changes a second, and BossHP sees every one of them. The push hangs off `Hits_Add()`, the one place every
+hit on a boss goes through — so it counts what BossHP counts, whatever reported it — and is added up **per boss
+and per player**, so a map running two bosses at once keeps them apart. A line is sent early when something
+should see it first — the boss's death, the round, the map, a disconnection — so the rules of `boss_dead` run
 against a boss that has taken the fight's damage.
 
-**How "the boss damaged me" is decided.** A ZE boss hurts the humans with a `trigger_hurt` brush, a laser or a
-`point_hurt` of its own map, and BossHP owns none of those: there is no inflictor to recognise. So what is read is
-the fight — while one is on, damage a human takes from something that is not another player is the boss's, fall and
-drowning damage excluded. `sm_pulsestats_ze_boss_own_entities 1` is the strict reading for a map whose boss does
-hurt through its own entities, and counts nothing else. A death within `sm_pulsestats_ze_boss_kill_window` seconds
-of that damage, with no player attacker, is the boss's kill.
+| Cvar | Default | |
+|---|---|---|
+| `sm_bosshp_pulsestats` | `1` | Send the fights at all (nothing is sent either way without `pulsestats_core`). |
+| `sm_bosshp_pulsestats_interval` | `2.0` | Seconds the damage of a fight is added up per player before it is sent. |
+| `sm_bosshp_pulsestats_kill_window` | `1.0` | Seconds after the boss damaged a human in which their death is its kill. |
+| `sm_bosshp_pulsestats_own_entities` | `0` | `1` counts only damage whose inflictor BossHP owns (see below). |
 
-**The podium is the one the players saw.** TopDefenders and TopInfectors have their own idea of what a defender is
-(damage or kills, by cvar) and announce it on everybody's screen; rewarding a different player from the one the
-server just crowned is worse than rewarding nobody, so their `*_GetClientRank` natives decide who is on the podium
-whenever they are loaded. Without them, the damage, kills and infections `pulsestats_ze` counts for the round decide,
-so the events fire on a server that has neither. `sm_pulsestats_ze_top_count` (default 3) is how deep the podium goes.
+**How "the boss damaged me" is decided.** A ZE boss hurts the humans with a `trigger_hurt` brush, a laser or a
+`point_hurt` of its own map, and BossHP owns none of those: there is no inflictor to recognise — inside the plugin
+any more than outside it. So what is read is the fight: while one is on, damage a human takes from something that is
+not another player is the boss's, their own fall and drowning excluded. `sm_bosshp_pulsestats_own_entities 1` is the
+strict reading for a map whose boss does hurt through its own entities, and counts nothing else. A death within
+`sm_bosshp_pulsestats_kill_window` seconds of that damage, with no player attacker, is the boss's kill.
+
+**The podium is the one the players saw.** TopDefenders and TopInfectors each have their own idea of what a defender
+is (damage or kills, by cvar) and announce it on everybody's screen; rewarding a different player from the one the
+server just crowned is worse than rewarding nobody. So the push sits in the very loop that crowns them: `rank` is
+their order, and the podium is exactly as deep as it always was — TopDefenders' three places (four from
+`sm_topdefenders_minimal_4` players on), and TopInfectors' `sm_topinfectors_players`.
 
 ## Chat logging
 
