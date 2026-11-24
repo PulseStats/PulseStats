@@ -852,6 +852,9 @@ class WebRepository:
         """
         The counters of a closed period, biggest first. Both filters are in the SQL, before the LIMIT: filtering
         the top `limit` rows afterwards would leave a small type (maps) out behind the players' counters.
+
+        `entity_data` is the entity's `data`, where its picture lives (a player's Steam avatar): the period page
+        draws it beside every counter (#213).
         """
         conditions, params = ["ps.period_id = %s"], [period_id]
         if stat_ids:
@@ -863,7 +866,7 @@ class WebRepository:
         where = " AND ".join(conditions)
         rows = self.db.fetch_all(
             f"SELECT ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
-            f"e.type_id, p.current_name "
+            f"e.type_id, e.data AS entity_data, p.current_name "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where} ORDER BY ps.value DESC LIMIT %s",
