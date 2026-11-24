@@ -1860,8 +1860,15 @@ a + .dot-label {
     padding: var(--space-4) var(--space-3) var(--space-6);
   }
 
+  /* Touch: a table scrolls sideways, the page scrolls up and down (#204).
+     `overflow: auto` on both axes makes the wrap a scroll container in both, and a vertical swipe that starts
+     inside it is then the table's to handle - on a table with nothing to scroll vertically that swipe did
+     nothing at all, so the only way down a page of tables was to find a gap between them. `pan-x` hands
+     vertical gestures back to the page; `pinch-zoom` keeps zooming where it was. */
   .table-wrap {
     max-height: none;
+    overflow-y: hidden;
+    touch-action: pan-x pinch-zoom;
   }
 }
 
@@ -2644,6 +2651,15 @@ a + .dot-label {
   overscroll-behavior: contain;
 }
 
+/* ...except a table on a narrow screen, which has no vertical scroll of its own to keep: containing the
+   gesture there is how a page of tables became impossible to scroll past (#204). Here rather than in the
+   block above, because that one comes later in the file and would win. */
+@media (max-width: 960px) {
+  .table-wrap {
+    overscroll-behavior: auto;
+  }
+}
+
 /* one point is a figure, not a chart (see components/Chart.tsx) */
 .chart-single {
   align-items: center;
@@ -3331,6 +3347,16 @@ th.center .th-sort {
   }
 }
 
+/* phones: a scoreboard row is the name first and the pack's columns under it when they do not fit beside it.
+   Wrapping is what keeps the name legible on a 360px screen - four 4.25rem columns and a session time leave
+   nothing for it on one line, and a name is worth more than keeping the numbers on the same row (#204). */
+@media (max-width: 640px) {
+  .team-player {
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+  }
+}
+
 /* the players on no team are a footnote, not a team: full width under the real ones, whatever the column
    count, so "Zombies | Humans" stay side by side instead of being pushed apart by it */
 .team-list.unassigned {
@@ -3421,8 +3447,14 @@ th.center .th-sort {
   border-top: none;
 }
 
+/* The name is what the row is about, so it takes the free space and is the last thing to give it up (#204).
+   Every column beside it is `flex: none`, which left the name as the only item that could shrink: on a phone
+   the fixed columns alone fill the row, the name shrank to nothing and - being `.truncate`, so overflow
+   hidden - vanished, leaving an avatar and some numbers. A floor of 4.5rem keeps a few characters and an
+   ellipsis, which says "a longer name" instead of saying nothing. */
 .team-player-name {
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 4.5rem;
 }
 
 /* Day by day: the gain is the answer, so it leads and carries the sign's colour, and the running total
