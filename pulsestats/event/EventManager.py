@@ -7,7 +7,10 @@ server's event types + THE place where an incoming event turns into stat changes
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
@@ -19,6 +22,7 @@ from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token
+from pulsestats.server.Connection import RateLimiter
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
 if TYPE_CHECKING:
@@ -34,6 +38,36 @@ def _format_float(value: float) -> str:
     return "0" if text == "-0" else text
 
 
+# ----------------------------------------------------------------------------------
+# player_manager.send_notification (#214): a chat message a rule sends itself
+# ----------------------------------------------------------------------------------
+# The same 1024 characters a notification template is cut at (render_notifications), which is also the message
+# buffer of the game plugins (PulseStats_ShowConfiguredEvent).
+MAX_RULE_NOTIFICATION_LENGTH = 1024
+# How many a server may send in one second, whatever sends them. One per player slot is what a round_end loop
+# over `server.online_players` needs; a rule on player_hurt that broadcasts on every hit is what this stops.
+MAX_RULE_NOTIFICATIONS_PER_SECOND = 64
+# The messages of one event go out in ONE notify frame, and the core plugin drops the connection on a frame of
+# 256 KiB or more (PS_RECEIVE_BUFFER). json.dumps writes every non-ASCII character as \uXXXX - six bytes, twelve
+# for an emoji - so 64 messages of 1024 characters could pass that; half of it is the most one event may use.
+MAX_RULE_NOTIFICATION_BYTES = 128 * 1024
+
+
+@dataclass
+class _RuleNotifications:
+    """What the rules of ONE event asked to send, sent when its rules are done (EventManager.process_event)."""
+    event_name: str
+    items: list[dict[str, str]] = field(default_factory=list)
+    seen: set[tuple[str, str]] = field(default_factory=set)
+    size: int = 0
+
+
+# The queue of the event whose rules are running. A ContextVar rather than an attribute because events of the same
+# server can be processed concurrently - a push, a schedule, a period timer are separate tasks, and each task has
+# its own value here - and a built-in event fired from inside another one sets and restores its own.
+_RULE_NOTIFICATIONS: ContextVar[_RuleNotifications | None] = ContextVar("rule_notifications", default=None)
+
+
 class EventManager:
     def __init__(self, server: Server, repository: Repository):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -43,6 +77,7 @@ class EventManager:
         self._events_by_name: dict[str, Event] = {}
 
         self._warned: set[tuple] = set()
+        self._notification_limiter = RateLimiter(MAX_RULE_NOTIFICATIONS_PER_SECOND)   # send_notification (#214)
 
     # ----------------------------------------------------------------------------------
     # Loading (startup, synchronous)
@@ -548,6 +583,99 @@ class EventManager:
         except Exception:
             self.logger.exception("[%s] could not send the notifications of '%s'", server.short_name, event_name)
 
+    # ----------------------------------------------------------------------------------
+    # player_manager.send_notification (#214)
+    # ----------------------------------------------------------------------------------
+    def send_notification(self, recipient: Any, message: Any) -> bool:
+        """
+        A chat message a rule sends itself: `player_manager.send_notification(player, '{green}You won the round')`.
+
+        A rule's `notification` is sent when the rule changes its stat, to the roles of the event. This is for
+        what that cannot say: a message to a player the event does not name (the item of a loop over
+        `server.online_players`), or one that does not depend on a stat moving.
+
+        `recipient` is `'broadcast'` (everybody), or a player: their SteamID, their userid, or a player as a rule
+        reads one (a role, a loop item). `message` is sent as the expression wrote it, color tags included.
+
+        It is SYNCHRONOUS, like every namespace function, and sends nothing itself: the message joins the
+        event's queue and the queue goes to the game server in one notify frame once every rule of the event has
+        run (process_event). So a rule never waits on the network, and a rule that fails after the call has
+        still queued it, as a `set_entity_stat` it made has still happened.
+
+        True when the message is on its way. False, rather than an error, for a player who is not on the server
+        (a bot included: the plugin shows nothing to one), a null role, an empty message, and a message over
+        the limits (MAX_RULE_NOTIFICATIONS_PER_SECOND, MAX_RULE_NOTIFICATION_BYTES) - a player who left
+        mid-round must not fail the rule for everybody else. A recipient or a message of the wrong kind is a
+        mistake in the pack and raises, which the rule engine logs once against the stat.
+        """
+        queue = _RULE_NOTIFICATIONS.get()
+        if queue is None:
+            raise ValueError("send_notification can only be called by a rule of an event")
+        if not isinstance(message, str):
+            raise ValueError(f"send_notification: the message must be a string, not {type(message).__name__} "
+                             f"(str() makes one)")
+
+        if isinstance(recipient, str) and recipient == "broadcast":
+            kind, target_name = "broadcast", ""
+        else:
+            if recipient is None:
+                return False                      # a role that did not resolve: nobody to send it to
+            if isinstance(recipient, Mapping):
+                # a role or the item of a loop over server.online_players, passed as it is
+                player_type = self.server.entity_manager.player_entity_type
+                player_code = player_type.code if player_type is not None else None
+                if recipient.get("type") not in (None, player_code):
+                    raise ValueError(f"send_notification: a '{recipient.get('type')}' was given where a player "
+                                     f"or 'broadcast' is expected")
+                recipient = recipient.get("target_name")
+            if isinstance(recipient, bool) or not isinstance(recipient, (str, int)):
+                raise ValueError("send_notification: the recipient is 'broadcast' or a player "
+                                 "(a SteamID, a userid, a role)")
+            session = self.server.player_manager.find(recipient)
+            if session is None or session.is_bot:
+                return False
+            kind, target_name = "player", session.unique_id
+
+        if not message.strip():
+            return False
+        if len(message) > MAX_RULE_NOTIFICATION_LENGTH:
+            self._warn_once(("send_notification-length", queue.event_name),
+                            "A rule of '%s' sent a notification over %d characters; truncating",
+                            queue.event_name, MAX_RULE_NOTIFICATION_LENGTH)
+            message = message[:MAX_RULE_NOTIFICATION_LENGTH]
+
+        key = (target_name, message)
+        if key in queue.seen:
+            return True     # a "role": "this" rule broadcasting once per player: everybody reads it once
+        item = {"recipient": kind, "target_name": target_name, "message": message}
+        size = len(json.dumps(item, separators=(",", ":")))
+        if queue.size + size > MAX_RULE_NOTIFICATION_BYTES or not self._notification_limiter.allow():
+            self._warn_once(("send_notification-limit", queue.event_name),
+                            "Rules of '%s' sent more notifications than a server may (%d a second, %d KiB an "
+                            "event); the others are dropped", queue.event_name, MAX_RULE_NOTIFICATIONS_PER_SECOND,
+                            MAX_RULE_NOTIFICATION_BYTES // 1024)
+            return False
+        queue.seen.add(key)
+        queue.size += size
+        queue.items.append(item)
+        return True
+
+    async def _send_rule_notifications(self, queue: _RuleNotifications) -> None:
+        """
+        The messages the rules of one event sent, in one frame: the same {"method": "notify"} the daemon's own
+        events use, so a game plugin shows them with the PulseStats_OnNotify it already has.
+        """
+        server = self.server
+        if not queue.items or not server.is_online or server.connection is None:
+            return
+        try:
+            await server.connection.send({"method": "notify", "success": True,
+                                          "notify": {"event": queue.event_name, "notifications": queue.items}})
+        except Exception:
+            # a game server that stopped reading must not fail the event: its stats have already changed
+            self.logger.exception("[%s] could not send the notifications the rules of '%s' sent",
+                                  server.short_name, queue.event_name)
+
     async def process_event(
         self,
         event_name: str,
@@ -615,15 +743,23 @@ class EventManager:
             )
         )
 
-        # ---- infos are state, not stats: they follow the game even below MinPlayers ------------------
-        # (the players reconnect after a map change: map_start must still set server.infos.current_map)
-        await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
+        # ---- the rules: what they send with player_manager.send_notification waits until they are all done --
+        notifications = _RuleNotifications(event.event_name)
+        token = _RULE_NOTIFICATIONS.set(notifications)
+        try:
+            # ---- infos are state, not stats: they follow the game even below MinPlayers ------------------
+            # (the players reconnect after a map change: map_start must still set server.infos.current_map)
+            await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
 
-        # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
-        # (not for the period events: a weekly award given at midnight on an empty server still counts)
-        period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
-        below_minimum = not period_event and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
-        changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+            # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
+            # (not for the period events: a weekly award given at midnight on an empty server still counts)
+            period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
+            below_minimum = not period_event and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
+            changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+        finally:
+            _RULE_NOTIFICATIONS.reset(token)
+        # before the periods: a period_end this event closes sends its own messages, and they read after these
+        await self._send_rule_notifications(notifications)
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
