@@ -571,6 +571,26 @@ class WebRepository:
             names[(int(row["type_id"]), str(row["target_name"]))] = str(name)
         return names
 
+    def entity_rows_by_ids(self, ids: Collection[int]) -> dict[int, dict[str, Any]]:
+        """
+        entity_id -> {target_name, data, current_name}, for a whole page of entity ids in one query.
+
+        `entity_names_for` answers the same question from a (type_id, target_name) pair, which is what an
+        `entity_<code>` info stores. A period's counters and awards hold the id instead, and a RUNNING period's
+        hold nothing else at all: they are read out of the daemon's memory, where an offline player does not stay
+        (EntityManager.evict_offline_players). Whoever left the server mid-map was a bare SteamID with no face on
+        the page of the map still being played (#223), so what memory no longer has is read from here.
+        """
+        if not ids:
+            return {}
+        wanted = sorted({int(one) for one in ids})
+        rows = self.db.fetch_all(
+            f"SELECT e.id, e.type_id, e.target_name, e.data, p.current_name FROM pulsestats_entities e "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.id IN ({_placeholders(wanted)})",
+            tuple(wanted),
+        )
+        return {int(row["id"]): {**row, "data": json_loads_maybe(row["data"], {}) or {}} for row in rows}
+
     def entity_ids_named(self, type_id: int, search: str) -> list[str]:
         """
         The target names of a type whose name matches `search` - a player's current name or an entity's

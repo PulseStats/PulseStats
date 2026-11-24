@@ -12,7 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from pulsestats.Constants import BUILTIN_TYPE_IMAGES, COUNTRY_DEFAULT_IMAGE
+from pulsestats.Constants import BUILTIN_TYPE_IMAGES, COUNTRY_DEFAULT_IMAGE, OFFLINE_PLAYER_TTL_SECONDS
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
@@ -3005,6 +3005,35 @@ class PeriodAwardWinnerTests(AwardShowcaseTests):
         self.assertTrue(detail["is_open"])
         self.assert_faces(detail["counters"])
         self.assert_faces(detail["pending_awards"])
+
+    async def _leave_and_forget(self, unique_id):
+        """A player leaves the map that is still being played, and the flush drops them from the cache."""
+        await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                         "player": {"unique_id": unique_id}}})
+        players = self.server.entity_manager.player_entity_type
+        for entity in list(players.entities.values()):
+            entity.last_used -= OFFLINE_PLAYER_TTL_SECONDS + 1
+        await self.server.flush()
+        await self.server.flush()          # the first writes what they owe, the second evicts them
+        self.assertNotIn(unique_id, players.entities)
+
+    async def test_a_running_period_names_the_players_who_already_left(self):
+        """
+        #223: the page of a map still being played read its rows out of memory alone, and an offline player is
+        not in memory - so everyone who left mid-map was their SteamID with no face, on the one page where the
+        people who just left are exactly who the page is about.
+        """
+        await self.give_alice_her_avatar()
+        period_id = await self.play_a_map()
+        await self._leave_and_forget(A)
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertTrue(detail["is_open"])
+        self.assert_faces(detail["counters"])
+        self.assert_faces(detail["pending_awards"])
+        alice = next(row for row in detail["counters"] if row["target_name"] == A)
+        self.assertEqual(alice["name"], "Alice")
+        self.assertEqual(next(row for row in detail["pending_awards"] if row["target_name"] == A)["name"], "Alice")
 
     async def test_a_type_default_stands_in_for_a_player_without_one(self):
         """Like every listing: a player with no picture of their own gets the player type's default."""

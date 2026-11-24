@@ -319,6 +319,21 @@ class MemoryWebRepository:
         return {stat_id: dict(row, updated_at=None)
                 for (eid, stat_id), row in self.repository.stat_values.items() if eid == int(entity_id)}
 
+    def entity_rows_by_ids(self, ids: Collection[Any]) -> dict[int, dict]:
+        names = self._entity_ids()
+        rows = {}
+        for entity_id in {int(one) for one in ids}:
+            found = names.get(entity_id)
+            if found is None:
+                continue
+            type_id, target_name = found
+            rows[entity_id] = {
+                "id": entity_id, "type_id": int(type_id), "target_name": target_name,
+                "data": self._data_of(entity_id),
+                "current_name": (self.repository.players.get(entity_id) or {}).get("current_name"),
+            }
+        return rows
+
     def entity_names_for(self, wanted: Collection[Any]) -> dict[Any, str]:
         names = self._entity_ids()
         by_pair = {(type_id, target): entity_id for entity_id, (type_id, target) in names.items()}

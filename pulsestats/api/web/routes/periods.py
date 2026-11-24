@@ -33,6 +33,7 @@ Two things make an edit safe to do while the server is running:
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -146,17 +147,26 @@ async def get_period(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
 
     if open_period is not None:
-        payload["counters"] = _live_counters(server, open_period, stat, entity_type)
+        # what the awards would be if the period closed right now (compute_awards gives key, entity, rank, value)
+        computed = list(manager.compute_awards(open_period))
+        # the entities this page needs that memory no longer holds - the players who have already left the map -
+        # read from the database in one query, so no row of a running period is a bare SteamID (#223)
+        stored = await context.run(
+            repository.entity_rows_by_ids,
+            _uncached_ids(server, open_period,
+                          [entity_id for entity_id, _ in open_period.counters]
+                          + [entity_id for _, entity_id, _, _ in computed]),
+        )
+        payload["counters"] = _live_counters(server, open_period, stat, entity_type, stored)
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
         payload["awards"] = []
-        # what the awards would be if the period closed right now (compute_awards gives key, entity, rank, value)
         titles = {award.award_key: award.display_name for award in manager.applicable_awards(open_period)}
         pending = []
-        for award_key, entity_id, rank, value in manager.compute_awards(open_period):
+        for award_key, entity_id, rank, value in computed:
             type_code, target_name = open_period.meta.get(entity_id, (None, None))
-            name, image, image_fit = _live_winner(server, type_code, entity_id, target_name)
+            name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
             pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
                             "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
                             "target_name": target_name, "name": name,
@@ -217,7 +227,8 @@ def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str | None) -> list[dict[str, Any]]:
+def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str | None,
+                   stored: Mapping[int, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The counters of an open period, straight from the Period object in memory."""
     items = []
     for (entity_id, stat_id), value in period.counters.items():
@@ -229,7 +240,7 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
             continue
         before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
         # the picture too, not only the name: the leaderboards draw one beside every row (#213)
-        name, image, image_fit = _live_winner(server, type_code, entity_id, target_name)
+        name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
         items.append({
             "entity_id": entity_id,
             "entity_type": type_code,
@@ -246,21 +257,42 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
     return items[:500]
 
 
-def _live_winner(server: Any, type_code: str | None, entity_id: int,
-                 target_name: str | None) -> tuple[str | None, str | None, str]:
+def _live_winner(server: Any, type_code: str | None, entity_id: int, target_name: str | None,
+                 stored: Mapping[int, Mapping[str, Any]] | None = None) -> tuple[str | None, str | None, str]:
     """
-    The name, the picture and the picture's fit of a cached entity, as `award_row` gives them for a stored award.
+    The name, the picture and the picture's fit of an entity of an open period, as `award_row` gives them for a
+    stored award.
 
     An open period's pending awards and live counters are built here rather than from a row, so everything the
     page draws has to be put on them explicitly - the name (a player's nickname, not their SteamID, falling back
     to the target name) and the entity's own face (#200, #213).
+
+    Memory is the first source and `stored` - the database rows of the ids memory no longer has, fetched with
+    `_uncached_ids` - the second. A player who leaves while the map is still being played is written and then
+    dropped from the cache (EntityManager.evict_offline_players), and from that cache miss alone this answered
+    the target name, which for a player is their SteamID, and no picture at all: the page of a running map read
+    as a column of 17-digit numbers with blank faces, each of which turned back into a nickname only when that
+    player reconnected (#223).
     """
     entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
     entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None
-    name = (getattr(entity, "display_name", None) if entity is not None else None) or target_name
-    image = (ser.entity_image(getattr(entity, "data", None), entity_type, target_name)
-             if entity_type is not None else None)
+    row = (stored or {}).get(entity_id) or {} if entity is None else {}
+    data = getattr(entity, "data", None) if entity is not None else row.get("data")
+    name = (getattr(entity, "display_name", None) if entity is not None else
+            (row.get("current_name") or (data or {}).get("display_name"))) or target_name
+    image = ser.entity_image(data, entity_type, target_name) if entity_type is not None else None
     return name, image, ser.entity_image_fit(entity_type)
+
+
+def _uncached_ids(server: Any, period: Any, entity_ids: Iterable[int]) -> list[int]:
+    """The ids of `period` whose entity is not in the daemon's memory, so one query can fetch all of them."""
+    missing = []
+    for entity_id in dict.fromkeys(entity_ids):
+        type_code, _ = period.meta.get(entity_id, (None, None))
+        entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
+        if entity_type is None or entity_type.get_entity_by_id(entity_id) is None:
+            missing.append(entity_id)
+    return missing
 
 
 def _period_stub(row: dict[str, Any]) -> Any:
