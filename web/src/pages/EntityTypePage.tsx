@@ -158,7 +158,14 @@ export default function EntityTypePage() {
     { stat: stat || undefined, limit: 50, offset },
   );
   const entities = useApi<
-    Page<EntityRow> & { stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta; players_stats?: StatColumn[] }
+    Page<EntityRow> & {
+      stats?: StatColumn[];
+      infos?: InfoColumn[];
+      trend?: TrendMeta;
+      players_stats?: StatColumn[];
+      /** The player stat the countries are ranked by, chosen or defaulted by the daemon (#208). */
+      players_sorted_by?: string | null;
+    }
   >(
     tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
     {
@@ -366,15 +373,23 @@ export default function EntityTypePage() {
       matchesNeedle(definition.display_name, definition.info_key, definition.description),
     ),
   };
+  // What the listing is actually ranked by, which for a country with nothing chosen is the server's choice of
+  // player stat rather than nothing at all (#208): the API answers it as `players_sorted_by`.
+  const sortedByPlayersStat = playersStat || entities.data?.players_sorted_by || "";
+
   /**
    * Clicking a column header orders the listing by it.
    *
    * A stat column becomes `?stat=<key>` (the API orders by that stat's stored value); "First seen" clears it
    * and orders by insertion instead, which is the default a listing of chat messages lives in. Both directions
    * go through the same `order` the advanced search exposes, so the two controls cannot disagree.
+   *
+   * Which column is marked as the sorted one comes from the answer, not only from the URL: a country listing
+   * with nothing chosen is ranked by the players' main stat combined (#208), and reading the URL alone put the
+   * mark on "First seen" while the page was ordered by something else entirely.
    */
   const sortState: SortState = {
-    by: playersStat ? `${PLAYERS_SORT}${playersStat}` : stat || "created",
+    by: sortedByPlayersStat ? `${PLAYERS_SORT}${sortedByPlayersStat}` : stat || "created",
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
       if (by?.startsWith(PLAYERS_SORT)) setStat("", by.slice(PLAYERS_SORT.length));
@@ -727,8 +742,9 @@ export default function EntityTypePage() {
                         sort: column.is_derived ? undefined : column.stat_key,
                       })),
                       ...infoColumns.map((column) => ({ label: column.display_name })),
-                      // A country counts no stat of its own: how many players are from it is the only thing
-                      // there is to rank it by, and the API already orders the page that way (#152).
+                      // A country counts no stat of its own, so its people are what it has (#152). The head
+                      // count is a column and a sort of its own; the page's default order is what those people
+                      // did together in the server's main player stat (#208).
                       ...(isCountry ? [{ label: "Players", align: "right" as const }] : []),
                       // ...and what those players did together: their main stats added up, each one a way to
                       // rank the countries (#162). A derived one is computed from the totals, so there is no

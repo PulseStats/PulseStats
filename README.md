@@ -139,9 +139,13 @@ kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat h
 arbitrary answer to a question a pack author has an opinion about. The resolution order is:
 
 1. for players, the server's `main_player_stat`;
-2. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
-   as "Ranked by" on the type's editor);
-3. the leaderboard stat with `is_main`, then the first leaderboard stat.
+2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207). A pack's `server_config` becomes
+   the game's defaults, so `"MainPlayerStat": "skill"` in the pack ranks the players of every server of that game
+   by skill, without touching a server row; an admin still overrides it per server with the column above or with a
+   config override, and the daemon applies it with no restart when *Load a pack* stores it;
+3. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
+   as "Ranked by" on the type's editor) — which is also how a pack chooses for **every other** type;
+4. the leaderboard stat with `is_main`, then the first leaderboard stat.
 
 A configured key that names nothing rankable — hidden, derived, not a leaderboard stat, deleted since — is skipped
 with a warning rather than honoured, because a pack is loaded before its stats exist and a stale key must never
@@ -952,6 +956,11 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   becomes the defaults of the server's **game** (`pulsestats_servers_config_defaults`), which every server of that
   game reads at once and at every start; a server's own overrides still win. They are not written as this server's
   overrides, which would freeze them.
+- One `server_config` key is read by the daemon rather than by a rule: **`MainPlayerStat`**, the stat the game's
+  servers rank players by when nobody names one (#207). `games/css_default.json` sets `"kills"`; change that line
+  to `"skill"` and every server of the game ranks by skill on its next start or the next *Load a pack*, with no
+  server row touched. It is only a preference — a key that names nothing rankable is skipped with a warning, the
+  way a type's `main_stat` is.
 
 ## Web API and panel
 
@@ -1022,7 +1031,7 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - see "And what those people did together" |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - by the server's main player stat when nothing is chosen (#208), answered as `players_sorted_by`. See "And what those people did together" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../players/{id}/breakdowns/{code}` | a player's [breakdown](#a-players-stats-on-each-map-breakdown) over a type that keeps one: one row per map they played with `periods` (times played), `seconds` (time played), `last_at` and `values` - their total there in every column of `columns` (the two counts, then every player stat that adds up; one they never moved there is absent). `favourite` is the map they played most. A profile lists the types that keep one in `breakdowns`, and adds each one's favourite to its `favourites` |
@@ -1180,8 +1189,13 @@ be compared with another country the way a player is compared with another playe
 
 * The listing of countries (`GET .../entity-types/country/entities`) lists the players' main stats as
   `players_stats` columns - the same ones the players page leads with - and each row's `players_stats` holds the
-  country's value of each. `?players_stat=<player stat>` ranks the countries by one of them instead of by their
-  head count (with `order=asc|desc`); the panel makes every such column a sortable header.
+  country's value of each. `?players_stat=<player stat>` ranks the countries by one of them (with
+  `order=asc|desc`); the panel makes every such column a sortable header. **With nothing chosen the listing is
+  ranked by the stat the server ranks players by** — `Server.main_stat` for players, so the pack's
+  `MainPlayerStat` — all of a country's players together (#208). It used to default to the head count, which on
+  a server where most countries have one or two players is a page ordered by the tie-breaker: the entity id, so
+  the order the countries were first seen in. The answer carries `players_sorted_by`, so the panel marks the
+  column it is actually ordered by rather than guessing from the URL.
 * A country's own page (`GET .../entities/country/FR`) carries every player stat that combines as
   `players_stats`, which the panel shows the way a profile shows one player's: the headline stats over the
   country's players, and a "Their stats" tab with all of them, each with its value per player.
@@ -1323,8 +1337,9 @@ out: it is always the server that sends the request, and another name is refused
   lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
   `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
-  main stat (`main_player_stat` of the server for players, then the type's own `data.main_stat`, then the leaderboard
-  stat with `is_main`, then the first leaderboard stat — see [Add a game and a server](#add-a-game-and-a-server)).
+  main stat (`main_player_stat` of the server for players, then the pack's `config.MainPlayerStat`, then the type's
+  own `data.main_stat`, then the leaderboard stat with `is_main`, then the first leaderboard stat — see
+  [Add a game and a server](#add-a-game-and-a-server)).
   `get entity` gives the `display_names` of the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
   `player_disconnect` itself. Ids starting with `BOT` are bots.
