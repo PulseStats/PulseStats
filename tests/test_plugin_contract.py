@@ -444,7 +444,7 @@ class GamePluginTests(unittest.TestCase):
     def test_css_plugin_emits_each_configured_action_event(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         source = read(SCRIPTING / plugin.name)
-        team_reward = plugin.code["PulseStats_PushTeamRewardAnnouncement"][1]
+        team_reward = plugin.code["PulseStats_PushTeamReward"][1]
         self.assertIn("PulseStats_ShowTeamReward", team_reward)
         self.assertIn("PulseStats_ShowConfiguredEvent", plugin.code["PulseStats_ShowTeamReward"][1])
         action_events = {
@@ -491,34 +491,37 @@ class GamePluginTests(unittest.TestCase):
         self.assertFalse(any(key.startswith("css.weapon_multipliers.") for key in pack["server_config"]))
         self.assertNotIn("hlstats", json.dumps(pack).lower())
 
-    def test_round_outcome_team_rewards_are_also_awarded_to_each_winning_player(self):
+    def test_a_team_reward_is_one_event_and_the_pack_rewards_each_player_of_the_team(self):
+        """
+        #215: a round win (or the bomb, the hostages, the VIP) is pushed ONCE, naming the team, and the pack's
+        `rewarded_players` team stat loops over the team's online players to give each one the skill. It used to
+        be that event plus one more copy per player of the team, 30 requests at the end of a round.
+        """
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
         source = read(SCRIPTING / plugin.name)
         functions_by_name = plugin.code
-        helper = functions_by_name["PulseStats_PushTeamRewardToPlayers"][1]
-        self.assertIn("PulseStats_PushTeamRewardAnnouncement(action, team)", helper)
-        self.assertIn("GetClientTeam(client) == team", helper)
-        self.assertIn("PulseStats_PushCssAction(action, client)", helper)
-        announcement = functions_by_name["PulseStats_PushTeamRewardAnnouncement"][1]
-        self.assertIn("PulseStats_ShowTeamReward", announcement)
+        helper = functions_by_name["PulseStats_PushTeamReward"][1]
+        self.assertNotIn("MaxClients", helper)                       # no loop over the clients any more
+        self.assertNotIn("PulseStats_PushCssAction", helper)
+        self.assertIn("PulseStats_ShowTeamReward", helper)
+        self.assertNotIn("PulseStats_PushTeamRewardToPlayers", source)
         callback = functions_by_name["PulseStats_ShowTeamReward"][1]
         self.assertIn("PulseStats_ShowConfiguredEvent", callback)
         round_end = functions_by_name["Event_RoundEnd"][1]
-        self.assertIn('PulseStats_PushTeamRewardToPlayers("terrorists_win", TEAM_T)', round_end)
-        self.assertIn('PulseStats_PushTeamRewardToPlayers("cts_win", TEAM_CT)', round_end)
+        self.assertIn('PulseStats_PushTeamReward("terrorists_win", TEAM_T)', round_end)
+        self.assertIn('PulseStats_PushTeamReward("cts_win", TEAM_CT)', round_end)
         self.assertNotIn("if (reason == 9)", round_end)
         self.assertNotIn("if (reason == 8)", round_end)
-        self.assertIn('PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T)', round_end)
+        self.assertIn('PulseStats_PushTeamReward("target_bombed", TEAM_T)', round_end)
         self.assertIn("!g_bTargetBombedRewardSent", round_end)
         bomb_exploded = functions_by_name["Event_BombExploded"][1]
-        self.assertIn('PulseStats_PushTeamRewardToPlayers("target_bombed", TEAM_T)', bomb_exploded)
+        self.assertIn('PulseStats_PushTeamReward("target_bombed", TEAM_T)', bomb_exploded)
         self.assertIn("HookEvent(\"bomb_exploded\", Event_BombExploded)", source)
         self.assertIn("HookEvent(\"round_start\", Event_RoundStart)", source)
 
-        skill = next(
-            stat for stat in plugin.pack["stats"]
-            if stat["entity_type"] == "player" and stat["stat_key"] == "skill"
-        )
+        stats = {(stat["entity_type"], stat["stat_key"]): stat for stat in plugin.pack["stats"]}
+        skill_rules = stats[("player", "skill")]["value_config"]["events"]
+        rewarded = stats[("team", "rewarded_players")]["value_config"]["events"]
         player_rewards = {
             "cts_win": 2,
             "terrorists_win": 2,
@@ -528,13 +531,16 @@ class GamePluginTests(unittest.TestCase):
             "escaped_as_vip": 10,
             "assassinated_the_vip": 6,
         }
+        self.assertEqual(set(rewarded), set(player_rewards))
         for event_name, points in player_rewards.items():
             with self.subTest(event=event_name):
-                self.assertEqual(
-                    skill["value_config"]["events"][event_name],
-                    {"role": "attacker", "increment": points},
-                )
-                self.assertIn(f'PulseStats_PushTeamRewardToPlayers("{event_name}"', source)
+                # an older plugin's per-player copy must not give the skill a second time
+                self.assertNotIn(event_name, skill_rules)
+                self.assertEqual(rewarded[event_name], {"role": "team", "increment": {
+                    "for": "player in server.online_players", "do": [{
+                        "if": "player.infos.current_team.target_name == team.target_name",
+                        "then": f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', {points})"}]}})
+                self.assertIn(f'PulseStats_PushTeamReward("{event_name}"', source)
 
     def test_css_pack_defines_requested_server_and_map_counters(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
