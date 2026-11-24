@@ -391,7 +391,17 @@ export default function PlayerPage() {
       {tab.startsWith("l-") &&
         (() => {
           const log = (data.logs ?? []).find((entry) => entry.entity_type === tab.slice(2));
-          return log ? <PlayerLogTable serverRef={serverRef} targetName={targetName} log={log} /> : <Empty />;
+          // keyed, so another player's history (or another log) starts unsearched on its first page
+          return log ? (
+            <PlayerLogTable
+              key={`${targetName} ${log.entity_type}`}
+              serverRef={serverRef}
+              targetName={targetName}
+              log={log}
+            />
+          ) : (
+            <Empty />
+          );
         })()}
 
       {/* Their own stats day by day. The same panel a weapon or a map gets: the endpoint is per entity. */}
