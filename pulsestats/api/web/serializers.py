@@ -997,6 +997,37 @@ def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
     return values
 
 
+def log_types_about(server: Server, entity_type: EntityType,
+                    include_hidden: bool = False) -> list[dict[str, Any]]:
+    """
+    The log types whose rows are ABOUT entities of this type: a profile's chat history (#202).
+
+    A chat message is already an entity of a log type (`data.is_log`) with an info pointing at the player who
+    sent it, which is how the type's own listing can be narrowed to one player
+    (`?info=player&info_value=<steamid>`). Nothing said so on the profile, so the messages a player sent were
+    only reachable by going to the Chat type and filtering it by hand.
+
+    Derived from the schema rather than from a list of codes: any pack that logs something per player - a chat
+    line, a command, a report - gets the section without the daemon or the panel knowing what it is. Each entry
+    names the type, the info that points here, and what to label the section with.
+    """
+    found = []
+    for candidate in server.entity_manager.entity_types.values():
+        if not candidate.is_log or candidate is entity_type:
+            continue
+        if candidate.data.get("hidden") and not include_hidden:
+            continue
+        info = next((definition for definition in candidate.infos.values()
+                     if definition.value_entity_type_code == entity_type.code
+                     and (include_hidden or not definition.is_hidden)), None)
+        if info is None:
+            continue
+        found.append({"entity_type": candidate.code, "display_name": candidate.display_name,
+                      "info_key": info.info_key,
+                      "image": image_for(candidate.data.get("type_image")) or image_for(candidate.data.get("image"))})
+    return found
+
+
 def listed_info_definitions(entity_type: EntityType, include_hidden: bool = False,
                             limit: int = 6) -> list[EntityInfoDefinition]:
     """

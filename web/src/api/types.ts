@@ -329,9 +329,25 @@ export interface EntityDetail {
   period_kinds?: PeriodKind[];
   /** The types that keep a per-player breakdown (their maps): one section of the profile each. Players only. */
   breakdowns?: BreakdownType[];
+  /** The logs that are ABOUT this player - their chat history: one section each (#202). Players only. */
+  logs?: LogType[];
   /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
   breakdown?: { period: string } | null;
   server?: { id: number; short_name: string; name: string };
+}
+
+/**
+ * A log type whose rows are about a player: the chat messages they sent (#202).
+ *
+ * A log is an entity type whose rows *are* the record (`data.is_log`) - a chat line has no stats, only infos -
+ * and `info_key` is the info of it that names the player. The section is the type's own listing narrowed to
+ * them: `?info=<info_key>&info_value=<their target name>`.
+ */
+export interface LogType {
+  entity_type: string;
+  display_name: string;
+  info_key: string;
+  image: string | null;
 }
 
 /**

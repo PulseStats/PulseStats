@@ -3544,3 +3544,85 @@ class FavouritesAndCategoriesFromThePanelTests(WebBase):
                              "category": {"entity_type": "weapon", "target_name": "ak47"}}})
         self.assertEqual(response.status, 400, response.text)
         self.assertIn("numeric", response.text)
+
+
+class PlayerChatHistoryTests(WebBase):
+    """
+    A player's profile says where the logs about them are (#202).
+
+    A chat message is already an entity of a log type with an info naming who sent it, so the type's own
+    listing can be narrowed to one player (`?info=player&info_value=<id>`). Nothing said so on the profile, so
+    "what has this player said" meant going to the Chat type and filtering it by hand. The profile now names
+    the log types that point at a player, the way it already names the breakdowns it has sections for - derived
+    from the schema, so any pack that logs something per player gets the section.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        self.admin = await self.as_admin()
+
+    async def said(self, target, text, seq):
+        """What the pack's chat event does: a chat entity with the player who sent it and the text."""
+        response = await self.admin.post("/api/servers/test1/entity-types/chat/entities", {
+            "target_name": f"msg{seq}", "infos": {"player": target, "text": text}})
+        self.assertEqual(response.status, 201, response.text)
+        await self.server.flush()                             # the listing is a query, not memory
+
+    async def profile(self, target=A):
+        return (await self.admin.get(f"/api/servers/test1/players/{target}")).json()
+
+    async def test_the_profile_names_the_log_that_is_about_the_player(self):
+        payload = await self.profile()
+        logs = {entry["entity_type"]: entry for entry in payload["logs"]}
+        self.assertIn("chat", logs, payload["logs"])
+        self.assertEqual(logs["chat"]["info_key"], "player")      # which info points at the player
+        self.assertEqual(logs["chat"]["display_name"], "Chat messages")
+        self.assertIn("image", logs["chat"])
+
+    async def test_the_section_reads_the_listing_narrowed_to_them(self):
+        await self.said(A, "hello everyone", 1)
+        await self.said(B, "hi alice", 2)
+        await self.said(A, "nice map", 3)
+
+        payload = (await self.admin.get("/api/servers/test1/entity-types/chat/entities",
+                                        info="player", info_value=A)).json()
+        self.assertEqual(payload["total"], 2)
+        said = []
+        for row in payload["items"]:
+            text = next(info for info in row["infos"] if info["info_key"] == "text")
+            said.append(text["value"])
+        self.assertEqual(sorted(said), ["hello everyone", "nice map"])
+        # and the columns the section draws come with it, "who" before "what"
+        self.assertEqual([column["info_key"] for column in payload["infos"]][:1], ["player"])
+
+    async def test_a_type_that_is_not_a_log_is_not_a_section(self):
+        """Weapons have a player's kills in them and are not a log of anything: only is_log types are listed."""
+        codes = {entry["entity_type"] for entry in (await self.profile())["logs"]}
+        self.assertNotIn("weapon", codes)
+        self.assertNotIn("map", codes)
+        self.assertNotIn("player", codes)
+
+    async def test_the_section_follows_the_permission_that_reads_the_log(self):
+        """
+        It opens the chat log, so it is offered to exactly whoever may read that log.
+
+        A Viewer may - `entities.view` is a public read on this panel, which is why the Chat type has a public
+        listing at all - so the section is theirs too. A role without it is not shown a section it would be
+        refused when it opened.
+        """
+        viewer = await self.as_role(perms.VIEWER_ROLE, username="reader", password="viewer-password")
+        payload = (await viewer.get(f"/api/servers/test1/players/{A}")).json()
+        self.assertIn("chat", {entry["entity_type"] for entry in payload["logs"]})
+
+        role_id = self.web_repo.create_role("No logs", "players but no entities",
+                                            [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW,
+                                             perms.PERM_GAMES_VIEW, perms.PERM_PLAYERS_VIEW])
+        self.web_repo.create_user("nologs", hash_password("nologs-password"), int(role_id), "nologs")
+        client = WebClient(self.app)
+        self.assertEqual((await client.login("nologs", "nologs-password")).status, 200)
+        response = await client.get(f"/api/servers/test1/players/{A}")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["logs"], [], response.text)
