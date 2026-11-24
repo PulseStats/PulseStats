@@ -283,6 +283,7 @@ The server's managers are callable from a rule for exactly that:
 | `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
 | `entity_manager.entity_exists(type, name)` | Whether the daemon is holding it. |
 | `player_manager.is_online(steamid)` / `player_manager.players_online()` | Who is on the server, and how many. |
+| `player_manager.send_notification(recipient, message)` | Send a chat message: to `'broadcast'` or to one player. See [Sending a message from a rule](#sending-a-message-from-a-rule-player_managersend_notification). |
 
 - They return **`false` / `null` for an entity the daemon is not holding**, rather than failing: a player who
   left mid-round must not break the event for everybody else. Every entity but a player is loaded at startup
@@ -338,6 +339,46 @@ goes: an operation, a `then` / `else`, a variable.
   into millions of evaluations. A longer list fails the rule (logged once) rather than being cut, which would
   reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
 - It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
+
+### Sending a message from a rule (`player_manager.send_notification`)
+
+A rule's [`notification`](#stat-event-notifications) is sent when the rule changes its stat, to the roles of the
+event. `player_manager.send_notification(recipient, message)` is for what that cannot say: a message to a player the
+event does not name, like each winner of a round, or one that does not wait for a stat to move.
+
+```json
+{"entity_type": "server", "stat_key": "round_win_messages", "display_name": "Round win messages",
+ "value_config": {"type": "int", "initial": 0, "events": {"round_end": {
+   "increment": {
+     "for": "player in server.online_players",
+     "do": [
+       {"if": "player.infos.current_team.target_name == event.winner",
+        "then": "player_manager.send_notification(player, '{green}[PulseStats]{default} Your team won the round.')"}
+     ]}}}}}
+```
+
+- `recipient` is `'broadcast'` (everybody on the server) or one player: their SteamID, their userid, or a player
+  as a rule reads one (a role such as `attacker`, the item of a loop over `server.online_players`). A team is a
+  loop with an `if`, as above.
+- `message` is a string and is sent **as the expression wrote it**: `{green}` and the other color tags of a
+  notification template work, and `concat()` / `+` build the text (`str()` a number first). It is not a
+  template, so there is no `{attacker.stats.kills}` to fill in, and nothing escapes what is put into it either: a
+  player's name that holds `{red}` colors the rest of the line. A template does escape it, so prefer a rule's
+  `notification` when the message is about the event's own roles.
+- It is **true** when the message is on its way and **false**, rather than an error, for a player who is not on
+  the server, a bot, a role that is null, an empty message and a message over the limits below. So
+  `round_win_messages` above counts the players it reached. A recipient or a message of the wrong kind (a number,
+  a map) is a mistake in the pack: the rule fails and is logged once, like any other.
+- Nothing is sent while the rule runs. The messages of an event are queued and go to the game server **in one
+  frame once all its rules have run**, the same `notify` message the daemon's own events use
+  ([Protocol](#protocol)), so a rule never waits for the network and the game plugins show them with the
+  `PulseStats_OnNotify` they already have. Like the other functions, a message a rule queued is sent even if the
+  rule fails afterwards, and only an event rule can call it: a formula, a `min` / `max` or a notification template
+  cannot.
+- Limits, so a rule cannot flood the chat or the connection: a message is cut at **1024** characters, the same
+  message to the same recipient is sent once per event (a `"role": "this"` rule that broadcasts sends it once,
+  not once per player), a server sends at most **64** of them a second, and the messages of one event fit in
+  **128 KiB**. What goes over is dropped and logged once.
 
 ### What a stat is about (`category`) and the favourites it answers
 
@@ -1047,11 +1088,11 @@ A few rules keep the permissions honest:
 | `GET /api/overview`, `/api/games`, `/api/games/{ref}` | the dashboard and the games, each with its servers. A game with exactly one visible server reports it as `single_server`, and the panel links straight to the server instead of a list of one |
 | `GET /api/servers`, `/api/servers/{ref}` | live status, player count, current map, open periods, every entity type, event types, totals (`{ref}` is a `short_name` or an id) |
 | `GET /api/servers/{ref}/entity-types[/{code}]` | the server's schema: types, stat and info definitions, entity counts |
-| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - by the server's main player stat when nothing is chosen (#208), answered as `players_sorted_by`. See "And what those people did together" |
+| `.../entity-types/{code}/entities`, `.../leaderboard` | paged, searchable, sortable by any stored stat; without `?stat=` the leaderboard uses the stat the daemon itself ranks by (the server's `main_player_stat` for players, then the type's own `main_stat`, then `is_main`), the same list as `!top` in game. Every row also carries the type's `infos`, each with the value *and* the name to print for it — which is what makes a listing of chat messages read "Alice / hello everyone" rather than a SteamID and an id. `?search=` covers those infos and the **names** of the entities they point at, and `?info=player&info_value=<steamid>` is "only the ones this player sent". `?text=` searches the type's own text infos and nothing else - a chat message's words, never the name of who sent it, which on a history narrowed to one player would match every row (#216) - case-insensitively and taken literally (`%` and `_` are characters, not wildcards), read as `?text_match=contains` (the phrase anywhere, the default), `words` (every word, in any order, at most 8) or `exact` (the whole message); `?created_since=`/`?created_before=` are its date range and `?order=asc` reads it oldest first. A country also carries its `players_count` and its players' stats combined (`players_stats`), and `?players_stat=` ranks the countries by one of them - by the server's main player stat when nothing is chosen (#208), answered as `players_sorted_by`. See "And what those people did together" |
 | `.../entities/{code}/{target_name}` | one entity of any type — player, map, weapon, team, country, boss, the server itself — with every stat (derived ones computed), every info and its rank |
 | `.../players`, `.../players/online`, `.../players/{id}` | players from the database, ranked by the server's own stat (`?sort=stat`) with the type's main stats and their picture on every row; who is online **from the daemon** (state and session seconds included, bots only when `IncludeBotsPlayers` counts them, so the list and `players_online` are the same answer, the `scoreboard` columns the pack chose and each row's values for them - see "The online scoreboard's columns" -, each row's `score` and `deaths` - their `current_score` and `current_deaths` infos, the line the game's own scoreboard shows them on - and the `country` they are from, the code that draws a flag with the country's full name to label it, which the daemon looked up from their address on the connect - plus the `team` each player is on and a `teams` list when the pack has teams - the team's name, its `color` info, its `current_score` and its `order` info: 1 is the first side of the game, 2 the second (CT then T, Humans then Zombies) and 0 is not a side, so the sides come first in that order and everything else follows in pack order), and a profile with playtime, names, IPs, sessions and awards. A profile also carries `steam_ids` — the same account as `STEAM_1:Y:Z`, `[U:1:N]` and the bare account id, derived from the SteamID64 and null for a bot. `POST .../players/{id}/avatar` (needs `entities.manage`) fetches their Steam picture right now, cache and all ignored - what the daemon otherwise does by itself on a connect |
 | `.../players/{id}/breakdowns/{code}` | a player's [breakdown](#a-players-stats-on-each-map-breakdown) over a type that keeps one: one row per map they played with `periods` (times played), `seconds` (time played), `last_at` and `values` - their total there in every column of `columns` (the two counts, then every player stat that adds up; one they never moved there is absent). `favourite` is the map they played most. A profile lists the types that keep one in `breakdowns`, and adds each one's favourite to its `favourites` |
-| A profile's `logs` | the log types that are **about** this player, one section of their page each (#202): a chat history. A log is an entity type whose rows *are* the record (`data.is_log`) with an info naming the player who made one, so each entry is `{entity_type, display_name, info_key, image}` and the section is that type's own listing narrowed to them (`?info=<info_key>&info_value=<their id>`). Derived from the schema rather than from a list of codes, so a pack that logs commands or reports per player gets its section without the daemon or the panel knowing what it logs. Empty for a viewer without `entities.view`, which is the permission that reads the log itself |
+| A profile's `logs` | the log types that are **about** this player, one section of their page each (#202): a chat history. A log is an entity type whose rows *are* the record (`data.is_log`) with an info naming the player who made one, so each entry is `{entity_type, display_name, info_key, image}` and the section is that type's own listing narrowed to them (`?info=<info_key>&info_value=<their id>`), with a search box (`?text=`) and an advanced search for how the words match, a date range and the order (#216). Derived from the schema rather than from a list of codes, so a pack that logs commands or reports per player gets its section without the daemon or the panel knowing what it logs. Empty for a viewer without `entities.view`, which is the permission that reads the log itself |
 | `.../players/{id}/favourites/{name}` | one of a player's [favourites](#what-a-stat-is-about-category-and-the-favourites-it-answers) in full: the winner, the whole `ranking` with each entry's `stats` (value and weight: what its score was made of), the `score` and its `score_columns` with their labels, the `source` (a category group or a breakdown) and the `others` they have. A profile's own `favourites` carry the ranking without the stats |
 | `.../entities/{code}/{target_name}/players` | the other side: everybody who played this map, ranked by any column (`?sort=periods` by default, `seconds` or a stat key, `?order=`), paged, each row with all of its `values`. `hide_rank` / `hide_profile` keep a player out as on the leaderboards. An entity of a type that keeps a breakdown says so with `breakdown` in its payload |
 | `.../entities/{code}/{target_name}/daily` | what one entity gained day by day: one row per day with every stat that moved in it (`gained`) and what it stood at when the day closed (`total`), plus the window's `totals`. The days come from the pack's own one-day period type - a period type with `interval_days` of 1, whatever its kind is called - so `?kind=` can read the same answer over maps or weeks, and `?days=` is how far back to go. A day somebody played and gained nothing on is here with no stats; days they were away are not, because a month of zeroes reads as losing rather than as being elsewhere. A server whose pack declares no daily window answers with a null `daily_kind` and no days |
@@ -1273,7 +1314,9 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 **Messages from the daemon.** A frame with a `method` and no `request_id` is not a reply:
 `{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [{"recipient": "player",
 "target_name": "7656...", "message": "..."}]}}` brings the notifications of an event the daemon fired itself
-([Period events](#period-events)). `success: true` keeps an older core plugin quiet.
+([Period events](#period-events)), and the messages the rules of any event sent with
+[`player_manager.send_notification`](#sending-a-message-from-a-rule-player_managersend_notification).
+`success: true` keeps an older core plugin quiet.
 
 | Method | Body | Reply `data` |
 |---|---|---|

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +17,7 @@ from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.schemas import WEBSITE_THEMES
+from pulsestats.api.web.repository import text_match_clause
 from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
 from pulsestats.core.Config import Config
 from pulsestats.utils.common import utcnow
@@ -2965,6 +2967,57 @@ class PeriodAwardWinnerTests(AwardShowcaseTests):
             self.assertIn("image_fit", pending)
             self.assertIsNotNone(pending["name"])
 
+    # Everywhere the page draws a player, it draws their own face (#213). It has two halves and both put a
+    # picture beside a name: the trophy cards (`awards`, or `pending_awards` while the period is open) and the
+    # per-stat leaderboards (`counters`). The cards got theirs above; the counters never had one - the closed
+    # rows were read without the entity's `data`, the live ones were built without a picture, and the panel drew
+    # initials whatever came back - so the avatar is checked on every row of both halves, open and closed.
+    AVATAR = "https://avatars.steamstatic.com/alice_full.jpg"
+
+    async def give_alice_her_avatar(self):
+        admin = await self.as_admin()
+        saved = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"image": self.AVATAR})
+        self.assertEqual(saved.status, 200, saved.text)
+
+    def assert_faces(self, rows: list[dict]):
+        """Alice's rows carry her avatar; the others carry the field, empty, since nobody gave them one."""
+        players = [row for row in rows if row["entity_type"] == "player"]
+        self.assertIn(A, {row["target_name"] for row in players}, rows)
+        for row in players:
+            self.assertIn("image_fit", row)
+            self.assertEqual(row["image"], self.AVATAR if row["target_name"] == A else None, row)
+
+    async def test_a_closed_periods_counters_and_awards_show_the_players_avatar(self):
+        await self.give_alice_her_avatar()
+        period_id = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertFalse(detail.get("is_open"))
+        self.assert_faces(detail["counters"])
+        self.assert_faces(detail["awards"])
+
+    async def test_an_open_periods_live_counters_and_pending_awards_show_it_too(self):
+        await self.give_alice_her_avatar()
+        period_id = await self.play_a_map()                          # the map is still being played
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertTrue(detail["is_open"])
+        self.assert_faces(detail["counters"])
+        self.assert_faces(detail["pending_awards"])
+
+    async def test_a_type_default_stands_in_for_a_player_without_one(self):
+        """Like every listing: a player with no picture of their own gets the player type's default."""
+        player_type = self.server.entity_manager.player_entity_type
+        player_type.data["image"] = "/images/players/unknown.png"
+        period_id = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        players = [row for row in detail["counters"] if row["entity_type"] == "player"]
+        self.assertTrue(players, detail["counters"])
+        self.assertTrue(all(row["image"] == "/images/players/unknown.png" for row in players), players)
+
 
 class AwardHistoryTests(AwardShowcaseTests):
     """
@@ -3670,3 +3723,130 @@ class PlayerChatHistoryTests(WebBase):
         response = await client.get(f"/api/servers/test1/players/{A}")
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(response.json()["logs"], [], response.text)
+
+
+class PlayerChatSearchTests(WebBase):
+    """
+    A player's chat history can be searched (#216).
+
+    `?text=` is the search of the messages themselves: their text infos only, case-insensitive, with what was
+    typed taken literally, read as a phrase, as every word or as the whole message (`?text_match=`), and
+    narrowed by date with the listing's own `created_since`/`created_before`. It is the same listing as the
+    history, so it pages and counts the same way and is refused to the same people.
+    """
+
+    CHAT = "/api/servers/test1/entity-types/chat/entities"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        self.admin = await self.as_admin()
+
+    async def said(self, target, text, seq, created_at=None):
+        response = await self.admin.post(self.CHAT, {"target_name": f"msg{seq}",
+                                                     "infos": {"player": target, "text": text}})
+        self.assertEqual(response.status, 201, response.text)
+        await self.server.flush()
+        if created_at is not None:
+            chat = self.server.entity_manager.get_entity_type(code="chat")
+            self.repo.entity_created_at[self.repo.entities[(chat.id, f"msg{seq}")]] = created_at
+
+    async def search(self, client=None, **params):
+        response = await (client or self.admin).get(self.CHAT, info="player", info_value=A, **params)
+        self.assertEqual(response.status, 200, response.text)
+        payload = response.json()
+        texts = [next(info["value"] for info in row["infos"] if info["info_key"] == "text")
+                 for row in payload["items"]]
+        return payload, texts
+
+    async def test_the_text_narrows_their_history_case_insensitively(self):
+        await self.said(A, "Nice MAP everyone", 1)
+        await self.said(A, "gg", 2)
+        await self.said(B, "nice map indeed", 3)            # somebody else's line is never theirs
+        payload, texts = await self.search(text="nice map")
+        self.assertEqual(texts, ["Nice MAP everyone"])
+        self.assertEqual(payload["total"], 1)
+
+    async def test_it_searches_what_was_said_not_who_said_it(self):
+        """On a history narrowed to Alice, her own name is in every row: ?search= would match them all."""
+        await self.said(A, "hello", 1)
+        await self.said(A, "bye", 2)
+        everything, _ = await self.search(search="Alice")
+        self.assertEqual(everything["total"], 2)
+        payload, _ = await self.search(text="Alice")
+        self.assertEqual(payload["total"], 0)
+
+    async def test_wildcards_are_taken_literally(self):
+        await self.said(A, "100% sure", 1)
+        await self.said(A, "1000 points", 2)
+        await self.said(A, "x_x", 3)
+        self.assertEqual((await self.search(text="100%"))[1], ["100% sure"])
+        self.assertEqual((await self.search(text="%"))[1], ["100% sure"])
+        self.assertEqual((await self.search(text="_"))[1], ["x_x"])
+
+    async def test_the_match_modes(self):
+        await self.said(A, "nice map", 1)
+        await self.said(A, "this map is nice", 2)
+        await self.said(A, "nice", 3)
+        self.assertEqual(sorted((await self.search(text="nice map"))[1]), ["nice map"])
+        self.assertEqual(sorted((await self.search(text="map nice", text_match="words"))[1]),
+                         ["nice map", "this map is nice"])
+        self.assertEqual((await self.search(text="NICE", text_match="exact"))[1], ["nice"])
+
+    async def test_a_date_range_narrows_it(self):
+        now = utcnow()
+        await self.said(A, "last month", 1, created_at=now - timedelta(days=30))
+        await self.said(A, "last week", 2, created_at=now - timedelta(days=7))
+        await self.said(A, "today", 3, created_at=now)
+        since = (now - timedelta(days=10)).isoformat() + "Z"
+        before = (now - timedelta(days=1)).isoformat() + "Z"
+        self.assertEqual((await self.search(created_since=since, created_before=before))[1], ["last week"])
+        self.assertEqual(sorted((await self.search(text="last", created_since=since))[1]), ["last week"])
+
+    async def test_it_pages_like_the_history(self):
+        for seq in range(5):
+            await self.said(A, f"round {seq}", seq)
+        await self.said(A, "something else", 9)
+        payload, texts = await self.search(text="round", limit=2, offset=2)
+        self.assertEqual(payload["total"], 5)
+        self.assertEqual(texts, ["round 2", "round 1"])              # newest first, the third and fourth
+
+    async def test_bad_searches_are_refused(self):
+        response = await self.admin.get(self.CHAT, text="x", text_match="regex")
+        self.assertEqual(response.status, 422, response.text)
+        response = await self.admin.get(self.CHAT, text="a b c d e f g h i", text_match="words")
+        self.assertEqual(response.status, 400, response.text)
+        response = await self.admin.get(self.CHAT, text="x" * 129)
+        self.assertEqual(response.status, 422, response.text)
+        # blank is no search at all, not a search for nothing
+        await self.said(A, "hello", 1)
+        self.assertEqual((await self.search(text="   "))[0]["total"], 1)
+
+    async def test_it_is_refused_to_whoever_may_not_read_the_log(self):
+        await self.said(A, "hello", 1)
+        viewer = await self.as_role(perms.VIEWER_ROLE, username="reader", password="viewer-password")
+        self.assertEqual((await self.search(client=viewer, text="hello"))[1], ["hello"])
+
+        role_id = self.web_repo.create_role("No logs", "players but no entities",
+                                            [perms.PERM_PANEL_VIEW, perms.PERM_SERVERS_VIEW,
+                                             perms.PERM_GAMES_VIEW, perms.PERM_PLAYERS_VIEW])
+        self.web_repo.create_user("nologs", hash_password("nologs-password"), int(role_id), "nologs")
+        client = WebClient(self.app)
+        self.assertEqual((await client.login("nologs", "nologs-password")).status, 200)
+        response = await client.get(self.CHAT, info="player", info_value=A, text="hello")
+        self.assertEqual(response.status, 403, response.text)
+
+    def test_the_sql_takes_what_was_typed_literally(self):
+        """The statement the repository builds: lowered on both sides, wildcards escaped, nothing inlined."""
+        sql, params = text_match_clause("col", "100%_!", "contains")
+        self.assertEqual(sql, "(LOWER(col) LIKE LOWER(%s) ESCAPE '!')")
+        self.assertEqual(params, ["%100!%!_!!%"])
+        sql, params = text_match_clause("col", "nice map", "words")
+        self.assertEqual(sql.count("LIKE"), 2)
+        self.assertEqual(params, ["%nice%", "%map%"])
+        sql, params = text_match_clause("col", "gg", "exact")
+        self.assertEqual((sql, params), ("LOWER(col) = LOWER(%s)", ["gg"]))
+        with self.assertRaises(ValueError):
+            text_match_clause("col", "gg", "regex")

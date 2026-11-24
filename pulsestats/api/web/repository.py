@@ -45,6 +45,49 @@ def _placeholders(values: Collection[Any]) -> str:
     return ", ".join(["%s"] * len(values))
 
 
+# How a text search reads what was typed (#216): `contains` is the text as typed, anywhere in the value (a phrase,
+# in order); `words` is every word of it, anywhere and in any order; `exact` is the whole value and nothing else.
+TEXT_MATCHES = ("contains", "words", "exact")
+# A `words` search is one LIKE per word on the same row: past this many it is a sentence, not a set of words.
+TEXT_MAX_WORDS = 8
+# The escape character of a text search's LIKE. Not the backslash, MySQL's default: whether a backslash in the
+# statement is an escape at all depends on the server's sql_mode (NO_BACKSLASH_ESCAPES), and "!" means the same
+# thing under every mode.
+_LIKE_ESCAPE = "!"
+
+
+def _like_anywhere(text: str) -> str:
+    """
+    A LIKE pattern matching `text` anywhere, with what was typed taken literally (#216).
+
+    Somebody searching the chat for "100%" or "x_x" means those characters, not "anything" and "any one
+    character" - and a lone "%" would otherwise match every message there is. The statement says
+    `ESCAPE '!'`, so the escape character itself is doubled first.
+    """
+    escaped = (text.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+               .replace("%", f"{_LIKE_ESCAPE}%").replace("_", f"{_LIKE_ESCAPE}_"))
+    return f"%{escaped}%"
+
+
+def text_match_clause(column: str, text: str, match: str) -> tuple[str, list[Any]]:
+    """
+    The condition "`column` matches `text` the way `match` says", and its parameters (#216).
+
+    Case-insensitive whatever the column's collation: JSON_UNQUOTE answers in utf8mb4_bin, which is exact about
+    case, so both sides are lowered rather than relying on a collation the value does not have. Nothing of
+    what was typed reaches the statement: it is a parameter, and its LIKE wildcards are escaped
+    (`_like_anywhere`).
+    """
+    if match not in TEXT_MATCHES:
+        raise ValueError(f"text_match is one of {', '.join(TEXT_MATCHES)}, not {match!r}")
+    lowered = f"LOWER({column})"
+    if match == "exact":
+        return f"{lowered} = LOWER(%s)", [text]
+    words = text.split() if match == "words" else [text]
+    clauses = [f"{lowered} LIKE LOWER(%s) ESCAPE '{_LIKE_ESCAPE}'" for _ in words]
+    return "(" + " AND ".join(clauses) + ")", [_like_anywhere(word) for word in words]
+
+
 # list_events() counts at most this many rows (an exact COUNT(*) of a server's events is a full index scan per page)
 EVENTS_COUNT_CAP = 10_000
 
@@ -307,6 +350,8 @@ class WebRepository:
                       search_info_targets: Mapping[int, Sequence[str]] | None = None,
                       holders_info_id: int | None = None,
                       holders_sort: tuple[int, str, Any, str] | None = None,
+                      text: str | None = None, text_info_ids: Collection[int] = (),
+                      text_match: str = "contains",
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -326,6 +371,12 @@ class WebRepository:
         more than 100 kills), which only applies while one is being sorted by - the join is what holds the value -
         and `created_since`/`created_before` narrow when the entity first appeared. A value range turns the LEFT
         JOIN into a filter: an entity with no row for that stat has no value to compare, so it drops out.
+
+        `text` is the search of a log's own words (#216): only the stored value of the infos in `text_info_ids`
+        (a chat message's text), never a name or an id, matched as `text_match` says (`text_match_clause`) and
+        case-insensitively, with what was typed taken literally. `?search=` answers "anything about Alice"; this
+        answers "what did they say about the map". It is one EXISTS on the info values' primary key per row, so it
+        costs a lookup per message the other filters let through, not a scan of every value of the server.
 
         `holders_info_id` orders the page by **how many other entities point at each row** through that info,
         and puts the number in `holders`. It is how the listing of countries is ranked: a country counts no
@@ -373,6 +424,18 @@ class WebRepository:
                 "AND iv2.info_id = %s AND JSON_UNQUOTE(iv2.info_value) = %s)"
             )
             where_params += [int(info_id), str(info_value)]
+        if text:
+            if not text_info_ids:
+                # nothing of this type holds text, so nothing can contain it: an empty page, not every row
+                conditions.append("1 = 0")
+            else:
+                matches, match_params = text_match_clause("JSON_UNQUOTE(tv.info_value)", text, text_match)
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM pulsestats_info_values tv WHERE tv.entity_id = e.id "
+                    f"AND tv.info_id IN ({_placeholders(text_info_ids)}) AND {matches})"
+                )
+                where_params += [int(one) for one in text_info_ids]
+                where_params += match_params
         if created_since is not None:
             conditions.append("e.created_at >= %s")
             where_params.append(created_since)
@@ -852,6 +915,9 @@ class WebRepository:
         """
         The counters of a closed period, biggest first. Both filters are in the SQL, before the LIMIT: filtering
         the top `limit` rows afterwards would leave a small type (maps) out behind the players' counters.
+
+        `entity_data` is the entity's `data`, where its picture lives (a player's Steam avatar): the period page
+        draws it beside every counter (#213).
         """
         conditions, params = ["ps.period_id = %s"], [period_id]
         if stat_ids:
@@ -863,7 +929,7 @@ class WebRepository:
         where = " AND ".join(conditions)
         rows = self.db.fetch_all(
             f"SELECT ps.entity_id, ps.stat_id, ps.value, ps.start_value, ps.end_value, e.target_name, "
-            f"e.type_id, p.current_name "
+            f"e.type_id, e.data AS entity_data, p.current_name "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where} ORDER BY ps.value DESC LIMIT %s",
