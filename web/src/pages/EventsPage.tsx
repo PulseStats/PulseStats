@@ -2,12 +2,16 @@
  * Events, in the two senses the daemon uses the word.
  *
  * **Event types** are the schema: what a game server may push, who takes part (the roles rules read as
- * `attacker.stats.kills`) and what the payload carries. With `definitions.manage` they can be added, replaced and
- * deleted here, and every one shows the JSON a game pack would hold — which is how somebody writing a plugin
- * learns the shape without reading the daemon's source.
+ * `attacker.stats.kills`) and what the payload carries. They can be added, replaced and deleted here, and every
+ * one shows the JSON a game pack would hold — which is how somebody writing a plugin learns the shape without
+ * reading the daemon's source. That is who the list is for, so it needs `definitions.manage` and not the public
+ * `definitions.view`: a list of the event names a server happens to push is our plumbing, and it was on the menu
+ * of every visitor (#224).
  *
  * **The raw log** is what actually happened: append-only, the biggest table of the database, and the answer to
  * "why did this stat move?". It needs `events.view`, which the public role does not have.
+ *
+ * So both halves are staff-only now, and the page itself is: the route and the sidebar ask for either.
  */
 import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -54,7 +58,7 @@ export default function EventsPage() {
   const { serverRef = "" } = useParams();
   const [params] = useSearchParams();
   const { can } = useAuth();
-  const canSeeTypes = can("definitions.view");
+  const canSeeTypes = can("definitions.manage");
   const canSeeLog = can("events.view");
   const [tab, setTab] = useState<Tab>(canSeeTypes ? "types" : "log");
 

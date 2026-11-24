@@ -1,5 +1,5 @@
 /**
- * The landing page: what the daemon is doing right now, and how each server has been doing.
+ * The landing page: who is playing right now, and how each server has been doing.
  *
  * `GET /api/overview` is the live state — it comes from the daemon's memory, not from the last flush, which is
  * why this page polls every ten seconds. The graphs are a second request (`/api/overview/charts`), one for all
@@ -84,11 +84,15 @@ export default function DashboardPage() {
           value={(totals.new_players_24h ?? 0).toLocaleString()}
           hint="first seen in the last 24 hours"
         />
-        <Stat
-          label="Entities cached"
-          value={(totals.entities_cached ?? 0).toLocaleString()}
-          hint="in the daemon's memory"
-        />
+        {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
+            only sends it to an operator and the tile is simply not there for anybody else (#224). */}
+        {totals.entities_cached !== undefined && (
+          <Stat
+            label="Entities cached"
+            value={totals.entities_cached.toLocaleString()}
+            hint="in the daemon's memory"
+          />
+        )}
       </div>
 
       <Card title="Servers" bodyClassName="flush">

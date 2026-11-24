@@ -58,12 +58,18 @@ async def overview(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
-    The dashboard payload: every game with its servers, plus what the daemon itself is doing. Deliberately one
-    request, so the landing page does not fan out into a dozen calls.
+    The dashboard payload: every game with its servers, plus - for an operator - what the daemon itself is
+    doing. Deliberately one request, so the landing page does not fan out into a dozen calls.
+
+    How big the entity cache is and which port the game servers talk to are facts about the daemon, not stats:
+    they answered nothing a visitor came to the site for, and the second is infrastructure nobody outside the
+    team needs to be told. Both now need `settings.view`, the permission the other operator information is
+    behind, and the landing page simply has one tile fewer for everybody else (#224).
     """
     if not viewer.can(perms.PERM_GAMES_VIEW) and not viewer.can(perms.PERM_SERVERS_VIEW):
         return {"games": [], "servers": [], "totals": {}}
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    operator = viewer.can(perms.PERM_SETTINGS_VIEW)
     games = [ser.game(game, include_hidden, with_servers=False) for game in context.games(include_hidden)]
     servers = [ser.server_summary(server) for server in context.servers(include_hidden)]
     return {
@@ -74,14 +80,15 @@ async def overview(
             "servers": len(servers),
             "servers_online": sum(1 for server in servers if server["is_online"]),
             "players_online": sum(server["players_online"] for server in servers),
-            "entities_cached": sum(s.entity_manager.cached_entity_count for s in context.servers(True)),
             # counted here and not from the new-players chart: the tile is part of the overview, and the chart
             # is only fetched when the site enables charts and the viewer may see them
             "new_players_24h": await context.run(
                 repository.new_players_count, [server["id"] for server in servers], 24),
+            **({"entities_cached": sum(s.entity_manager.cached_entity_count for s in context.servers(True))}
+               if operator else {}),
         },
         "daemon": {
             "flush_interval_seconds": context.config.get("PulseStats.FlushIntervalSeconds"),
             "protocol_port": context.config.get("PulseStats.port"),
-        },
+        } if operator else {},
     }

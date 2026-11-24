@@ -2049,6 +2049,39 @@ class ChartsTests(WebBase):
         self.assertEqual(len(server["new_players"]["points"]), 3)
 
 
+class OperatorOverviewTests(WebBase):
+    """
+    #224: the landing page's payload stops telling a visitor about the daemon.
+
+    How many entities the cache is holding and which port the game servers connect to are facts about the
+    daemon rather than stats - nothing a visitor opened the site for, and the port is infrastructure. Both
+    are behind `settings.view` now, the permission the rest of the operator information already needed, and
+    the panel's "Entities cached" tile is simply absent for everybody else.
+    """
+
+    async def test_an_operator_is_told_both(self):
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/overview")).json()
+        self.assertIn("entities_cached", payload["totals"])
+        self.assertIn("protocol_port", payload["daemon"])
+
+    async def test_a_visitor_is_told_neither(self):
+        payload = (await self.web.get("/api/overview")).json()
+        self.assertNotIn("entities_cached", payload["totals"])
+        self.assertEqual(payload["daemon"], {})
+        # ...and still everything the page is actually about
+        self.assertIn("players_online", payload["totals"])
+        self.assertIn("new_players_24h", payload["totals"])
+        self.assertEqual(len(payload["servers"]), 1)
+
+    async def test_a_moderator_is_told_neither(self):
+        """A role that watches the servers is still not an operator of the daemon."""
+        moderator = await self.as_role("Moderator", "mod")
+        payload = (await moderator.get("/api/overview")).json()
+        self.assertNotIn("entities_cached", payload["totals"])
+        self.assertEqual(payload["daemon"], {})
+
+
 class PeriodAndAwardEditorTests(WebBase):
     """
     Adding, replacing and deleting period types and award definitions from the panel.

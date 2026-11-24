@@ -707,18 +707,22 @@ export default function EntityPage() {
               )}
               <FactRow label="Stats">{data.stats.length.toLocaleString()}</FactRow>
               <FactRow label="Infos">{data.infos.length.toLocaleString()}</FactRow>
-              <FactRow label="Values read from">
-                {data.cached ? (
-                  <>
-                    <Badge tone="online">memory</Badge>{" "}
-                    <span className="muted">live, as the game server has them</span>
-                  </>
-                ) : (
-                  <>
-                    <Badge>the database</Badge> <span className="muted">nothing has it cached right now</span>
-                  </>
-                )}
-              </FactRow>
+              {/* which of the daemon's two stores the numbers above came out of is a fact about the
+                  daemon, and the same numbers either way: a schema author's row, not a reader's (#224) */}
+              {can("definitions.manage") && (
+                <FactRow label="Values read from">
+                  {data.cached ? (
+                    <>
+                      <Badge tone="online">memory</Badge>{" "}
+                      <span className="muted">live, as the game server has them</span>
+                    </>
+                  ) : (
+                    <>
+                      <Badge>the database</Badge> <span className="muted">nothing has it cached right now</span>
+                    </>
+                  )}
+                </FactRow>
+              )}
               {data.server && <FactRow label="Server">{data.server.name}</FactRow>}
             </Table>
           </Card>

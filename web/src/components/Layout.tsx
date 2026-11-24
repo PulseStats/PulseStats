@@ -156,8 +156,8 @@ export default function Layout() {
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
-          // the page also serves a log-only role (events.view without definitions.view)
-          permission: ["definitions.view", "events.view"] },
+          // the schema half is a schema author's, the log half a moderator's: a visitor reads neither (#224)
+          permission: ["definitions.manage", "events.view"] },
         { to: `/servers/${current}/schedules`, label: "Schedules", icon: <IconSchedules />, permission: "schedules.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },

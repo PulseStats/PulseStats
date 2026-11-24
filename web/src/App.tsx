@@ -68,8 +68,9 @@ export default function App() {
         <Route path="servers/:serverRef/awards" element={guarded(["periods.view"], <AwardsPage />)} />
         {/* one trophy: whose it is and every time it was given, which no list of awards or periods answers */}
         <Route path="servers/:serverRef/awards/:awardKey" element={guarded(["periods.view"], <AwardPage />)} />
-        {/* the page serves a log-only role too: events.view without definitions.view */}
-        <Route path="servers/:serverRef/events" element={guarded(["definitions.view", "events.view"], <EventsPage />)} />
+        {/* both halves are staff-only: the schema is a schema author's (definitions.manage), the log is a
+            moderator's (events.view). Neither is something a visitor reads (#224). */}
+        <Route path="servers/:serverRef/events" element={guarded(["definitions.manage", "events.view"], <EventsPage />)} />
         <Route path="servers/:serverRef/schedules" element={guarded(["schedules.view"], <SchedulesPage />)} />
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
