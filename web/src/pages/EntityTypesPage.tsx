@@ -140,8 +140,12 @@ export default function EntityTypesPage() {
                 <strong className="big-number">{(type.entities_count ?? 0).toLocaleString()}</strong>
                 <span className="muted">entities</span>
                 {type.is_player && <Badge tone="info">players</Badge>}
-                {!type.auto_create && <Badge>no auto-create</Badge>}
-                {!type.keep_in_memory && <Badge>not cached</Badge>}
+                {/* whether a type auto-creates its entities and whether they are kept in memory are
+                    settings of the daemon, and they read as warnings to somebody who did not set them (#224) */}
+                <Can permission="definitions.manage">
+                  {!type.auto_create && <Badge>no auto-create</Badge>}
+                  {!type.keep_in_memory && <Badge>not cached</Badge>}
+                </Can>
                 {type.hidden && <Badge tone="warn">hidden</Badge>}
               </div>
 

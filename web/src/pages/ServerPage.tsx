@@ -3,7 +3,8 @@
  * that are running, and the totals behind it.
  *
  * The online list and the open periods come from the daemon's memory, so this page polls; the totals are counts
- * and do not.
+ * and do not. What the server's events are called is a schema author's reference, not a reader's: that card
+ * needs `definitions.manage` (#224).
  */
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -366,9 +367,8 @@ export default function ServerPage() {
           title="Online now"
           action={
             <span className="muted">
-              {online.data?.source === "database"
-                ? "from the last known sessions (server offline)"
-                : "live from the daemon"}
+              {/* plain words: "live from the daemon" told a visitor about our plumbing (#224) */}
+              {online.data?.source === "database" ? "the server is offline — last known" : "live"}
             </span>
           }
           bodyClassName={(online.data?.teams ?? []).length > 0 ? "" : "flush"}
@@ -495,7 +495,7 @@ export default function ServerPage() {
           )}
         </Card>
 
-        <Can permission="definitions.view">
+        <Can permission="definitions.manage">
           <Card
             title="Events this server knows"
             action={
