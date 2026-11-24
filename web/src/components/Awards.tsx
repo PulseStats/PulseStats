@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import type { Award, AwardGiven, AwardWinner, PeriodKind } from "../api/types";
+import type { Award, AwardGiven, AwardWinner, ImageFit, PeriodKind } from "../api/types";
 import { IconChevronDown } from "./icons";
 import { Thumb, formatAgo, formatValue, imageSource } from "./ui";
 
@@ -409,6 +409,7 @@ export function AwardGivenCard({ given, serverRef }: { given: AwardGiven; server
                 name={winner.name ?? winner.target_name ?? "?"}
                 size="xs"
                 rounded={winner.entity_type === "player"}
+                fit={winner.image_fit === "cover" ? "cover" : "contain"}
               />
               {target ? (
                 <Link to={target} className="truncate">
@@ -455,6 +456,7 @@ export function groupGivenAwards(awards: AwardGivenInput[]): AwardGiven[] {
       target_name: award.target_name ?? null,
       name: award.name ?? null,
       image: award.image ?? null,
+      image_fit: award.image_fit,
       entity_type: award.entity_type ?? null,
     });
   }
@@ -474,5 +476,6 @@ export type AwardGivenInput = {
   target_name?: string | null;
   name?: string | null;
   image?: string | null;
+  image_fit?: ImageFit;
   entity_type?: string | null;
 };

@@ -61,6 +61,10 @@ interface OnlinePayload {
   scoreboard?: ScoreboardColumn[];
 }
 
+/** What the attendance chart may cover. Fewer points is how a long map name becomes readable (#206). */
+const CHART_SPANS = ["10", "30", "60"] as const;
+type ChartSpan = (typeof CHART_SPANS)[number];
+
 export default function ServerPage() {
   const { serverRef = "" } = useParams();
   const navigate = useNavigate();
@@ -77,9 +81,13 @@ export default function ServerPage() {
   // the two graphs: attendance per period (map by default) and who is new. Both are public-ish reads, so they
   // follow the same permission the online list does rather than asking for anything more.
   const [kind, setKind] = useState<string>("");
+  // How many periods the attendance chart covers. A choice rather than a constant (#206): 30 maps of
+  // "ze_bathroom_escape_v3" on a half-page card is more names than any axis can label, and the way to read the
+  // last few in full is to ask for the last few.
+  const [points, setPoints] = useState<ChartSpan>("30");
   const attendance = useApi<PlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/players") : null, {
     kind: kind || undefined,
-    limit: 30,
+    limit: Number(points),
   });
   const joins = useApi<NewPlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/new-players") : null, {
     hours: 24,
@@ -279,18 +287,27 @@ export default function ServerPage() {
           <Card
             title="Players per session"
             action={
-              (attendance.data?.kinds ?? []).length > 1 ? (
+              <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                {(attendance.data?.kinds ?? []).length > 1 && (
+                  <Tabs
+                    value={kind || attendance.data?.kind || ""}
+                    onChange={setKind}
+                    options={(attendance.data?.kinds ?? []).map((entry) => ({
+                      value: entry.kind,
+                      label: entry.display_name,
+                    }))}
+                    label="Chart these periods"
+                    asSwitch
+                  />
+                )}
                 <Tabs
-                  value={kind || attendance.data?.kind || ""}
-                  onChange={setKind}
-                  options={(attendance.data?.kinds ?? []).map((entry) => ({
-                    value: entry.kind,
-                    label: entry.display_name,
-                  }))}
-                  label="Chart these periods"
+                  value={points}
+                  onChange={setPoints}
+                  options={CHART_SPANS.map((span) => ({ value: span, label: `last ${span}` }))}
+                  label="How many to chart"
                   asSwitch
                 />
-              ) : null
+              </div>
             }
           >
             {attendance.error ? (

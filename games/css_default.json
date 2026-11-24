@@ -4763,6 +4763,7 @@
         }
     ],
     "server_config": {
+        "MainPlayerStat": "kills",
         "SkillMinChange": 2,
         "SkillMaxChange": 25,
         "SkillRatioCap": 0.0,

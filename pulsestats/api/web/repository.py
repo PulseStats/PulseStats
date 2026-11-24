@@ -876,7 +876,8 @@ class WebRepository:
 
     def period_awards(self, period_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
-            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, p.current_name "
+            "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, "
+            "e.data AS entity_data, p.current_name "
             "FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE a.period_id = %s ORDER BY a.award_key, a.rank_position",
@@ -1613,6 +1614,27 @@ class WebRepository:
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
         return list(reversed(rows))
+
+    def new_players_count(self, server_ids: Sequence[int], hours: int = 24) -> int:
+        """
+        How many players joined any of these servers for the first time over the last `hours` hours.
+
+        The dashboard's "new players today" is this, not the sum of the new-players chart: the tile is shown to
+        everyone who can see the overview, while the chart is only fetched when the site enables charts and the
+        viewer may see them, and a tile that silently reads 0 because a graph was not asked for is a lie.
+        """
+        ids = [int(server_id) for server_id in server_ids]
+        if not ids:
+            return 0
+        placeholders = ", ".join(["%s"] * len(ids))
+        row = self.db.fetch_one(
+            "SELECT COUNT(*) AS players FROM pulsestats_players p "
+            "JOIN pulsestats_entities e ON e.id = p.entity_id "
+            f"WHERE e.server_id IN ({placeholders}) "
+            "AND p.first_joined >= (UTC_TIMESTAMP() - INTERVAL %s HOUR)",
+            (*ids, int(hours)),
+        )
+        return int((row or {}).get("players") or 0)
 
     def new_players_per_hour(self, server_id: int, hours: int = 24) -> list[dict[str, Any]]:
         """

@@ -65,6 +65,47 @@ function niceStep(span: number, count = 4): number {
 }
 
 /**
+ * The x labels that fit, and how much of each one fits (#206).
+ *
+ * A fixed "every nth point, cut to 14 characters" collides as soon as the labels are long or the chart is
+ * narrow, which is exactly the case it is used for most: map names on a card half the page wide. Instead the
+ * axis is divided by the width of the longest label, which says how many can stand side by side; the points are
+ * thinned to that many, and each label is cut to what one slot holds.
+ *
+ * Two details that a simple "every nth" gets wrong. The last point is always labelled - it is the newest map,
+ * the one the eye goes to - but only if it does not land on top of the label before it, so the stride is
+ * measured backwards from the end rather than forwards from zero. And both ends are anchored inwards (start and
+ * end rather than middle), so neither overhangs the plot.
+ *
+ * CHAR_PX is the average advance of the 10px axis font. Measuring the real text would mean a canvas per chart
+ * for the sake of a label budget, and being one character out only ever costs one ellipsis.
+ */
+const CHAR_PX = 6.1;
+const LABEL_GAP_PX = 10;
+
+function xLabels(points: ChartPoint[], innerWidth: number, kind: "line" | "bar",
+                 band: number): { index: number; text: string }[] {
+  const longest = points.reduce((most, point) => Math.max(most, point.label.length), 0);
+  const slot = Math.max(1, longest * CHAR_PX + LABEL_GAP_PX);
+  const fits = Math.max(2, Math.floor(innerWidth / slot));
+  const stride = Math.max(1, Math.ceil(points.length / fits));
+
+  // backwards from the last point, so the newest one is always named and nothing crowds it
+  const chosen: number[] = [];
+  for (let index = points.length - 1; index >= 0; index -= stride) chosen.unshift(index);
+  if (chosen[0] !== 0 && chosen[0] >= stride) chosen.unshift(0);
+
+  // what one label may be: its own slot for a bar, half the gap to its neighbours for a line
+  const room = kind === "bar" ? Math.max(band, slot) * stride : innerWidth / Math.max(1, chosen.length);
+  const budget = Math.max(4, Math.floor((room - LABEL_GAP_PX) / CHAR_PX));
+  return chosen.map((index) => {
+    const label = points[index].label;
+    return { index, text: label.length > budget ? `${label.slice(0, budget - 1)}…` : label };
+  });
+}
+
+
+/**
  * The band the y axis covers, and the ticks on it.
  *
  * **A bar starts at zero and that is not negotiable**: its length *is* the value, so a cut-off baseline misstates
@@ -188,8 +229,10 @@ export function Chart({
     `L ${coordinates[coordinates.length - 1][0]},${floor}`,
     "Z",
   ].join(" ");
-  // at most six x labels, whatever the point count: more than that and they collide instead of informing
-  const labelEvery = Math.max(1, Math.ceil(points.length / 6));
+  // Which x labels to draw, measured rather than guessed (#206). Six labels is fine for "14:00" and
+  // overlapping mush for "ze_bathroom_escape_v3", so the budget is how many of the widest label the axis can
+  // actually fit side by side, and the labels themselves are cut to the width one slot has.
+  const labels = xLabels(points, plot.innerWidth, kind, plot.band);
   const barWidth = Math.min(24, Math.max(2, plot.band - 2));
   const hovered = hover === null ? null : points[hover];
 
@@ -251,19 +294,17 @@ export function Chart({
               ))
             )}
 
-            {points.map((point, index) =>
-              index % labelEvery === 0 || index === points.length - 1 ? (
-                <text
-                  key={`label-${point.key}`}
-                  className="chart-tick"
-                  x={kind === "bar" ? plot.barX(index) + plot.band / 2 : plot.x(index)}
-                  y={height - 8}
-                  textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
-                >
-                  {point.label.length > 14 ? `${point.label.slice(0, 13)}…` : point.label}
-                </text>
-              ) : null,
-            )}
+            {labels.map(({ index, text }) => (
+              <text
+                key={`label-${points[index].key}`}
+                className="chart-tick"
+                x={kind === "bar" ? plot.barX(index) + plot.band / 2 : plot.x(index)}
+                y={height - 8}
+                textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
+              >
+                {text}
+              </text>
+            ))}
 
             {hovered && kind === "line" && (
               <>

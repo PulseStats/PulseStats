@@ -205,6 +205,15 @@ async def list_entities(
     holders_info_id = country_definition.id if country_definition is not None else None
     player_type = server.entity_manager.player_entity_type
     holders_sort, ranked_by_players = None, None
+    # A country with nothing chosen used to be ranked by how many players are from it, which on a server where
+    # most countries have one or two players is the tie-breaker's order - the entity id, so first seen (#208).
+    # The honest default is the same question the players page answers, asked of a country: what its players did
+    # together in the stat this server ranks players by.
+    if not players_stat and not stat and country_definition is not None:
+        main = server.main_stat(player_type)
+        if (main is not None and ser.combined_aggregate(main) in ("sum", "max")
+                and (not main.is_hidden or _hidden_allowed(viewer))):
+            players_stat = main.stat_key
     if players_stat:
         if country_definition is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
