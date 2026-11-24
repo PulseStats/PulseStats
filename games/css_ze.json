@@ -2035,6 +2035,7 @@
         }
     ],
     "server_config": {
+        "MainPlayerStat": "skill",
         "css_zescape.infect_skill_points": 2,
         "css_zescape.super_infect_skill_points": 2,
         "css_zescape.zombie_kill_skill_points": 5,

@@ -350,13 +350,17 @@ class StatsTests(IntegrationBase):
 
     async def test_connect_and_disconnect_carry_the_player_rank(self):
         """Issue #97: a join and a leave say where the player stands, so a greeting can print it."""
-        # skill is what this pack ranks players by (initial 1000): two kills put Alice above it and Bob below,
-        # and a rank is counted from what the database holds, so the values are flushed before anybody joins
+        # skill is what this pack ranks players by (server_config.MainPlayerStat, initial 1000). Two kills put
+        # Alice at 1009; Bob stays at 1000, because SkillMode 4 takes nothing from the victim. A rank is counted
+        # from what the database holds, so the values are flushed before anybody joins.
         await self.c.push_events(death(1, A, B), death(2, A, B))
         await self.server.flush()
+        self.assertEqual((self.stat("player", A, "skill"), self.stat("player", B, "skill")), (1009, 1000))
 
         await self.c.connect_player(C, "Carl", userid=13)
-        self.assertEqual(self.ranks("player_connect")[C], 2)   # between the two of them, on his initial skill
+        # Carl arrives on the initial 1000, which ties him with Bob - and a tie goes to whoever was there
+        # first (stat_rank breaks ties by entity id, the way the listing does), so he is third of three
+        self.assertEqual(self.ranks("player_connect")[C], 3)
 
         await self.c.push_events(death(3, C, B), death(4, C, B), death(5, C, B))
         await self.server.flush()

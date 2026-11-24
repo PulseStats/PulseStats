@@ -1106,9 +1106,17 @@ void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 		FormatEx(buffer, maxlen, "%s  |  +%s (now %s)", stat, printed, now);
 		return;
 	}
-	if (change.GetType("gain") == JSON_Type_Null)
+	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
+	// changed, and this JSON library has no null type - a key it cannot type reads as Invalid - so the
+	// test is for the types a gain CAN have, the way every other reply is read here.
+	JSONCellType gain = change.GetType("gain");
+	bool numeric = gain == JSON_Type_Int || gain == JSON_Type_Float;
+#if SM_INT64_SUPPORTED
+	numeric = numeric || gain == JSON_Type_Int64;
+#endif
+	if (!numeric)
 	{
-		// not a number: a bool or a string that changed, and then the new value IS the answer
+		// not a number: then the new value IS the answer
 		FormatEx(buffer, maxlen, "%s  |  %s", stat, now);
 		return;
 	}

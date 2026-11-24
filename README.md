@@ -139,10 +139,10 @@ kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat h
 arbitrary answer to a question a pack author has an opinion about. The resolution order is:
 
 1. for players, the server's `main_player_stat`;
-2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207). A pack's `server_config` becomes
-   the game's defaults, so `"MainPlayerStat": "skill"` in the pack ranks the players of every server of that game
-   by skill, without touching a server row; an admin still overrides it per server with the column above or with a
-   config override, and the daemon applies it with no restart when *Load a pack* stores it;
+2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207), which both shipped packs set to
+   `skill`. A pack's `server_config` becomes the game's defaults, so one line in the pack ranks the players of
+   every server of that game, without touching a server row; an admin still overrides it per server with the
+   column above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
 3. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
    as "Ranked by" on the type's editor) — which is also how a pack chooses for **every other** type;
 4. the leaderboard stat with `is_main`, then the first leaderboard stat.
@@ -971,10 +971,12 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   game reads at once and at every start; a server's own overrides still win. They are not written as this server's
   overrides, which would freeze them.
 - One `server_config` key is read by the daemon rather than by a rule: **`MainPlayerStat`**, the stat the game's
-  servers rank players by when nobody names one (#207). `games/css_default.json` sets `"kills"`; change that line
-  to `"skill"` and every server of the game ranks by skill on its next start or the next *Load a pack*, with no
-  server row touched. It is only a preference — a key that names nothing rankable is skipped with a warning, the
-  way a type's `main_stat` is.
+  servers rank players by when nobody names one (#207). **Both shipped packs set `"skill"`**: a count of kills
+  measures how long somebody has played and skill measures how well, so the leaderboard a visitor lands on, the
+  rank a connect announces and `!top` all open on skill. Change that one line and every server of the game
+  follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
+  key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
+  (`kills` on the default pack) is still what answers then.
 
 ## Web API and panel
 
