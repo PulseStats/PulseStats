@@ -1,5 +1,5 @@
 /**
- * The frame around every page: the sidebar (server picker + navigation), the theme toggle and who is signed in.
+ * The frame around every page: the sidebar (server picker + navigation), the theme picker and who is signed in.
  *
  * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The server
  * picker remembers the last server in localStorage: the server-scoped pages are the ones people live in. On a
@@ -10,6 +10,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
+import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useStored } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
@@ -29,7 +30,6 @@ import {
   IconSchedules,
   IconServer,
   IconSettings,
-  IconTheme,
   IconTypes,
   IconUsers,
   IconWebsite,
@@ -57,10 +57,6 @@ interface NavItem {
   children?: { to: string; label: string; image?: string | null }[];
 }
 
-type Theme = "light" | "dark" | null;     // null = follow the system (prefers-color-scheme)
-const THEME_LABEL = { system: "Default", light: "Light", dark: "Dark" } as const;
-const NEXT_THEME: Record<string, Theme> = { system: "light", light: "dark", dark: null };
-
 /** `/login?next=<here>`, so signing in comes back to the page that needed it. */
 export function loginHref(location: { pathname: string; search: string }): string {
   const here = `${location.pathname}${location.search}`;
@@ -70,29 +66,16 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
-  const { site } = useSite();
+  const { site, visitorTheme, setVisitorTheme } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
-  const [theme, setTheme] = useStored<Theme>("pulsestats.theme", null);
   const [lastServer, setLastServer] = useStored<string | null>("pulsestats.server", null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
     refreshMs: 30000,
   });
-
-  // The theme lives on <html> (index.html sets it before the first paint; this keeps it in sync afterwards).
-  // Two layers: the operator's default for anyone who has never chosen, and this visitor's own stored choice,
-  // which always wins. Clearing the choice ("System") hands them back to whatever the operator set.
-  const effectiveTheme = theme ?? (site.theme === "system" ? null : site.theme);
-  useEffect(() => {
-    if (effectiveTheme === "light" || effectiveTheme === "dark") {
-      document.documentElement.dataset.theme = effectiveTheme;
-    } else {
-      delete document.documentElement.dataset.theme;
-    }
-  }, [effectiveTheme]);
 
   // the drawer closes when a link is followed and on Escape
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -163,7 +146,6 @@ export default function Layout() {
     navItems.filter(
       (item) => !item.permission || [item.permission].flat().some((permission) => can(permission)),
     );
-  const themeKey = theme ?? "system";
 
   // the first /me decides what the whole panel shows: wait for it instead of flashing the visitor's view
   if (auth.loading && !me) {
@@ -300,15 +282,10 @@ export default function Layout() {
         )}
 
         <div className="sidebar-foot">
-          <button
-            type="button"
-            className="button ghost small"
-            aria-label={`Theme: ${THEME_LABEL[themeKey]}. Switch to ${THEME_LABEL[NEXT_THEME[themeKey] ?? "system"]}`}
-            onClick={() => setTheme(NEXT_THEME[themeKey])}
-          >
-            <IconTheme />
-            {THEME_LABEL[themeKey]}
-          </button>
+          {/* a forced theme is the operator's decision for everybody: nothing to pick */}
+          {!site.theme_forced && (
+            <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
+          )}
           {signedIn ? (
             <div className="who">
               <Thumb src={null} name={me?.display_name || me?.username || "?"} size="sm" rounded />

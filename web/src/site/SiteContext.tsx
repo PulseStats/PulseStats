@@ -5,15 +5,19 @@
  * once per page load and again after an edit, and it never blocks: a site whose title has not arrived yet shows
  * the built-in defaults rather than an empty frame.
  *
- * The theme has two layers. The operator picks the default (`system` / `light` / `dark`), which is what a
- * visitor who has never chosen gets; the sidebar's toggle then stores that visitor's own choice, and a stored
- * choice always wins. Clearing it hands the visitor back to the operator's default.
+ * The theme has three layers (#217, see site/themes.ts). The operator picks the default (`system` or one of the
+ * themes), which is what a visitor who has never chosen gets; the sidebar's picker then stores that visitor's
+ * own choice, which wins - unless the operator FORCED the default, and then nobody's choice counts and the
+ * picker is not shown. The theme is resolved here rather than in the layout because the login page has no
+ * layout and still has to be in the right colours.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api } from "../api/client";
 import { imageSource } from "../components/ui";
+import { useStored } from "../hooks/useApi";
 import type { WebsiteSettings } from "../api/types";
+import { applyTheme, cachedSiteTheme, cacheSiteTheme, resolveTheme, THEME_KEY } from "./themes";
 
 export const DEFAULT_SITE: WebsiteSettings = {
   title: "PulseStats",
@@ -21,6 +25,7 @@ export const DEFAULT_SITE: WebsiteSettings = {
   logo: "",
   icon: "",
   theme: "system",
+  theme_forced: false,
   accent: "",
   message: "",
   message_tone: "info",
@@ -35,6 +40,11 @@ interface SiteValue {
   refresh: () => Promise<void>;
   /** Replace it locally the moment a save returns, so the page never lags behind the form. */
   apply: (next: Partial<WebsiteSettings>) => void;
+  /** The theme the page is in: a theme id, or null for "whatever the device prefers" (Dark or Light). */
+  theme: string | null;
+  /** This visitor's own pick (null = the site's default). Kept while a forced theme overrides it. */
+  visitorTheme: string | null;
+  setVisitorTheme: (theme: string | null) => void;
 }
 
 const SiteContext = createContext<SiteValue | null>(null);
@@ -57,12 +67,20 @@ export function onlySiteFields(value: Partial<WebsiteSettings> | null | undefine
 }
 
 export function SiteProvider({ children }: { children: ReactNode }) {
-  const [site, setSite] = useState<WebsiteSettings>(DEFAULT_SITE);
+  // the theme starts from the cached copy of the site's choice, the one index.html already painted: starting
+  // from the built-in default would flip a forced theme to the system's and back while /api/website loads
+  const [site, setSite] = useState<WebsiteSettings>(() => {
+    const cached = cachedSiteTheme();
+    return { ...DEFAULT_SITE, theme: cached.theme, theme_forced: cached.forced };
+  });
   const [loading, setLoading] = useState(true);
+  const [visitorTheme, setVisitorTheme] = useStored<string | null>(THEME_KEY, null);
 
   const refresh = useCallback(async () => {
     try {
-      setSite(onlySiteFields(await api.get<WebsiteSettings>("/api/website")));
+      const loaded = onlySiteFields(await api.get<WebsiteSettings>("/api/website"));
+      setSite(loaded);
+      cacheSiteTheme(loaded.theme, loaded.theme_forced);
     } catch {
       // the defaults are a working site: a daemon that is restarting must not blank the page
     } finally {
@@ -105,8 +123,18 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     }
   }, [site.accent]);
 
-  const apply = useCallback((next: Partial<WebsiteSettings>) => setSite(onlySiteFields(next)), []);
-  const value = useMemo<SiteValue>(() => ({ site, loading, refresh, apply }), [site, loading, refresh, apply]);
+  const theme = resolveTheme(visitorTheme, site.theme, site.theme_forced);
+  useEffect(() => applyTheme(theme), [theme]);
+
+  const apply = useCallback((next: Partial<WebsiteSettings>) => {
+    const kept = onlySiteFields(next);
+    setSite(kept);
+    cacheSiteTheme(kept.theme, kept.theme_forced);
+  }, []);
+  const value = useMemo<SiteValue>(
+    () => ({ site, loading, refresh, apply, theme, visitorTheme, setVisitorTheme }),
+    [site, loading, refresh, apply, theme, visitorTheme, setVisitorTheme],
+  );
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;
 }
 
