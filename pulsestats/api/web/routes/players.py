@@ -409,6 +409,11 @@ async def get_player(
         server.entity_manager.player_entity_type,
         payload["favourites"] + await breakdowns.player_favourites(context, server, int(row["id"])))
     payload["breakdowns"] = breakdowns.describe_types(server)
+    # the logs that are about this player - their chat history (#202). The rows are already an entity type with
+    # an info pointing here, so the profile only has to say which types those are; the listing of one narrowed
+    # to this player is what the section reads.
+    payload["logs"] = (ser.log_types_about(server, player_type, viewer.can(perms.PERM_HIDDEN_VIEW))
+                       if viewer.can(perms.PERM_ENTITIES_VIEW) else [])
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
     return payload

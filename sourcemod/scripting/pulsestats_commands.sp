@@ -8,7 +8,7 @@
  *   sm_getstats <type> [target]        an entity leaderboard or that entity's stats, in a menu
  *   sm_getserver                       this server's stats and main player stat, in a menu
  *   sm_awards [player]                 the awards they have won, newest first, in a menu
- *   sm_session [player]                what they have gained since the current map (or day) began
+ *   sm_session [player]                what they have done since they connected, and the places they moved
  *   sm_periods                         the periods running now, and what each would give out if it ended here
  *   sm_ps_settings                     manage your public rank and profile visibility
  *
@@ -17,6 +17,13 @@
  * an award is announced once and then never mentioned again, so somebody who was away never learns they won;
  * and the counters of the period being played are in the daemon's memory and nowhere else, so "what have I
  * done this map" had no answer at all.
+ *
+ * `!session` and `!periods` are two questions and now two answers (#209). A period is a map, a day or a week;
+ * a visit is none of those, so somebody who joined halfway through a map and stayed for three had no period
+ * that covered their visit - and `!session` answered with the map period, its awards and the other open
+ * periods on top. It asks `get session` now: how long they have been here, every stat that moved with what it
+ * moved from and by, and the places they have gained in the ranking. The period and what it would give out is
+ * `!periods`, which is what that command is for.
  *
  * Each command is one request to the daemon (a leaderboard also writes the unsaved stats first), so a player waits
  * sm_pulsestats_commands_cooldown seconds between two of them. Leaderboard entries open the entity detail menu.
@@ -37,7 +44,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.3",
+	version     = "1.0.4",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -49,6 +56,7 @@ float g_fNextCommand[MAXPLAYERS + 1];
 // valid entity type code, so neither can ever collide with a real one.
 #define PS_MENU_AWARDS "#awards"
 #define PS_MENU_PERIOD "#period"
+#define PS_MENU_SESSION "#session"
 
 public void OnPluginStart()
 {
@@ -64,7 +72,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_getstats", Command_GetStats, "sm_getstats <type> [target] - an entity leaderboard or its stats");
 	RegConsoleCmd("sm_getserver", Command_GetServer, "sm_getserver - this server's stats, infos and config");
 	RegConsoleCmd("sm_awards", Command_Awards, "sm_awards [player] - the awards they have won");
-	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have gained this map");
+	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have done since they connected");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
 	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
@@ -174,7 +182,7 @@ public Action Command_Session(int client, int args)
 	char name[MAX_NAME_LENGTH];
 	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_session <player>"))
 		return Plugin_Handled;
-	RequestPeriod(client, "", id, name);
+	RequestSession(client, id, name);
 	return Plugin_Handled;
 }
 
@@ -360,6 +368,26 @@ void RequestPeriod(int client, const char[] kind, const char[] id, const char[] 
 	DataPack pack = NewReply(client);
 	pack.WriteString(name);
 	Send(client, get, OnPeriod, pack);
+}
+
+/**
+ * get session: what one player has done since they connected, and nothing else (#209).
+ *
+ * Only ever about a player who is connected right now - the daemon answers from the session in its memory, so
+ * somebody who has left is an error rather than an empty answer, which is the honest thing to print in chat.
+ */
+void RequestSession(int client, const char[] id, const char[] name, bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "session");
+	get.SetString("entity_type", "player");
+	get.SetString("target_name", id);
+	AddViewer(get, client);
+	DataPack pack = NewReply(client);
+	pack.WriteString(name);
+	Send(client, get, OnSession, pack);
 }
 
 void AddViewer(JSON_Object get, int client)
@@ -658,6 +686,31 @@ public void OnPeriod(int request_id, bool success, const char[] response, any da
 	SetCmdReplySource(previous);
 }
 
+public void OnSession(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char title[MAX_NAME_LENGTH * 2];
+	pack.ReadString(title, sizeof(title));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	JSON_Object reply = json_decode(response);
+	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else if (client > 0)
+		ShowSessionMenu(client, title, result);
+	else
+		PrintSession(client, title, result);
+	if (reply != null)
+		json_cleanup_and_delete(reply);
+	SetCmdReplySource(previous);
+}
+
 public void OnServer(int request_id, bool success, const char[] response, any data)
 {
 	DataPack pack = view_as<DataPack>(data);
@@ -938,6 +991,139 @@ void PrintAwards(int client, const char[] title, JSON_Array rows, int total)
 		Reply(client, "No award yet.");
 }
 
+/**
+ * `!session`: this visit, as a menu (#209).
+ *
+ * Three things, in the order a player asks them: how long they have been here, where they stand in the
+ * ranking and how far they have moved this visit, and what moved to get them there. No awards and no other
+ * periods - that is `!periods`.
+ *
+ * A gain carries its own printed form (`display_gain`), so a duration reads "1m 54s" and not "114"; the
+ * sign is written out, because a stat that went down shown as "Deaths +4" is worse than no number at all.
+ */
+void ShowSessionMenu(int client, const char[] title, JSON_Object result)
+{
+	Menu menu = new Menu(MenuHandler_ReadOnly);
+	if (title[0] != '\0')
+		menu.SetTitle("PULSESTATS | THIS VISIT\n%s", title);
+	else
+		menu.SetTitle("PULSESTATS | THIS VISIT");
+
+	char line[PS_MENU_ITEM_LENGTH];
+	SessionTimeLine(result, line, sizeof(line));
+	menu.AddItem("", line, ITEMDRAW_DISABLED);
+	if (SessionRankLine(result, line, sizeof(line)))
+		menu.AddItem("", line, ITEMDRAW_DISABLED);
+
+	JSON_Array changes = view_as<JSON_Array>(result.GetObject("changes"));
+	if (changes != null && changes.Length > 0)
+	{
+		menu.AddItem("", "MOVED | Since you connected", ITEMDRAW_DISABLED);
+		for (int i = 0; i < changes.Length; i++)
+		{
+			JSON_Object entry = changes.GetObject(i);
+			if (entry == null)
+				continue;
+			SessionChangeLine(entry, line, sizeof(line));
+			menu.AddItem("", line, ITEMDRAW_DISABLED);
+		}
+	}
+	else
+		menu.AddItem("", "Nothing has moved yet this visit.", ITEMDRAW_DISABLED);
+
+	DisplayReadOnlyMenu(client, menu);
+}
+
+void PrintSession(int client, const char[] title, JSON_Object result)
+{
+	char line[PS_MENU_ITEM_LENGTH];
+	SessionTimeLine(result, line, sizeof(line));
+	Reply(client, "%s: %s", title[0] != '\0' ? title : "This visit", line);
+	if (SessionRankLine(result, line, sizeof(line)))
+		Reply(client, "%s", line);
+	JSON_Array changes = view_as<JSON_Array>(result.GetObject("changes"));
+	for (int i = 0; changes != null && i < changes.Length; i++)
+	{
+		JSON_Object entry = changes.GetObject(i);
+		if (entry == null)
+			continue;
+		SessionChangeLine(entry, line, sizeof(line));
+		Reply(client, "%s", line);
+	}
+	if (changes == null || changes.Length == 0)
+		Reply(client, "Nothing has moved yet this visit.");
+}
+
+/** "Here for 1h 12m, 48 minute(s) playing" - and what it counts from, when that is not their connect. */
+void SessionTimeLine(JSON_Object result, char[] buffer, int maxlen)
+{
+	char printed[64];
+	GetJsonString(result, "display_seconds", printed, sizeof(printed));
+	JSON_Object seconds = result.GetObject("seconds");
+	int active = seconds != null ? seconds.GetInt("active") : 0;
+	char from[32];
+	GetJsonString(result, "counted_from", from, sizeof(from));
+	// a session the daemon picked up again mid-visit counts from there: "this visit" would overstate it
+	FormatEx(buffer, maxlen, "%s for %s, %d minute(s) playing",
+		StrEqual(from, "resume") ? "Counted" : "Here", printed[0] != '\0' ? printed : "a moment", active / 60);
+}
+
+/** "Skill 1204  |  rank 42 of 1200, up 3". False when they have no place in the ranking to report. */
+bool SessionRankLine(JSON_Object result, char[] buffer, int maxlen)
+{
+	JSON_Object rank = result.GetObject("rank");
+	if (rank == null || rank.GetType("position") != JSON_Type_Int)
+		return false;
+	char stat[128];
+	GetJsonString(rank, "display_name", stat, sizeof(stat));
+	char value[64];
+	FormatValue(rank, "value", value, sizeof(value));
+	int moved = rank.GetType("moved") == JSON_Type_Int ? rank.GetInt("moved") : 0;
+	// positive is places GAINED: a rank improves as its number falls, and "up 3" is what a player means
+	if (moved > 0)
+		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d, up %d",
+			stat, value, rank.GetInt("position"), rank.GetInt("total"), moved);
+	else if (moved < 0)
+		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d, down %d",
+			stat, value, rank.GetInt("position"), rank.GetInt("total"), -moved);
+	else
+		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d",
+			stat, value, rank.GetInt("position"), rank.GetInt("total"));
+	return true;
+}
+
+/** "Kills  |  +7 (now 1204)", with the gain printed the way the stat is meant to read. */
+void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
+{
+	char stat[128];
+	GetJsonString(change, "display_name", stat, sizeof(stat));
+	char printed[64];
+	char now[64];
+	FormatValue(change, "new", now, sizeof(now));
+	if (change.GetType("display_gain") == JSON_Type_String
+		&& change.GetString("display_gain", printed, sizeof(printed)) && printed[0] != '\0')
+	{
+		FormatEx(buffer, maxlen, "%s  |  +%s (now %s)", stat, printed, now);
+		return;
+	}
+	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
+	// changed, and this JSON library has no null type - a key it cannot type reads as Invalid - so the
+	// test is for the types a gain CAN have, the way every other reply is read here.
+	JSONCellType gain = change.GetType("gain");
+	bool numeric = gain == JSON_Type_Int || gain == JSON_Type_Float;
+#if SM_INT64_SUPPORTED
+	numeric = numeric || gain == JSON_Type_Int64;
+#endif
+	if (!numeric)
+	{
+		// not a number: then the new value IS the answer
+		FormatEx(buffer, maxlen, "%s  |  %s", stat, now);
+		return;
+	}
+	FormatValue(change, "gain", printed, sizeof(printed));
+	FormatEx(buffer, maxlen, "%s  |  %s%s (now %s)", stat, printed[0] == '-' ? "" : "+", printed, now);
+}
+
 void PrintPeriod(int client, const char[] title, JSON_Object result)
 {
 	char kind[128];
@@ -1013,6 +1199,8 @@ void ShowEntityMenu(int client, const char[] title, const char[] type, const cha
 		menu.AddItem("", "MORE | Select one", ITEMDRAW_DISABLED);
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);
 		menu.AddItem(item, "Awards they have won  >");
+		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_SESSION, target);
+		menu.AddItem(item, "This visit: what has moved  >");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target);
 		menu.AddItem(item, "This period, and what it would give  >");
 	}
@@ -1165,9 +1353,11 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 	char parts[2][96];
 	if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) != 2)
 		return 0;
-	// the two entries that are not a stat: the player's awards, and the period being played right now
+	// the three entries that are not a stat: their awards, their visit, and the period being played now
 	if (StrEqual(parts[0], PS_MENU_AWARDS))
 		RequestAwards(client, parts[1], "", false);
+	else if (StrEqual(parts[0], PS_MENU_SESSION))
+		RequestSession(client, parts[1], "", false);
 	else if (StrEqual(parts[0], PS_MENU_PERIOD))
 		RequestPeriod(client, "", parts[1], "", false);
 	else

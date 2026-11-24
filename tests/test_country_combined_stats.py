@@ -83,8 +83,14 @@ class CountryCombinedStatsTests(WebBase):
         and the default is visible.
         """
         default = (await self.web.get(COUNTRIES)).json()
-        self.assertEqual(default["players_sorted_by"], "kills")       # the pack's MainPlayerStat (#207)
-        self.assertEqual([row["target_name"] for row in default["items"]][:2], ["DE", "FR"])
+        self.assertEqual(default["players_sorted_by"], "skill")       # the pack's MainPlayerStat (#207)
+        # France leads on combined skill, which is what "all combined" means for a stat that starts at 1000:
+        # two players at 1009 and 1000 against one at 1018. Ranking by kills puts Germany first instead - see
+        # the next test, and ?players_stat= is how a reader asks that question.
+        self.assertEqual([row["target_name"] for row in default["items"]][:2], ["FR", "DE"])
+        rows = {row["target_name"]: row for row in default["items"]}
+        self.assertEqual(self.combined(rows["FR"]["players_stats"], "skill")["value"],
+                         self.together("skill", A, B))
 
         payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
         self.assertEqual(payload["players_sorted_by"], "kills")
@@ -94,7 +100,7 @@ class CountryCombinedStatsTests(WebBase):
         self.assertEqual(ranked, ["FR", "DE"])
 
     async def test_the_default_follows_the_servers_choice_of_player_stat(self):
-        """Not hard-coded to kills: it is whatever Server.main_stat answers for players (#207, #208)."""
+        """Not hard-coded: it is whatever Server.main_stat answers for players (#207, #208)."""
         self.server.main_player_stat = "deaths"
         payload = (await self.web.get(COUNTRIES)).json()
         self.assertEqual(payload["players_sorted_by"], "deaths")

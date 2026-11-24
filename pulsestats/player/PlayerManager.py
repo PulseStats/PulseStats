@@ -68,6 +68,14 @@ class PlayerSession:
     team: str = ""
     team_since: float = 0.0
     team_seconds: dict = field(default_factory=dict)            # target_name -> seconds on it this session
+    # What this visit started from, so what it has DONE can be answered without a period (#209). A map period
+    # answers "this map", which is not the same question as "since I sat down": a player who joined mid-map and
+    # stayed for three has no period that covers their visit. Taken once, at connect, and kept across a resume.
+    start_stats: dict = field(default_factory=dict)             # stat_key -> value when they connected
+    start_rank: int = 0                                         # their place in the server's ranking then (0: none)
+    # the snapshot was taken on a resume (a daemon restart mid-visit), so it covers from there, not from the
+    # moment they sat down - `get session` says so rather than overstating what it knows
+    start_is_resume: bool = False
 
     def team_totals(self, now: float) -> dict[str, int]:
         """Seconds per team INCLUDING the one they are on right now, which is the whole point while they play."""
@@ -260,13 +268,42 @@ class PlayerManager:
             task.add_done_callback(self._avatar_tasks.discard)
 
         if resumed:
+            # Announced again in the middle of a visit (a daemon restart, a dropped connection, a plugin
+            # reload). What they did before that is unknowable - nothing stored a snapshot - so the session
+            # counts from here and says so, which is better than counting from zero and calling it the visit.
+            self.snapshot_session(session, await self.rank_of(player), resumed=True)
             return session
-        # the built-in player_connect event (the session exists now, so the role resolves)
+        # the built-in player_connect event (the session exists now, so the role resolves). The rank is the one
+        # the session keeps as its starting place: computing it twice would be two queries for one number.
+        rank = await self.rank_of(player)
+        self.snapshot_session(session, rank)
         await self.server.event_manager.fire_builtin(
             "player_connect",
-            {"player": unique_id, "name": name, "is_bot": is_bot, "rank": await self.rank_of(player)},
+            {"player": unique_id, "name": name, "is_bot": is_bot, "rank": rank},
         )
         return session
+
+    def snapshot_session(self, session: PlayerSession, rank: int = 0, resumed: bool = False) -> None:
+        """
+        Remember where this visit started: every stored stat of the player, and their place in the ranking.
+
+        This is what makes `get session` possible (#209) - what somebody has done since they connected, which no
+        period answers: a period is a map, a day or a week, and a visit is none of those. Derived stats are left
+        out because they are computed from the others on every read, so their movement is already implied by
+        the stats that moved.
+
+        Called once per connection, and again when a session is *resumed* - the plugin announcing somebody it
+        had already announced, after a daemon restart or a dropped connection. There is nothing to carry over
+        then, so the snapshot is taken again and `start_is_resume` says the answer covers from there rather than
+        from the moment they sat down.
+        """
+        player = session.player
+        if player is None:
+            return
+        session.start_rank = max(0, int(rank or 0))
+        session.start_is_resume = resumed
+        session.start_stats = {definition.stat_key: player.get_stat_value(definition.stat_key)
+                               for definition in player.type.stats.values() if not definition.is_derived}
 
     # ----------------------------------------------------------------------------------
     async def apply_steam_avatar(self, player: Player, force: bool = False) -> str | None:
@@ -416,6 +453,8 @@ class PlayerManager:
                 continue
             session.player = player
             self._bots_without_entity.discard(unique_id)
+            # ...and what their visit started from, which until now was nothing at all (#209)
+            self.snapshot_session(session, await self.rank_of(player))
             # the same two things a connect does once the entity exists: a session row and the open periods
             try:
                 session.db_id = await asyncio.to_thread(

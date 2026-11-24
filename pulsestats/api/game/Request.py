@@ -22,6 +22,7 @@ from pulsestats.Constants import (
     PLAYER_ENTITY_TYPE,
     SERVER_ENTITY_TYPE,
     Operation,
+    ValueType,
     display_value,
 )
 from pulsestats.entity import breakdown
@@ -419,6 +420,7 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"rank","entity_type":"player","target_name":"7656..."}}
       {"method":"get","get":{"type":"awards","entity_type":"player","target_name":"7656...","limit":10}}
       {"method":"get","get":{"type":"period","kind":"map","target_name":"7656..."}}
+      {"method":"get","get":{"type":"session","target_name":"7656..."}}
     """
 
     async def run(self) -> Response | None:
@@ -431,10 +433,11 @@ class GetRequest(Request):
             "rank": self._get_rank,
             "awards": self._get_awards,
             "period": self._get_period,
+            "session": self._get_session,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
-            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, awards, period")
+            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, awards, period, session")
         return await handler(get_data)
 
     # ----------------------------------------------------------------------------------
@@ -545,6 +548,94 @@ class GetRequest(Request):
                 "is_open": row.get("ended_at") is None,
             } for row in rows],
         })
+
+    async def _get_session(self, get: dict[str, Any]) -> Response:
+        """
+        What one player has done since they connected, and nowhere else (#209).
+
+        `!session` used to answer with the open map period, which is a different question: a period is a map, a
+        day or a week, and a visit is none of those - somebody who joined halfway through a map and stayed for
+        three has no period that covers their visit, and the reply carried the period's awards and the other
+        open periods, which is what `!periods` is for.
+
+        So this is the visit and only the visit: how long, how it was spent, every stat that moved with what it
+        moved from and by, and the places they have gained or lost in the server's own ranking. The before
+        values are the snapshot taken when the session opened (PlayerManager.snapshot_session); nothing is
+        stored for it and nothing is computed per event.
+
+        A player who is not connected has no session: that is an error rather than an empty answer, because
+        "nothing happened" and "they are not here" are different things to be told in chat.
+        """
+        entity_type, entity, _viewer_id, _is_admin = await self._target(get)
+        if not entity_type.is_player:
+            raise RequestError("A session is a player's: 'entity_type' must be the player type")
+        session = next((candidate for candidate in self.server.player_manager.sessions.values()
+                        if candidate.player is not None and candidate.player.id == entity.id), None)
+        if session is None:
+            raise RequestError("That player is not connected right now")
+
+        now = time.monotonic()
+        config_context = self.server.config.to_context()
+        changes = []
+        for key, definition in entity_type.stats.items():
+            if definition.is_derived or definition.is_hidden or key not in session.start_stats:
+                continue
+            before, after = session.start_stats[key], self.server.entity_manager.stat_manager.read_value(
+                entity, key, config_context)
+            if after == before:
+                continue
+            gain = None
+            if isinstance(before, (int, float)) and isinstance(after, (int, float))                     and not isinstance(before, bool) and not isinstance(after, bool):
+                gain = after - before
+            changes.append({
+                "stat_key": key, "display_name": definition.display_name,
+                "old": before, "new": after, "gain": gain,
+                # printed the way the website prints them, for a duration or a point in time (#203)
+                "display": display_value(definition.stat_type, after),
+                "display_gain": display_value(definition.stat_type, gain) if gain is not None else None,
+            })
+        # biggest movement first: a session's answer is "what did I get", and a list in definition order buries
+        # it under whatever the pack happens to declare first
+        changes.sort(key=lambda change: abs(change["gain"]) if change["gain"] is not None else 0, reverse=True)
+
+        return self.ok({
+            "entity_type": entity_type.code, "target_name": entity.target_name, "name": entity.display_name,
+            "state": session.state, "is_alive": session.is_alive, "team": session.team,
+            "seconds": session.totals(now), "team_seconds": session.team_totals(now),
+            # "connect", or "resume" when the daemon was restarted in the middle of the visit and the numbers
+            # below count from there: a plugin can say which, and nothing has to pretend it knows more
+            "counted_from": "resume" if session.start_is_resume else "connect",
+            "display_seconds": display_value(ValueType.DURATION, session.totals(now)["total"]),
+            "changes": changes,
+            "rank": await self._session_rank(entity_type, entity, session),
+        })
+
+    async def _session_rank(self, entity_type: Any, entity: Any, session: Any) -> dict[str, Any]:
+        """
+        Where they stand in the server's ranking now, and how far they have moved this visit.
+
+        `moved` is positive for places **gained**, because a rank improves as its number falls and "+3" meaning
+        "three worse" is the kind of thing a player reads exactly backwards. It is null when either end has no
+        place to compare: somebody whose stat had no value when they connected has not moved from 0th.
+        """
+        definition = self.server.main_stat(entity_type)
+        if definition is None:
+            return {}
+        value = self.server.entity_manager.stat_manager.read_value(
+            entity, definition.stat_key, self.server.config.to_context())
+        position = None
+        if value is not None:
+            position = await asyncio.to_thread(self.handler.repository.stat_rank, definition.id,
+                                               definition.stat_type, value, entity.id)
+        start = session.start_rank or None
+        return {
+            "stat_key": definition.stat_key, "display_name": definition.display_name, "value": value,
+            **_display(definition.stat_type, value),
+            "position": position, "start": start,
+            "moved": None if (position is None or start is None) else start - position,
+            "total": await asyncio.to_thread(self.handler.repository.stat_ranked_count,
+                                             definition.id, definition.stat_type),
+        }
 
     async def _get_period(self, get: dict[str, Any]) -> Response:
         """

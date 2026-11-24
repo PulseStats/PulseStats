@@ -70,7 +70,7 @@ export interface StatDefinition {
   is_derived: boolean;
   formula: string | null;
   /** What this stat is ABOUT, when the pack said so: the entity of another type it counts for. */
-  category: { entity_type: string; target_name: string; group: string; weight: number } | null;
+  category: StatCategory | null;
   /**
    * `value_config.period_tracked`: whether the periods keep what this stat gains. Null is the default - kept when
    * it is a main or ranked stat - and a stat an award reads is kept whatever this says.
@@ -206,6 +206,24 @@ export interface ServerDetail extends ServerSummary {
   totals: Record<string, number>;
 }
 
+/**
+ * What a stat is ABOUT: the entity of another type it counts for (`value_config.category`, the daemon's
+ * `entity/stat/stat.py` StatCategory).
+ *
+ * `group` is what the stat is comparable WITHIN and defaults to `entity_type`; `weight` scales it inside that
+ * group. A favourite is the biggest total in a group, so only a numeric stat can carry one.
+ */
+export interface StatCategory {
+  entity_type: string;
+  target_name: string;
+  /**
+   * Optional when writing one: the daemon defaults an **absent** group to `entity_type`, and refuses an empty
+   * string. A payload read back always carries the resolved group.
+   */
+  group?: string;
+  weight: number;
+}
+
 export interface StatValue {
   stat_key: string;
   display_name: string;
@@ -215,7 +233,7 @@ export interface StatValue {
   is_main: boolean;
   is_derived: boolean;
   /** What it is ABOUT, when the pack tagged it: a page groups its stats by `category.group` (#166). */
-  category: { entity_type: string; target_name: string; group: string; weight: number } | null;
+  category: StatCategory | null;
   updated_at: string | null;
 }
 
@@ -311,9 +329,25 @@ export interface EntityDetail {
   period_kinds?: PeriodKind[];
   /** The types that keep a per-player breakdown (their maps): one section of the profile each. Players only. */
   breakdowns?: BreakdownType[];
+  /** The logs that are ABOUT this player - their chat history: one section each (#202). Players only. */
+  logs?: LogType[];
   /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
   breakdown?: { period: string } | null;
   server?: { id: number; short_name: string; name: string };
+}
+
+/**
+ * A log type whose rows are about a player: the chat messages they sent (#202).
+ *
+ * A log is an entity type whose rows *are* the record (`data.is_log`) - a chat line has no stats, only infos -
+ * and `info_key` is the info of it that names the player. The section is the type's own listing narrowed to
+ * them: `?info=<info_key>&info_value=<their target name>`.
+ */
+export interface LogType {
+  entity_type: string;
+  display_name: string;
+  info_key: string;
+  image: string | null;
 }
 
 /**
