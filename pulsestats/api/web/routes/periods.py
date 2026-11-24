@@ -191,11 +191,25 @@ def _stat_key(server: Any, stat_id: Any) -> str | None:
 
 
 def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """
+    One counter of a closed period, from its database row.
+
+    The page draws a picture beside every name in its per-stat leaderboards, so the row carries the entity's
+    own one - a player's Steam avatar, a weapon's icon - resolved from its `data` the way every other listing
+    resolves it. Without it the leaderboards were the one part of the site drawing initials for players whose
+    face is everywhere else (#213).
+    """
+    type_id = row.get("type_id")
+    entity_type = server.entity_manager.entity_types.get(int(type_id)) if type_id is not None else None
+    data = ser.json_data(row, "entity_data")
+    target_name = row.get("target_name")
     return {
         "entity_id": int(row["entity_id"]),
-        "entity_type": _type_code(server, row.get("type_id")),
-        "target_name": row.get("target_name"),
-        "name": row.get("current_name") or row.get("target_name"),
+        "entity_type": entity_type.code if entity_type is not None else None,
+        "target_name": target_name,
+        "name": row.get("current_name") or data.get("display_name") or target_name,
+        "image": ser.entity_image(data, entity_type, target_name) if entity_type is not None else None,
+        "image_fit": ser.entity_image_fit(entity_type),
         "stat_key": _stat_key(server, row["stat_id"]),
         "value": row["value"],
         "start_value": row.get("start_value"),
@@ -214,11 +228,15 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
         if stat is not None and stat_key != stat:
             continue
         before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
+        # the picture too, not only the name: the leaderboards draw one beside every row (#213)
+        name, image, image_fit = _live_winner(server, type_code, entity_id, target_name)
         items.append({
             "entity_id": entity_id,
             "entity_type": type_code,
             "target_name": target_name,
-            "name": _live_winner(server, type_code, entity_id, target_name)[0],
+            "name": name,
+            "image": image,
+            "image_fit": image_fit,
             "stat_key": stat_key,
             "value": value,
             "start_value": before,
@@ -233,9 +251,9 @@ def _live_winner(server: Any, type_code: str | None, entity_id: int,
     """
     The name, the picture and the picture's fit of a cached entity, as `award_row` gives them for a stored award.
 
-    An open period's pending awards are built here rather than from a row, so everything the award cards draw
-    has to be put on them explicitly - the name (a player's nickname, not their SteamID, falling back to the
-    target name) and the winner's own face (#200).
+    An open period's pending awards and live counters are built here rather than from a row, so everything the
+    page draws has to be put on them explicitly - the name (a player's nickname, not their SteamID, falling back
+    to the target name) and the entity's own face (#200, #213).
     """
     entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
     entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None

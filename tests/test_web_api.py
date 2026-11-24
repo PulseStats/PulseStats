@@ -2966,6 +2966,57 @@ class PeriodAwardWinnerTests(AwardShowcaseTests):
             self.assertIn("image_fit", pending)
             self.assertIsNotNone(pending["name"])
 
+    # Everywhere the page draws a player, it draws their own face (#213). It has two halves and both put a
+    # picture beside a name: the trophy cards (`awards`, or `pending_awards` while the period is open) and the
+    # per-stat leaderboards (`counters`). The cards got theirs above; the counters never had one - the closed
+    # rows were read without the entity's `data`, the live ones were built without a picture, and the panel drew
+    # initials whatever came back - so the avatar is checked on every row of both halves, open and closed.
+    AVATAR = "https://avatars.steamstatic.com/alice_full.jpg"
+
+    async def give_alice_her_avatar(self):
+        admin = await self.as_admin()
+        saved = await admin.patch(f"/api/servers/test1/entities/player/{A}", {"image": self.AVATAR})
+        self.assertEqual(saved.status, 200, saved.text)
+
+    def assert_faces(self, rows: list[dict]):
+        """Alice's rows carry her avatar; the others carry the field, empty, since nobody gave them one."""
+        players = [row for row in rows if row["entity_type"] == "player"]
+        self.assertIn(A, {row["target_name"] for row in players}, rows)
+        for row in players:
+            self.assertIn("image_fit", row)
+            self.assertEqual(row["image"], self.AVATAR if row["target_name"] == A else None, row)
+
+    async def test_a_closed_periods_counters_and_awards_show_the_players_avatar(self):
+        await self.give_alice_her_avatar()
+        period_id = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertFalse(detail.get("is_open"))
+        self.assert_faces(detail["counters"])
+        self.assert_faces(detail["awards"])
+
+    async def test_an_open_periods_live_counters_and_pending_awards_show_it_too(self):
+        await self.give_alice_her_avatar()
+        period_id = await self.play_a_map()                          # the map is still being played
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertTrue(detail["is_open"])
+        self.assert_faces(detail["counters"])
+        self.assert_faces(detail["pending_awards"])
+
+    async def test_a_type_default_stands_in_for_a_player_without_one(self):
+        """Like every listing: a player with no picture of their own gets the player type's default."""
+        player_type = self.server.entity_manager.player_entity_type
+        player_type.data["image"] = "/images/players/unknown.png"
+        period_id = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        players = [row for row in detail["counters"] if row["entity_type"] == "player"]
+        self.assertTrue(players, detail["counters"])
+        self.assertTrue(all(row["image"] == "/images/players/unknown.png" for row in players), players)
+
 
 class AwardHistoryTests(AwardShowcaseTests):
     """
