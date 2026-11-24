@@ -16,12 +16,11 @@ __pycache__
 venv
 *.log
 
-# not needed at runtime
+# not needed at runtime (games/ and tools/ are: the panel's "Load a pack" reads games/, and the pack import
+# tools must run inside the container, which is the only place that reaches the database in a Docker deployment)
 tests
-tools
 pulsestats_images
 pulsestats_test_client.py
-games
 docs
 *.md
 *.zip

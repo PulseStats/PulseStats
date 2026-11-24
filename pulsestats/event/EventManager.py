@@ -661,6 +661,16 @@ class EventManager:
         # This is what makes `attacker.stats.skill` / `victim.stats.skill` formulas fair: both sides are
         # computed from the values BEFORE the event, whatever order the stats are in.
         pending: list[tuple[Entity, Any, Any, Any, dict, dict[str, str], Any, dict[str, Any]]] = []
+        # `this` of a rule, built once per entity for the whole event. Every rule reads the values from before
+        # the event, so the context of an entity is the same for all of them - and building it (every stat and
+        # info of the type, the entity infos expanded) was most of the daemon's CPU: a css_default kill runs
+        # dozens of rules on the same two players, and each one rebuilt both contexts from scratch. The roles'
+        # own contexts, built just above, are the first entries.
+        this_contexts: dict[int, dict[str, Any]] = {}
+        for key in event.roles:
+            participant = participants.get(key)
+            if callable(getattr(participant, "to_context", None)) and isinstance(context.get(key), dict):
+                this_contexts[id(participant)] = context[key]
         for definition, rule in rules:
             try:
                 targets = self.resolve_rule_targets(event, rule, definition.entity_type, participants)
@@ -669,7 +679,10 @@ class EventManager:
                 continue
 
             for entity in targets:
-                rule_context = {**context, "this": entity.to_context()}
+                this_context = this_contexts.get(id(entity))
+                if this_context is None:
+                    this_context = this_contexts[id(entity)] = entity.to_context()
+                rule_context = {**context, "this": this_context}
                 if rule.role == "this":
                     # one variables scope per player, otherwise the 2nd player fails with "Duplicate variable"
                     rule_context["variables"] = dict(context["variables"])

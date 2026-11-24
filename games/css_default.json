@@ -816,7 +816,7 @@
                                 ]
                             },
                             "notification": {
-                                "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
                             }
                         },
                         {
@@ -865,7 +865,10 @@
                                 ]
                             },
                             "notification": {
-                                "victim": "{config.ChatTag} {{attacker.infos.current_team.infos.color if attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                "victim": {
+                                    "enabled": "attacker",
+                                    "message": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                                }
                             }
                         }
                     ],
@@ -3569,7 +3572,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3590,7 +3593,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3611,7 +3614,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3632,7 +3635,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3653,7 +3656,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3674,7 +3677,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3695,7 +3698,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3716,7 +3719,7 @@
                         "role": "srv",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3890,7 +3893,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3911,7 +3914,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 'ct'",
                                 "then": "event.hits"
                             }
                         ]
@@ -3932,7 +3935,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.shots"
                             }
                         ]
@@ -3953,7 +3956,7 @@
                         "role": "map",
                         "increment": [
                             {
-                                "if": "attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
+                                "if": "attacker and attacker.infos.current_team != '' and attacker.infos.current_team.target_name == 't'",
                                 "then": "event.hits"
                             }
                         ]

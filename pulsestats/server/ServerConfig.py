@@ -33,6 +33,10 @@ class ServerConfig:
         self.logger = logging.getLogger(self.__class__.__name__)
         self._defaults: dict[str, Any] = flatten_dict(defaults or {})
         self._definitions: dict[str, ServerConfigDefinition] = {}
+        # the game's defaults (pulsestats_servers_config_defaults: a pack's server_config). Since the game plugins
+        # stopped registering their pack (#83) nothing else gives a server the values its pack's rules read
+        # (config.SkillMode...), and every rule that read one failed with "Key 'SkillMode' not found".
+        self._game_defaults: dict[str, Any] = {}
         self._overrides: dict[str, Any] = {}
 
     @staticmethod
@@ -55,6 +59,25 @@ class ServerConfig:
         self._definitions[key] = definition
         return definition
 
+    # ---- game defaults (database) ---------------------------------------------------------------
+    def set_game_defaults(self, values: Mapping[str, Any]) -> None:
+        self._game_defaults = {k: v for k, v in values.items() if self.valid_key(k)}
+
+    def set_game_default(self, key: str, value: Any) -> None:
+        if not self.valid_key(key):
+            raise ValueError(f"Invalid config key {key!r}")
+        self._game_defaults[key] = value
+
+    def source_of(self, key: str) -> str:
+        """Where the effective value of `key` comes from: override, default, game or plugin (empty: nowhere)."""
+        if key in self._overrides:
+            return "override"
+        if key in self._defaults:
+            return "default"
+        if key in self._game_defaults:
+            return "game"
+        return "plugin" if key in self._definitions else ""
+
     # ---- overrides (database) ------------------------------------------------------------------
     def set_overrides(self, overrides: Mapping[str, Any]) -> None:
         self._overrides = {k: v for k, v in overrides.items() if self.valid_key(k)}
@@ -75,6 +98,8 @@ class ServerConfig:
             return self._overrides["IncludeBots"]
         if key in self._defaults:
             return self._defaults[key]
+        if key in self._game_defaults:
+            return self._game_defaults[key]
         definition = self._definitions.get(key)
         if definition is not None:
             return definition.default_value
@@ -86,6 +111,7 @@ class ServerConfig:
     def merged(self) -> dict[str, Any]:
         """Flat dict with every key and its effective value."""
         flat = {key: d.default_value for key, d in self._definitions.items()}
+        flat.update(self._game_defaults)
         flat.update(self._defaults)
         flat.update(self._overrides)
         if "IncludeBots" in self._overrides:

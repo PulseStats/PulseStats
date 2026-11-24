@@ -37,7 +37,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.0",
+	version     = "1.0.3",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -67,6 +67,14 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have gained this map");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
+	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
+	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
+	RegConsoleCmd("sm_psstats", Command_Stats, "sm_psstats [player] - sm_stats");
+	RegConsoleCmd("sm_psrank", Command_Rank, "sm_psrank [player] - sm_rank");
+	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
+	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
+	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
+	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
 }
 
 public void OnClientDisconnect(int client)
@@ -464,6 +472,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	else
 	{
 		JSON_Object names = result.GetObject("display_names");
+		UseDisplayValues(result.GetObject("stats"), result.GetObject("display_values"), "stats");
 		if (client > 0)
 		{
 			char entityName[MAX_NAME_LENGTH * 2];
@@ -1284,8 +1293,32 @@ int PrintValues(int client, JSON_Object values, JSON_Object labels)
 }
 
 /** A JSON value as text: 1005, 0.75, yes / no, a string, the target name of an entity, "-" for null. */
+/**
+ * The daemon prints the durations and points in time itself ("2h 06m", "5m 10s ago"), next to the numbers:
+ * `display_values.<section>` for an entity's stats. Put those strings in place of the numbers, so every menu and
+ * chat line shows them without knowing which stat is which type. Without this, "Play time | 7" was seven seconds.
+ */
+void UseDisplayValues(JSON_Object values, JSON_Object displayValues, const char[] section)
+{
+	JSON_Object shown = values != null && displayValues != null ? displayValues.GetObject(section) : null;
+	if (shown == null)
+		return;
+	char key[64];
+	char text[64];
+	for (int i = 0; i < shown.Length; i++)
+	{
+		shown.GetKey(i, key, sizeof(key));
+		if (values.HasKey(key) && shown.GetString(key, text, sizeof(text)))
+			values.SetString(key, text);
+	}
+}
+
 void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen)
 {
+	// a row's printed value (`display`: a duration or a point in time), when the daemon gave one
+	if (StrEqual(key, "value") && source.GetType("display") == JSON_Type_String
+		&& source.GetString("display", buffer, maxlen) && buffer[0] != '\0')
+		return;
 	switch (source.GetType(key))
 	{
 		case JSON_Type_Int:
@@ -1299,7 +1332,14 @@ void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen
 		}
 #endif
 		case JSON_Type_Float:
-			FormatEx(buffer, maxlen, "%.2f", source.GetFloat(key));
+		{
+			// an award's value is a float even when it counts kills: "18", not "18.00"
+			float value = source.GetFloat(key);
+			if (value == float(RoundToFloor(value)) && FloatAbs(value) < 2000000000.0)
+				IntToString(RoundToFloor(value), buffer, maxlen);
+			else
+				FormatEx(buffer, maxlen, "%.2f", value);
+		}
 		case JSON_Type_Bool:
 			strcopy(buffer, maxlen, source.GetBool(key) ? "yes" : "no");
 		case JSON_Type_String:

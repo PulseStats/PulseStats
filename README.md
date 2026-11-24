@@ -48,6 +48,14 @@ cp .env.example .env            # set PULSESTATS_DB_PASSWORD (and PULSESTATS_DB_
 docker compose up --build       # the daemon only, listening on 27132
 ```
 
+Or the whole of it on one machine - MySQL, the daemon and the panel (`web/Dockerfile`: the built panel behind Caddy,
+`/api/` forwarded to the daemon), on http://localhost:8080 with your HTTPS reverse proxy in front:
+
+```bash
+cp .env.example .env            # PULSESTATS_DB_PASSWORD, MYSQL_ROOT_PASSWORD, PULSESTATS_WEB_ADMIN_PASSWORD
+docker compose -f docker-compose.stack.yml up -d --build
+```
+
 In the container, `127.0.0.1` is the container itself: the default `PULSESTATS_DB_HOST=host.docker.internal` reaches
 a MySQL running on the same machine (the compose file maps that name on Linux too). That MySQL must accept connections
 from the Docker network (`bind-address` other than `127.0.0.1`, and a user allowed from there).
@@ -68,7 +76,7 @@ There is no configuration file.
 | **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
 | **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change — except the `Steam.*` and `Website.*` ones, which the running daemon adopts at once (`PUT /api/settings` answers with the keys it took in `applied_now`). |
 | **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. The name is matched case-insensitively, because Windows upper-cases every variable it passes to a process. |
-| **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the defaults a plugin registers. |
+| **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the game's defaults (`pulsestats_servers_config_defaults`: a pack's `server_config`, written by *Load a pack* or `tools/import_pack_to_defaults.py`) > the defaults a plugin registers. |
 
 Settings (`pulsestats_settings`):
 
@@ -148,9 +156,13 @@ Both are read live: turning `IncludeBotsPlayers` on while the server is running 
 their player entity on the next event, so the change needs no map change and no daemon restart.
 
 A new server starts with only the built-in types and events. Give it a schema in one of two ways:
-- the CS:S plugin registers the pack on connect: copy `games/css_default.json` to
-  `addons/sourcemod/configs/pulsestats/css_default.json` (see [SourceMod plugins](#sourcemod-plugins));
-- or clone the game's defaults into the server: [Game packs and defaults](#game-packs-and-defaults).
+- from the panel: the server's *Load a pack* (`POST /api/servers/<ref>/apply-pack`) loads `games/css_default.json`
+  (or `css_ze.json`) into it, its `server_config` included;
+- or import the pack into the game's defaults and clone them into the server: [Game packs and
+  defaults](#game-packs-and-defaults).
+
+The game plugins do not register a pack themselves (they stopped in #83): a file copied to the game server's
+`configs/pulsestats/` is not read by anything.
 
 ## Concepts
 
@@ -933,8 +945,10 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 - **Or from the panel:** a server's page has *Load a pack*, which applies any file in `games/` to that server
   directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
   own bundle does on every connect, so it is also the "give this server the rest of the pack" button for a server
-  that has been counting for months. The pack's `server_config` is the one part it leaves alone: those are the
-  game's defaults, not one server's overrides.
+  that has been counting for months. The pack's `server_config` (the values its rules read, `config.SkillMode`...)
+  becomes the defaults of the server's **game** (`pulsestats_servers_config_defaults`), which every server of that
+  game reads at once and at every start; a server's own overrides still win. They are not written as this server's
+  overrides, which would freeze them.
 
 ## Web API and panel
 
@@ -1035,7 +1049,7 @@ A few rules keep the permissions honest:
 | `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
 | `POST .../config/copy` | copy another server's configuration onto this one (`source`, its short name or id): only the **overrides** travel, because the defaults are already shared and copying the merged values would freeze every inherited one here. A key this server has already set is kept and reported in `skipped` unless `overwrite` is sent. Applied to the running server in the same request, like the editor |
-| `GET .../packs`, `POST .../apply-pack` | the pack files in the daemon's `games/` folder (each with what it holds, so a picker can name it), and loading one into this server: its entity types, infos, stats and events, then its period types, award definitions and its own named entities. It **registers** exactly as a plugin's bundle does on connect — an existing definition is updated, a missing one added, nothing deleted — so applying a pack twice does what applying it once did and no stat is lost. An entity's `data` keys and infos it already has are kept, and its stats are only ever set on one this call created. The pack's `server_config` is *not* applied: those are the game's defaults in `pulsestats_settings`, not this server's overrides. One bad item is reported in `errors` and the rest still go in |
+| `GET .../packs`, `POST .../apply-pack` | the pack files in the daemon's `games/` folder (each with what it holds, so a picker can name it), and loading one into this server: its entity types, infos, stats and events, then its period types, award definitions and its own named entities. It **registers** exactly as a plugin's bundle does on connect — an existing definition is updated, a missing one added, nothing deleted — so applying a pack twice does what applying it once did and no stat is lost. An entity's `data` keys and infos it already has are kept, and its stats are only ever set on one this call created. The pack's `server_config` becomes the defaults of the server's game (`pulsestats_servers_config_defaults`, read by every server of it), not this server's overrides. One bad item is reported in `errors` and the rest still go in |
 | `POST /api/images-manage/upload`, `GET/DELETE .../uploads[/{name}]` | put a picture where `/api/images/` serves it, so an `image` field can be filled in from the panel instead of from a web host: JSON (`{"name": "ak47.png", "data": "<base64 or a data: URL>"}`, which is what `FileReader` and a `<canvas>` crop both hand the browser), at most 2 MB, into an `uploads/` subfolder of `WebAPI.ImagesPath`, and the answer's `path` is what goes in the field. The extension has to match what the bytes really are, and an SVG carrying a script or an event handler is refused rather than cleaned — the folder is served to every visitor. Any role that manages something with a picture may upload (`entities`, `definitions`, `servers`, `games`, `periods` or `settings` `.manage` — the site's own logo is a `Website.*` setting); deleting removes the file and leaves the fields that named it alone, so they draw their fallback |
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |

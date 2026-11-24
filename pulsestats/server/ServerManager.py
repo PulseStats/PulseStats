@@ -105,8 +105,7 @@ class ServerManager:
         """
         for server in list(self.servers.values()):     # a snapshot: the web API may add a server meanwhile
             await self.ensure_server_entity(server)
-            overrides = await asyncio.to_thread(self.pulsestats_handler.repository.load_server_config, server.id)
-            server.config.set_overrides(overrides)
+            await self.load_server_config(server)
 
     async def ensure_server_entity(self, server: Server) -> None:
         if server.entity is not None:
@@ -115,6 +114,16 @@ class ServerManager:
         entity = await em.get_or_create_entity(em.server_entity_type, server.short_name)
         if entity is not None:
             server.entity = entity
+
+    async def load_server_config(self, server: Server) -> None:
+        """The server's overrides and its game's defaults (a pack's server_config), from the database."""
+        repo = self.pulsestats_handler.repository
+        overrides = await asyncio.to_thread(repo.load_server_config, server.id)
+        server.config.set_overrides(overrides)
+        game_id = getattr(getattr(server, "game", None), "id", None)
+        loader = getattr(repo, "load_game_config_defaults", None)
+        if game_id is not None and loader is not None:
+            server.config.set_game_defaults(await asyncio.to_thread(loader, game_id))
 
     # ----------------------------------------------------------------------------------
     # Authentication / connection lifecycle
@@ -147,8 +156,7 @@ class ServerManager:
 
         repo = self.pulsestats_handler.repository
         try:
-            overrides = await asyncio.to_thread(repo.load_server_config, server.id)
-            server.config.set_overrides(overrides)
+            await self.load_server_config(server)
             await asyncio.to_thread(repo.update_server_runtime, server.id, is_online=1, last_connected=utcnow())
         except Exception:
             self.logger.exception("Could not refresh server %s from the database", server)

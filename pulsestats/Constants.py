@@ -220,6 +220,30 @@ def format_duration(seconds: Any) -> str:
     return f"{rest}s"
 
 
+def display_value(value_type: Any, value: Any, now: float | None = None) -> str | None:
+    """
+    What a game plugin prints for a `duration` or a `time` value - `2h 06m`, `5m 10s ago`, `never` - or None for
+    every other type, whose raw value already reads right.
+
+    The plugins have no notion of a value's type: `!stats` showed "Play time | 7" for seven seconds and a
+    point in time as a unix timestamp, where the website shows `7s` and `2 hours ago`. The replies a plugin
+    renders carry this string next to the number (`display`, `display_values`) so they all read like the site.
+    """
+    kind = value_type.value if isinstance(value_type, Enum) else value_type
+    if kind == "duration":
+        return format_duration(value)
+    if kind == "time":
+        try:
+            moment = int(value)
+        except (TypeError, ValueError):
+            return None
+        if moment <= 0:
+            return "never"
+        ago = int((time.time() if now is None else now) - moment)
+        return f"{format_duration(ago)} ago" if ago >= 0 else f"in {format_duration(-ago)}"
+    return None
+
+
 def _is_finite(value: int | float) -> bool:
     """False for inf / nan, and for an int too large to be a float."""
     try:
