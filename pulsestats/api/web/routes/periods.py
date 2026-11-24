@@ -156,9 +156,11 @@ async def get_period(
         pending = []
         for award_key, entity_id, rank, value in manager.compute_awards(open_period):
             type_code, target_name = open_period.meta.get(entity_id, (None, None))
+            name, image, image_fit = _live_winner(server, type_code, entity_id, target_name)
             pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
                             "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
-                            "target_name": target_name, "name": _live_name(server, type_code, entity_id, target_name)})
+                            "target_name": target_name, "name": name,
+                            "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:
         counters = await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter)
@@ -166,7 +168,12 @@ async def get_period(
         awards = await context.run(repository.period_awards, period_id)
         definitions = {award.award_key: award for award in manager.applicable_awards(_period_stub(row))} \
             if period_type is not None else {}
-        payload["awards"] = [ser.award_row({**award, "period_id": period_id}, definitions) for award in awards]
+        # types_by_id is what gives a winner their entity type, and with it their link and their picture:
+        # without it award_row answers entity_type and image as null for every award (#200)
+        types_by_id = {entity_type.id: entity_type
+                       for entity_type in server.entity_manager.entity_types.values()}
+        payload["awards"] = [ser.award_row({**award, "period_id": period_id}, definitions, types_by_id)
+                             for award in awards]
     return payload
 
 
@@ -211,7 +218,7 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
             "entity_id": entity_id,
             "entity_type": type_code,
             "target_name": target_name,
-            "name": _live_name(server, type_code, entity_id, target_name),
+            "name": _live_winner(server, type_code, entity_id, target_name)[0],
             "stat_key": stat_key,
             "value": value,
             "start_value": before,
@@ -221,11 +228,21 @@ def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str 
     return items[:500]
 
 
-def _live_name(server: Any, type_code: str | None, entity_id: int, target_name: str | None) -> str | None:
-    """The display name of a cached entity (a player's nickname, not their SteamID), else its target_name."""
+def _live_winner(server: Any, type_code: str | None, entity_id: int,
+                 target_name: str | None) -> tuple[str | None, str | None, str]:
+    """
+    The name, the picture and the picture's fit of a cached entity, as `award_row` gives them for a stored award.
+
+    An open period's pending awards are built here rather than from a row, so everything the award cards draw
+    has to be put on them explicitly - the name (a player's nickname, not their SteamID, falling back to the
+    target name) and the winner's own face (#200).
+    """
     entity_type = server.entity_manager.get_entity_type(code=type_code) if type_code else None
     entity = entity_type.get_entity_by_id(entity_id) if entity_type is not None else None
-    return (getattr(entity, "display_name", None) if entity is not None else None) or target_name
+    name = (getattr(entity, "display_name", None) if entity is not None else None) or target_name
+    image = (ser.entity_image(getattr(entity, "data", None), entity_type, target_name)
+             if entity_type is not None else None)
+    return name, image, ser.entity_image_fit(entity_type)
 
 
 def _period_stub(row: dict[str, Any]) -> Any:

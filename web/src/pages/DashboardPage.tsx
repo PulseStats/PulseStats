@@ -47,7 +47,6 @@ export default function DashboardPage() {
   if (!data) return <Empty />;
 
   const totals = data.totals ?? {};
-  const newToday = (charts.data?.servers ?? []).reduce((sum, server) => sum + (server.new_players?.total ?? 0), 0);
 
   return (
     <>
@@ -80,7 +79,11 @@ export default function DashboardPage() {
       <div className="stats-row">
         <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
         <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
-        <Stat label="New players today" value={newToday.toLocaleString()} hint="first seen in the last 24 hours" />
+        <Stat
+          label="New players today"
+          value={(totals.new_players_24h ?? 0).toLocaleString()}
+          hint="first seen in the last 24 hours"
+        />
         <Stat
           label="Entities cached"
           value={(totals.entities_cached ?? 0).toLocaleString()}

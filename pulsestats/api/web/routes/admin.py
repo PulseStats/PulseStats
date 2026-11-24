@@ -364,7 +364,7 @@ async def update_server(
     await context.run(repository.update_server, server.id, **fields)
     for key, value in fields.items():
         setattr(server, key, value)
-    server._main_stat_warned = False
+    server._main_stat_warned.clear()        # a new choice gets its own warning if it names nothing rankable
     await context.audit(viewer, "server.update", f"server:{server.short_name}", fields, client_ip(request))
     return ser.server_summary(server)
 

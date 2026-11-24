@@ -76,7 +76,8 @@ class Server:
         self.disabled = disabled
         # pulsestats_servers.main_player_stat: the stat players are ranked by by default (see main_stat)
         self.main_player_stat = main_player_stat or None
-        self._main_stat_warned = False
+        # one warning per source that names a stat players cannot be ranked by, not one per leaderboard request
+        self._main_stat_warned: set[str] = set()
         # one warning per type.main_stat that cannot be ranked, not one per leaderboard request
         self._type_main_stat_warned: set[str] = set()
         # paths/URLs the website renders: `image` is the banner, `thumbnail` the small icon
@@ -293,22 +294,30 @@ class Server:
         !top, the website's default leaderboard), in order:
 
         1. for players, the server's `main_player_stat` column - the per-server override `!top` has always used;
-        2. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
-        3. the first leaderboard stat with is_main, then the first leaderboard stat.
+        2. for players, `config.MainPlayerStat`, which is how a **game pack** names it (#207): the pack's
+           `server_config` becomes the game's defaults, so one line in the pack ranks every server of that game
+           by skill instead of by whichever stat happens to be flagged is_main - and an admin still overrides it
+           per server, with the column above or with a config override;
+        3. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
+        4. the first leaderboard stat with is_main, then the first leaderboard stat.
 
         None when the type has no rankable stat at all. A configured key that names nothing rankable is skipped
         rather than honoured: a pack is loaded before its stats exist, and a stat can be deleted after somebody
         chose it, neither of which should leave a type with no ranking.
         """
         rankable = [d for d in entity_type.stats.values() if d.is_leaderboard and not d.is_derived]
-        if entity_type.is_player and self.main_player_stat:
-            configured = entity_type.stats.get(self.main_player_stat)
-            if configured in rankable:
-                return configured
-            if not self._main_stat_warned:
-                self._main_stat_warned = True
-                self.logger.warning("[%s] main_player_stat '%s' is not a leaderboard stat of players, using the default",
-                                    self.short_name, self.main_player_stat)
+        if entity_type.is_player:
+            for key, source in ((self.main_player_stat, "main_player_stat"),
+                                (self.config.get("MainPlayerStat"), "config.MainPlayerStat")):
+                if not key or not isinstance(key, str):
+                    continue
+                configured = entity_type.stats.get(key.strip())
+                if configured in rankable:
+                    return configured
+                if source not in self._main_stat_warned:
+                    self._main_stat_warned.add(source)
+                    self.logger.warning("[%s] %s '%s' is not a leaderboard stat of players, using the default",
+                                        self.short_name, source, key)
         chosen_key = entity_type.main_stat_key
         if chosen_key:
             chosen = entity_type.stats.get(chosen_key)

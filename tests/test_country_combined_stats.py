@@ -74,9 +74,17 @@ class CountryCombinedStatsTests(WebBase):
         self.assertTrue(all(stat["value"] == 0 and stat["average"] is None for stat in japan["players_stats"]))
 
     async def test_countries_are_ranked_by_what_their_players_did_together(self):
-        # by people France leads (two against one); by kills Germany does (Carol's four against Alice's two)
-        by_people = [row["target_name"] for row in (await self.web.get(COUNTRIES)).json()["items"]]
-        self.assertEqual(by_people[:2], ["FR", "DE"])
+        """
+        With nothing chosen, by the stat the server ranks players by - all of a country's players together (#208).
+
+        It used to be by head count, and a server where most countries have one or two players ranks by the
+        tie-breaker instead: the entity id, so the order countries were first seen in. France has the people
+        (two against one) and Germany has the kills (Carol's four against Alice's two), so the two orders differ
+        and the default is visible.
+        """
+        default = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual(default["players_sorted_by"], "kills")       # the pack's MainPlayerStat (#207)
+        self.assertEqual([row["target_name"] for row in default["items"]][:2], ["DE", "FR"])
 
         payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
         self.assertEqual(payload["players_sorted_by"], "kills")
@@ -84,6 +92,21 @@ class CountryCombinedStatsTests(WebBase):
         payload = (await self.web.get(COUNTRIES, players_stat="kills", order="asc")).json()
         ranked = [row["target_name"] for row in payload["items"] if row["target_name"] in ("FR", "DE")]
         self.assertEqual(ranked, ["FR", "DE"])
+
+    async def test_the_default_follows_the_servers_choice_of_player_stat(self):
+        """Not hard-coded to kills: it is whatever Server.main_stat answers for players (#207, #208)."""
+        self.server.main_player_stat = "deaths"
+        payload = (await self.web.get(COUNTRIES)).json()
+        self.assertEqual(payload["players_sorted_by"], "deaths")
+        rows = {row["target_name"]: row for row in payload["items"]}
+        self.assertEqual(self.combined(rows["FR"]["players_stats"], "deaths")["value"],
+                         self.together("deaths", A, B))
+
+    async def test_a_head_count_is_still_the_order_when_asked_for(self):
+        """The old default is a column and a sort like any other - the page did not lose it, it stopped being it."""
+        payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
+        rows = {row["target_name"]: row for row in payload["items"]}
+        self.assertEqual((rows["FR"]["players_count"], rows["DE"]["players_count"]), (2, 1))
 
     async def test_ranked_by_a_stat_of_its_own_a_country_still_counts_its_people(self):
         """The head count is what the players with no row are counted from, even when the page did not rank by it."""

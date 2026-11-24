@@ -845,6 +845,8 @@ export interface AwardWinner {
   target_name: string | null;
   name: string | null;
   image: string | null;
+  /** How to fit that picture in its box: see `image_fit` on an entity type (#196). */
+  image_fit?: ImageFit;
   value: number;
   entity_type: string | null;
 }

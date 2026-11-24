@@ -2024,6 +2024,17 @@ class ChartsTests(WebBase):
         response = await self.web.get("/api/servers/test1/charts/entities/player/STEAM_0:0:999")
         self.assertEqual(response.status, 404, response.text)
 
+    async def test_the_overview_counts_new_players_without_the_charts(self):
+        """
+        The dashboard's "new players today" tile comes from /api/overview, not from the chart.
+
+        It used to be the sum of the new-players series, which the panel only fetches when the site enables
+        charts and the viewer may see them - so with charts off the tile read 0 however many people had joined.
+        """
+        await self.play_a_map()
+        payload = (await self.web.get("/api/overview")).json()
+        self.assertEqual(payload["totals"]["new_players_24h"], 2)        # Alice and Bob, both first seen now
+
     async def test_the_overview_answers_for_every_server(self):
         await self.play_a_map()
         payload = (await self.web.get("/api/overview/charts", hours=3)).json()
@@ -2918,6 +2929,40 @@ class AwardPresentationTests(AwardShowcaseTests):
     async def test_changing_an_award_needs_definitions_manage(self):
         response = await self.web.patch("/api/servers/test1/awards/map/best_killer", {"image": "/img/a.png"})
         self.assertIn(response.status, (401, 403), response.text)
+
+
+class PeriodAwardWinnerTests(AwardShowcaseTests):
+    """
+    A period's own page names its winners and shows their faces (#200).
+
+    The page draws the same trophy cards as the awards wall, which need the winner's entity type (their link),
+    their display name and their picture. The detail route answered the type and the picture as null for every
+    award of a closed period - it never told the serializer what the type ids were - and an open period's
+    pending awards were built by hand without a picture at all.
+    """
+
+    async def test_a_closed_periods_awards_name_their_winner_and_show_their_face(self):
+        period_id = await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        detail = (await self.web.get(f"/api/servers/test1/periods/{period_id}")).json()
+        self.assertFalse(detail.get("is_open"))
+        winners = {award["target_name"]: award for award in detail["awards"]}
+        self.assertIn(A, winners, detail["awards"])
+        winner = winners[A]
+        self.assertEqual(winner["entity_type"], "player")            # without it the card cannot link anywhere
+        self.assertEqual(winner["name"], "Alice")                    # the nickname, not the SteamID
+        self.assertIn("image", winner)
+        self.assertIn("image_fit", winner)
+
+    async def test_an_open_periods_pending_awards_carry_a_picture_too(self):
+        await self.play_a_map()                                      # leaves the next map's period open
+        detail = (await self.web.get("/api/servers/test1/periods/%d" % self.pm.open["map"].id)).json()
+        self.assertTrue(detail["is_open"])
+        for pending in detail["pending_awards"]:
+            self.assertIn("image", pending)
+            self.assertIn("image_fit", pending)
+            self.assertIsNotNone(pending["name"])
 
 
 class AwardHistoryTests(AwardShowcaseTests):
