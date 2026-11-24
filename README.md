@@ -283,6 +283,7 @@ The server's managers are callable from a rule for exactly that:
 | `entity_manager.get_entity_info(type, name, info)` | The same for an info. |
 | `entity_manager.entity_exists(type, name)` | Whether the daemon is holding it. |
 | `player_manager.is_online(steamid)` / `player_manager.players_online()` | Who is on the server, and how many. |
+| `player_manager.send_notification(recipient, message)` | Send a chat message: to `'broadcast'` or to one player. See [Sending a message from a rule](#sending-a-message-from-a-rule-player_managersend_notification). |
 
 - They return **`false` / `null` for an entity the daemon is not holding**, rather than failing: a player who
   left mid-round must not break the event for everybody else. Every entity but a player is loaded at startup
@@ -338,6 +339,46 @@ goes: an operation, a `then` / `else`, a variable.
   into millions of evaluations. A longer list fails the rule (logged once) rather than being cut, which would
   reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
 - It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
+
+### Sending a message from a rule (`player_manager.send_notification`)
+
+A rule's [`notification`](#stat-event-notifications) is sent when the rule changes its stat, to the roles of the
+event. `player_manager.send_notification(recipient, message)` is for what that cannot say: a message to a player the
+event does not name, like each winner of a round, or one that does not wait for a stat to move.
+
+```json
+{"entity_type": "server", "stat_key": "round_win_messages", "display_name": "Round win messages",
+ "value_config": {"type": "int", "initial": 0, "events": {"round_end": {
+   "increment": {
+     "for": "player in server.online_players",
+     "do": [
+       {"if": "player.infos.current_team.target_name == event.winner",
+        "then": "player_manager.send_notification(player, '{green}[PulseStats]{default} Your team won the round.')"}
+     ]}}}}}
+```
+
+- `recipient` is `'broadcast'` (everybody on the server) or one player: their SteamID, their userid, or a player
+  as a rule reads one (a role such as `attacker`, the item of a loop over `server.online_players`). A team is a
+  loop with an `if`, as above.
+- `message` is a string and is sent **as the expression wrote it**: `{green}` and the other color tags of a
+  notification template work, and `concat()` / `+` build the text (`str()` a number first). It is not a
+  template, so there is no `{attacker.stats.kills}` to fill in, and nothing escapes what is put into it either: a
+  player's name that holds `{red}` colors the rest of the line. A template does escape it, so prefer a rule's
+  `notification` when the message is about the event's own roles.
+- It is **true** when the message is on its way and **false**, rather than an error, for a player who is not on
+  the server, a bot, a role that is null, an empty message and a message over the limits below. So
+  `round_win_messages` above counts the players it reached. A recipient or a message of the wrong kind (a number,
+  a map) is a mistake in the pack: the rule fails and is logged once, like any other.
+- Nothing is sent while the rule runs. The messages of an event are queued and go to the game server **in one
+  frame once all its rules have run**, the same `notify` message the daemon's own events use
+  ([Protocol](#protocol)), so a rule never waits for the network and the game plugins show them with the
+  `PulseStats_OnNotify` they already have. Like the other functions, a message a rule queued is sent even if the
+  rule fails afterwards, and only an event rule can call it: a formula, a `min` / `max` or a notification template
+  cannot.
+- Limits, so a rule cannot flood the chat or the connection: a message is cut at **1024** characters, the same
+  message to the same recipient is sent once per event (a `"role": "this"` rule that broadcasts sends it once,
+  not once per player), a server sends at most **64** of them a second, and the messages of one event fit in
+  **128 KiB**. What goes over is dropped and logged once.
 
 ### What a stat is about (`category`) and the favourites it answers
 
@@ -1273,7 +1314,9 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 **Messages from the daemon.** A frame with a `method` and no `request_id` is not a reply:
 `{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [{"recipient": "player",
 "target_name": "7656...", "message": "..."}]}}` brings the notifications of an event the daemon fired itself
-([Period events](#period-events)). `success: true` keeps an older core plugin quiet.
+([Period events](#period-events)), and the messages the rules of any event sent with
+[`player_manager.send_notification`](#sending-a-message-from-a-rule-player_managersend_notification).
+`success: true` keeps an older core plugin quiet.
 
 | Method | Body | Reply `data` |
 |---|---|---|
