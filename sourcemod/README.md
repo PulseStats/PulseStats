@@ -139,7 +139,7 @@ has to be the podium TopDefenders and TopInfectors just announced on everybody's
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
-| A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive) | the boss's `fights_started` |
+| A fight begins | `boss_start` (`max_health`, and how many humans and zombies were alive), sent on the boss's **first read health** rather than when its entities are found: that is a frame or more earlier, before BossHP knows what the boss has, and a boss whose health never appears is a config error rather than a fight | the boss's `fights_started` |
 | A human hits the boss | `boss_damage`, added up per boss and per player and sent every `sm_bosshp_pulsestats_interval` seconds with `hits` | the player's `boss_damage` / `boss_hits`, the boss's `damage_taken` / `hits_taken`, the humans' `boss_damage_dealt` |
 | The boss hits a human | `boss_hurt`, added up per victim the same way | the player's `boss_damage_taken`, the boss's `damage_dealt` |
 | …and kills them | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |

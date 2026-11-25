@@ -562,6 +562,7 @@ bool BossProcess(CBoss _Boss)
 		_Boss.bShow = true;
 	}
 
+	PS_OnBossProcessed(_Boss);      // PulseStats: boss_start, on the first health that is known (#241)
 	CreateForward_OnBossProcessed(_Boss, bHealthChanged, bShow);
 
 	// Boss dead/invalid: Delete boss
