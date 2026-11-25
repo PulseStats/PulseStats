@@ -21,6 +21,7 @@ from datetime import timedelta
 from typing import Any, Callable, Sequence, TYPE_CHECKING
 
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web.avatar_data import AvatarData
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.security import MIN_PASSWORD_LENGTH, LoginThrottle, generate_password, hash_password
 from pulsestats.utils.common import utcnow
@@ -89,6 +90,10 @@ class WebContext:
         self._slots = asyncio.Semaphore(workers)
         self._touched: dict[int, float] = {}
         self.users_lock = asyncio.Lock()
+        # pictures as `data:` URIs, for the places a URL cannot be followed - a signature SVG is sealed when a
+        # browser loads it through <img>, so an avatar has to be part of the document (#238). One per app, so
+        # its cache is shared and a run of signatures for one player is one read or one GET.
+        self.avatars = AvatarData(self.settings.get("ImagesPath"))
         self._cache: dict[Any, tuple[float, Any]] = {}        # user changes that check "the last administrator" run one at a time
 
     # ---- settings ---------------------------------------------------------------------------

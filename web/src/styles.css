@@ -4683,3 +4683,89 @@ th.center .th-sort {
   height: auto;
   max-width: 100%;
 }
+
+/* The column picker: every stat the viewer may see, as toggles. The number on a picked one is its place on the
+   card, because the order is the point - "put my K/D first" is most of the reason to choose at all. */
+.signature-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.signature-stat {
+  align-items: center;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--fs-sm);
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.signature-stat:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.signature-stat.picked {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.signature-stat-order {
+  align-items: center;
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+  color: var(--accent-text);
+  display: inline-flex;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  height: 1.25em;
+  justify-content: center;
+  width: 1.25em;
+}
+
+/* The snippet and its copy button. The field is a real field - a read-only textarea - because the value is
+   200 characters of markup somebody may want to select half of, and the first version of this card put it
+   inside a <button>, where text cannot be selected at all. The button sits beside it rather than over it, so
+   it never covers the end of the value. */
+.signature-snippet {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.signature-snippet textarea {
+  flex: 1 1 auto;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  min-width: 0;
+  resize: vertical;
+  /* the value is one long line: wrapping it is what makes it readable in two rows instead of scrolling */
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.signature-snippet .button {
+  flex: none;
+}
+
+/* on a narrow screen the button goes under the field rather than squeezing it to nothing */
+@media (max-width: 560px) {
+  .signature-snippet {
+    flex-direction: column;
+  }
+
+  .signature-snippet .button {
+    align-self: flex-start;
+  }
+}

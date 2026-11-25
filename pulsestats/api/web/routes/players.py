@@ -432,11 +432,40 @@ async def get_player(
     return payload
 
 
+def _signature_stats(player_type: Any, server: Any, requested: str | None, include_hidden: bool) -> list[Any]:
+    """
+    Which stats a signature draws: the ones asked for, or the ones a listing of players leads with.
+
+    `?stats=kills,deaths` is somebody choosing what their own card says (#238). The order is theirs too - it is
+    the order they typed - because "put my K/D first" is most of the reason to choose at all.
+
+    Unknown keys are **dropped, not refused**, and a request whose keys all vanish falls back to the defaults.
+    That is deliberate for an endpoint whose whole job is to be an `<img>` in somebody else's page: a pack that
+    renames a stat would otherwise turn every signature pasted before the rename into a broken-image icon in a
+    forum nobody can edit. A hidden stat is dropped the same way rather than named in an error, since the
+    viewer here is usually nobody at all and a 400 would confirm the key exists.
+    """
+    available = {definition.stat_key: definition for definition in player_type.stats.values()
+                 if include_hidden or not definition.is_hidden}
+    chosen: list[Any] = []
+    for key in (requested or "").split(","):
+        definition = available.get(key.strip())
+        if definition is not None and definition not in chosen:
+            chosen.append(definition)
+        if len(chosen) >= sig.MAX_STATS:
+            break
+    # `server` matters to the fallback: it is what puts the stat this server RANKS by first (Server.main_stat)
+    return chosen or ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS)
+
+
 @router.get("/{server_ref}/players/{target_name}/signature.svg")
 async def player_signature(
     target_name: str,
     theme: str = Query(sig.DEFAULT_THEME, pattern="^(dark|light)$",
                        description="Which palette to draw it in; it has to match wherever it is embedded"),
+    stats: str | None = Query(None, max_length=256,
+                              description=f"Up to {sig.MAX_STATS} stat keys, comma separated, in the order to "
+                                          f"draw them. Unknown keys are ignored; empty = the server's own"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -459,6 +488,14 @@ async def player_signature(
     `Cache-Control` is a minute. A signature in a busy thread is requested by every reader who scrolls past it,
     and a stat that is sixty seconds old is not wrong in a forum post; without it, one popular thread is a
     request per view per reader.
+
+    Their avatar is **embedded**, not linked: a sealed SVG has no network, so a Steam URL in an `<image>` would
+    draw nothing. `context.avatars` turns the stored picture into a `data:` URI - off the event loop, cached,
+    and None whenever it cannot (no picture, a dead URL, something that is not an image), where the card falls
+    back to their initials.
+
+    `?stats=kills,deaths` picks what it says and in which order; without it, the columns are the ones a listing
+    of players leads with. See `_signature_stats` for why an unknown key is ignored rather than refused.
     """
     player_type = server.entity_manager.player_entity_type
     row = await context.run(repository.get_entity_row, player_type.id, target_name)
@@ -474,9 +511,9 @@ async def player_signature(
     payload = (ser.entity(entity, include_hidden, entity_manager=server.entity_manager) if stat_rows is None
                else ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager))
     by_key = {stat["stat_key"]: stat for stat in payload["stats"]}
-    # the same columns a listing of players leads with, in the same order, so the signature and the site agree
-    definitions = ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS)
-    stats = [by_key[definition.stat_key] for definition in definitions if definition.stat_key in by_key]
+    # what they chose, or the columns a listing of players leads with, so an unchosen signature and the site agree
+    definitions = _signature_stats(player_type, server, stats, include_hidden)
+    columns = [by_key[definition.stat_key] for definition in definitions if definition.stat_key in by_key]
 
     # the rank, unless they hid it. A hidden rank draws nothing rather than "unranked": the flag means the
     # position is not public, not that they have none.
@@ -498,10 +535,12 @@ async def player_signature(
         if live is not None:
             seconds = int(seconds or 0) + int(live.totals(time.monotonic()).get("total") or 0)
 
+    avatar = await context.run(context.avatars.data_uri, payload.get("image"))
     document = sig.render(
         name=(profile or {}).get("current_name") or target_name,
         server_name=server.name,
-        stats=stats,
+        avatar=avatar,
+        stats=columns,
         playtime_seconds=seconds,
         rank=rank,
         rank_label=rank_label,
