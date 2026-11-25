@@ -1,0 +1,206 @@
+"""
+A player's stats as one picture (#238): `GET .../players/{target}/signature.svg`.
+
+Two halves. The renderer (`SignatureRenderTests`) is pure text and the only thing it really has to get right is
+escaping: a player's name is attacker-controlled - people type it in-game - and this writes XML a browser
+renders, so every case here ends by PARSING the document. A name that breaks the parse is the whole bug, and it
+would show up as one broken image for one player, which nobody reports.
+
+The route (`SignatureApiTests`) is a public read, because the browser that loads it belongs to a stranger on
+somebody else's forum: no session, no CSRF header. So the tests are mostly about what it must NOT say.
+"""
+import unittest
+import xml.dom.minidom as minidom
+
+from pulsestats.api.web import signature as sig
+from tests.WebClient import WebClient
+from tests.test_integration import A, B, death
+from tests.test_web_api import WebBase
+
+
+def parsed(document: str):
+    """The document, parsed. Every test goes through here: invalid XML is a broken image, not a cosmetic bug."""
+    return minidom.parseString(document)
+
+
+class SignatureRenderTests(unittest.TestCase):
+    def render(self, **kwargs):
+        defaults = {"name": "Alice", "server_name": "Test server",
+                    "stats": [{"stat_key": "kills", "display_name": "Kills", "value": 12}]}
+        return sig.render(**{**defaults, **kwargs})
+
+    # ---------------------------------------------------------------- escaping
+    def test_a_name_full_of_markup_comes_out_as_characters(self):
+        document = self.render(name='</text><script>alert(1)</script>')
+        parsed(document)
+        self.assertNotIn("<script>", document)
+        self.assertIn("&lt;", document)
+
+    def test_an_ampersand_in_a_name_is_an_entity_and_the_document_still_parses(self):
+        document = self.render(name="Al & Bob", server_name="Fun & Games")
+        parsed(document)
+        self.assertIn("&amp;", document)
+        self.assertNotIn("&AMP;", document)          # a label is upper-cased: escaping first would break this
+
+    def test_an_ampersand_in_a_stat_label_survives_being_upper_cased(self):
+        """The bug this guards: `.upper()` over escaped text turns `&amp;` into `&AMP;`, which is not XML."""
+        document = self.render(stats=[{"stat_key": "k", "display_name": "Hits & runs", "value": 1}])
+        parsed(document)
+        self.assertNotIn("&AMP;", document)
+
+    def test_quotes_in_a_name_cannot_close_an_attribute(self):
+        document = self.render(name='Bob "The Wall" <x>')
+        parsed(document)                              # the name is in an aria-label as well as in a <text>
+        self.assertIn("&quot;", document)
+
+    def test_a_control_character_is_dropped_rather_than_breaking_the_parse(self):
+        document = self.render(name="Al\x0bice\x00")
+        parsed(document)
+        self.assertNotIn("\x0b", document)
+
+    def test_a_very_long_name_is_clipped(self):
+        document = self.render(name="M" * 300)
+        parsed(document)
+        self.assertNotIn("M" * 40, document)
+
+    # ---------------------------------------------------------------- what it draws
+    def test_the_stats_are_drawn_with_their_figures_and_their_words(self):
+        document = self.render(stats=[{"stat_key": "kills", "display_name": "Kills", "value": 1234},
+                                      {"stat_key": "deaths", "display_name": "Deaths", "value": 7}])
+        parsed(document)
+        self.assertIn("1,234", document)
+        self.assertIn("KILLS", document)
+        self.assertIn("DEATHS", document)
+
+    def test_only_the_first_few_stats_fit(self):
+        many = [{"stat_key": f"s{index}", "display_name": f"Stat{index}", "value": index} for index in range(9)]
+        document = self.render(stats=many)
+        parsed(document)
+        self.assertIn("STAT0", document)
+        self.assertNotIn(f"STAT{sig.MAX_STATS}", document)
+
+    def test_a_player_with_no_stats_says_so_instead_of_drawing_an_empty_band(self):
+        document = self.render(stats=[])
+        parsed(document)
+        self.assertIn("No stats to show yet", document)
+
+    def test_a_rank_is_drawn_and_no_rank_draws_nothing(self):
+        with_rank = self.render(rank=12, rank_label="Skill")
+        parsed(with_rank)
+        self.assertIn("#12", with_rank)
+        self.assertIn("SKILL", with_rank)
+        # a rank is the only text node that starts with "#": the colour literals are all inside attributes
+        self.assertNotIn(">#", self.render())
+
+    def test_somebody_playing_right_now_says_so(self):
+        self.assertIn("PLAYING NOW", self.render(online=True))
+        self.assertNotIn("PLAYING NOW", self.render(online=False))
+
+    def test_both_themes_are_whole_palettes_and_an_unknown_one_falls_back(self):
+        self.assertIn(sig.THEMES["light"]["bg"], self.render(theme="light"))
+        self.assertIn(sig.THEMES["dark"]["bg"], self.render(theme="nonsense"))
+        self.assertEqual(set(sig.THEMES["light"]), set(sig.THEMES["dark"]))
+
+    # ---------------------------------------------------------------- the formatting helpers
+    def test_numbers_are_grouped_and_shortened(self):
+        self.assertEqual(sig.format_number(1234), "1,234")
+        self.assertEqual(sig.format_number(2_500_000), "2.5M")
+        self.assertEqual(sig.format_number(3_000_000), "3M")
+        self.assertEqual(sig.format_number(2.0), "2")              # a K/D of two is "2", not "2.0"
+        self.assertEqual(sig.format_number(1.25), "1.2")
+        self.assertEqual(sig.format_number(None), "—")
+        self.assertEqual(sig.format_number(True), "yes")
+
+    def test_playtime_is_hours_and_minutes(self):
+        self.assertEqual(sig.format_duration(3600 * 312 + 40 * 60), "312h 40m")
+        self.assertEqual(sig.format_duration(18 * 60), "18m")
+        self.assertEqual(sig.format_duration(5), "5s")
+        self.assertEqual(sig.format_duration(None), "0s")
+
+    def test_the_initials_and_the_tint_are_the_panels_own(self):
+        """So the disc on a signature and the disc on the profile it links to are the same person."""
+        self.assertEqual(sig.initials("Alice Smith"), "AL")
+        self.assertEqual(sig.initials("[ADMIN] bob"), "AD")
+        self.assertEqual(sig.initials("!!!"), "?")
+        self.assertEqual(sig.tint_hue("Alice"), sig.tint_hue("Alice"))
+        self.assertTrue(0 <= sig.tint_hue("Bob") < 360)
+
+
+class SignatureApiTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.push_events(death(1, A, B), death(2, A, B))
+        await self.server.flush()
+
+    async def fetch(self, target=A, client=None, **params):
+        response = await (client or self.web).get(
+            f"/api/servers/test1/players/{target}/signature.svg", **params)
+        return response
+
+    def entity_id(self, target):
+        return self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).id
+
+    # ---------------------------------------------------------------- it is an image
+    async def test_it_answers_with_an_svg_a_browser_will_render(self):
+        response = await self.fetch()
+        self.assertEqual(response.status, 200, response.text)
+        self.assertIn("image/svg+xml", response.header("content-type") or "")
+        parsed(response.text)
+        self.assertIn("Alice", response.text)
+
+    async def test_it_can_be_cached_by_whatever_embeds_it(self):
+        """A signature in a busy thread is fetched by every reader who scrolls past it."""
+        response = await self.fetch()
+        self.assertIn("max-age", response.header("cache-control") or "")
+        self.assertEqual(response.header("x-content-type-options"), "nosniff")
+        self.assertIn("default-src 'none'", response.header("content-security-policy") or "")
+
+    async def test_a_visitor_with_no_session_gets_it(self):
+        """The browser that loads it belongs to a stranger on somebody else's site: it has to be public."""
+        response = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(response.status, 200, response.text)
+
+    async def test_either_theme_can_be_asked_for_and_nothing_else(self):
+        for theme in ("dark", "light"):
+            response = await self.fetch(theme=theme)
+            self.assertEqual(response.status, 200, response.text)
+            self.assertIn(sig.THEMES[theme]["bg"], response.text)
+        self.assertEqual((await self.fetch(theme="rainbow")).status, 422)
+
+    async def test_an_unknown_player_is_a_404(self):
+        self.assertEqual((await self.fetch(target="76561190000000000")).status, 404)
+
+    # ---------------------------------------------------------------- what it must not say
+    async def test_a_hidden_profile_is_a_404_here_too(self):
+        """The one place a privacy flag must not leak is the one that renders on a page we do not control."""
+        self.repo.players[self.entity_id(A)]["hide_profile"] = True
+        self.assertEqual((await self.fetch(client=WebClient(self.app))).status, 404)
+        admin = await self.as_admin()
+        self.assertEqual((await self.fetch(client=admin)).status, 200)
+
+    async def test_a_hidden_rank_draws_no_position(self):
+        plain = await self.fetch(client=WebClient(self.app))
+        self.repo.players[self.entity_id(A)]["hide_rank"] = True
+        hidden = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(hidden.status, 200, hidden.text)
+        parsed(hidden.text)
+        self.assertIn(">#", plain.text)                         # it had one a moment ago
+        self.assertNotIn(">#", hidden.text)
+        self.assertLess(len(hidden.text), len(plain.text))      # the rank and its label are simply absent
+
+    async def test_it_never_carries_an_ip(self):
+        self.repo.players[self.entity_id(A)]["current_ip"] = "203.0.113.9"
+        response = await self.fetch(client=WebClient(self.app))
+        self.assertNotIn("203.0.113", response.text)
+
+    async def test_a_name_set_in_game_cannot_inject_markup(self):
+        """The end-to-end version of the renderer's tests: the name comes from the game, not from the panel."""
+        await self.game_client.connect_player(A, '<script>alert(1)</script>', 1)
+        await self.server.flush()
+        response = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertNotIn("<script>", response.text)
