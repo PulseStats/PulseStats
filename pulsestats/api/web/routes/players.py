@@ -427,6 +427,16 @@ async def get_player(
     # to this player is what the section reads.
     payload["logs"] = (ser.log_types_about(server, player_type, viewer.can(perms.PERM_HIDDEN_VIEW))
                        if viewer.can(perms.PERM_ENTITIES_VIEW) else [])
+    # What a signature draws when nobody has picked anything, and how many columns it has room for (#245).
+    # The panel's picker starts from these rather than guessing them: the defaults are `main_stat_definitions`,
+    # which leads with the stat THIS SERVER ranks by (`Server.main_stat`) - something no browser can work out
+    # from a stats array. Guessing them was the bug this replaces: picking a fifth stat would silently have
+    # redrawn the other four as well.
+    payload["signature"] = {
+        "stats": [definition.stat_key
+                  for definition in _signature_stats(player_type, server, None, include_hidden)],
+        "max_stats": sig.MAX_STATS,
+    }
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
     return payload
@@ -437,7 +447,9 @@ def _signature_stats(player_type: Any, server: Any, requested: str | None, inclu
     Which stats a signature draws: the ones asked for, or the ones a listing of players leads with.
 
     `?stats=kills,deaths` is somebody choosing what their own card says (#238). The order is theirs too - it is
-    the order they typed - because "put my K/D first" is most of the reason to choose at all.
+    the order they typed - because "put my K/D first" is most of the reason to choose at all. Up to
+    `sig.MAX_STATS` of them: the card wraps into rows of four and grows (#245), so the limit is where a
+    picture pasted in a forum post stops being readable rather than where one row ends.
 
     Unknown keys are **dropped, not refused**, and a request whose keys all vanish falls back to the defaults.
     That is deliberate for an endpoint whose whole job is to be an `<img>` in somebody else's page: a pack that
@@ -463,9 +475,11 @@ async def player_signature(
     target_name: str,
     theme: str = Query(sig.DEFAULT_THEME, pattern="^(dark|light)$",
                        description="Which palette to draw it in; it has to match wherever it is embedded"),
-    stats: str | None = Query(None, max_length=256,
+    stats: str | None = Query(None, max_length=1024,
                               description=f"Up to {sig.MAX_STATS} stat keys, comma separated, in the order to "
                                           f"draw them. Unknown keys are ignored; empty = the server's own"),
+    activity: bool = Query(False, description="Draw a bar per day of `activity_days` under the stats"),
+    activity_days: int = Query(14, ge=7, le=31, description="How many days that chart covers"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -495,7 +509,15 @@ async def player_signature(
     back to their initials.
 
     `?stats=kills,deaths` picks what it says and in which order; without it, the columns are the ones a listing
-    of players leads with. See `_signature_stats` for why an unknown key is ignored rather than refused.
+    of players leads with. See `_signature_stats` for why an unknown key is ignored rather than refused. Four
+    stats is one row and the card is 150 units tall as it always was; the fifth starts a second row and the
+    card grows with it, up to `sig.MAX_STATS` (#245) - so a snippet pasted before this change draws exactly
+    the picture it drew then, and one pasted after it is as tall as what somebody chose to put on it.
+
+    `?activity=1` adds a bar per day of `activity_days` (a fortnight by default): how long they played each
+    day, scaled to their own busiest day. "Do they still play here" is the question a signature on a clan page
+    is really asked, and no column of totals answers it - a player with 400 hours who stopped in March looks
+    exactly like one who is there every night.
     """
     player_type = server.entity_manager.player_entity_type
     row = await context.run(repository.get_entity_row, player_type.id, target_name)
@@ -536,6 +558,9 @@ async def player_signature(
             seconds = int(seconds or 0) + int(live.totals(time.monotonic()).get("total") or 0)
 
     avatar = await context.run(context.avatars.data_uri, payload.get("image"))
+    # their last days, only when the card asks for them: it is a query of its own, and a signature in a busy
+    # thread is loaded once per reader (the minute of Cache-Control is what keeps that bearable either way)
+    days = (await context.run(repository.player_activity, int(row["id"]), activity_days)) if activity else None
     document = sig.render(
         name=(profile or {}).get("current_name") or target_name,
         server_name=server.name,
@@ -546,6 +571,7 @@ async def player_signature(
         rank_label=rank_label,
         online=online,
         theme=theme,
+        activity=days,
     )
     return Response(
         document,

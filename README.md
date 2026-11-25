@@ -1065,7 +1065,17 @@ Markdown to paste it.
 | Parameter | |
 |---|---|
 | `?theme=dark\|light` | Which palette to draw it in, so it suits wherever it is embedded. |
-| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to four, since that is what the card has room for. The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
+| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to **sixteen** (#245). The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
+| `?activity=1`, `?activity_days=14` | A bar per day under the stats: how long they played each day, scaled to **their own** busiest day, over 7 to 31 days. "Do they still play here" is what a signature on a clan page is really asked, and no column of totals answers it — a player with 400 hours who stopped in March looks exactly like one who is there every night. A session counts on the day it started, and the sitting somebody is in right now is not in it (its seconds are written when they disconnect). |
+
+**The card is as tall as what it carries.** Four stats is one row and the 150 units every signature was drawn
+at, so a snippet pasted before #245 keeps drawing the same picture; the fifth stat starts a second row of four
+and the card grows by 52 units, the chart adds 50 more. Nothing is rescaled to fit — a figure is the same size
+on a card with sixteen stats as on one with two, because the alternative is sixteen figures nobody can read.
+Sixteen is where it stops: past that the thing being asked for is a profile page, which exists and is one
+click away through the link around the image. The profile's own payload carries `signature.stats` (what the
+card draws when nothing is picked) and `signature.max_stats`, so the panel's picker starts from the real
+defaults — picking a fifth stat is "those four plus one" rather than a guess that silently replaces them.
 
 An unknown key is **ignored rather than refused**, and a list with nothing usable in it falls back to the
 default. That is deliberate for an endpoint whose job is to be an `<img>` in a page somebody else controls: a
@@ -1253,7 +1263,7 @@ A few rules keep the permissions honest:
 | `.../events` | the raw event log, filterable by event name and by participant |
 | `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `.../countdowns` | what a server is counting down to ([Countdowns](#countdowns)). `?shown=true` is what the overview asks for: the ones an operator both kept and chose to show. Public to read (`countdowns.view`), `countdowns.manage` to edit |
-| `.../players/{target}/signature.svg` | one player's stats as a picture to paste elsewhere ([Player signatures](#player-signatures)). `?theme=dark\|light`. Public (`players.view`), because the browser loading it is a stranger's on another site |
+| `.../players/{target}/signature.svg` | one player's stats as a picture to paste elsewhere ([Player signatures](#player-signatures)). `?theme=dark\|light`, `?stats=` (up to sixteen, in order), `?activity=1&activity_days=14`. Public (`players.view`), because the browser loading it is a stranger's on another site |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
 | `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image, the `main_stat` it is ranked by), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |

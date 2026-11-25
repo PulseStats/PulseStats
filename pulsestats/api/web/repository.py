@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.core.DatabaseHandler import DatabaseHandler
@@ -859,6 +859,40 @@ class WebRepository:
             "WHERE s.server_id = %s AND s.disconnected_at IS NULL ORDER BY s.connected_at",
             (server_id,),
         )
+
+    def player_activity(self, player_id: int, days: int = 14) -> list[dict[str, Any]]:
+        """
+        One player's seconds played per day, oldest first, with the quiet days in it (#245).
+
+        The days with nothing are part of the answer - "they stopped coming on Thursdays" is the shape of a
+        chart with gaps in it - so the buckets are built here and the query only fills them.
+
+        The sum is done in Python rather than in SQL because `session_seconds` is a JSON column and the
+        daemon supports MySQL 8 *and* MariaDB, whose JSON functions are not the same; a player's sessions over
+        a fortnight are a few dozen rows, which is not worth a portability problem. A session that is still
+        open has no `session_seconds` yet (it is written on disconnect), so the sitting somebody is in right
+        now is not here - the same thing their total playtime does, and for the same reason.
+
+        A session is counted on the day it STARTED. Splitting one across midnight would be more accurate and
+        less true: an evening that runs to half past one is one evening, and that is what the bar says.
+        """
+        days = max(1, int(days))
+        today = utcnow().date()
+        buckets: dict[Any, int] = {today - timedelta(days=offset): 0 for offset in range(days)}
+        rows = self.db.fetch_all(
+            "SELECT connected_at, session_seconds FROM pulsestats_player_sessions "
+            "WHERE player_id = %s AND session_seconds IS NOT NULL AND connected_at >= %s",
+            (player_id, today - timedelta(days=days - 1)),
+        )
+        for row in rows:
+            started = row["connected_at"]
+            key = started.date() if hasattr(started, "date") else started
+            if key not in buckets:
+                continue
+            seconds = (json_loads_maybe(row["session_seconds"], {}) or {}).get("total")
+            if isinstance(seconds, (int, float)):
+                buckets[key] += int(seconds)
+        return [{"day": day.isoformat(), "seconds": buckets[day]} for day in sorted(buckets)]
 
     def activity(self, server_id: int, days: int = 14) -> list[dict[str, Any]]:
         """Sessions and distinct players per day, for the dashboard chart."""
