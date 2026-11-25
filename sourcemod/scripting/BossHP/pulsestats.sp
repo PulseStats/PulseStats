@@ -2,7 +2,11 @@
 // (sourcemod/scripting/FORKS.md). Everything it needs is inside the plugin - the hits table, the boss's
 // config, its health - which is why the fork exists instead of a plugin listening to the forwards.
 //
-//   boss_start    a fight began: the boss, the map, how full the server was, the health it started with
+//   boss_start    a fight began: the boss, the map, how full the server was, the health it started with.
+//                 Sent on the boss's FIRST READ HEALTH and not when it is initialized, which is a frame or
+//                 more earlier and before `iBaseHealth` exists (BossHP/boss.sp reads it in Boss_Process):
+//                 pushed at initialization it carried max_health 0 for every fight, and it counted a fight
+//                 for a misconfigured boss the plugin drops a moment later (#241)
 //   boss_damage   what a human dealt, added up PER BOSS AND PER PLAYER and sent every
 //                 sm_bosshp_pulsestats_interval seconds, with `hits`: it hangs off Hits_Add(), the one place
 //                 every hit on a boss goes through, so a counter boss gives 1 per hit and a breakable one
@@ -21,6 +25,9 @@
 
 #define PS_TEAM_ZOMBIES   2
 #define PS_TEAM_HUMANS    3
+// "<map>_<boss>", and it has to survive the trip: the daemon stores an entity's target_name in a
+// VARCHAR(128) and refuses a longer one outright (pulsestats/utils/common.py, MAX_TARGET_NAME)
+#define PS_BOSS_NAME      128
 
 ConVar g_cvPsEnable;
 ConVar g_cvPsInterval;
@@ -33,9 +40,12 @@ char g_sPsMap[PLATFORM_MAX_PATH];
 // at once counts both; the damage a boss deals to a human cannot be told apart that way (it arrives through
 // the map's own triggers, see PS_OnClientTakeDamage), so it is credited to the fight that started last.
 bool g_bPsFight;
-char g_sPsBoss[128];
+char g_sPsBoss[PS_BOSS_NAME];
 int g_iPsFightHumans;
 int g_iPsFightZombies;
+// whether boss_start went out for the fight that started last. A boss whose health is never read is not a
+// fight that happened, so the events that close one (boss_win) wait for this rather than for g_bPsFight.
+bool g_bPsStarted;
 
 int g_iPsTaken[MAXPLAYERS + 1];
 int g_iPsTakenHits[MAXPLAYERS + 1];
@@ -109,16 +119,56 @@ void PS_OnRoundStart()
 // --------------------------------------------------------------------------------------------------
 // The fight
 // --------------------------------------------------------------------------------------------------
+/**
+ * A boss's entities were found: the humans are in a fight with it.
+ *
+ * It does NOT push boss_start - PS_PushStart does, on the first health the plugin reads off the boss. What
+ * happens here is only what the fight IS: who is in it, and which boss the damage a human takes belongs to.
+ */
 void PS_OnBossInitialized(CBoss Boss)
 {
-	char sName[128];
+	char sName[PS_BOSS_NAME];
 	if (!PS_BossName(Boss, sName, sizeof(sName)))
 		return;
 
 	strcopy(g_sPsBoss, sizeof(g_sPsBoss), sName);
 	PS_CountTeams(g_iPsFightHumans, g_iPsFightZombies);
 	g_bPsFight = true;
+	g_bPsStarted = false;
+}
 
+/**
+ * The boss was processed: its health is known now, which is the moment the fight is worth an event (#241).
+ *
+ * Called from the plugin's own per-frame processing (BossHP/boss.sp), right where it raises `iBaseHealth`,
+ * and it is cheap on purpose - a boss is processed every frame, so for the rest of the fight this reads one
+ * flag off the boss and returns.
+ */
+void PS_OnBossProcessed(CBoss Boss)
+{
+	if (Boss.GetBool("bPsStarted", false) || Boss.iBaseHealth <= 0)
+		return;
+
+	char sName[PS_BOSS_NAME];
+	if (PS_BossName(Boss, sName, sizeof(sName)))
+		PS_PushStart(Boss, sName);
+}
+
+/**
+ * boss_start, once per boss and never twice.
+ *
+ * Every other event of a fight goes through here first, so the daemon cannot be told that a boss took damage,
+ * died or wiped the humans before it was told that the fight began - which is also what keeps a fight counted
+ * when a boss is beaten in the same frame its health first appeared.
+ */
+void PS_PushStart(CBoss Boss, const char[] sName)
+{
+	if (Boss.GetBool("bPsStarted", false))
+		return;
+
+	Boss.SetBool("bPsStarted", true);
+	if (StrEqual(sName, g_sPsBoss))
+		g_bPsStarted = true;
 	if (!PS_Ready())
 		return;
 
@@ -129,6 +179,8 @@ void PS_OnBossInitialized(CBoss Boss)
 	// a boss fight is meaningless without knowing how many people were in it
 	start.SetInt("humans_count", g_iPsFightHumans);
 	start.SetInt("zombies_count", g_iPsFightZombies);
+	// the health it really started with. iBaseHealth is 0 until the boss has been processed once, which is
+	// what this event now waits for: "a fight against a boss with 0 health" was every fight ever stored
 	start.SetInt("max_health", Boss.iBaseHealth);
 	PulseStats_PushJsonEvent("boss_start", start);
 }
@@ -161,9 +213,13 @@ void PS_OnBossHit(CBoss Boss, int client, int iAmount)
 
 void PS_OnBossDead(CBoss Boss)
 {
-	char sName[128];
+	char sName[PS_BOSS_NAME];
 	if (!PS_BossName(Boss, sName, sizeof(sName)))
 		return;
+
+	// a boss beaten before it was ever processed - a one-hit counter boss, one killed by its map's own
+	// trigger the frame it appeared - still fought: the fight is opened here rather than lost (#241)
+	PS_PushStart(Boss, sName);
 
 	// the fight's damage belongs to the fight, so it goes before the kill the pack rewards
 	PS_FlushBoss(Boss, sName);
@@ -226,7 +282,9 @@ void PS_OnRoundEnd(Event event)
 {
 	// the round's damage belongs to the round period pulsestats_zombie's round_end closes
 	PS_Flush();
-	if (g_bPsFight && event.GetInt("winner") == PS_TEAM_ZOMBIES && PS_Ready())
+	// g_bPsStarted as well as g_bPsFight: a boss whose health was never read never became a fight, and
+	// the zombies cannot have won one the daemon was never told about
+	if (g_bPsFight && g_bPsStarted && event.GetInt("winner") == PS_TEAM_ZOMBIES && PS_Ready())
 	{
 		JSON_Object win = new JSON_Object();
 		win.SetString("boss", g_sPsBoss);
@@ -242,6 +300,7 @@ void PS_OnRoundEnd(Event event)
 void PS_EndFight()
 {
 	g_bPsFight = false;
+	g_bPsStarted = false;
 	g_sPsBoss[0] = '\0';
 	g_iPsFightHumans = 0;
 	g_iPsFightZombies = 0;
@@ -350,7 +409,7 @@ void PS_Flush(int client = 0)
 		for (int i = 0; i < g_aBoss.Length; i++)
 		{
 			CBoss Boss = g_aBoss.Get(i);
-			char sName[128];
+			char sName[PS_BOSS_NAME];
 			if (PS_BossName(Boss, sName, sizeof(sName)))
 				PS_FlushBoss(Boss, sName, client);
 		}
@@ -378,7 +437,12 @@ void PS_FlushBoss(CBoss Boss, const char[] sName, int client = 0)
 			continue;
 
 		if (PS_Ready())
+		{
+			// somebody hit it, so it is a fight whatever its health reads as: the start goes first, because a
+			// boss_damage for a boss the daemon has no fight for is damage nothing began
+			PS_PushStart(Boss, sName);
 			PS_PushBossDamage(sName, i, iDamage[i], iHits[i]);
+		}
 		iDamage[i] = 0;
 		iHits[i] = 0;
 		bChanged = true;
@@ -440,18 +504,37 @@ public Action PS_Timer_Flush(Handle timer)
 // --------------------------------------------------------------------------------------------------
 // Helpers
 // --------------------------------------------------------------------------------------------------
-/** "<map>_<the boss's name in its config>": one entity per boss of a map, not one per map. */
+/**
+ * "<map>_<the boss's name in its config>": one entity per boss of a map, not one per map.
+ *
+ * `GetName` is CHECKED here, and that is the repair this file was waiting for (#241). SourcePawn does not
+ * clear a local array, so a config that carries no name left the buffer holding whatever the last call left
+ * on the stack: unterminated, and not even text. That went into the JSON of boss_start, where it either took
+ * the plugin down on the read looking for a terminator - inside the boss's initialization, in the frame the
+ * fight began, which is exactly when a server was seen to go - or reached the daemon as a target_name nothing
+ * can resolve. Either way the fight was never counted.
+ *
+ * The map is the name a person uses for it: `GetCurrentMap` on a workshop server answers
+ * "workshop/3070321923/ze_fapescape_rote_v1_3", and that plus a boss name is past the 128 characters the
+ * daemon accepts for a target_name (PS_BOSS_NAME), so every fight on a workshop map was refused on arrival.
+ * A map served the usual way has no directory in its name and comes out of this untouched, so the bosses
+ * already in the database keep theirs.
+ */
 bool PS_BossName(CBoss Boss, char[] buffer, int maxlen)
 {
+	buffer[0] = '\0';
+
 	char sName[64];
-	Boss.dConfig.GetName(sName, sizeof(sName));
-	if (!sName[0] || !g_sPsMap[0])
-	{
-		buffer[0] = '\0';
+	sName[0] = '\0';
+	if (!Boss.dConfig.GetName(sName, sizeof(sName)) || !sName[0] || !g_sPsMap[0])
 		return false;
-	}
-	FormatEx(buffer, maxlen, "%s_%s", g_sPsMap, sName);
-	return true;
+
+	char sMap[PLATFORM_MAX_PATH];
+	if (!GetMapDisplayName(g_sPsMap, sMap, sizeof(sMap)) || !sMap[0])
+		strcopy(sMap, sizeof(sMap), g_sPsMap);
+
+	FormatEx(buffer, maxlen, "%s_%s", sMap, sName);
+	return buffer[0] != '\0';
 }
 
 void PS_CountTeams(int &humans, int &zombies)
