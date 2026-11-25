@@ -2,7 +2,7 @@
 api/web/routes/servers.py
 
 A server's own pages: its live status, its schema (entity types, stat/info definitions, event types), its
-configuration and its schedules.
+configuration, its schedules and its countdowns.
 
 `{server_ref}` accepts the id or the short_name, so `/api/servers/css1` and `/api/servers/3` are the same server.
 Everything structural comes from `server.entity_manager` / `server.event_manager` / `server.period_manager`; the
@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from pulsestats.api.web import countdowns as cd
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -30,15 +31,19 @@ from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web import packs
 from pulsestats.api.web.schemas import (
     ApplyPackBody,
+    COUNTDOWN_REQUIRED,
     ConfigCopyBody,
+    CountdownCreateBody,
+    CountdownUpdateBody,
     SCHEDULE_REQUIRED,
     ScheduleCreateBody,
     ScheduleUpdateBody,
     ServerConfigUpdateBody,
+    check_countdown,
     check_schedule,
 )
 from pulsestats.api.web.security import new_server_token
-from pulsestats.api.web.serializers import schedule_row
+from pulsestats.api.web.serializers import countdown_row, countdown_target, schedule_row
 from pulsestats.server.ServerConfig import ServerConfig
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -434,4 +439,198 @@ async def run_due_schedules(
     """Run every schedule of this server that is due now, instead of waiting for the next check."""
     await server.schedule_manager.run_due()
     await context.audit(viewer, "schedule.run", f"server:{server.short_name}", ip=client_ip(request))
+    return {"success": True}
+
+
+# ======================================================================================
+# Countdowns (pulsestats_countdowns, #232)
+#
+# "What is this server counting down to", on its overview page. The deadline is never stored: a countdown reads
+# one that already exists - a schedule's next run, the end of the open period of a kind, or a date somebody
+# typed - and api/web/countdowns.py does that arithmetic. That is why these routes look up the target before
+# serializing: a row whose schedule was deleted has to say "unknown", not draw a clock at zero.
+# ======================================================================================
+async def _countdown_entity(context: WebContext, repository: WebRepository, server: Any,
+                            code: str, target_name: str) -> dict | None:
+    """
+    The entity a countdown is about, or None when it no longer exists.
+
+    The cached object when the daemon holds it, the stored row otherwise: what a countdown points at is usually
+    NOT running - the map they are going to play on Friday is not the map running now - so the database is the
+    normal answer here rather than the fallback.
+    """
+    entity_type = server.entity_manager.get_entity_type(code=code)
+    if entity_type is None:
+        return None
+    cached = entity_type.get_entity_by_targetname(target_name)
+    if cached is not None:
+        return countdown_target(entity_type, cached.target_name, cached.data)
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if row is None:
+        return None
+    return countdown_target(entity_type, str(row["target_name"]), row.get("data"))
+
+
+async def _countdown_payload(context: WebContext, repository: WebRepository, server: Any, row: Any,
+                             schedules: dict[int, Any]) -> dict:
+    """One countdown with its deadline resolved and its target named."""
+    schedule = schedules.get(int(row["schedule_id"])) if row.get("schedule_id") is not None else None
+    period_kind = row.get("period_kind")
+    period_type = server.period_manager.types.get(period_kind) if period_kind else None
+    period = server.period_manager.open.get(period_kind) if period_kind else None
+    resolved = cd.resolve(row, schedule=schedule, period=period,
+                          interval_days=getattr(period_type, "interval_days", None))
+
+    source_name = None
+    if row.get("source") == "schedule":
+        source_name = schedule["name"] if schedule else None
+    elif row.get("source") == "period":
+        source_name = getattr(period_type, "display_name", None) or period_kind
+
+    target = None
+    if row.get("entity_type") and row.get("target_name"):
+        target = await _countdown_entity(context, repository, server,
+                                         str(row["entity_type"]), str(row["target_name"]))
+    return countdown_row(row, resolved, target, source_name)
+
+
+async def _countdown_schedules(context: WebContext, repository: WebRepository, server: Any) -> dict[int, Any]:
+    """id -> schedule row, so a page of countdowns reads every next run from one query."""
+    return {int(row["id"]): row for row in await context.run(repository.list_schedules, server.id)}
+
+
+@router.get("/{server_ref}/countdowns")
+async def list_countdowns(
+    shown: bool = Query(False, description="Only the ones to show on the overview (active and not hidden)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_COUNTDOWNS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    What this server is counting down to, soonest first.
+
+    `?shown=true` is what the overview asks for: the ones an operator both kept and chose to show. An editor
+    (`countdowns.manage`) can ask for all of them; for anybody else it is forced on, because `show_on_overview`
+    off means "not for readers" and a reader who drops the parameter must not get the draft nobody switched on
+    yet. Either way the deadline is resolved here and now - a schedule that ran a minute ago moves its
+    countdown without anything being written.
+
+    The order is by how close each one is, because that is the only order a reader wants; the ones with nothing
+    to count (`state` "unknown", a deleted schedule) go last, where they are an operator's problem rather than
+    the first thing on the page.
+    """
+    only_shown = shown or not viewer.can(perms.PERM_COUNTDOWNS_MANAGE)
+    rows = await context.run(repository.list_countdowns, server.id, only_shown)
+    schedules = await _countdown_schedules(context, repository, server)
+    items = [await _countdown_payload(context, repository, server, row, schedules) for row in rows]
+    items.sort(key=lambda item: (item["ends_at"] is None, item["ends_at"] or "", item["name"]))
+    return {"items": items}
+
+
+async def _check_countdown_targets(context: WebContext, repository: WebRepository, server: Any,
+                                   fields: dict) -> None:
+    """A countdown must point at something that exists: a schedule of this server, a kind it declares, an entity."""
+    if fields.get("schedule_id") is not None:
+        schedule = await context.run(repository.get_schedule, int(fields["schedule_id"]), server.id)
+        if schedule is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such schedule on this server")
+    if fields.get("period_kind") and fields["period_kind"] not in server.period_manager.types:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"'{fields['period_kind']}' is not a period type of this server")
+    if fields.get("entity_type") and fields.get("target_name"):
+        entity_type = get_entity_type(server, fields["entity_type"])      # 404 for a type this server lacks
+        found = await _countdown_entity(context, repository, server,
+                                        str(fields["entity_type"]), str(fields["target_name"]))
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                f"No {entity_type.code} '{fields['target_name']}' on this server")
+
+
+async def _assert_countdown_name_free(context: WebContext, repository: WebRepository, server_id: int,
+                                      name: str) -> None:
+    """uq_countdown_name: a clear 409 instead of the IntegrityError (500) of the INSERT/UPDATE."""
+    rows = await context.run(repository.list_countdowns, server_id)
+    if any(row["name"] == name for row in rows):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A countdown named '{name}' already exists")
+
+
+@router.post("/{server_ref}/countdowns", status_code=status.HTTP_201_CREATED)
+async def create_countdown(
+    body: CountdownCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_COUNTDOWNS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    fields = body.model_dump()
+    await _check_countdown_targets(context, repository, server, fields)
+    await _assert_countdown_name_free(context, repository, server.id, body.name)
+    countdown_id = await context.run(repository.create_countdown, server.id, **fields)
+    await context.audit(viewer, "countdown.create", f"server:{server.short_name}/{body.name}",
+                        {**fields, "ends_at": ser.iso(fields.get("ends_at"))}, client_ip(request))
+    row = await context.run(repository.get_countdown, countdown_id, server.id)
+    schedules = await _countdown_schedules(context, repository, server)
+    return await _countdown_payload(context, repository, server, row, schedules) if row else {"id": countdown_id}
+
+
+@router.patch("/{server_ref}/countdowns/{countdown_id}")
+async def update_countdown(
+    countdown_id: int,
+    body: CountdownUpdateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_COUNTDOWNS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    row = await context.run(repository.get_countdown, countdown_id, server.id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such countdown")
+    fields = body.model_dump(exclude_unset=True)
+    nulls = [key for key in COUNTDOWN_REQUIRED if key in fields and fields[key] is None]
+    if nulls:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"These fields cannot be null: {', '.join(nulls)}")
+    # the source and what it points at are checked TOGETHER against the row as it will be, not as it is: a PATCH
+    # that only changes `source` to "period" is the one that has to be told it has no period_kind
+    merged = {**row, **fields}
+    try:
+        check_countdown(merged.get("source"), merged.get("schedule_id"), merged.get("period_kind"),
+                        merged.get("ends_at"))
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    if bool(merged.get("entity_type")) != bool(merged.get("target_name")):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "entity_type and target_name name one entity together: give both or neither")
+    await _check_countdown_targets(context, repository, server, fields)
+    if "name" in fields and fields["name"] != row["name"]:
+        await _assert_countdown_name_free(context, repository, server.id, fields["name"])
+    await context.run(repository.update_countdown, countdown_id, **fields)
+    await context.audit(viewer, "countdown.update", f"server:{server.short_name}/{row['name']}",
+                        {**fields, "ends_at": ser.iso(fields["ends_at"])} if "ends_at" in fields else fields,
+                        client_ip(request))
+    updated = await context.run(repository.get_countdown, countdown_id, server.id)
+    schedules = await _countdown_schedules(context, repository, server)
+    if updated is None:
+        return {"id": countdown_id}
+    return await _countdown_payload(context, repository, server, updated, schedules)
+
+
+@router.delete("/{server_ref}/countdowns/{countdown_id}")
+async def delete_countdown(
+    countdown_id: int,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_COUNTDOWNS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """Deleting a countdown deletes a reading, never the schedule, period or entity it was reading."""
+    row = await context.run(repository.get_countdown, countdown_id, server.id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such countdown")
+    await context.run(repository.delete_countdown, countdown_id)
+    await context.audit(viewer, "countdown.delete", f"server:{server.short_name}/{row['name']}",
+                        ip=client_ip(request))
     return {"success": True}

@@ -33,6 +33,7 @@ import {
   IconPeriods,
   IconPlayers,
   IconRoles,
+  IconCountdown,
   IconSchedules,
   IconServer,
   IconSettings,
@@ -159,6 +160,9 @@ export default function Layout() {
           // the schema half is a schema author's, the log half a moderator's: a visitor reads neither (#224)
           permission: ["definitions.manage", "events.view"] },
         { to: `/servers/${current}/schedules`, label: "Schedules", icon: <IconSchedules />, permission: "schedules.view" },
+        // next to Schedules on purpose: a countdown is usually the reading of one (#232)
+        { to: `/servers/${current}/countdowns`, label: "Countdowns", icon: <IconCountdown />,
+          permission: "countdowns.view" },
         // the API reads and writes the configuration with servers.manage (it holds the token's page too)
         { to: `/servers/${current}/config`, label: "Configuration", icon: <IconConfig />, permission: "servers.manage" },
       ]

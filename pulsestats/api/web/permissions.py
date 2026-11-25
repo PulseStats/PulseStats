@@ -86,6 +86,13 @@ CATALOG: dict[str, dict[str, Any]] = {
             "schedules.manage": "Create, edit, delete and run schedules.",
         },
     },
+    "countdowns": {
+        "label": "Countdowns",
+        "permissions": {
+            "countdowns.view": "See what a server is counting down to.",
+            "countdowns.manage": "Create, edit and delete countdowns.",
+        },
+    },
     "settings": {
         "label": "Settings",
         "permissions": {
@@ -128,6 +135,8 @@ PERM_PERIODS_MANAGE = "periods.manage"
 PERM_EVENTS_VIEW = "events.view"
 PERM_SCHEDULES_VIEW = "schedules.view"
 PERM_SCHEDULES_MANAGE = "schedules.manage"
+PERM_COUNTDOWNS_VIEW = "countdowns.view"
+PERM_COUNTDOWNS_MANAGE = "countdowns.manage"
 PERM_SETTINGS_VIEW = "settings.view"
 PERM_SETTINGS_MANAGE = "settings.manage"
 PERM_USERS_VIEW = "users.view"
@@ -139,7 +148,8 @@ PERM_AUDIT_VIEW = "audit.view"
 # What the public pages need: every read permission except the panel-administration ones, the hidden flag, player
 # IPs and the raw event log (`events.view` is a debugging tool over the biggest table, not something a visitor reads).
 # The daemon settings (whitelisted IPs, TLS paths, the bootstrap username) and the maintenance schedules are
-# operator information, not stats: they are not public either.
+# operator information, not stats: they are not public either. A countdown IS for readers - that is the whole
+# point of putting one on the overview - so `countdowns.view` stays in the public set.
 _NOT_PUBLIC = (PERM_HIDDEN_VIEW, PERM_PLAYERS_VIEW_SENSITIVE, PERM_EVENTS_VIEW, PERM_USERS_VIEW, PERM_ROLES_VIEW,
                PERM_AUDIT_VIEW, PERM_SETTINGS_VIEW, PERM_SCHEDULES_VIEW)
 _PUBLIC_READ = tuple(name for name in ALL_PERMISSIONS if name.endswith(".view") and name not in _NOT_PUBLIC)
@@ -157,9 +167,9 @@ DEFAULT_ROLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     (
         "Manager",
-        "Runs the servers: schema, entities, players, schedules and server configuration, but not panel users.",
+        "Runs the servers: schema, entities, players, schedules, countdowns and server configuration, but not panel users.",
         (PERM_PANEL_VIEW, PERM_HIDDEN_VIEW, "games.*", "servers.*", "definitions.*", "entities.*", "players.*",
-         "periods.*", PERM_EVENTS_VIEW, "schedules.*", PERM_SETTINGS_VIEW),
+         "periods.*", PERM_EVENTS_VIEW, "schedules.*", "countdowns.*", PERM_SETTINGS_VIEW),
     ),
     (
         "Moderator",

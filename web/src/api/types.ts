@@ -1101,6 +1101,60 @@ export interface EventRow {
   occurred_at: string;
 }
 
+/**
+ * What a countdown is counting down to (#232).
+ *
+ * `ends_at`, `started_at`, `seconds_left` and `state` are not stored: the API resolves them on every read from
+ * whatever the countdown points at - a schedule's next run, the end of the open period of a kind, or the date
+ * somebody typed. `set_for` is that typed date BEFORE `repeat_hours` rolls it forward, which is what the form
+ * edits; `ends_at` is the occurrence a reader is waiting for.
+ */
+export interface Countdown {
+  id: number;
+  /** The operator's handle for it, unique per server. */
+  name: string;
+  /** What a reader sees. */
+  title: string;
+  description: string | null;
+  source: CountdownSource;
+  /** What to call the thing it reads: the schedule's name, the period type's display name. */
+  source_name: string | null;
+  schedule_id: number | null;
+  period_kind: string | null;
+  repeat_hours: number | null;
+  entity_type: string | null;
+  target_name: string | null;
+  /** The entity it is about, named and pictured, when it names one and that entity still exists. */
+  target: {
+    type: string;
+    type_display_name: string;
+    target_name: string;
+    name: string;
+    image: string | null;
+    image_fit: ImageFit;
+  } | null;
+  show_on_overview: boolean;
+  is_active: boolean;
+  created_at: string | null;
+  /** The stored date of a `manual` countdown, before `repeat_hours` rolls it forward. */
+  set_for: string | null;
+  ends_at: string | null;
+  started_at: string | null;
+  seconds_left: number | null;
+  state: CountdownState;
+}
+
+export type CountdownSource = "manual" | "schedule" | "period";
+
+/**
+ * counting - there is a future moment: show a clock.
+ * due      - the moment passed and the thing still happens (a schedule waiting for the next check).
+ * ended    - a one-off date that passed. It stays up until an operator takes it down.
+ * open     - no deadline to show, but it started: count up from `started_at` (a map, a round).
+ * unknown  - nothing to read: the schedule was deleted, or the kind has no open period.
+ */
+export type CountdownState = "counting" | "due" | "ended" | "open" | "unknown";
+
 export interface Schedule {
   id: number;
   name: string;

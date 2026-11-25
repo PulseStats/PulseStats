@@ -4458,3 +4458,124 @@ th.center .th-sort {
 .theme-sample .medal-bronze {
   color: var(--bronze);
 }
+
+/* ======================================================================================
+ * Countdowns (#232)
+ *
+ * A card per countdown, in the same auto-fit grid the stat tiles use, so a server with one countdown gets a
+ * wide card and a server with four gets a row — and neither needs a breakpoint of its own.
+ *
+ * The digits are the one place on the panel where a monospace figure is right rather than fussy: the number
+ * changes every second, and in a proportional face "11m 9s" and "11m 10s" are different widths, so the whole
+ * line twitches sideways once a second. `tabular-nums` on a mono stack fixes the column instead.
+ * ==================================================================================== */
+.countdown-row {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  margin-bottom: var(--space-4);
+}
+
+.countdown-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.countdown-card > header {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.countdown-card h3 {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+/* the clock an operator switched off, or one whose target is gone: it is still a row somebody has to fix */
+.countdown-card.state-unknown,
+.countdown-card.state-ended {
+  border-style: dashed;
+}
+
+.countdown-digits {
+  align-items: baseline;
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: var(--space-2);
+  line-height: 1.1;
+}
+
+.countdown-digits small {
+  color: var(--text-muted);
+  font-size: 0.55em;
+  font-weight: 600;
+  margin-left: 1px;
+}
+
+/* a period that ends on a game event counts up instead: the figure is elapsed time, not time left */
+.countdown-digits.up,
+.countdown-digits.over {
+  color: var(--text-muted);
+}
+
+.countdown-now {
+  color: var(--warn);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.countdown-sub {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  margin: var(--space-1) 0 0;
+}
+
+.countdown-when {
+  font-size: var(--fs-xs);
+  margin: 0;
+}
+
+.countdown-target {
+  align-items: center;
+  background: var(--bg-raised);
+  border-radius: var(--radius-xs);
+  color: inherit;
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  text-decoration: none;
+  transition: background 120ms ease;
+}
+
+.countdown-target:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+}
+
+.countdown-target-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+/* a countdown that is switched off, in the editor's table */
+.muted-row td {
+  opacity: 0.6;
+}
