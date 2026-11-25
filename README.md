@@ -844,6 +844,8 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
         (SELECT id FROM pulsestats_entity_types WHERE server_id = 1 AND code = 'player'), 'kills + headshots', 3);
 ```
 
+- An award ranks **any** entity type, not only players: `entity_type` is a type of the pack, so a day can crown the map it was played on most (`games/*.json`: `map_of_the_day` / `map_of_the_week` over the map's `played`, `map_most_rounds` over its `rounds`) exactly as it crowns a player or a boss. The winner is the entity, and the panel links to it.
+- A stat an award reads is kept by the periods whatever `period_tracked` says (`PeriodManager.tracks`), so adding an award over a stat nothing ranked is enough - the counters follow.
 - A definition with `scope_target = 'ze_mako_reactor'` applies to that map only and replaces the global award with the same key.
 - Award definitions are checked again whenever stats are registered, so an award may use a stat the plugin registers after the daemon started.
 - Open periods survive a restart, with their super, counters, values and players. A new `open_event` closes a period
