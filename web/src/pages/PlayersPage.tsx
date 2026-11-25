@@ -113,16 +113,18 @@ export default function PlayersPage({ country, heading }: { country?: string; he
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
   const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
   const days = calendar.data?.days ?? [];
+  // `country` turns this page into a country's own: the same columns, trends, privacy and ranking, narrowed
+  // to its people. A country has no stat of its own, so its people ARE its content (#152). It narrows the day
+  // as well as the all-time listing - a country's "Today" is its own people's today (#231).
   const daily = useApi<DailyRanking>(day ? serverPath(serverRef, "/players/daily") : null, {
     day,
+    country: country || undefined,
     search: debounced || undefined,
     stat: statKey || undefined,
     limit: 50,
     offset,
   });
 
-  // `country` turns this page into a country's own: the same columns, trends, privacy and ranking, narrowed
-  // to its people. A country has no stat of its own, so its people ARE its content (#152).
 
   const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
     country: country || undefined,
