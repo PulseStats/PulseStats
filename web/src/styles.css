@@ -4654,3 +4654,32 @@ th.center .th-sort {
 .muted-row td {
   opacity: 0.6;
 }
+
+/* ======================================================================================
+ * A player's shareable signature (#238)
+ *
+ * The preview IS the endpoint, in an <img>, so what is on screen here is what will be on screen in the forum
+ * post. The checkerboard is the point of the frame: a signature is pasted onto a background nobody controls,
+ * and seeing it against something that is neither of its two themes is how somebody notices it has a solid
+ * card behind it rather than transparency.
+ * ==================================================================================== */
+.signature-preview {
+  background:
+    linear-gradient(45deg, var(--border) 25%, transparent 25%, transparent 75%, var(--border) 75%) 0 0 / 16px 16px,
+    linear-gradient(45deg, var(--border) 25%, transparent 25%, transparent 75%, var(--border) 75%) 8px 8px / 16px 16px,
+    var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-4);
+  overflow-x: auto;
+  padding: var(--space-4);
+}
+
+/* the picture keeps its own proportions on a narrow screen rather than being squeezed out of shape */
+.signature-preview img {
+  border-radius: 12px;
+  height: auto;
+  max-width: 100%;
+}

@@ -19,9 +19,10 @@ import time
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from pulsestats.api.web import permissions as perms
+from pulsestats.api.web import signature as sig
 from pulsestats.api.web import listings, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
@@ -429,6 +430,96 @@ async def get_player(
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
     return payload
+
+
+@router.get("/{server_ref}/players/{target_name}/signature.svg")
+async def player_signature(
+    target_name: str,
+    theme: str = Query(sig.DEFAULT_THEME, pattern="^(dark|light)$",
+                       description="Which palette to draw it in; it has to match wherever it is embedded"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+) -> Response:
+    """
+    A player's stats as one picture, to paste somewhere else (#238): a forum signature, a clan page.
+
+    It is an **image**, not a page: `<img src=".../signature.svg">` and nothing more, which is what makes it
+    embeddable at all. `GET /api/servers/{ref}/players/{target}` already answers everything on it, but a forum
+    post cannot run a fetch and build a card - it can put an `<img>` in a signature, and that is the whole
+    point of this route existing next to that one.
+
+    It is a **public read**, because the browser that loads it is a stranger's on somebody else's site, with no
+    session and no CSRF header. So it carries only what the public profile carries: the player's name, their
+    main stats, their rank and their playtime. Never an IP, never a hidden stat, and a `hide_profile` player is
+    a 404 here exactly as they are on their profile - the one place a privacy flag must not leak is the one
+    that renders on a page we do not control.
+
+    `Cache-Control` is a minute. A signature in a busy thread is requested by every reader who scrolls past it,
+    and a stat that is sixty seconds old is not wrong in a forum post; without it, one popular thread is a
+    request per view per reader.
+    """
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+
+    # hidden stats stay hidden: the viewer here is usually nobody at all, so this is the public set
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    entity, stat_rows, info_rows = await _player_entity(context, repository, player_type, row, profile)
+    payload = (ser.entity(entity, include_hidden, entity_manager=server.entity_manager) if stat_rows is None
+               else ser.entity(entity, include_hidden, stat_rows, info_rows, server.entity_manager))
+    by_key = {stat["stat_key"]: stat for stat in payload["stats"]}
+    # the same columns a listing of players leads with, in the same order, so the signature and the site agree
+    definitions = ser.main_stat_definitions(player_type, server, include_hidden, limit=sig.MAX_STATS)
+    stats = [by_key[definition.stat_key] for definition in definitions if definition.stat_key in by_key]
+
+    # the rank, unless they hid it. A hidden rank draws nothing rather than "unranked": the flag means the
+    # position is not public, not that they have none.
+    rank: int | None = None
+    rank_label: str | None = None
+    main = server.main_stat(player_type)
+    hidden_rank = bool((profile or {}).get("hide_rank")) and not _sensitive(viewer)
+    if main is not None and not main.is_derived and not hidden_rank:
+        value = (by_key.get(main.stat_key) or {}).get("value")
+        position = await context.run(repository.stat_rank, main.id, main.stat_type.column, value, int(row["id"]))
+        if position:
+            rank, rank_label = int(position), main.display_name
+
+    playtime = await context.run(repository.player_playtime_seconds, int(row["id"]))
+    seconds = playtime.get("total") if isinstance(playtime, dict) else playtime
+    online = server.player_manager.is_online(target_name)
+    if online:
+        live = server.player_manager.sessions.get(target_name)
+        if live is not None:
+            seconds = int(seconds or 0) + int(live.totals(time.monotonic()).get("total") or 0)
+
+    document = sig.render(
+        name=(profile or {}).get("current_name") or target_name,
+        server_name=server.name,
+        stats=stats,
+        playtime_seconds=seconds,
+        rank=rank,
+        rank_label=rank_label,
+        online=online,
+        theme=theme,
+    )
+    return Response(
+        document,
+        media_type="image/svg+xml; charset=utf-8",
+        headers={
+            "Cache-Control": "public, max-age=60",
+            "X-Content-Type-Options": "nosniff",
+            # defence in depth for the case this is OPENED rather than embedded: an SVG reached directly is a
+            # document, and a document may run script. This one has none - every value is escaped - and the
+            # policy says so, so a hole in the escaping is not also a stored XSS on our own origin.
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        },
+    )
 
 
 @router.get("/{server_ref}/players/{target_name}/favourites/{group}")

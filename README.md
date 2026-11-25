@@ -28,6 +28,7 @@ periods are all **definitions** that a plugin registers or that you load from a 
 - [Player sessions](#player-sessions)
 - [Schedules](#schedules)
 - [Countdowns](#countdowns)
+- [Player signatures](#player-signatures)
 - [Game packs and defaults](#game-packs-and-defaults)
 - [Web API and panel](#web-api-and-panel)
 - [Protocol](#protocol)
@@ -1053,6 +1054,33 @@ INSERT INTO pulsestats_countdowns (server_id, name, title, source, ends_at, repe
 VALUES (1, 'friday-night', 'Map vote night', 'manual', '2026-11-27 20:00:00', 168, 'map', 'ze_bathroom_escape_v3');
 ```
 
+## Player signatures
+
+`GET /api/servers/{ref}/players/{target}/signature.svg` draws one player's stats as a picture, for a forum
+signature or a clan page, and a **Share these stats** card on their profile hands over the HTML, BBCode and
+Markdown to paste it. `?theme=dark|light`.
+
+It is an image and nothing more — `<img src=".../signature.svg">` — which is what makes it embeddable at all,
+and it is **live**: the next person to load that forum thread gets the stats as they are then, not as they were
+the day it was pasted.
+
+**SVG rather than PNG.** The daemon's dependencies deliberately stay small (mysql-connector, fastapi, uvicorn,
+dotenv, geoip2) and rasterising would add Pillow to them for one endpoint; an SVG is text, so it costs nothing
+to build and nothing to cache; and it stays sharp on a phone, which is where small type in a 480px bitmap
+actually becomes unreadable.
+
+That choice is also the constraint `pulsestats/api/web/signature.py` is shaped by. **An SVG loaded through
+`<img>` is sealed** — the browser gives it no network and no script — so there is no avatar (a Steam picture is
+on Steam's CDN and simply will not load; initials on a tinted disc instead, the same fallback the panel draws),
+no web font, and no stylesheet. Every value that reaches the markup is escaped: a player types their own name
+in-game, and a name containing `</text><script>` has to come out as characters.
+
+It carries only what the public profile carries — the name, the main stats, the rank and the playtime. Never an
+IP, never a hidden stat, and a player with `hide_profile` is a 404 here exactly as they are on their profile:
+the one place a privacy flag must not leak is the one that renders on a page you do not control. `hide_rank`
+draws no position rather than "unranked". `Cache-Control` is a minute, because a signature in a busy thread is
+fetched by every reader who scrolls past it.
+
 ## Game packs and defaults
 
 A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
@@ -1201,6 +1229,7 @@ A few rules keep the permissions honest:
 | `.../events` | the raw event log, filterable by event name and by participant |
 | `.../schedules`, `.../config`, `/api/settings` | maintenance schedules, per-server configuration, the daemon settings (operator data: `schedules.view`, `servers.manage`, `settings.view`, none of them public) |
 | `.../countdowns` | what a server is counting down to ([Countdowns](#countdowns)). `?shown=true` is what the overview asks for: the ones an operator both kept and chose to show. Public to read (`countdowns.view`), `countdowns.manage` to edit |
+| `.../players/{target}/signature.svg` | one player's stats as a picture to paste elsewhere ([Player signatures](#player-signatures)). `?theme=dark\|light`. Public (`players.view`), because the browser loading it is a stranger's on another site |
 | `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](#add-a-game-and-a-server) does, with the token generated and shown once |
 | `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image, the `main_stat` it is ranked by), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |

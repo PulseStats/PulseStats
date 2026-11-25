@@ -12,6 +12,10 @@
  * The identity block below the tiles is the "who is this" part: where they are from, when they first joined,
  * how long they have played, and whatever infos the game pack gives players (a country, a clan, a rank) — which
  * is why it is built from the infos the API sends rather than from a fixed list of fields.
+ *
+ * It is also where a player picks up the picture of their own stats to paste elsewhere (#238): a profile is
+ * what somebody wants to show off, and the thing to paste into a forum signature belongs next to the identity
+ * it is of rather than on a page of its own.
  */
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -22,6 +26,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { PlayerBreakdownTable } from "../components/Breakdowns";
 import { PlayerLogTable } from "../components/PlayerLog";
+import PlayerSignature from "../components/PlayerSignature";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
@@ -563,6 +568,8 @@ export default function PlayerPage() {
               })}
             </div>
           </Card>
+
+          <PlayerSignature serverRef={serverRef} targetName={data.target_name} name={profile?.name ?? data.name} />
 
           <div className="grid wide">
             <Card title="Names used" bodyClassName="flush">
