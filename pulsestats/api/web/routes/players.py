@@ -188,6 +188,8 @@ async def daily_ranking(
                             description="YYYY-MM-DD (UTC); the most recent day with a period by default"),
     stat: str | None = Query(None, description="Rank by what this stat gained; defaults to the server's own"),
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
+    country: str | None = Query(None, max_length=128,
+                                description="Only the players of this country (its ISO code, as GeoIP writes it)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -211,12 +213,21 @@ async def daily_ranking(
     anyone without `players.view_sensitive`, the ranked stat leads, the type's other main stats follow - each
     the value it GAINED that day. Derived stats are left out: nothing increments a formula, so no period has a
     counter for one.
+
+    `?country=FR` narrows it to that country's people, the way the all-time listing does. The country's own
+    page is the players page with that one filter, and a day of it has to be the same day of the same people:
+    without this, picking "Today" on a country answered with the whole server's ranking (#231). `days` is the
+    server's own either way - which dates there is a period for is not a property of a country.
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     daily = ser.daily_kind(server)
     empty = {**ser.page([], 0, paging.limit, paging.offset), "daily_kind": daily, "day": None, "days": [],
-             "ranked_by": None, "stat": None, "stats": []}
+             "ranked_by": None, "stat": None, "stats": [], "country": country}
+    country_definition = ser.country_info(player_type)
+    if country is not None and country_definition is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "This server's players have no country: its pack declares no `entity_country` info")
     if daily is None:
         return empty
 
@@ -251,7 +262,8 @@ async def daily_ranking(
 
     period_ids = selected["period_ids"]
     rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
-                                    paging.limit, paging.offset, not _sensitive(viewer), search)
+                                    paging.limit, paging.offset, not _sensitive(viewer), search,
+                                    country_definition.id if country is not None else None, country)
     gains = await context.run(repository.period_gains_for, period_ids, [int(row["id"]) for row in rows],
                               [definition.id for definition in others])
     items = []

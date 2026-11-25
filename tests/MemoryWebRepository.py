@@ -726,7 +726,8 @@ class MemoryWebRepository:
 
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
-                       search: str | None = None) -> tuple[list[dict], int]:
+                       search: str | None = None, info_id: int | None = None,
+                       info_value: str | None = None) -> tuple[list[dict], int]:
         wanted = {int(period_id) for period_id in period_ids}
         names = self._entity_ids()
         gained: dict[int, float] = {}
@@ -744,6 +745,10 @@ class MemoryWebRepository:
             if search and search.lower() not in target_name.lower() and search.lower() not in str(
                     profile.get("current_name", "")).lower():
                 continue
+            if info_id is not None and info_value is not None:
+                stored = self.repository.info_values.get((entity_id, int(info_id)))
+                if stored is None or str(stored) != str(info_value):
+                    continue
             rows.append({"id": entity_id, "target_name": target_name,
                          "data": dict(self.repository.entity_data.get(entity_id) or {}),
                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),

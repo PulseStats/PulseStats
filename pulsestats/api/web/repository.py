@@ -1780,7 +1780,8 @@ class WebRepository:
 
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
-                       search: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                       search: str | None = None, info_id: int | None = None,
+                       info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of a type ranked by what one stat GAINED over those periods - the leaderboard of a day.
 
@@ -1791,6 +1792,10 @@ class WebRepository:
         The sum is taken first and joined afterwards, so the JSON `data` column is never part of a GROUP BY.
         Somebody who played that day but never moved this stat has no row and is not ranked: they gained
         nothing on it, and the page says who did.
+
+        `info_id` + `info_value` is the exact match on one info that list_players() has, and for the same
+        reason: a country's page IS the players page narrowed to its people, so the day it ranks has to be
+        narrowed the same way or the country's "today" is everybody's (#231).
         """
         if not period_ids:
             return [], 0
@@ -1798,6 +1803,11 @@ class WebRepository:
         if search:
             conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
             params += [f"%{search}%", f"%{search}%"]
+        if info_id is not None and info_value is not None:
+            # info_value is a JSON column, so a stored string is quoted inside it
+            conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                              "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
+            params += [int(info_id), str(info_value)]
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         gained = (f"SELECT ps.entity_id, SUM(ps.value) AS value FROM pulsestats_period_stats ps "
                   f"WHERE ps.stat_id = %s AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.entity_id")
