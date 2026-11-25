@@ -569,12 +569,15 @@ export default function PlayerPage() {
             </div>
           </Card>
 
-          {/* `data.stats` is every stat the viewer may see, which is exactly the list to choose columns from */}
+          {/* `data.stats` is every stat the viewer may see, which is exactly the list to choose columns from,
+              and `data.signature` says which of them the card draws by default and how many it may hold (#245) */}
           <PlayerSignature
             serverRef={serverRef}
             targetName={data.target_name}
             name={profile?.name ?? data.name}
             stats={data.stats ?? []}
+            defaults={data.signature?.stats ?? []}
+            maxStats={data.signature?.max_stats}
           />
 
           <div className="grid wide">

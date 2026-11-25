@@ -340,6 +340,14 @@ export interface EntityDetail {
   logs?: LogType[];
   /** Set when this entity is what a breakdown is kept per (a map): its page lists its players. */
   breakdown?: { period: string } | null;
+  /**
+   * What their signature draws when nothing is picked, and how many columns it has room for (#245).
+   *
+   * The defaults lead with the stat *this server* ranks by, which no browser can work out from a stats array,
+   * so the share card's picker starts from these instead of guessing: picking a fifth stat then really is
+   * "the four defaults plus one" and the picture does not change under the reader's hands.
+   */
+  signature?: { stats: string[]; max_stats: number };
   server?: { id: number; short_name: string; name: string };
 }
 
