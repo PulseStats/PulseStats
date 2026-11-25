@@ -2030,6 +2030,46 @@
             "sort_order": "desc",
             "top_n": 1,
             "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "map_of_the_day",
+            "display_name": "Map of the day",
+            "description": "The map that was played the most times today. Ranks the maps themselves, not the players on them.",
+            "entity_type": "map",
+            "value_expression": "played",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "week",
+            "award_key": "map_of_the_week",
+            "display_name": "Map of the week",
+            "description": "The map that was played the most times this week.",
+            "entity_type": "map",
+            "value_expression": "played",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_playtime",
+            "display_name": "Most time played today",
+            "description": "Whoever spent the most time on the server today. A session counts when it ends, so somebody still playing is counted on the day they leave.",
+            "entity_type": "player",
+            "value_expression": "playtime",
+            "top_n": 3,
+            "min_value": 60
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_playtime",
+            "display_name": "Most time played this week",
+            "description": "Whoever spent the most time on the server this week.",
+            "entity_type": "player",
+            "value_expression": "playtime",
+            "top_n": 3,
+            "min_value": 60
         }
     ],
     "server_config": {
