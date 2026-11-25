@@ -46,6 +46,7 @@ import type {
   PeriodKind,
 } from "../api/types";
 import AwardDefinitionEditor from "../components/AwardDefinitionEditor";
+import { ImageInput } from "../components/ImageInput";
 import {
   AwardKindSection,
   AwardMark,
@@ -913,6 +914,13 @@ function AwardCard({
  * Not what it ranks: that is an expression the daemon compiles against the stat definitions, and changing it
  * would mean re-resolving it and reporting which stats it can no longer read. A pack still owns the ranking —
  * this is the panel finally being able to put a trophy beside it, which until now needed hand-written SQL.
+ *
+ * The picture is set in `ImageInput`, the same field every other picture in the panel is set in (#243). This
+ * dialog predates it and kept a bare text input, with a hint that said there was no upload — which stopped
+ * being true with #170 and #196. An award is the ONE picture somebody is most likely to have as a file rather
+ * than as a URL: a trophy a clan drew, cut out of a bigger image, for an award only this server gives. So the
+ * one place that could not take a file was the place that needed it most, and it is now upload, choose from
+ * what is already there, and crop — square, because `AwardMark` draws it in a disc.
  */
 function AwardPresentationDialog({
   serverRef,
@@ -989,18 +997,20 @@ function AwardPresentationDialog({
           </p>
         </div>
 
+        {/* `preview` is off because the real `AwardMark` is already drawn above, at the size the wall uses */}
         <Field
           label="Picture"
           htmlFor="award-image"
-          hint="A path or a URL. The daemon only ever stores the text — there is no upload and no file of its own."
+          hint="Upload a file, choose one already uploaded, or paste a path or a URL. The daemon stores the text either way — cropping is done before it is uploaded, never on the server."
         >
-          <input
+          <ImageInput
             id="award-image"
-            className="input"
-            maxLength={256}
             placeholder="/images/awards/best-infector.png"
             value={image}
-            onChange={(event) => setImage(event.target.value)}
+            onChange={setImage}
+            preview={false}
+            previewName={displayName}
+            rounded
           />
         </Field>
 
