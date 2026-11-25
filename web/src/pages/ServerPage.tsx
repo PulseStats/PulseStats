@@ -3,7 +3,8 @@
  * that are running, and the totals behind it.
  *
  * The online list, the open periods and the uptime come from the daemon's memory, so this page polls; the totals
- * are counts and do not. What the server's events are called is a schema author's reference, not a reader's: that card
+ * are counts and do not. What the server counts about ITSELF is all of it, not only the stats the pack leads
+ * with: the tiles, and then every other stat in a section per category (#242). What the server's events are called is a schema author's reference, not a reader's: that card
  * needs `definitions.manage` (#224).
  *
  * The countdowns come first, above the totals: "the reset is in four hours" and "map vote night is on Friday"
@@ -23,6 +24,7 @@ import type {
   PlayersChart,
   ScoreboardColumn,
   ServerDetail,
+  StatValue,
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
@@ -149,9 +151,13 @@ export default function ServerPage() {
   const totals = detail.totals ?? {};
   // a server is an entity with stats like any other, when the pack defines one: rounds played, zombies escaped,
   // whatever it counts about itself. The page used to show none of it.
-  const serverStats = (detail.entity?.stats ?? [])
-    .filter((stat) => stat.is_main || stat.is_leaderboard)
-    .slice(0, 6);
+  const allServerStats = detail.entity?.stats ?? [];
+  // the tiles: the ones the pack leads with, six of them, because a row of tiles is read and not scrolled
+  const serverStats = allServerStats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 6);
+  // ...and the rest, which until now were reachable only by leaving the page (#242). The server type is not
+  // in the menu, so "its entity page" is a link somebody has to know exists; a pack that tags nothing as
+  // main or leaderboard - which is most packs, for a server - showed no card at all.
+  const otherServerStats = allServerStats.filter((stat) => !serverStats.includes(stat));
 
   // The types this server actually tracks, each with how many entities it holds. `server` and `player` come out
   // for the same reason they come out of the sidebar: one is the row the reader is already looking at, and the
@@ -283,7 +289,7 @@ export default function ServerPage() {
         </Table>
       </Card>
 
-      {serverStats.length > 0 && (
+      {allServerStats.length > 0 && (
         <Card
           title="What this server counts about itself"
           action={
@@ -304,16 +310,20 @@ export default function ServerPage() {
             </div>
           }
         >
-          <div className="stats-row flush">
-            {serverStats.map((stat) => (
-              <Stat
-                key={stat.stat_key}
-                label={stat.display_name}
-                value={formatTypedValue(stat.value, stat.type)}
-                hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
-              />
-            ))}
-          </div>
+          {serverStats.length > 0 && (
+            <div className="stats-row flush">
+              {serverStats.map((stat) => (
+                <Stat
+                  key={stat.stat_key}
+                  label={stat.display_name}
+                  value={formatTypedValue(stat.value, stat.type)}
+                  hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
+                />
+              ))}
+            </div>
+          )}
+          {/* every other stat of the server entity, on the page rather than one page away (#242) */}
+          <ServerStats stats={otherServerStats} tiles={serverStats.length} />
         </Card>
       )}
 
@@ -585,6 +595,90 @@ export default function ServerPage() {
       )}
     </>
   );
+}
+
+/**
+ * Every other stat the server keeps about itself: what the tiles above do not already say (#242).
+ *
+ * A server's own stats used to be visible only as the six tiles the pack leads with, and the rest were one
+ * click away on the entity page of a type that is deliberately not in the menu — so on a pack that marks none
+ * of them as main or leaderboard (which is most packs: a server is not ranked against anything) there was no
+ * card at all, and figures the daemon keeps on every event existed for nobody.
+ *
+ * One `<details>` per category — the pack's own answer to what a stat is ABOUT (`category.group`, #166), so a
+ * server counting rounds per map or damage per team gets those as sections, and the stats it tagged nowhere
+ * are one section at the end. It is the entity page's own `stat-group` markup, deliberately: these are the
+ * same rows, and somebody who has opened one should not have to learn a second table. What it does not carry
+ * is that page's editing and its per-group totals — this is a read, and a total of "rounds" and "escapes"
+ * added together is not a figure.
+ *
+ * A section opens closed when there are tiles above it (the tiles are the summary, this is the detail) and
+ * open when there are none, because then there is nothing to summarise. `<details>` keeps that state itself
+ * across the re-render this page does every fifteen seconds.
+ *
+ * Within a section the pack's declaration order is kept. Sorting by value would reshuffle the table on every
+ * poll, and the pack put them in an order on purpose.
+ */
+function ServerStats({ stats, tiles }: { stats: StatValue[]; tiles: number }) {
+  if (stats.length === 0) return null;
+
+  const groups = new Map<string, StatValue[]>();
+  for (const stat of stats) {
+    const key = stat.category?.group ?? "";
+    const group = groups.get(key);
+    if (group) group.push(stat);
+    else groups.set(key, [stat]);
+  }
+  const sections: { key: string; label: string; about: string | null; stats: StatValue[] }[] = [];
+  for (const [key, rows] of groups) {
+    if (!key) continue;
+    sections.push({ key, label: titleCase(key), about: rows[0].category?.entity_type ?? null, stats: rows });
+  }
+  const loose = groups.get("");
+  if (loose) {
+    // "Stats" when it is the only section: a pack that tags nothing should not be told its stats are leftovers
+    sections.push({ key: "", label: sections.length > 0 ? "Everything else" : "Stats", about: null, stats: loose });
+  }
+
+  return (
+    <div className="stack">
+      {sections.map((section) => (
+        <details key={section.key || "_none"} className="stat-group" open={tiles === 0}>
+          <summary>
+            <span className="stat-group-name">{section.label}</span>
+            {section.about && <code className="muted">per {section.about}</code>}
+            <span className="spacer" />
+            <Badge>{section.stats.length}</Badge>
+          </summary>
+          <div className="stat-group-body">
+            <Table head={["Stat", "Value", "Changed"]} align={[undefined, "right"]}>
+              {section.stats.map((stat) => (
+                <tr key={stat.stat_key}>
+                  <td className="wrap">
+                    <span className="value-name">{stat.display_name}</span>
+                    <code className="muted">{stat.stat_key}</code>
+                    {stat.is_main && <Badge tone="info">main</Badge>}
+                    {stat.is_derived && <Badge tone="warn">derived</Badge>}
+                  </td>
+                  <td className="numeric mono">{formatTypedValue(stat.value, stat.type)}</td>
+                  <td className="muted">
+                    {/* a derived stat is computed on read: it has no moment it last changed */}
+                    {stat.is_derived ? "—" : stat.updated_at ? formatAgo(stat.updated_at) : "never"}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/** A category group as a heading: the pack writes it as a key ("per_map"), a reader wants a title. */
+function titleCase(key: string): string {
+  const words = key.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
 /**
