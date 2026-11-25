@@ -144,6 +144,11 @@ class ServerManager:
         """Make `connection` THE connection of `server`, closing a previous one (reconnect)."""
         previous = server.connection
         server.connection = connection
+        # Its uptime (#236). A reconnect inside the grace keeps the moment it already had, for the same reason the
+        # event periods below survive one: the plugin comes back in seconds, the map is still the same map, and the
+        # game server never restarted. Past the grace it IS a new session of that server, so the clock starts over.
+        if server.connected_since is None or self._offline_longer_than_the_grace(server):
+            server.connected_since = utcnow()
         server.offline_since = None                            # back within the grace: its event periods go on
         if previous is not None and previous is not connection:
             self.logger.warning("Server %s reconnected, closing its previous connection", server)
@@ -172,6 +177,7 @@ class ServerManager:
             return
         server.connection = None
         went_offline = utcnow()
+        server.connected_since = None                          # it has no uptime while it is not up
         await server.player_manager.clear()
         try:
             await server.flush()
@@ -184,6 +190,20 @@ class ServerManager:
         # reconnected while this cleanup ran.
         if not self.pulsestats_handler.stopping and server.connection is None:
             server.offline_since = went_offline
+
+    def _offline_longer_than_the_grace(self, server: Server) -> bool:
+        """
+        Whether this server was away long enough for the reconnect to be a new session of it.
+
+        The same threshold `PeriodManager.close_offline_periods` uses, read the same way: inside it, a drop is a
+        drop in the link and nothing happened to the game server; past it, the daemon has already closed that
+        server's event periods, so pretending its uptime continued would contradict its own history.
+        """
+        since = server.offline_since
+        if since is None:
+            return False
+        grace = float(self.pulsestats_handler.config.get("PulseStats.OfflineGraceSeconds", 120) or 0)
+        return (utcnow() - since).total_seconds() >= grace
 
     # ----------------------------------------------------------------------------------
     # Server config

@@ -27,7 +27,7 @@ from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
 from pulsestats.server.Server import Server
-from pulsestats.utils.common import json_loads_maybe
+from pulsestats.utils.common import json_loads_maybe, utcnow
 
 
 def iso(moment: Any) -> str | None:
@@ -70,7 +70,14 @@ def game(game_object: Game, include_hidden: bool = False, with_servers: bool = T
 
 
 def server_summary(server: Server) -> dict[str, Any]:
-    """What a list of servers shows. Everything here is in memory: no query."""
+    """
+    What a list of servers shows. Everything here is in memory: no query.
+
+    `uptime_seconds` is how long it has been online, as of this response (#236). The panel ticks it from there
+    rather than asking again every second - which is also why `connected_since` travels with it: a page open for
+    ten minutes can re-derive the figure without a request, and a reader who leaves a tab open overnight is not
+    looking at a number from last night.
+    """
     return {
         "id": server.id,
         "game_id": server.game.id,
@@ -83,6 +90,8 @@ def server_summary(server: Server) -> dict[str, Any]:
         "hidden": server.hidden,
         "disabled": server.disabled,
         "is_online": server.is_online,
+        "connected_since": iso(server.connected_since) if server.is_online else None,
+        "uptime_seconds": server_uptime(server),
         "players_online": server.current_players_count if server.is_online else 0,
         "max_players": server.max_players_count,
         "main_player_stat": server.main_player_stat,
@@ -90,6 +99,16 @@ def server_summary(server: Server) -> dict[str, Any]:
         "thumbnail": server.thumbnail,
         "current_map": current_map(server),
     }
+
+
+def server_uptime(server: Server) -> float | None:
+    """
+    How many seconds this server has been online, or None when it is not (and when it is online but the daemon
+    was started while it already was - there is nothing to count from, and 0 would read as "it just came up").
+    """
+    if not server.is_online or server.connected_since is None:
+        return None
+    return max(0.0, (utcnow() - server.connected_since).total_seconds())
 
 
 def current_map(server: Server) -> str | None:
