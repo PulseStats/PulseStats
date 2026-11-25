@@ -4719,6 +4719,17 @@ th.center .th-sort {
   color: var(--text);
 }
 
+/* the card is full (#245): the toggles that would be the seventeenth stat say so instead of doing nothing */
+.signature-stat:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.signature-stat:disabled:hover {
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
 .signature-stat-order {
   align-items: center;
   background: var(--accent);

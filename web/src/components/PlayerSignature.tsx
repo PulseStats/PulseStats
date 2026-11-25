@@ -36,8 +36,16 @@ const FORMATS: { value: Format; label: string; hint: string }[] = [
   { value: "url", label: "Link", hint: "For somewhere that wants only the address." },
 ];
 
-/** How many columns the card has room for. The API caps it too; this is so the UI can say why. */
-const MAX_STATS = 4;
+/** How many stats fit on one row of the card: past that it grows a row (#245), it does not shrink the figures. */
+const PER_ROW = 4;
+/** The card's own height for one row, and what each extra row adds: `signature.py`'s layout, in one place. */
+const CARD_WIDTH = 480;
+const CARD_HEIGHT = 150;
+const ROW_HEIGHT = 52;
+/** What `?activity=1` adds to it. */
+const ACTIVITY_HEIGHT = 50;
+/** The cap the API enforces, used until the profile says what it really is (`signature.max_stats`). */
+const MAX_STATS = 16;
 
 /**
  * An absolute URL for a panel path.
@@ -58,6 +66,8 @@ export default function PlayerSignature({
   targetName,
   name,
   stats = [],
+  defaults = [],
+  maxStats = MAX_STATS,
 }: {
   serverRef: string;
   targetName: string;
@@ -65,20 +75,46 @@ export default function PlayerSignature({
   name: string;
   /** Every stat of this player, to choose the card's columns from. The profile already has them. */
   stats?: StatValue[];
+  /**
+   * The stat keys the card draws when nothing is picked (`signature.stats` of the profile).
+   *
+   * It comes from the API because it leads with the stat *this server* ranks by, which the browser cannot
+   * work out from a stats array. The picker starts from these, so picking a fifth stat is the four defaults
+   * **plus one** (#245) rather than a card that silently drops them — which is what a client-side guess at
+   * the defaults would have done.
+   */
+  defaults?: string[];
+  /** The cap the API enforces (`signature.max_stats`). */
+  maxStats?: number;
 }) {
   const [theme, setTheme] = useState<SignatureTheme>("dark");
   const [format, setFormat] = useState<Format>("html");
-  /** Which stats the card shows. Empty = whatever the server leads its own listings with. */
-  const [chosen, setChosen] = useState<string[]>([]);
+  /**
+   * Which stats the card shows, in order. Null until somebody touches the picker, which is NOT the same as an
+   * empty list: null means "whatever the server leads with" and leaves `?stats=` out of the URL, so a card
+   * nobody has configured follows the server when its pack changes. An empty list is a deliberate "none".
+   */
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  /** Their last fortnight as bars under the stats. Off by default: it is a second query for the API. */
+  const [activity, setActivity] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+
+  // what the picker shows as picked: the reader's list, or the defaults it starts from
+  const picked = chosen ?? defaults;
 
   // the order is the reader's: a chosen list is drawn in the order it was picked, because "put my K/D first"
   // is most of the reason to choose at all
   const query = useMemo(() => {
     const parameters = new URLSearchParams({ theme });
-    if (chosen.length) parameters.set("stats", chosen.join(","));
+    if (chosen && chosen.length) parameters.set("stats", chosen.join(","));
+    if (activity) parameters.set("activity", "1");
     return parameters.toString();
-  }, [theme, chosen]);
+  }, [theme, chosen, activity]);
+
+  // the picture's real size, so the HTML snippet's width/height and the preview's box are what the API draws
+  // rather than what it used to draw: four stats is one row, the fifth starts a second one
+  const rows = Math.max(1, Math.ceil(Math.min(picked.length || PER_ROW, maxStats) / PER_ROW));
+  const height = CARD_HEIGHT + (rows - 1) * ROW_HEIGHT + (activity ? ACTIVITY_HEIGHT : 0);
 
   const image = absolute(
     `/api/servers/${encodeURIComponent(serverRef)}/players/${encodeURIComponent(targetName)}/signature.svg` +
@@ -93,7 +129,7 @@ export default function PlayerSignature({
   const altMarkdown = alt.replace(/([[\]\\])/g, "\\$1");
 
   const snippet: Record<Format, string> = {
-    html: `<a href="${profile}"><img src="${image}" alt="${altHtml}" width="480" height="150"></a>`,
+    html: `<a href="${profile}"><img src="${image}" alt="${altHtml}" width="${CARD_WIDTH}" height="${height}"></a>`,
     bbcode: `[url=${profile}][img]${image}[/img][/url]`,
     markdown: `[![${altMarkdown}](${image})](${profile})`,
     url: image,
@@ -109,12 +145,20 @@ export default function PlayerSignature({
     if (element && document.activeElement === element) element.select();
   }, [value]);
 
+  /**
+   * Add a stat to the card, or take it off again.
+   *
+   * The first click starts from the **defaults**, not from nothing: the card was already showing those four,
+   * and a picker that threw them away on the first click was the complaint in #245 ("selecting one adds it to
+   * the current four-defaults"). From there the card grows a row per four stats, so there is no replacing and
+   * no silent swap until `maxStats`, where the API stops too — and a click that would be the seventeenth does
+   * nothing rather than quietly dropping somebody's first choice.
+   */
   function toggle(key: string) {
-    setChosen((keys) => {
+    setChosen((current) => {
+      const keys = current ?? defaults;
       if (keys.includes(key)) return keys.filter((one) => one !== key);
-      // the card has room for four: picking a fifth replaces the stat that was picked first, which keeps one
-      // click from doing nothing and leaving somebody wondering which control is broken
-      return keys.length >= MAX_STATS ? [...keys.slice(1), key] : [...keys, key];
+      return keys.length >= maxStats ? keys : [...keys, key];
     });
   }
 
@@ -125,31 +169,37 @@ export default function PlayerSignature({
     >
       <p className="muted" style={{ marginTop: 0 }}>
         One picture of this profile, drawn by the server every time it is loaded — so it keeps up with the stats instead
-        of being a snapshot of today. Pick the palette that suits wherever it is going.
+        of being a snapshot of today. Pick the palette, the stats, and whether it charts the last fortnight.
       </p>
-      {/* the real endpoint, not a mock-up of it: what is on screen here is what will be on screen there */}
+      {/* the real endpoint, not a mock-up of it: what is on screen here is what will be on screen there.
+          `height` follows the rows the chosen stats need, so the box does not jump as the picture loads. */}
       <div className="signature-preview">
-        <img src={image} alt={alt} width={480} height={150} loading="lazy" />
+        <img src={image} alt={alt} width={CARD_WIDTH} height={height} loading="lazy" />
       </div>
 
       {stats.length > 0 && (
         <Field
           label="What it shows"
           hint={
-            chosen.length
-              ? `${chosen.length} of ${MAX_STATS} columns, in the order you picked them.`
-              : `Nothing picked: the card shows what ${serverRef} ranks by. Pick up to ${MAX_STATS}.`
+            picked.length >= maxStats
+              ? `${picked.length} stats — the most a card can hold. Take one off to add another.`
+              : chosen
+                ? `${picked.length} ${picked.length === 1 ? "stat" : "stats"} in ${rows} ${rows === 1 ? "row" : "rows"}, in the order you picked them. Up to ${maxStats}.`
+                : `The ${picked.length} ${serverRef} leads with. Picking another ADDS it to these — the card grows a row for every four.`
           }
         >
           <div className="signature-stats">
             {stats.map((stat) => {
-              const position = chosen.indexOf(stat.stat_key);
+              const position = picked.indexOf(stat.stat_key);
+              // a stat that is picked but has no number yet is one of the defaults: the picker starts from
+              // them, so they are shown as picked before anybody has touched a thing
               return (
                 <button
                   key={stat.stat_key}
                   type="button"
                   className={`signature-stat${position >= 0 ? " picked" : ""}`}
                   aria-pressed={position >= 0}
+                  disabled={position < 0 && picked.length >= maxStats}
                   onClick={() => toggle(stat.stat_key)}
                 >
                   {position >= 0 && <span className="signature-stat-order">{position + 1}</span>}
@@ -158,13 +208,31 @@ export default function PlayerSignature({
               );
             })}
           </div>
-          {chosen.length > 0 && (
-            <button type="button" className="button ghost small" onClick={() => setChosen([])}>
+          {chosen && (
+            <button type="button" className="button ghost small" onClick={() => setChosen(null)}>
               Back to the default
             </button>
           )}
         </Field>
       )}
+
+      {/* The chart is a checkbox and not a third tab: it is not an either/or with the palette, and a
+          signature on a clan page is really asked "do they still play here", which no total answers. */}
+      <Field
+        label="Their last fortnight"
+        htmlFor="signature-activity"
+        hint="A bar per day — how long they played, scaled to their own busiest day. It makes the card taller."
+      >
+        <label className="row" htmlFor="signature-activity" style={{ gap: "0.5rem", alignItems: "center" }}>
+          <input
+            id="signature-activity"
+            type="checkbox"
+            checked={activity}
+            onChange={(event) => setActivity(event.target.checked)}
+          />
+          <span className="muted">Chart the last 14 days under the stats</span>
+        </label>
+      </Field>
 
       <Field label="Paste this" hint={current.hint} htmlFor="signature-snippet">
         <Tabs
