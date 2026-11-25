@@ -1058,7 +1058,18 @@ VALUES (1, 'friday-night', 'Map vote night', 'manual', '2026-11-27 20:00:00', 16
 
 `GET /api/servers/{ref}/players/{target}/signature.svg` draws one player's stats as a picture, for a forum
 signature or a clan page, and a **Share these stats** card on their profile hands over the HTML, BBCode and
-Markdown to paste it. `?theme=dark|light`.
+Markdown to paste it.
+
+| Parameter | |
+|---|---|
+| `?theme=dark\|light` | Which palette to draw it in, so it suits wherever it is embedded. |
+| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to four, since that is what the card has room for. The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
+
+An unknown key is **ignored rather than refused**, and a list with nothing usable in it falls back to the
+default. That is deliberate for an endpoint whose job is to be an `<img>` in a page somebody else controls: a
+pack that renames a stat would otherwise turn every signature pasted before the rename into a broken-image icon
+in a forum nobody can go back and edit. A hidden stat is dropped the same way rather than named in an error,
+since a 400 would confirm the key exists.
 
 It is an image and nothing more — `<img src=".../signature.svg">` — which is what makes it embeddable at all,
 and it is **live**: the next person to load that forum thread gets the stats as they are then, not as they were
@@ -1070,10 +1081,21 @@ to build and nothing to cache; and it stays sharp on a phone, which is where sma
 actually becomes unreadable.
 
 That choice is also the constraint `pulsestats/api/web/signature.py` is shaped by. **An SVG loaded through
-`<img>` is sealed** — the browser gives it no network and no script — so there is no avatar (a Steam picture is
-on Steam's CDN and simply will not load; initials on a tinted disc instead, the same fallback the panel draws),
-no web font, and no stylesheet. Every value that reaches the markup is escaped: a player types their own name
-in-game, and a name containing `</text><script>` has to come out as characters.
+`<img>` is sealed** — the browser gives it no network and no script — so there is no web font and no stylesheet,
+and the player's avatar is **embedded** rather than linked: `<image href="https://avatars.steamstatic.com/…">`
+draws nothing in a sealed document, so `pulsestats/api/web/avatar_data.py` turns the stored picture into a
+`data:` URI and the bytes become part of the file. A path is read from under `WebAPI.ImagesPath`; an **https**
+URL is fetched once and cached for an hour. A player with no picture, or one that could not be read, keeps the
+initials on a tinted disc — the same fallback the panel's `Thumb` draws, down to the hue arithmetic.
+
+`data.image` is a free-text field an operator can type anything into, and this is the one place the daemon
+reads it as an *address*, so: **https only** (`http://169.254.169.254/…` is a cloud metadata endpoint, and
+fetching it would mean base64-ing the answer into a public SVG), the response has to **be** an image (an
+`image/*` content type *and* a recognised magic number), a 256 KB cap, and a path that resolves outside the
+images folder is refused. Every failure falls back to the initials rather than to an error.
+
+Every value that reaches the markup is escaped: a player types their own name in-game, and a name containing
+`</text><script>` has to come out as characters.
 
 It carries only what the public profile carries — the name, the main stats, the rank and the playtime. Never an
 IP, never a hidden stat, and a player with `hide_profile` is a 404 here exactly as they are on their profile:

@@ -13,8 +13,10 @@ works exactly the way a PNG would.
 That last part is also the constraint everything here is shaped by. **An SVG loaded through `<img>` is sealed**:
 the browser gives it no network and no script. So
 
-  * no avatar - a Steam picture is on Steam's CDN, and `<image href="https://...">` simply does not load.
-    Initials on a tinted disc, the same fallback the panel's `Thumb` draws, which needs nothing;
+  * the avatar is **embedded**, not linked. `<image href="https://avatars.steamstatic.com/...">` draws nothing
+    at all in a sealed document, so the bytes come in as a `data:` URI (api/web/avatar_data.py) and the picture
+    is part of the file. A player with no picture, or one that could not be read, keeps the initials on a
+    tinted disc - the same fallback the panel's `Thumb` draws;
   * no web font - only families a machine already has, with a stack ending in a generic;
   * no CSS file - the handful of rules are inline;
   * and nothing is interactive, so the link belongs to whoever embeds it (`<a>` around the `<img>`).
@@ -164,6 +166,29 @@ def _stat_columns(stats: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
             for stat in list(stats)[:MAX_STATS]]
 
 
+def _disc(name: str, hue: int, avatar: str | None, palette: Mapping[str, str]) -> list[str]:
+    """
+    The round picture, or the initials on a tinted disc when there is none.
+
+    The picture is clipped by a `<clipPath>` rather than drawn into a `<pattern>` fill: a clip is one element,
+    needs no id arithmetic for the aspect ratio, and `preserveAspectRatio="xMidYMid slice"` is the SVG spelling
+    of CSS `object-fit: cover` - which is what a square box for a square-ish avatar wants. The ring on top is
+    what keeps a dark avatar from bleeding into a dark card.
+    """
+    if not (avatar or "").startswith("data:"):
+        return [
+            f'<circle cx="42" cy="44" r="22" fill="hsl({hue} 45% 28%)"/>',
+            f'<text x="42" y="44" font-family="{FONT}" font-size="17" font-weight="700" fill="#ffffff" '
+            f'text-anchor="middle" dominant-baseline="central">{_text(initials(name))}</text>',
+        ]
+    return [
+        '<defs><clipPath id="ps-avatar"><circle cx="42" cy="44" r="22"/></clipPath></defs>',
+        f'<image x="20" y="22" width="44" height="44" clip-path="url(#ps-avatar)" '
+        f'preserveAspectRatio="xMidYMid slice" href="{_text(avatar)}"/>',
+        f'<circle cx="42" cy="44" r="22" fill="none" stroke="{palette["border"]}"/>',
+    ]
+
+
 def render(
     *,
     name: str,
@@ -174,12 +199,17 @@ def render(
     rank_label: str | None = None,
     online: bool = False,
     theme: Any = DEFAULT_THEME,
+    avatar: str | None = None,
 ) -> str:
     """
     The card, as an SVG document.
 
     The layout is the one the panel's countdown cards use and for the same reason: the figure above, the word
     under it. Somebody glancing at a signature in a forum thread reads the numbers and checks the labels once.
+
+    `avatar` is a `data:` URI and nothing else. A remote URL would be accepted by the markup and then draw
+    nothing, which is the worst of the three outcomes: no picture, no fallback, and no error either. Anything
+    that is not a `data:` URI is therefore ignored in favour of the initials.
     """
     palette = pick_theme(theme)
     columns = _stat_columns(list(stats))
@@ -194,10 +224,7 @@ def render(
         f'aria-label="{safe_name} on {_clip(server_name, 40)}">',
         f'<rect width="{WIDTH}" height="{HEIGHT}" rx="12" fill="{palette["bg"]}" '
         f'stroke="{palette["border"]}"/>',
-        # the disc of initials, where an avatar would be if a sealed SVG could load one
-        f'<circle cx="42" cy="44" r="22" fill="hsl({hue} 45% 28%)"/>',
-        f'<text x="42" y="44" font-family="{FONT}" font-size="17" font-weight="700" fill="#ffffff" '
-        f'text-anchor="middle" dominant-baseline="central">{_text(initials(name))}</text>',
+        *_disc(name, hue, avatar, palette),
         f'<text x="76" y="38" font-family="{FONT}" font-size="19" font-weight="700" '
         f'fill="{palette["text"]}">{safe_name}</text>',
         f'<text x="76" y="57" font-family="{FONT}" font-size="11" '

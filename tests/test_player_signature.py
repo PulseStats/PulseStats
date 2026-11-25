@@ -9,8 +9,10 @@ would show up as one broken image for one player, which nobody reports.
 The route (`SignatureApiTests`) is a public read, because the browser that loads it belongs to a stranger on
 somebody else's forum: no session, no CSRF header. So the tests are mostly about what it must NOT say.
 """
+import base64
 import unittest
 import xml.dom.minidom as minidom
+from unittest import mock
 
 from pulsestats.api.web import signature as sig
 from tests.WebClient import WebClient
@@ -92,6 +94,27 @@ class SignatureRenderTests(unittest.TestCase):
         # a rank is the only text node that starts with "#": the colour literals are all inside attributes
         self.assertNotIn(">#", self.render())
 
+    # ---------------------------------------------------------------- the avatar
+    def test_an_embedded_picture_is_drawn_instead_of_the_initials(self):
+        uri = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\npixels").decode()
+        document = self.render(avatar=uri)
+        parsed(document)
+        self.assertIn(uri, document)
+        self.assertIn("clip-path", document)             # a circle, like the panel draws a player
+
+    def test_without_a_picture_the_initials_are_still_there(self):
+        document = self.render()
+        parsed(document)
+        self.assertIn(">AL<", document)
+        self.assertNotIn("<image", document)
+
+    def test_a_remote_url_is_ignored_rather_than_drawn(self):
+        """It would draw NOTHING in a sealed SVG - no picture, no fallback, and no error either."""
+        document = self.render(avatar="https://avatars.steamstatic.com/abc_full.jpg")
+        parsed(document)
+        self.assertNotIn("avatars.steamstatic.com", document)
+        self.assertIn(">AL<", document)                  # the initials took over, as they should
+
     def test_somebody_playing_right_now_says_so(self):
         self.assertIn("PLAYING NOW", self.render(online=True))
         self.assertNotIn("PLAYING NOW", self.render(online=False))
@@ -143,6 +166,15 @@ class SignatureApiTests(WebBase):
     def entity_id(self, target):
         return self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).id
 
+    def give_a_picture(self, target, image):
+        """
+        Where the daemon keeps a player's picture: `data.image` on the entity.
+
+        On the cached object and not in `repo.entity_data`, because these players are online and the route
+        serializes the cached entity - which is the whole point of a signature being current.
+        """
+        self.server.entity_manager.player_entity_type.get_entity_by_targetname(target).data["image"] = image
+
     # ---------------------------------------------------------------- it is an image
     async def test_it_answers_with_an_svg_a_browser_will_render(self):
         response = await self.fetch()
@@ -173,6 +205,72 @@ class SignatureApiTests(WebBase):
     async def test_an_unknown_player_is_a_404(self):
         self.assertEqual((await self.fetch(target="76561190000000000")).status, 404)
 
+    # ---------------------------------------------------------------- choosing the columns
+    async def test_the_columns_can_be_chosen_and_keep_the_order_they_were_asked_in(self):
+        """"Put my K/D first" is most of the reason to choose at all, so the order is the caller's."""
+        response = await self.fetch(client=WebClient(self.app), stats="deaths,kills")
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertLess(response.text.index("DEATHS"), response.text.index("KILLS"))
+        other = await self.fetch(client=WebClient(self.app), stats="kills,deaths")
+        self.assertLess(other.text.index("KILLS"), other.text.index("DEATHS"))
+
+    async def test_only_what_was_asked_for_is_drawn(self):
+        response = await self.fetch(client=WebClient(self.app), stats="deaths")
+        parsed(response.text)
+        self.assertIn("DEATHS", response.text)
+        self.assertNotIn("KILLS", response.text)
+
+    async def test_without_a_choice_it_is_still_what_the_server_ranks_by(self):
+        default = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(default.status, 200, default.text)
+        chosen = await self.fetch(client=WebClient(self.app), stats="kills")
+        self.assertNotEqual(default.text, chosen.text)
+
+    async def test_more_than_the_card_holds_is_capped(self):
+        """The first few win, rather than the figures shrinking until nobody can read any of them."""
+        response = await self.fetch(client=WebClient(self.app),
+                                    stats="kills,deaths,skill,headshots,suicides,teamkills")
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        # a stat label is the centred one; the rank's label is anchored to the end and shares the tracking
+        self.assertEqual(response.text.count('text-anchor="middle" letter-spacing="0.06em"'), sig.MAX_STATS)
+        self.assertNotIn("TEAMKILLS", response.text)
+
+    async def test_an_absurdly_long_list_is_refused_outright(self):
+        """Only a hand-written URL can be this: the panel never sends more than the card holds."""
+        response = await self.fetch(client=WebClient(self.app), stats=",".join(["kills"] * 100))
+        self.assertEqual(response.status, 422, response.text)
+
+    async def test_an_unknown_key_is_ignored_rather_than_breaking_the_image(self):
+        """A pack that renames a stat must not turn every signature already pasted into a broken image."""
+        response = await self.fetch(client=WebClient(self.app), stats="kills,no_such_stat")
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertIn("KILLS", response.text)
+
+    async def test_a_choice_of_nothing_real_falls_back_to_the_default(self):
+        fallback = await self.fetch(client=WebClient(self.app), stats="nope,also_nope")
+        default = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(fallback.status, 200, fallback.text)
+        self.assertEqual(fallback.text, default.text)
+
+    async def test_the_same_key_twice_is_one_column(self):
+        response = await self.fetch(client=WebClient(self.app), stats="kills,kills,kills")
+        parsed(response.text)
+        self.assertEqual(response.text.count("KILLS"), 1)
+
+    async def test_a_hidden_stat_cannot_be_asked_onto_a_public_card(self):
+        """Dropped rather than named in an error: a 400 would confirm the key exists."""
+        player_type = self.server.entity_manager.player_entity_type
+        player_type.stats["kills"].is_hidden = True
+        self.addCleanup(setattr, player_type.stats["kills"], "is_hidden", False)
+        response = await self.fetch(client=WebClient(self.app), stats="kills,deaths")
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertNotIn("KILLS", response.text)
+        self.assertIn("DEATHS", response.text)
+
     # ---------------------------------------------------------------- what it must not say
     async def test_a_hidden_profile_is_a_404_here_too(self):
         """The one place a privacy flag must not leak is the one that renders on a page we do not control."""
@@ -195,6 +293,39 @@ class SignatureApiTests(WebBase):
         self.repo.players[self.entity_id(A)]["current_ip"] = "203.0.113.9"
         response = await self.fetch(client=WebClient(self.app))
         self.assertNotIn("203.0.113", response.text)
+
+    # ---------------------------------------------------------------- their actual avatar
+    async def test_their_picture_is_embedded_in_the_card(self):
+        """The bug this fixes: a Steam URL in an <image href> draws nothing, because a sealed SVG has no network."""
+        png = b"\x89PNG\r\n\x1a\npixels"
+        self.give_a_picture(A, "https://avatars.steamstatic.com/abc_full.jpg")
+        with mock.patch.object(self.context.avatars, "data_uri",
+                               return_value="data:image/png;base64," + base64.b64encode(png).decode()) as asked:
+            response = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertIn("data:image/png;base64,", response.text)
+        self.assertIn("<image", response.text)
+        # it is the stored picture that was resolved, not something made up
+        self.assertEqual(asked.call_args.args[0], "https://avatars.steamstatic.com/abc_full.jpg")
+
+    async def test_a_picture_that_cannot_be_read_falls_back_to_the_initials(self):
+        self.give_a_picture(A, "https://avatars.steamstatic.com/gone.jpg")
+        with mock.patch.object(self.context.avatars, "data_uri", return_value=None):
+            response = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(response.status, 200, response.text)
+        parsed(response.text)
+        self.assertNotIn("<image", response.text)
+        self.assertNotIn("steamstatic", response.text)   # never the bare URL: it would draw nothing
+
+    async def test_a_player_with_no_picture_gets_the_initials_and_no_lookup(self):
+        """Most entities have no picture: "no picture" is the common answer, and it must cost nothing."""
+        with mock.patch("pulsestats.api.web.avatar_data.urllib.request.urlopen") as opened:
+            response = await self.fetch(client=WebClient(self.app))
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(opened.call_count, 0)
+        self.assertNotIn("<image", response.text)
+        self.assertIn(">AL<", response.text)             # Alice, as the panel would draw her
 
     async def test_a_name_set_in_game_cannot_inject_markup(self):
         """The end-to-end version of the renderer's tests: the name comes from the game, not from the panel."""
