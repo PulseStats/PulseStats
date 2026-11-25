@@ -29,6 +29,13 @@ export interface ServerSummary {
   hidden: boolean;
   disabled: boolean;
   is_online: boolean;
+  /** Since when it has been online. Null while it is offline, and after a daemon restart until it reconnects. */
+  connected_since: string | null;
+  /**
+   * How long it has been online, in seconds **as of this response** (#236). The panel ticks it from there
+   * rather than polling once a second; null means there is nothing to count, not zero seconds of uptime.
+   */
+  uptime_seconds: number | null;
   players_online: number;
   max_players: number;
   main_player_stat: string | null;

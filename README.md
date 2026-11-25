@@ -88,7 +88,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
 | `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
 | `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
-| `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](#periods-and-awards)). A reconnection sooner keeps them open. `0` closes them at the next flush tick, a daemon restart included. |
+| `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](#periods-and-awards)). A reconnection sooner keeps them open, and keeps the server's **uptime** (`uptime_seconds` on every server the API answers with): a network blink is not a restart. `0` closes them at the next flush tick, a daemon restart included. |
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
 | `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them). |

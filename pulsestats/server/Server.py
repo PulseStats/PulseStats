@@ -100,6 +100,12 @@ class Server:
         # When the server went offline, None while it is connected. It starts offline: after a daemon restart it is
         # offline until the plugin reconnects, and the period manager closes its event periods if that never happens.
         self.offline_since: datetime | None = utcnow()
+        # Since when it has been online - its uptime (#236). None while it is offline. A reconnect inside
+        # PulseStats.OfflineGraceSeconds KEEPS it, the same rule that keeps a map period through a network drop:
+        # the game server did not restart, the link blinked, and an uptime that resets on a blink is not uptime.
+        # In memory and not read back from pulsestats_servers.last_connected, which is a different fact (when the
+        # link was last established) and would make a listing of servers a query per row.
+        self.connected_since: datetime | None = None
         self.entity: Entity | None = None   # the "server" entity, created by ServerManager.prepare_servers()
 
         self.last_request_id: int = 0      # auto-id for requests that send no request_id
