@@ -1121,6 +1121,8 @@ export interface Countdown {
   source_name: string | null;
   schedule_id: number | null;
   period_kind: string | null;
+  /** The OPEN period a `period` countdown is reading, so the card can link to it. Null when nothing is open. */
+  period_id: number | null;
   repeat_hours: number | null;
   entity_type: string | null;
   target_name: string | null;

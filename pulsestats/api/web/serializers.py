@@ -1317,7 +1317,8 @@ def schedule_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def countdown_row(row: Mapping[str, Any], resolved: Mapping[str, Any],
                   target: Mapping[str, Any] | None = None,
-                  source_name: str | None = None) -> dict[str, Any]:
+                  source_name: str | None = None,
+                  period_id: int | None = None) -> dict[str, Any]:
     """
     One countdown, as the overview and the editor read it (#232).
 
@@ -1326,6 +1327,11 @@ def countdown_row(row: Mapping[str, Any], resolved: Mapping[str, Any],
     the row points at. `target` is the entity the countdown is ABOUT, when it names one, so the card can carry
     that map's screenshot instead of being a bare clock; `source_name` is what to call the thing it is reading
     ("Daily reset", "Day") rather than the code the row holds.
+
+    `period_id` is the OPEN period a `period` countdown is reading, so the card can link to it. A clock that
+    says "the day ends in four hours" and cannot be opened to see what happened in that day is a fact with no
+    way in; the period page is where the counters, the players and the awards of it already are. It is null the
+    moment nothing of that kind is open, which is also when the state stops being a clock.
     """
     return {
         "id": int(row["id"]),
@@ -1336,6 +1342,7 @@ def countdown_row(row: Mapping[str, Any], resolved: Mapping[str, Any],
         "source_name": source_name,
         "schedule_id": int(row["schedule_id"]) if row.get("schedule_id") is not None else None,
         "period_kind": row.get("period_kind"),
+        "period_id": int(period_id) if period_id is not None else None,
         "repeat_hours": row.get("repeat_hours"),
         "entity_type": row.get("entity_type"),
         "target_name": row.get("target_name"),

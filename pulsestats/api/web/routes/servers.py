@@ -491,7 +491,7 @@ async def _countdown_payload(context: WebContext, repository: WebRepository, ser
     if row.get("entity_type") and row.get("target_name"):
         target = await _countdown_entity(context, repository, server,
                                          str(row["entity_type"]), str(row["target_name"]))
-    return countdown_row(row, resolved, target, source_name)
+    return countdown_row(row, resolved, target, source_name, getattr(period, "id", None))
 
 
 async def _countdown_schedules(context: WebContext, repository: WebRepository, server: Any) -> dict[int, Any]:
