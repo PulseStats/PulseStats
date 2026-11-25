@@ -569,7 +569,13 @@ export default function PlayerPage() {
             </div>
           </Card>
 
-          <PlayerSignature serverRef={serverRef} targetName={data.target_name} name={profile?.name ?? data.name} />
+          {/* `data.stats` is every stat the viewer may see, which is exactly the list to choose columns from */}
+          <PlayerSignature
+            serverRef={serverRef}
+            targetName={data.target_name}
+            name={profile?.name ?? data.name}
+            stats={data.stats ?? []}
+          />
 
           <div className="grid wide">
             <Card title="Names used" bodyClassName="flush">
