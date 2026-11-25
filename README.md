@@ -1022,6 +1022,11 @@ wrong the moment that schedule ran.
 | `period` | The end of the open period of `period_kind`. A kind with `interval_days` ends with the clock, so the same window arithmetic `PeriodManager` rolls it over with gives the moment; a kind that ends on a game event (a map, a round) has no predictable end, so it **counts up** from `started_at` instead of inventing a number. | `period_kind` |
 | `manual` | A date somebody typed. `repeat_hours` rolls it forward in whole steps until it is in the future, which is what "every Friday at 20:00" is: a weekly event nobody touched for a month is still at 20:00. Without it, a date that passed reads as **ended** and stays up until an operator takes it down. | `ends_at` |
 
+A `period` countdown also answers with `period_id`, the open period it is reading, so the card links straight
+to it: the period page already holds the counters, the players and the awards of that very day, and a clock
+with no way in is a fact and nothing else. It is null when nothing of that kind is open, which is the same
+moment the state stops being a clock.
+
 `title` and `description` are the reader's words, `name` is the operator's handle (unique per server, like a
 schedule's), and `show_on_overview` is the "should anyone see this" switch — separate from `is_active`, so a
 countdown can be kept and not shown. `entity_type` + `target_name` is the optional thing it is **about**: the

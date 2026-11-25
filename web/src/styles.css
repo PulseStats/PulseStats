@@ -4530,8 +4530,7 @@ th.center .th-sort {
 }
 
 /* a period that ends on a game event counts up instead: the figure is elapsed time, not time left */
-.countdown-digits.up,
-.countdown-digits.over {
+.countdown-digits.up {
   color: var(--text-muted);
 }
 
@@ -4539,6 +4538,63 @@ th.center .th-sort {
   color: var(--warn);
   font-size: 1.2rem;
   font-weight: 600;
+}
+
+/* ---- the overview's layout: the figures above, the words under them ------------------------------- */
+.countdown-stacked {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+/* one unit. `1fr` on nothing would collapse the blocks to their text, and a block whose width follows its
+   figure is a block that jumps when the clock crosses 10 — so each takes an equal share of the card and the
+   row stays still for the whole minute. */
+.countdown-block {
+  align-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-1);
+}
+
+.countdown-figure {
+  font-family: var(--font-mono);
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.countdown-unit {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* a period that ends on a game event counts UP: the figure is elapsed time, so it is not the card's loudest
+   thing — the clock that matters is one that is running out */
+.countdown-stacked.up .countdown-figure {
+  color: var(--text-muted);
+}
+
+/* "Due now", "Over", "Nothing to count": a state with no digits, where the blocks would be a row of 00s */
+.countdown-says {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: var(--space-2) 0;
+}
+
+.countdown-says.muted {
+  font-size: var(--fs-sm);
 }
 
 .countdown-sub {
@@ -4552,22 +4608,41 @@ th.center .th-sort {
   margin: 0;
 }
 
-.countdown-target {
+/* the ways in: the period this clock is reading, and the entity it is about. Both sit at the bottom of the
+   card, after the words, because they are the answer to "and then what" rather than part of the reading. */
+.countdown-links {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.countdown-link {
   align-items: center;
   background: var(--bg-raised);
   border-radius: var(--radius-xs);
   color: inherit;
   display: flex;
+  font-size: var(--fs-sm);
   gap: var(--space-2);
-  margin-top: var(--space-2);
   min-width: 0;
   padding: var(--space-2);
   text-decoration: none;
-  transition: background 120ms ease;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.countdown-target:hover {
+.countdown-link:hover {
   background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+  color: var(--accent);
+}
+
+.countdown-link svg {
+  color: var(--text-muted);
+  flex: none;
+  font-size: 1rem;
+}
+
+.countdown-link:hover svg {
+  color: inherit;
 }
 
 .countdown-target-name {
