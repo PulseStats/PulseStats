@@ -1315,6 +1315,63 @@ def schedule_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def countdown_row(row: Mapping[str, Any], resolved: Mapping[str, Any],
+                  target: Mapping[str, Any] | None = None,
+                  source_name: str | None = None) -> dict[str, Any]:
+    """
+    One countdown, as the overview and the editor read it (#232).
+
+    The stored row says what to count down to and the reader's words for it; `resolved` is the arithmetic from
+    api/web/countdowns.py - the moment itself is never stored, because it belongs to the schedule or the period
+    the row points at. `target` is the entity the countdown is ABOUT, when it names one, so the card can carry
+    that map's screenshot instead of being a bare clock; `source_name` is what to call the thing it is reading
+    ("Daily reset", "Day") rather than the code the row holds.
+    """
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "title": row["title"],
+        "description": row.get("description"),
+        "source": row.get("source") or "manual",
+        "source_name": source_name,
+        "schedule_id": int(row["schedule_id"]) if row.get("schedule_id") is not None else None,
+        "period_kind": row.get("period_kind"),
+        "repeat_hours": row.get("repeat_hours"),
+        "entity_type": row.get("entity_type"),
+        "target_name": row.get("target_name"),
+        "target": dict(target) if target else None,
+        "show_on_overview": bool(row.get("show_on_overview")),
+        "is_active": bool(row.get("is_active")),
+        "created_at": iso(row.get("created_at")),
+        # the stored date of a `manual` countdown, before `repeat_hours` rolls it forward: what the editor edits
+        "set_for": iso(row.get("ends_at")),
+        "ends_at": iso(resolved.get("ends_at")),
+        "started_at": iso(resolved.get("started_at")),
+        "seconds_left": resolved.get("seconds_left"),
+        "state": resolved.get("state"),
+    }
+
+
+def countdown_target(entity_type: EntityType, target_name: str,
+                     data: Mapping[str, Any] | None) -> dict[str, Any]:
+    """
+    The entity a countdown is about, named and pictured: enough for a card and a link, and nothing else.
+
+    It takes `data` rather than an Entity because the thing a countdown is about is usually NOT cached - the map
+    they are going to play on Friday is not the map running now - so the caller passes either the cached
+    object's data or the stored row's, and both come out the same.
+    """
+    data = dict(data or {})
+    return {
+        "type": entity_type.code,
+        "type_display_name": entity_type.display_name,
+        "target_name": target_name,
+        "name": str(data.get("display_name") or target_name),
+        "image": entity_image(data, entity_type, target_name),
+        "image_fit": entity_image_fit(entity_type),
+    }
+
+
 def event_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": int(row["id"]),

@@ -34,6 +34,8 @@ _SERVER_COLUMNS = {"game_id", "name", "short_name", "ip", "port", "hidden", "dis
                    "image", "thumbnail"}
 _SCHEDULE_COLUMNS = {"name", "entity_type", "action", "target_name", "stat_keys", "older_than_days",
                      "interval_hours", "is_active"}
+_COUNTDOWN_COLUMNS = {"name", "title", "description", "source", "schedule_id", "period_kind", "ends_at",
+                      "repeat_hours", "entity_type", "target_name", "show_on_overview", "is_active"}
 
 
 def _bools_to_int(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -1466,6 +1468,47 @@ class WebRepository:
 
     def delete_schedule(self, schedule_id: int) -> int:
         return self.db.execute("DELETE FROM pulsestats_schedules WHERE id = %s", (schedule_id,))
+
+    # ==================================================================================
+    # Countdowns (pulsestats_countdowns, #232)
+    #
+    # Rows only. What a countdown is counting down TO is never stored: it is read from the schedule, the open
+    # period or the typed date each time it is asked for (api/web/countdowns.py), because a stored deadline
+    # would be a copy of somebody else's state that goes stale the moment that schedule runs.
+    # ==================================================================================
+    _COUNTDOWN_SELECT = ("SELECT id, server_id, name, title, description, source, schedule_id, period_kind, "
+                         "ends_at, repeat_hours, entity_type, target_name, show_on_overview, is_active, "
+                         "created_at FROM pulsestats_countdowns")
+
+    def list_countdowns(self, server_id: int, only_shown: bool = False) -> list[dict[str, Any]]:
+        """
+        Every countdown of a server, by name. `only_shown` is what the overview asks for: the ones an operator
+        both kept and chose to show.
+        """
+        condition = "server_id = %s" + (" AND is_active = 1 AND show_on_overview = 1" if only_shown else "")
+        return self.db.fetch_all(f"{self._COUNTDOWN_SELECT} WHERE {condition} ORDER BY name", (server_id,))
+
+    def get_countdown(self, countdown_id: int, server_id: int | None = None) -> dict[str, Any] | None:
+        condition = "id = %s" + (" AND server_id = %s" if server_id is not None else "")
+        params = (countdown_id,) if server_id is None else (countdown_id, server_id)
+        return self.db.fetch_one(f"{self._COUNTDOWN_SELECT} WHERE {condition}", params)
+
+    def create_countdown(self, server_id: int, **fields: Any) -> int:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _COUNTDOWN_COLUMNS})
+        data["server_id"] = server_id
+        columns = ", ".join(data)
+        with self.db.transaction() as cur:
+            cur.execute(f"INSERT INTO pulsestats_countdowns ({columns}) VALUES ({_placeholders(data)})",
+                        tuple(data.values()))
+            return int(cur.lastrowid)
+
+    def update_countdown(self, countdown_id: int, **fields: Any) -> None:
+        data = _bools_to_int({k: v for k, v in fields.items() if k in _COUNTDOWN_COLUMNS})
+        if data:
+            self.db.update_table("pulsestats_countdowns", data, "id = %s", (countdown_id,))
+
+    def delete_countdown(self, countdown_id: int) -> int:
+        return self.db.execute("DELETE FROM pulsestats_countdowns WHERE id = %s", (countdown_id,))
 
     # ==================================================================================
     # Schema editing (what a game pack used to be the only way to change)
