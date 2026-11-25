@@ -2,8 +2,8 @@
  * A server's overview: who is online right now, the entity types (the menu of everything it tracks), the periods
  * that are running, and the totals behind it.
  *
- * The online list and the open periods come from the daemon's memory, so this page polls; the totals are counts
- * and do not. What the server's events are called is a schema author's reference, not a reader's: that card
+ * The online list, the open periods and the uptime come from the daemon's memory, so this page polls; the totals
+ * are counts and do not. What the server's events are called is a schema author's reference, not a reader's: that card
  * needs `definitions.manage` (#224).
  *
  * The countdowns come first, above the totals: "the reset is in four hours" and "map vote night is on Friday"
@@ -232,8 +232,17 @@ export default function ServerPage() {
 
       <Card bodyClassName="flush" className="spaced">
         <Table
-          head={["Server", "Status", "Players", "IP", "Port", ...serverInfos.map((info) => info.display_name), ""]}
-          align={[undefined, undefined, "right", undefined, "right"]}
+          head={[
+            "Server",
+            "Status",
+            "Uptime",
+            "Players",
+            "IP",
+            "Port",
+            ...serverInfos.map((info) => info.display_name),
+            "",
+          ]}
+          align={[undefined, undefined, undefined, "right", undefined, "right"]}
         >
           <tr>
             <td>
@@ -246,6 +255,15 @@ export default function ServerPage() {
             </td>
             <td>
               <OnlineDot online={detail.is_online} />
+            </td>
+            {/* the seconds tick locally: the payload is the count as of when it arrived, and a figure that only
+                moves every 15s when the page polls does not read as an uptime (#236) */}
+            <td className="mono">
+              {detail.uptime_seconds === null ? (
+                <span className="muted">—</span>
+              ) : (
+                <LiveDuration seconds={detail.uptime_seconds} live={detail.is_online} withSeconds />
+              )}
             </td>
             <td className="numeric">
               {detail.is_online ? detail.players_online : "—"}
