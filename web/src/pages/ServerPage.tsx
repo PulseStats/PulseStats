@@ -5,12 +5,17 @@
  * The online list and the open periods come from the daemon's memory, so this page polls; the totals are counts
  * and do not. What the server's events are called is a schema author's reference, not a reader's: that card
  * needs `definitions.manage` (#224).
+ *
+ * The countdowns come first, above the totals: "the reset is in four hours" and "map vote night is on Friday"
+ * are the two things somebody opens a server's page to find out, and the ones here are exactly the ones an
+ * operator switched on (#232). A server with none shows nothing at all rather than an empty card.
  */
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type {
+  Countdown,
   EntityTypeDetail,
   NewPlayersChart,
   OnlinePlayer,
@@ -23,6 +28,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
+import { CountdownRow } from "../components/Countdowns";
 import PackDialog from "../components/PackDialog";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
@@ -93,6 +99,14 @@ export default function ServerPage() {
   const joins = useApi<NewPlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/new-players") : null, {
     hours: 24,
   });
+
+  // only the ones an operator both kept and chose to show. It polls because a clock the page never refreshes
+  // drifts by however long the tab was open, and because a schedule that just ran moves its countdown.
+  const countdowns = useApi<{ items: Countdown[] }>(
+    can("countdowns.view") ? serverPath(serverRef, "/countdowns") : null,
+    { shown: true },
+    { refreshMs: 60000 },
+  );
 
   const [editing, setEditing] = useState(false);
   // a new server has the built-in types and nothing else: this is how it gets a game's schema (#170)
@@ -180,6 +194,8 @@ export default function ServerPage() {
           <IconRefresh /> Refresh
         </button>
       </ServerHeader>
+
+      <CountdownRow items={countdowns.data?.items ?? []} serverRef={serverRef} />
 
       <div className="stats-row">
         <Stat

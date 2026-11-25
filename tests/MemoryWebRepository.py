@@ -27,7 +27,8 @@ class MemoryWebRepository:
         self.audit: list[dict] = []
         self.server_config_overrides: dict[tuple[int, str], Any] = {}
         self.deleted_entities: list[int] = []
-        self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0}
+        self._next = {"roles": 0, "users": 0, "sessions": 0, "audit": 0, "schedules": 0, "games": 0, "servers": 0,
+                      "countdowns": 0}
 
     def _id(self, table: str) -> int:
         self._next[table] = self._next.get(table, 0) + 1
@@ -1193,6 +1194,48 @@ class MemoryWebRepository:
 
     def delete_schedule(self, schedule_id: int) -> int:
         return 1 if self.repository.schedules.pop(int(schedule_id), None) else 0
+
+    # ---- countdowns (#232) -------------------------------------------------------------------
+    def list_countdowns(self, server_id: int, only_shown: bool = False) -> list[dict]:
+        rows = [dict(row) for row in self.repository.countdowns.values() if row["server_id"] == int(server_id)]
+        if only_shown:
+            rows = [row for row in rows if row["is_active"] and row["show_on_overview"]]
+        return sorted(rows, key=lambda row: row["name"])
+
+    def get_countdown(self, countdown_id: int, server_id: int | None = None) -> dict | None:
+        row = self.repository.countdowns.get(int(countdown_id))
+        if row is None or (server_id is not None and row["server_id"] != int(server_id)):
+            return None
+        return dict(row)
+
+    def create_countdown(self, server_id: int, **fields: Any) -> int:
+        self._check_countdown_name(server_id, fields.get("name", ""))
+        countdown_id = self._id("countdowns")
+        row = {"id": countdown_id, "server_id": int(server_id), "description": None, "source": "manual",
+               "schedule_id": None, "period_kind": None, "ends_at": None, "repeat_hours": None,
+               "entity_type": None, "target_name": None, "show_on_overview": 1, "is_active": 1,
+               "created_at": utcnow(), **fields}
+        self.repository.countdowns[countdown_id] = row
+        return countdown_id
+
+    def update_countdown(self, countdown_id: int, **fields: Any) -> None:
+        # like MySQL: these columns are NOT NULL, and (server_id, name) is unique
+        nulls = [key for key in ("name", "title", "source", "show_on_overview", "is_active")
+                 if key in fields and fields[key] is None]
+        if nulls:
+            raise ValueError(f"Column cannot be null: {nulls}")
+        row = self.repository.countdowns.get(int(countdown_id))
+        if row is not None:
+            self._check_countdown_name(row["server_id"], fields.get("name", row["name"]), int(countdown_id))
+            row.update(fields)
+
+    def _check_countdown_name(self, server_id: int, name: str, countdown_id: int | None = None) -> None:
+        if any(other["server_id"] == int(server_id) and other["name"] == name and other["id"] != countdown_id
+               for other in self.repository.countdowns.values()):
+            raise ValueError(f"Duplicate entry for uq_countdown_name: {name}")
+
+    def delete_countdown(self, countdown_id: int) -> int:
+        return 1 if self.repository.countdowns.pop(int(countdown_id), None) else 0
 
     # ---- games and servers -------------------------------------------------------------------
     def create_game(self, name: str, short_name: str, hidden: bool = False, image: str | None = None,

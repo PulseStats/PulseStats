@@ -122,6 +122,17 @@ export function IconSchedules(props: IconProps) {
   );
 }
 
+/** An hourglass: a clock says "what time is it", an hourglass says "how long is left". */
+export function IconCountdown(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7 3h10M7 21h10" />
+      <path d="M8 3v3.2c0 1.1.5 2.1 1.4 2.8L12 11l2.6-2a3.5 3.5 0 0 0 1.4-2.8V3" />
+      <path d="M8 21v-3.2c0-1.1.5-2.1 1.4-2.8L12 13l2.6 2a3.5 3.5 0 0 1 1.4 2.8V21" />
+    </Icon>
+  );
+}
+
 export function IconSettings(props: IconProps) {
   return (
     <Icon {...props}>

@@ -30,6 +30,7 @@ import PeriodsPage from "./pages/PeriodsPage";
 import PlayerPage from "./pages/PlayerPage";
 import PlayersPage from "./pages/PlayersPage";
 import RolesPage from "./pages/RolesPage";
+import CountdownsPage from "./pages/CountdownsPage";
 import SchedulesPage from "./pages/SchedulesPage";
 import ServerPage from "./pages/ServerPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -72,6 +73,7 @@ export default function App() {
             moderator's (events.view). Neither is something a visitor reads (#224). */}
         <Route path="servers/:serverRef/events" element={guarded(["definitions.manage", "events.view"], <EventsPage />)} />
         <Route path="servers/:serverRef/schedules" element={guarded(["schedules.view"], <SchedulesPage />)} />
+        <Route path="servers/:serverRef/countdowns" element={guarded(["countdowns.view"], <CountdownsPage />)} />
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
 

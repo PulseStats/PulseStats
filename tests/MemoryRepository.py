@@ -45,6 +45,7 @@ class MemoryRepository:
         self.entity_created_at: dict[int, Any] = {}
         self.entity_updated_at: dict[int, Any] = {}
         self.schedules: dict[int, dict] = {}
+        self.countdowns: dict[int, dict] = {}
         self.stat_values: dict[tuple[int, int], dict] = {}
         self.info_values: dict[tuple[int, int], Any] = {}
         self.players: dict[int, dict] = {}

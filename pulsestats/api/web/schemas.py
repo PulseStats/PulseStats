@@ -8,9 +8,12 @@ decides their shape, and a model per response would only duplicate it.
 """
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from pulsestats.api.web.dependencies import NAIVE_UTC
 
 
 class Body(BaseModel):
@@ -419,4 +422,62 @@ class ScheduleUpdateBody(Body):
     stat_keys: list[str] | None = None
     older_than_days: int | None = Field(None, ge=0)
     interval_hours: int | None = Field(None, ge=1)
+    is_active: bool | None = None
+
+
+# ---- countdowns (#232) ------------------------------------------------------------------------------
+# A countdown reads a deadline that already exists somewhere else, so `source` decides which other field has to
+# be filled in. The check is here rather than in the route because it is the same check for a POST and a PATCH:
+# a `schedule` countdown with no schedule_id has nothing to count down to, and a row like that must not exist.
+Moment = Annotated[datetime | None, NAIVE_UTC]
+
+
+def check_countdown(source: str | None, schedule_id: int | None, period_kind: str | None,
+                    ends_at: datetime | None) -> None:
+    if source == "schedule" and schedule_id is None:
+        raise ValueError("a 'schedule' countdown needs schedule_id: the schedule whose next run it counts down to")
+    if source == "period" and not period_kind:
+        raise ValueError("a 'period' countdown needs period_kind: the period type whose end it counts down to")
+    if source == "manual" and ends_at is None:
+        raise ValueError("a 'manual' countdown needs ends_at: the moment it counts down to")
+
+
+class CountdownCreateBody(Body):
+    name: str = Field(min_length=1, max_length=128, description="The operator's handle for it, unique per server")
+    title: str = Field(min_length=1, max_length=128, description="What a reader sees")
+    description: str | None = Field(None, max_length=512)
+    source: str = Field("manual", pattern=r"^(manual|schedule|period)$")
+    schedule_id: int | None = Field(None, ge=1, description="source=schedule: whose next run it counts down to")
+    period_kind: str | None = Field(None, max_length=32, description="source=period: whose end it counts down to")
+    ends_at: Moment = Field(None, description="source=manual: the moment itself")
+    repeat_hours: int | None = Field(None, ge=1, description="source=manual: roll forward instead of expiring")
+    entity_type: str | None = Field(None, max_length=64, description="What it is about, when it is about something")
+    target_name: str | None = Field(None, max_length=128)
+    show_on_overview: bool = True
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _a_source_needs_its_target(self) -> "CountdownCreateBody":
+        check_countdown(self.source, self.schedule_id, self.period_kind, self.ends_at)
+        if bool(self.entity_type) != bool(self.target_name):
+            raise ValueError("entity_type and target_name name one entity together: give both or neither")
+        return self
+
+
+# Columns of pulsestats_countdowns that are NOT NULL: a PATCH may omit them, not set them to null.
+COUNTDOWN_REQUIRED = ("name", "title", "source", "show_on_overview", "is_active")
+
+
+class CountdownUpdateBody(Body):
+    name: str | None = Field(None, min_length=1, max_length=128)
+    title: str | None = Field(None, min_length=1, max_length=128)
+    description: str | None = Field(None, max_length=512)
+    source: str | None = Field(None, pattern=r"^(manual|schedule|period)$")
+    schedule_id: int | None = Field(None, ge=1)
+    period_kind: str | None = Field(None, max_length=32)
+    ends_at: Moment = None
+    repeat_hours: int | None = Field(None, ge=1)
+    entity_type: str | None = Field(None, max_length=64)
+    target_name: str | None = Field(None, max_length=128)
+    show_on_overview: bool | None = None
     is_active: bool | None = None
