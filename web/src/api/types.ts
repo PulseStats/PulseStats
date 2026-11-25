@@ -821,6 +821,8 @@ export interface DailyRanking extends Page<DailyRankingRow> {
   ranked_by: string | null;
   stat: { stat_key: string; display_name: string } | null;
   stats: StatColumn[];
+  /** The country it was narrowed to, echoed back, or null for the whole server (#231). */
+  country: string | null;
 }
 
 export interface DailyRankingRow {

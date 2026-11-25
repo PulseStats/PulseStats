@@ -5,7 +5,9 @@ Nothing in a game ever increments a country's stat, so a country has nothing of 
 the players who are from it - their country is an info ON THEM - so its page is the players page with one
 filter, and the listing of countries is ranked by how many players each one has.
 """
+from pulsestats.utils.common import utcnow
 from tests.test_integration import A, B, C, death
+from tests.test_periods_awards import PERIOD_EVENTS, period_type
 from tests.test_web_api import WebBase
 
 
@@ -85,3 +87,72 @@ class CountryPlayerTests(WebBase):
             self.assertNotIn("players_count", row)
         payload = (await self.web.get("/api/servers/test1/entities/weapon/ak47")).json()
         self.assertNotIn("players_count", payload)
+
+
+class CountryDailyRankingTests(WebBase):
+    """
+    A country's day is its own people's day (#231).
+
+    The country page IS the players page with one filter, "Today" included. Picking a day used to drop the
+    filter, so a country with two players answered with the whole server's ranking.
+    """
+
+    PERIOD_TYPES = [period_type("map", "map_start", "map_end", "map", level=10),
+                    period_type("today", interval_days=1, level=30)]
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.repo.period_types.extend(dict(entry) for entry in self.PERIOD_TYPES)
+        await self.server.apply_schema_bundle(PERIOD_EVENTS)
+        self.server.period_manager.load()
+        # nothing ticks in a test, so the fixed one-day window is opened by hand
+        await self.server.period_manager.tick()
+        self.game_client = await self.client()
+        await self.game_client.connect_player(A, "Alice", 1)
+        await self.game_client.connect_player(B, "Bob", 2)
+        await self.game_client.connect_player(C, "Carol", 3)
+        for player, code in ((A, "FR"), (B, "DE"), (C, "DE")):
+            reply = await self.game_client.request({"method": "push", "push": {
+                "type": "info", "entity_type": "player", "target_name": player,
+                "info_key": "country", "value": code}})
+            self.assertTrue(reply["success"], reply)
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
+        await self.game_client.push_events(death(None, A, B), death(None, B, A), death(None, C, A))
+        await self.game_client.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        await self.server.flush()
+
+    async def ranking(self, **params):
+        response = await self.web.get("/api/servers/test1/players/daily", **params)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def test_a_day_narrowed_to_a_country_ranks_only_its_people(self):
+        payload = await self.ranking(stat="kills", country="DE")
+        self.assertEqual(payload["country"], "DE")
+        self.assertEqual({row["target_name"] for row in payload["items"]}, {B, C})
+        self.assertEqual(payload["total"], 2)
+
+    async def test_the_whole_server_is_still_the_whole_server(self):
+        payload = await self.ranking(stat="kills")
+        self.assertIsNone(payload["country"])
+        self.assertEqual({row["target_name"] for row in payload["items"]}, {A, B, C})
+
+    async def test_the_ranks_are_renumbered_for_the_country_alone(self):
+        """The rank a country shows is a rank among its people, not the row's place on the server."""
+        payload = await self.ranking(stat="kills", country="DE")
+        self.assertEqual([row["rank"] for row in payload["items"]], [1, 2])
+
+    async def test_a_country_nobody_is_from_has_no_day(self):
+        payload = await self.ranking(stat="kills", country="JP")
+        self.assertEqual((payload["total"], payload["items"]), (0, []))
+
+    async def test_the_days_offered_are_the_servers_own(self):
+        """Which dates there is a period for is not a property of a country: the picker must not shrink."""
+        everybody = await self.ranking(stat="kills")
+        german = await self.ranking(stat="kills", country="DE")
+        self.assertEqual(german["days"], everybody["days"])
+        self.assertEqual(german["day"], utcnow().strftime("%Y-%m-%d"))
+
+    async def test_the_country_filter_combines_with_the_search(self):
+        payload = await self.ranking(stat="kills", country="DE", search="Carol")
+        self.assertEqual([row["target_name"] for row in payload["items"]], [C])
