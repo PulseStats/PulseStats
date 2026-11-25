@@ -241,6 +241,24 @@ class CountdownApiTests(WebBase):
         self.assertIsNotNone(created["started_at"])
         self.assertLessEqual(created["seconds_left"], 24 * 3600)
 
+    async def test_a_period_countdown_names_the_open_period_so_it_can_be_opened(self):
+        """A clock on a period that cannot be opened is a fact with no way in: the period page holds the rest."""
+        created = await self.make(name="day", source="period", ends_at=None, period_kind="today")
+        self.assertEqual(created["period_id"], self.server.period_manager.open["today"].id)
+
+    async def test_a_countdown_on_nothing_open_has_no_period_to_open(self):
+        await self.server.period_manager.close_period("today", utcnow())
+        created = await self.make(name="day", source="period", ends_at=None, period_kind="today")
+        self.assertIsNone(created["period_id"])
+        self.assertEqual(created["state"], "unknown")
+
+    async def test_only_a_period_countdown_has_a_period_to_open(self):
+        manual = await self.make(name="date")
+        self.assertIsNone(manual["period_id"])
+        schedule = await self.make(name="reset", source="schedule", ends_at=None,
+                                   schedule_id=(await self.add_schedule())["id"])
+        self.assertIsNone(schedule["period_id"])
+
     async def test_a_period_that_ends_on_an_event_counts_up(self):
         game_client = await self.client()
         await game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
@@ -248,6 +266,8 @@ class CountdownApiTests(WebBase):
         self.assertEqual(created["state"], "open")
         self.assertIsNone(created["ends_at"])
         self.assertIsNotNone(created["started_at"])
+        # the one that counts UP is the one most worth opening: "what is going on in this map" is the question
+        self.assertEqual(created["period_id"], self.server.period_manager.open["map"].id)
 
     # ---------------------------------------------------------------- the entity it is about
     async def test_a_countdown_can_name_the_entity_it_is_about(self):
