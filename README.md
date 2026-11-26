@@ -96,7 +96,7 @@ Settings (`pulsestats_settings`):
 | `PeriodCleanupTimeDays` | `90` | The stats, infos and players of periods that ended longer ago than this are deleted (0 = keep them). The periods, their summary and their awards stay. |
 | `ScheduleCheckIntervalSeconds` | `300` | How often `pulsestats_schedules` is checked for schedules due to run ([Schedules](#schedules); each schedule's own `interval_hours` decides whether it actually runs). |
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
-| `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). |
+| `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). The game plugins are told about it and stop sending their point events while it holds — see [What the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers). |
 | `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
 | `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
 | `ServerConfig_Default.PeriodTrackAllStats` | `false` | Keep **every** countable stat in the periods instead of only the main, rankable and award ones — what every server did before a stat could choose. A stat whose `value_config.period_tracked` is `false` is still left out. See [Which stats a period keeps](#which-stats-a-period-keeps). |
@@ -182,6 +182,7 @@ Everything belongs to **one server**: two servers never share definitions or ent
 | **Info** | A descriptive value such as a weapon's slot or a map's display name. It has a type and initial value; `edit` and `push info` set values, and optional `value_config.events` rules can update it on events. An `entity_<type>` info names an entity of that type (`server.current_map` is an `entity_map`): setting it loads that entity, so rules read `server.infos.current_map.stats.<key>`. |
 | **Event type** | Something that happens: `player_death`. It has **roles** (`{"attacker": "player", "victim": "player", "weapon": "weapon"}`): each role is an entity of a type. Its **payload fields** are typed (`{"headshot": {"type": "bool", "default": false}}`); an event without declared fields accepts any scalar field. |
 | **Built-in events** | `player_connect`, `player_disconnect`, `player_changename`, `player_team_time`, `player_state` and `player_alive` are fired by the daemon itself from player pushes. `player_disconnect` carries `playtime` (active seconds), `session_time`, `afk_time`, `spec_time`, and the `team` they finished on with their `team_time` on it; `player_team_time` fires every time a player **leaves** a team - and when they leave while on one - with that `team` and the `seconds` they were on it, so a pack keeps a stat per side of the game (`humans_time` / `zombies_time` in `games/css_ze.json`). The daemon times the spans itself from the pack's own `current_team` info, so a plugin reload cannot lose the total, and a player who is a human for two maps and a zombie for one has three spans rather than one number. `player_state` is the same accounting for being there: it fires when a player stops being `active`, `afk` or `spec`, with the `state` they are in now, the `previous` one and the `seconds` it lasted (`afk_time` / `spec_time` in every pack - see [Player sessions](#player-sessions)); `player_changename` carries `oldname` and `newname`. `player_alive` fires when a player starts or stops being alive (`alive`, `previous`), though most rules want `<role>.is_alive` and `<role>.session` instead — see [Player sessions](#player-sessions). `player_connect` and `player_disconnect` also carry `rank`, the player's position in the server's `main_player_stat` leaderboard at that moment (`0` when they have no rank), so a join message can greet them with it without asking for a leaderboard. `period_start`, `period_end` and `award_given` come from the periods (see [Period events](#period-events)). A plugin cannot push these events directly. |
+| **`ignore_min_players`** | An event type whose stats count **however empty the server is**: `MinPlayers` does not apply to it. A boss fight is the case - it happened, it had that much health, it was won or lost, whoever was on the server - so `games/css_ze.json` sets it on `boss_start` and `boss_dead`. It is also what lets a game plugin hold back everything else: the daemon names these events in the handshake, so a plugin asks instead of keeping its own list of exceptions ([What the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers)). The period events have always ignored `MinPlayers` in code; this is the same rule as data. |
 | **`dont_save`** | An event type that is processed but whose **raw row is never written**. `pulsestats_events` is the biggest table of the database and the events that fill it are the ones nobody reads back one by one: a chat line (the `chat` entity already holds the text), a batch of hits, a scoreboard mirror. The rules, the periods, the breakdowns and the notifications all run exactly as before - only the row and its participants are skipped, so nothing a stat counts changes. The `seq` is still acknowledged, so a reconnection does not resend it. Every shipped pack sets it on its own noisy events (`chat_message`, `player_hurt`, `weapon_fire`, `player_score`, `team_score`, `boss_damage`, `boss_hurt`); the panel's event editor has it as **Keep no log entry**, and the log's event filter marks such a type `(not logged)` rather than looking broken when it answers nothing. What an event logged before the flag was set stays logged. |
 | **`event_override_name`** | A mod's event that declares `event_override_name: "player_death"` replaces `player_death` on that server: while it is active, a pushed `player_death` does nothing. |
 
@@ -1499,8 +1500,13 @@ UTF-8 (a player name cut in the middle of a character) and lone surrogate escape
 
 ```json
 → {"token": "the-server-token", "version": 1}
-← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1}}
+← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1},
+   "main_player_stat": "skill",
+   "counting": {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}}
 ```
+
+`counting` is [what the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers), sent again on
+its own whenever it changes.
 
 **Requests.** `{"request_id": n, "method": "<method>", "<method>": {...}}`. Every request gets a reply
 `{"request_id": n, "success": true, "data": {...}}` or `{"request_id": n, "success": false, "error": {"message": "..."}}`,
@@ -1511,7 +1517,9 @@ unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` secon
 "target_name": "7656...", "message": "..."}]}}` brings the notifications of an event the daemon fired itself
 ([Period events](#period-events)), and the messages the rules of any event sent with
 [`player_manager.send_notification`](#sending-a-message-from-a-rule-player_managersend_notification).
-`success: true` keeps an older core plugin quiet.
+`success: true` keeps an older core plugin quiet. `{"method": "counting", "success": true, "counting": {...}}` is
+the other one it sends by itself: `MinPlayers` and whether anything is being counted
+([What the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers)).
 
 | Method | Body | Reply `data` |
 |---|---|---|
@@ -1616,6 +1624,46 @@ replaces it. The result is validated and saved like a `register`; keys cannot ch
 
 `pulsestats_test_client.py` plays a game server from the command line (`python pulsestats_test_client.py --token ...`)
 and checks that the daemon tracks it.
+
+### What the plugins know about MinPlayers
+
+Below `MinPlayers` the daemon runs no stat rules, so a kill, an infection or a batch of hits pushed on a nearly
+empty server is a frame, a request and a round trip for a change that is never made. The plugins are told, and
+stop sending them (#254).
+
+The handshake carries a `counting` object, and the daemon sends `{"method": "counting", "success": true,
+"counting": {...}}` on its own whenever the answer changes:
+
+```json
+{"counted": true, "players": 7, "min_players": 4, "include_bots_players": false,
+ "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}
+```
+
+- `counted` is the whole answer; the rest is there so a plugin can say *why* (`sm_pulsestats_status` prints it).
+- It is the **daemon's** count, not `GetClientCount()`: what counts as a player here is `IncludeBotsPlayers`
+  and the sessions the daemon actually has, and on a server full of bots the two would disagree — with the
+  plugin's guess being the one that would silently drop real events.
+- A frame is sent when the **decision** changes (`counted`, the minimum, the bot settings, the exempt events),
+  not on every join. A server with `MinPlayers` at 0 — every server until somebody sets one — therefore costs
+  no traffic at all. Once a minimum is set, the player count rides along so a status line can say "3 of 5".
+- `ignore_min_players` names the event types counted anyway, so a plugin asks rather than keeping a list.
+- An older core plugin ignores all of it and sends everything, as before; a plugin connected to an older
+  daemon gets no `counting` and does the same.
+
+In the plugins: `PulseStats_AreStatsCounted()`, `PulseStats_GetMinPlayers()`, `PulseStats_GetCountedPlayers()`,
+`PulseStats_BotsCountAsPlayers()`, `PulseStats_BotsCountWhenInvolved()`, `PulseStats_EventCountsWhenEmpty()` and
+the forward `PulseStats_OnCountingChanged`. `PulseStats_ShouldPushPoints("<event>")` is the test a game plugin
+actually uses, and the line it draws is **the events that are only worth points**:
+
+| held back while nothing counts | always sent |
+|---|---|
+| `player_death`, `player_infect`, `player_hurt`, `weapon_fire`, the headshots, streaks, dominations and revenges, the bomb and hostage actions, the team rewards, `boss_damage`, `boss_hurt`, `boss_kill`, `boss_fight_end`, `round_top_defender`, `round_top_infector` | `map_start` / `map_end`, `round_start` / `round_end`, `player_team`, `team_score` / `player_score`, `chat_message`, the player pushes, `boss_start`, `boss_dead`, `boss_win` |
+
+The right-hand column is everything that carries **state**: the daemon's info rules run below `MinPlayers` and
+its periods still open and close, so holding those back would stop a map period or leave `current_team` wrong.
+The damage is not even added up while nothing counts, so the first line sent after the minimum is reached does
+not carry hits from before it; a plugin's own bookkeeping (a kill streak, who infected whom) goes on either way,
+because that is what happened on the server.
 
 ## SourceMod plugins
 

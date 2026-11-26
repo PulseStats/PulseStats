@@ -305,6 +305,8 @@ export default function EventsPage() {
                       {candidate.override_name && <Badge>replaces {candidate.override_name}</Badge>}
                       {/* #253: it counts, it is just never in the list below */}
                       {candidate.dont_save && <Badge>not logged</Badge>}
+                      {/* #254: MinPlayers does not hold it back, and the plugins keep sending it */}
+                      {candidate.ignore_min_players && <Badge>counts when empty</Badge>}
                     </td>
                     <td className="shrink">
                       <div className="row nowrap">

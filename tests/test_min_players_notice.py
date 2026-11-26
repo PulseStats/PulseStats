@@ -1,0 +1,179 @@
+"""
+Issue #254: the game plugins are told about MinPlayers, so they stop sending what would be dropped.
+
+Two halves:
+
+  * `counting` in the handshake and a `{"method": "counting"}` frame whenever the answer changes - whether
+    stats are being counted, how many players the daemon counts, `MinPlayers`, the two bot settings, and the
+    events it counts anyway. Sent only when it CHANGED: a server with MinPlayers at 0 - every server until
+    somebody sets it - costs no traffic at all.
+  * `ignore_min_players` on an event type: its stats count however empty the server is. A boss fight is the
+    case the issue names, and it is what a plugin holding back its point events must keep sending.
+"""
+import asyncio
+import json
+import unittest
+from pathlib import Path
+
+from tests.test_integration import A, B, C, IntegrationBase, death
+
+ROOT = Path(__file__).resolve().parent.parent
+
+BOSS = {
+    "entity_types": [{"code": "boss", "display_name": "Bosses", "data": {"auto_create": True}}],
+    "events": [{"event_name": "boss_start", "event_displayname": "Boss fight started",
+                "roles": {"boss": "boss"}, "ignore_min_players": True},
+               {"event_name": "boss_damage", "event_displayname": "Boss damaged",
+                "roles": {"attacker": "player", "boss": "boss"},
+                "event_data": {"damage": {"type": "int", "default": 0}}}],
+    "stats": [{"entity_type": "boss", "stat_key": "fights", "display_name": "Fights", "value_config": {
+                   "type": "int", "initial": 0, "events": {"boss_start": {"role": "boss", "increment": 1}}}},
+              {"entity_type": "boss", "stat_key": "damage_taken", "display_name": "Damage taken", "value_config": {
+                   "type": "int", "initial": 0,
+                   "events": {"boss_damage": {"role": "boss", "increment": "event.damage"}}}}],
+}
+
+
+class CountingNoticeTests(IntegrationBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+
+    def set_config(self, **values):
+        """A config override that survives a reconnection: ServerManager.connect reloads them (#254 tests)."""
+        self.repo.server_config.setdefault(1, {}).update(values)
+        self.server.config.set_overrides(self.repo.server_config[1])
+
+    async def counting_frame(self, timeout=2):
+        """
+        The next {"method": "counting"} the daemon sent on its own, or None.
+
+        Either already set aside by a request made meanwhile (FakeGameServer keeps them like the core plugin
+        does) or still on the socket.
+        """
+        if self.c.counting:
+            return self.c.counting.pop(0)
+        try:
+            while True:
+                message = await self.c.recv(timeout)
+                if message.get("method") == "counting":
+                    return message["counting"]
+        except asyncio.TimeoutError:
+            return None
+
+    # ------------------------------------------------------------------------------------------
+    async def test_the_handshake_carries_the_counting_state(self):
+        state = self.c.hello["counting"]
+        self.assertEqual(state["counted"], True)                 # MinPlayers is 0 by default
+        self.assertEqual((state["players"], state["min_players"]), (0, 0))
+        self.assertEqual((state["include_bots_players"], state["include_bots_involed"]), (False, False))
+        self.assertEqual(state["ignore_min_players"], [])
+
+    async def test_nothing_is_sent_while_the_answer_does_not_change(self):
+        """MinPlayers 0: every join and leave is the same answer, so the plugin hears nothing."""
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+        self.assertIsNone(await self.counting_frame(0.3))
+
+    async def test_crossing_the_minimum_is_announced_in_both_directions(self):
+        self.set_config(MinPlayers=2)
+        await self.c.connect_player(A, "Alice", userid=11)
+        state = await self.counting_frame()
+        self.assertEqual((state["counted"], state["players"], state["min_players"]), (False, 1, 2))
+
+        await self.c.connect_player(B, "Bob", userid=12)
+        state = await self.counting_frame()
+        self.assertEqual((state["counted"], state["players"]), (True, 2))
+
+        await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": B}}})
+        state = await self.counting_frame()
+        self.assertEqual((state["counted"], state["players"]), (False, 1))
+
+    async def test_a_config_change_reaches_the_plugin(self):
+        await self.c.connect_player(A, "Alice", userid=11)
+        self.set_config(MinPlayers=4, IncludeBotsPlayers=True)
+        self.assertTrue(await self.server.notify_counting())
+        state = await self.counting_frame()
+        self.assertEqual((state["counted"], state["min_players"], state["include_bots_players"]),
+                         (False, 4, True))
+        # and again only when it changed
+        self.assertFalse(await self.server.notify_counting())
+
+    async def test_the_state_is_sent_again_after_a_reconnection(self):
+        self.set_config(MinPlayers=3)
+        second = await self.client()
+        self.assertEqual(second.hello["counting"]["min_players"], 3)
+        self.assertFalse(second.hello["counting"]["counted"])
+
+    async def test_the_exempt_events_are_named(self):
+        _, errors = await self.server.apply_schema_bundle(BOSS)
+        self.assertEqual(errors, [])
+        third = await self.client()
+        self.assertEqual(third.hello["counting"]["ignore_min_players"], ["boss_start"])
+
+    async def test_an_inactive_exempt_event_is_not_named(self):
+        await self.server.apply_schema_bundle(BOSS)
+        await self.c.request({"method": "edit", "edit": {
+            "type": "event", "event_name": "boss_start", "fields": {"is_active": False}}})
+        fourth = await self.client()
+        self.assertEqual(fourth.hello["counting"]["ignore_min_players"], [])
+
+
+class IgnoreMinPlayersTests(IntegrationBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+        _, errors = await self.server.apply_schema_bundle(BOSS)
+        self.assertEqual(errors, [])
+        self.repo.server_config.setdefault(1, {})["MinPlayers"] = 5     # one player: nothing is counted
+        self.server.config.set_overrides(self.repo.server_config[1])
+
+    async def test_an_exempt_event_counts_below_the_minimum(self):
+        await self.c.push_events({"name": "boss_start", "seq": 1, "data": {"boss": "ze_a_boss"}})
+        self.assertEqual(self.stat("boss", "ze_a_boss", "fights"), 1)
+
+    async def test_an_ordinary_event_still_does_not(self):
+        await self.c.push_events({"name": "boss_damage", "seq": 1,
+                                  "data": {"attacker": A, "boss": "ze_a_boss", "damage": 500}})
+        self.assertEqual(self.stat("boss", "ze_a_boss", "damage_taken"), 0)
+        await self.c.push_events(death(2, A, B))
+        self.assertEqual(self.stat("player", A, "kills"), 0)
+
+    async def test_it_is_part_of_the_definition_and_survives_a_restart(self):
+        self.assertTrue(self.server.event_manager.get_event_by_name("boss_start").ignore_min_players)
+        handler = await self.make_handler(self.repo)
+        restarted = handler.server_manager.get_server_by_id(1)
+        self.assertTrue(restarted.event_manager.get_event_by_name("boss_start").ignore_min_players)
+        self.assertFalse(restarted.event_manager.get_event_by_name("boss_damage").ignore_min_players)
+
+    async def test_it_can_be_turned_off_again(self):
+        await self.c.request({"method": "edit", "edit": {
+            "type": "event", "event_name": "boss_start", "fields": {"ignore_min_players": False}}})
+        await self.c.push_events({"name": "boss_start", "seq": 1, "data": {"boss": "ze_a_boss"}})
+        self.assertEqual(self.stat("boss", "ze_a_boss", "fights"), 0)
+
+    async def test_a_non_boolean_is_refused(self):
+        reply = await self.c.request({"method": "register", "register": {"type": "event", "event": {
+            "event_name": "ze_boss_poke", "event_displayname": "Poke", "ignore_min_players": "always"}}})
+        self.assertFalse(reply["success"])
+        self.assertIn("ignore_min_players", reply["error"]["message"])
+
+    async def test_the_infos_of_an_ordinary_event_still_run_below_the_minimum(self):
+        """Unchanged by this: MinPlayers was never about the state of the game, only its stats."""
+        await self.c.push_events({"name": "map_start", "seq": 3, "data": {"map": "ze_b"}})
+        self.assertEqual(self.server.entity.get_info_value("current_map"), "ze_b")
+
+
+class PackTests(unittest.TestCase):
+    def test_the_ze_pack_exempts_the_fight_and_nothing_else(self):
+        bundle = json.loads((ROOT / "games" / "css_ze.json").read_text(encoding="utf-8"))
+        exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
+        self.assertEqual(exempt, {"boss_start", "boss_dead"})
+
+    def test_the_other_packs_exempt_nothing(self):
+        for name in ("css_default.json", "css_zombie.json"):
+            bundle = json.loads((ROOT / "games" / name).read_text(encoding="utf-8"))
+            self.assertEqual([event["event_name"] for event in bundle["events"]
+                              if event.get("ignore_min_players")], [], name)

@@ -770,13 +770,29 @@ stock bool PS_Ready()
 }
 
 /**
+ * True while a podium is worth sending: the daemon is counting stats (#254).
+ *
+ * A place on this podium is skill points and nothing else, so on a server too empty for the daemon to count
+ * anything (fewer than `MinPlayers`) it is a request per player of the podium, every round, for stats that
+ * would be dropped on arrival. An older core without the native answers "yes" and nothing changes.
+ */
+stock bool PS_Points()
+{
+	if (!PS_Ready())
+		return false;
+	if (GetFeatureStatus(FeatureType_Native, "PulseStats_AreStatsCounted") != FeatureStatus_Available)
+		return true;
+	return PulseStats_ShouldPushPoints("round_top_infector");
+}
+
+/**
  * One round_top_infector for a player of the podium: `rank` 1 is the infector of the round, and
  * `infections` is how many humans they turned. The pack decides what the place is worth (games/css_ze.json,
  * server_config css_zescape.top_infector_skill_points).
  */
 stock void PS_PushTopInfector(int rank, int client, int infections)
 {
-	if (!PS_Ready() || rank < 1 || client < 1 || client > MaxClients || !IsClientInGame(client))
+	if (!PS_Points() || rank < 1 || client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
 
 	JSON_Object top = new JSON_Object();

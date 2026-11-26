@@ -213,6 +213,10 @@ class PulseStatsHandler:
                 await server.period_manager.tick()
                 if server.is_online:
                     await server.save_runtime()
+                    # #254: the safety net behind the join/leave and config-edit notices. Anything else that
+                    # changes the answer - a bot adopted, an event registered with `ignore_min_players`, a
+                    # setting changed in the database - reaches the plugin within one flush instead of never.
+                    await server.notify_counting()
                 if beat and server.is_online:
                     await server.player_manager.heartbeat()
             except Exception:

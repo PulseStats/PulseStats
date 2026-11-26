@@ -87,6 +87,62 @@ native bool PulseStats_GetServerMainPlayerStat(char[] buffer, int maxlen);
 
 /**
  * ------------------------------------------------------------------------------------------------
+ * MinPlayers: is anything being counted right now? (#254)
+ * ------------------------------------------------------------------------------------------------
+ * The daemon counts no stats while fewer than `MinPlayers` are on the server. It says so in the handshake and
+ * again whenever the answer changes, so a game plugin can stop building the JSON and sending the request for
+ * what would be dropped - a death, an infection, a batch of hits - instead of paying a frame and a round trip
+ * for nothing.
+ *
+ * What a plugin holds back is its own decision, and the line to draw is **the events that are only worth
+ * points**. The ones that carry STATE must keep going whatever the count is, because the daemon's info rules
+ * run below MinPlayers and the periods still open and close: a map or round starting and ending, a team
+ * change, the scoreboard, a chat line, a player connecting. `PulseStats_ShouldPushPoints` is the test, and it
+ * already lets through what the daemon counts anyway (an event type with `ignore_min_players`, such as a boss
+ * fight) - ask with the event's name rather than keeping a list of exceptions.
+ */
+
+/** True while the daemon is counting stats: at least `MinPlayers` are on the server. */
+native bool PulseStats_AreStatsCounted();
+
+/** `MinPlayers` of this server. 0 (the default) means nothing is ever held back. */
+native int PulseStats_GetMinPlayers();
+
+/** How many players the daemon is counting - bots among them only when `IncludeBotsPlayers` does. */
+native int PulseStats_GetCountedPlayers();
+
+/** `IncludeBotsPlayers`: whether a bot is a player with stats of its own. */
+native bool PulseStats_BotsCountAsPlayers();
+
+/** `IncludeBotsInvoled`: whether an event with a bot in it is processed at all. */
+native bool PulseStats_BotsCountWhenInvolved();
+
+/** True when the daemon counts this event however empty the server is (its type says `ignore_min_players`). */
+native bool PulseStats_EventCountsWhenEmpty(const char[] name);
+
+/** Count one event held back, for `sm_pulsestats_status`. Returns how many have been held back so far. */
+native int PulseStats_NoteHeldEvent();
+
+/**
+ * Should this event be pushed at all? False when the daemon would count nothing of it.
+ *
+ * Use it for an event whose only purpose is points, and before building its data rather than after: the
+ * saving is the JSON object and the request, not the call. An event counted whatever the count is
+ * (`ignore_min_players`) always passes.
+ *
+ *   if (!PulseStats_ShouldPushPoints("player_death"))
+ *       return;
+ */
+stock bool PulseStats_ShouldPushPoints(const char[] name)
+{
+	if (PulseStats_AreStatsCounted() || PulseStats_EventCountsWhenEmpty(name))
+		return true;
+	PulseStats_NoteHeldEvent();
+	return false;
+}
+
+/**
+ * ------------------------------------------------------------------------------------------------
  * AFK
  * ------------------------------------------------------------------------------------------------
  * The core tracks what every player is doing - "active", "afk" (no input for sm_pulsestats_afk_time) or
@@ -153,6 +209,16 @@ forward void PulseStats_OnNotify(const char[] event_name, const char[] result);
 forward void PulseStats_OnClientStateChanged(int client, const char[] oldState, const char[] newState);
 
 /**
+ * The daemon started or stopped counting stats (#254): fewer than `MinPlayers` are on the server, or enough
+ * are again. Fired only when the answer itself moved, not on every join below the minimum.
+ *
+ * @param counted    Whether stats are counted now.
+ * @param players    How many players the daemon is counting.
+ * @param minPlayers The server's `MinPlayers`.
+ */
+forward void PulseStats_OnCountingChanged(bool counted, int players, int minPlayers);
+
+/**
  * A client started or stopped being alive, fired just after the core told the daemon (#181).
  *
  * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
@@ -212,6 +278,13 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_IsReady");
 	MarkNativeAsOptional("PulseStats_GetServerId");
 	MarkNativeAsOptional("PulseStats_GetServerMainPlayerStat");
+	MarkNativeAsOptional("PulseStats_AreStatsCounted");
+	MarkNativeAsOptional("PulseStats_GetMinPlayers");
+	MarkNativeAsOptional("PulseStats_GetCountedPlayers");
+	MarkNativeAsOptional("PulseStats_BotsCountAsPlayers");
+	MarkNativeAsOptional("PulseStats_BotsCountWhenInvolved");
+	MarkNativeAsOptional("PulseStats_EventCountsWhenEmpty");
+	MarkNativeAsOptional("PulseStats_NoteHeldEvent");
 	MarkNativeAsOptional("PulseStats_GetClientState");
 	MarkNativeAsOptional("PulseStats_IsClientAfk");
 	MarkNativeAsOptional("PulseStats_GetClientIdleTime");

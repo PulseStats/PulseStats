@@ -456,6 +456,8 @@
         },
         {
             "event_name": "boss_start",
+            "_comment_ignore_min_players": "ignore_min_players (#254): a fight on a quiet server is still a fight: its record does not wait for MinPlayers",
+            "ignore_min_players": true,
             "event_displayname": "Boss Start",
             "event_entity_type": "boss",
             "description": "A fight against this boss began, from the forked BossHP (sourcemod/scripting/FORKS.md). `max_health` is the health it started with, `humans_count` and `zombies_count` how full the server was.",
@@ -506,6 +508,8 @@
         },
         {
             "event_name": "boss_dead",
+            "_comment_ignore_min_players": "ignore_min_players (#254): the fight's own outcome, counted like its start whoever is on the server",
+            "ignore_min_players": true,
             "event_displayname": "Boss defeated",
             "event_entity_type": "boss",
             "description": "The boss was defeated (BossHP_OnBossDead). `team` is the humans, who are the side that killed it: the pack's reward for everybody on it hangs off this event (team.rewarded_players).",

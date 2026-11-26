@@ -747,15 +747,16 @@ class MysqlStore:
         self.cur.execute(
             "INSERT INTO pulsestats_event_types_defaults "
             "(game_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description, "
-            "dont_save, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "dont_save, ignore_min_players, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), event_entity_type_id = VALUES(event_entity_type_id), "
             "event_data = VALUES(event_data), event_override_name = VALUES(event_override_name), description = VALUES(description), "
-            "dont_save = VALUES(dont_save), is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+            "dont_save = VALUES(dont_save), ignore_min_players = VALUES(ignore_min_players), "
+            "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
             (game_id, d["event_name"], d["event_displayname"], type_id,
              json.dumps(d.get("event_data") or {}),
              d.get("event_override_name"), d.get("description"), int(d.get("dont_save", False)),
-             int(d.get("is_active", True))))
+             int(d.get("ignore_min_players", False)), int(d.get("is_active", True))))
         return int(self.cur.lastrowid)
 
     def replace_roles(self, event_id, roles):

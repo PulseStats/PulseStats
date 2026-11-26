@@ -178,6 +178,7 @@ class ServerManager:
         server.connection = None
         went_offline = utcnow()
         server.connected_since = None                          # it has no uptime while it is not up
+        server.forget_counting()                               # #254: the next handshake carries the state again
         await server.player_manager.clear()
         try:
             await server.flush()
