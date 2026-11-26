@@ -849,7 +849,11 @@
                                                 "then": "int(variables.attacker_skill_change * 0.25)"
                                             },
                                             {
-                                                "else": 0
+                                                "elif": "config.SkillMode == 4",
+                                                "then": 0
+                                            },
+                                            {
+                                                "else": "variables.attacker_skill_change"
                                             }
                                         ]
                                     },
@@ -4895,7 +4899,7 @@
         "SkillMinChange": 2,
         "SkillMaxChange": 25,
         "SkillRatioCap": 0.0,
-        "SkillMode": 4,
+        "SkillMode": 0,
         "ChatTag": "{green}[PulseStats]{default}"
     },
     "entities": [
