@@ -654,7 +654,7 @@ void ReadCounting(JSON_Object counting, bool announce)
 		char name[PS_EVENT_NAME];
 		for (int i = 0; i < exempt.Length; i++)
 		{
-			if (exempt.GetString(i, name, sizeof(name)) && name[0] != ' ')
+			if (exempt.GetString(i, name, sizeof(name)) && name[0] != '\0')
 				g_smCountsWhenEmpty.SetValue(name, true);
 		}
 	}
@@ -849,7 +849,7 @@ public any Native_BotsCountWhenInvolved(Handle plugin, int numParams)
 public any Native_EventCountsWhenEmpty(Handle plugin, int numParams)
 {
 	char name[PS_EVENT_NAME];
-	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE || name[0] == ' ')
+	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE || name[0] == '\0')
 		return false;
 
 	bool exempt;
