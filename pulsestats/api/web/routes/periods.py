@@ -754,18 +754,23 @@ async def close_period(
     Close the open period of that kind now: exactly what its close event would do, awards included. Use it when a
     map ended without the plugin saying so (a crash), so the period does not stay open until the next restart.
     `replaced=true` only marks it in the period's `data`; the awards are still computed.
+
+    The open periods **stacked** on this kind (`requires_kind`, #255) close with it, narrowest first and at the
+    same instant - their close event is not coming once the thing that wanted them is over. `also_closed` says
+    which ones they were.
     """
     manager = server.period_manager
     period = manager.open.get(kind)
     if period is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No open '{kind}' period on {server.short_name}")
+    stacked = [ptype.kind for ptype in manager.stacked_on(kind) if ptype.kind in manager.open]
     closed = await manager.close_period(kind, utcnow(), replaced=replaced)
     await context.audit(viewer, "period.close", f"server:{server.short_name}/{kind}",
-                        {"period_id": period.id, "replaced": replaced}, client_ip(request))
+                        {"period_id": period.id, "replaced": replaced, "also_closed": stacked}, client_ip(request))
     # a failed write is queued and retried on the next tick: the period is closed in memory, not yet in the database
     queued = closed is not None and manager.is_closing(closed)
     return {"success": closed is not None and not queued, "queued_for_retry": queued, "period_id": period.id,
-            "kind": kind, "replaced": replaced}
+            "kind": kind, "replaced": replaced, "also_closed": stacked}
 
 
 # ======================================================================================
@@ -791,6 +796,13 @@ def _period_type_payload(server: Any, period_type: Any) -> dict[str, Any]:
         "scope_role": period_type.scope_role,
         "interval_days": period_type.interval_days,
         "level": period_type.level,
+        "requires_kind": period_type.requires_kind,
+        # why a stacked type is not opening anything right now, in words (#255). None for a type that is not
+        # stacked, and for one whose kind IS open - "it is running" rather than a reason it is not.
+        "requirement_problem": server.period_manager.requirement_problem(period_type),
+        # the narrower types that only run while THIS one does: deactivating it stops them too, and the panel
+        # says so before somebody finds out by losing their rounds
+        "required_by": [other.kind for other in server.period_manager.stacked_on(period_type.kind)],
         "is_active": bool(period_type.is_active),
         "is_open": open_period is not None,
         "open_period_id": open_period.id if open_period is not None else None,
@@ -838,8 +850,31 @@ async def list_period_types(
             "total": len(types)}
 
 
+def _check_requirement(server: Any, body: PeriodTypeBody) -> None:
+    """
+    A stacked type (`requires_kind`, #255) must not close a loop: A only runs during B, B only runs during A,
+    and neither could ever open. The chain is walked with this type's new requirement in place of its stored
+    one, so editing `round` to require `event` is checked against what `event` requires now.
+
+    An unknown kind is NOT refused: a pack sets a stacked type up before the kind it needs exists, exactly as a
+    period type names an event no plugin has registered yet. The list says so (`requirement_problem`) instead.
+    """
+    requirements = {kind: ptype.requires_kind for kind, ptype in server.period_manager.types.items()}
+    requirements[body.kind] = body.requires_kind
+    seen = [body.kind]
+    current = body.requires_kind
+    while current:
+        if current in seen:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "That would make a loop of periods that need each other: "
+                                + " needs ".join([*seen, current]))
+        seen.append(current)
+        current = requirements.get(current)
+
+
 async def _save_period_type(context: WebContext, server: Any, viewer: Viewer, request: Request,
                             repository: WebRepository, body: PeriodTypeBody, action: str) -> dict:
+    _check_requirement(server, body)
     fields = body.model_dump()
     await context.run(repository.save_period_type, server.id, fields)
     server.period_manager.apply_period_type(fields)
@@ -922,11 +957,15 @@ async def delete_period_type(
                             f"is_active to false to stop it from opening another one")
 
     awards = [row["award_key"] for row in server.period_manager._award_rows if row["period_kind"] == kind]
+    # the types stacked on this one (#255) keep their `requires_kind` and stop opening anything, which the
+    # list says in so many words ("requires the 'event' period, which this server does not have") rather than
+    # being quietly dropped here: what they needed may be added again.
+    stranded = [ptype.kind for ptype in server.period_manager.stacked_on(kind)]
     await context.run(repository.delete_period_type, server.id, kind)
     server.period_manager.remove_period_type(kind)
     await context.audit(viewer, "period_type.delete", f"server:{server.short_name}/{kind}",
-                        {"deleted_awards": awards}, client_ip(request))
-    return {"success": True, "kind": kind, "deleted_awards": awards}
+                        {"deleted_awards": awards, "stranded_types": stranded}, client_ip(request))
+    return {"success": True, "kind": kind, "deleted_awards": awards, "stranded_types": stranded}
 
 
 @router.get("/{server_ref}/award-definitions")

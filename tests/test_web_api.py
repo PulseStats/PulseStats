@@ -2158,6 +2158,79 @@ class PeriodAndAwardEditorTests(WebBase):
         })
         self.assertEqual(renamed.status, 400, renamed.text)
 
+    # ---- stacked period types (requires_kind, #255) ---------------------------------------------
+    async def test_a_stacked_type_is_saved_and_says_why_it_is_not_opening(self):
+        await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "event", "display_name": "Event", "open_event": "map_start", "close_event": "map_end",
+            "level": 20,
+        })
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "round", "display_name": "Round", "open_event": "round_start", "close_event": "round_over",
+            "requires_kind": "event",
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(response.json()["requires_kind"], "event")
+        self.assertEqual(response.json()["requirement_problem"], "no 'event' period is open")
+        self.assertEqual(self.types()["round"].requires_kind, "event")
+        self.assertEqual([row for row in self.repo.period_types
+                          if row["kind"] == "round"][0]["requires_kind"], "event")
+
+        rows = {entry["kind"]: entry for entry in
+                (await self.admin.get("/api/servers/test1/period-types")).json()["items"]}
+        self.assertEqual(rows["event"]["required_by"], ["round"])
+        self.assertIsNone(rows["event"]["requirement_problem"])
+
+    async def test_a_kind_that_does_not_exist_yet_is_reported_not_refused(self):
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "round", "display_name": "Round", "open_event": "round_start", "close_event": "round_over",
+            "requires_kind": "ceremony",
+        })
+        self.assertEqual(response.status, 201, response.text)
+        self.assertIn("does not have", response.json()["requirement_problem"])
+
+    async def test_a_loop_of_periods_that_need_each_other_is_refused(self):
+        await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "event", "display_name": "Event", "open_event": "map_start", "close_event": "map_end",
+            "requires_kind": "round",
+        })
+        itself = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "solo", "display_name": "Solo", "interval_days": 1, "requires_kind": "solo",
+        })
+        self.assertEqual(itself.status, 422, itself.text)
+        response = await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "round", "display_name": "Round", "open_event": "round_start", "close_event": "round_over",
+            "requires_kind": "event",
+        })
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIn("loop", response.json()["detail"])
+        self.assertNotIn("round", self.types())
+
+    async def test_closing_a_period_closes_what_is_stacked_on_it(self):
+        await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "round", "display_name": "Round", "open_event": "round_start", "close_event": "round_over",
+            "requires_kind": "map",
+        })
+        await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}},
+                                           {"name": "round_start", "data": {}})
+        self.assertIn("round", self.server.period_manager.open)
+        response = await self.admin.post("/api/servers/test1/periods/map/close")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["also_closed"], ["round"])
+        self.assertEqual(self.server.period_manager.open, {})
+
+    async def test_deleting_the_kind_something_is_stacked_on_says_what_it_stranded(self):
+        await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "day", "display_name": "Day", "interval_days": 1, "level": 30,
+        })
+        await self.admin.post("/api/servers/test1/period-types", {
+            "kind": "round", "display_name": "Round", "open_event": "round_start", "close_event": "round_over",
+            "requires_kind": "day",
+        })
+        response = await self.admin.delete("/api/servers/test1/period-types/day")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["stranded_types"], ["round"])
+        self.assertEqual(self.types()["round"].requires_kind, "day")        # kept: the kind may come back
+
     async def test_an_open_period_blocks_the_delete_until_it_is_closed(self):
         await self.game_client.push_events({"name": "map_start", "data": {"map": "ze_a"}})
         response = await self.admin.delete("/api/servers/test1/period-types/map")

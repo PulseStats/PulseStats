@@ -100,6 +100,10 @@ class ValidationTests(unittest.TestCase):
             "period with an unknown event": (lambda b: b["period_types"][0].update(close_event="map_finish"), "map_finish"),
             "scope role that is not a role": (lambda b: b["period_types"][0].update(scope_role="town"), "scope_role"),
             "fixed window with events": (lambda b: b["period_types"][1].update(open_event="map_start"), "no open/close"),
+            "period stacked on itself": (lambda b: b["period_types"][0].update(requires_kind="map"), "cannot require itself"),
+            "period stacked on nothing": (lambda b: b["period_types"][0].update(requires_kind="event"), "not a period type of this pack"),
+            "periods stacked in a loop": (lambda b: (b["period_types"][0].update(requires_kind="week"),
+                                                     b["period_types"][1].update(requires_kind="map")), "loops"),
             "bad server config key": (lambda b: b["server_config"].update({"bad key": 1}), "server_config"),
             "duplicate award": (lambda b: b["awards"].append(dict(b["awards"][0])), "duplicate"),
         }
@@ -321,7 +325,7 @@ for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
         table(f"pulsestats_stat_definitions{suffix}", f"{owner} INT, entity_type_id INT, stat_key TEXT, display_name TEXT, description TEXT, value_config TEXT, is_main INT, is_leaderboard INT, is_hidden INT", "entity_type_id, stat_key"),
         table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, dont_save INT DEFAULT 0, is_active INT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
-        table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, level INT, is_active INT", f"{owner}, kind"),
+        table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, level INT, requires_kind TEXT, is_active INT", f"{owner}, kind"),
         table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, value_config TEXT, image TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
         f"CREATE TABLE pulsestats_servers_config{suffix} ({owner} INT, config_key TEXT, config_value TEXT, PRIMARY KEY ({owner}, config_key))",
     ]
@@ -383,7 +387,7 @@ class SqliteStore:
         return self._upsert("pulsestats_period_types_defaults", ["game_id", "kind"], [game_id, d["kind"]],
                             {"display_name": d["display_name"], "open_event": d.get("open_event"), "close_event": d.get("close_event"),
                              "scope_role": d.get("scope_role"), "interval_days": d.get("interval_days"), "level": d.get("level"),
-                             "is_active": int(d.get("is_active", True))})
+                             "requires_kind": d.get("requires_kind"), "is_active": int(d.get("is_active", True))})
 
     def upsert_award(self, game_id, type_id, d):
         return self._upsert("pulsestats_award_definitions_defaults", ["game_id", "period_kind", "award_key", "scope_target"],
@@ -474,6 +478,20 @@ class CloneTests(unittest.TestCase):
         self.c.execute("UPDATE pulsestats_period_types SET level = 45 WHERE server_id = 10 AND kind = 'week'")
         self.clone(10)
         self.assertEqual(self.levels(10), {"map": 10, "week": 45})
+
+    def requirements(self, server_id):
+        return dict(self.c.execute("SELECT kind, requires_kind FROM pulsestats_period_types WHERE server_id = ?",
+                                   (server_id,)).fetchall())
+
+    def test_a_stacked_period_type_is_cloned_and_filled_in(self):
+        """requires_kind (#255) travels with the type, and a clone from before it existed gets the pack's."""
+        self.c.execute("UPDATE pulsestats_period_types_defaults SET requires_kind = 'week' "
+                       "WHERE game_id = 1 AND kind = 'map'")
+        self.clone(10)
+        self.assertEqual(self.requirements(10), {"map": "week", "week": None})
+        self.c.execute("UPDATE pulsestats_period_types SET requires_kind = NULL WHERE server_id = 10 AND kind = 'map'")
+        self.clone(10)
+        self.assertEqual(self.requirements(10)["map"], "week")
 
     def test_a_pack_without_levels_still_clones(self):
         pack = mini()
