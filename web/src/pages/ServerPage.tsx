@@ -564,6 +564,7 @@ export default function ServerPage() {
                     {event.builtin && <Badge tone="info">built-in</Badge>}
                     {!event.is_active && <Badge tone="warn">inactive</Badge>}
                     {event.overridden && <Badge tone="warn">overridden</Badge>}
+                    {event.dont_save && <Badge>not logged</Badge>}
                   </td>
                 </tr>
               ))}
