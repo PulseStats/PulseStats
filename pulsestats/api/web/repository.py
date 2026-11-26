@@ -1050,13 +1050,16 @@ class WebRepository:
         """Insert or replace one period type, by its (server, kind) UNIQUE key."""
         self.db.execute(
             "INSERT INTO pulsestats_period_types "
-            "  (server_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "  (server_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, "
+            "   requires_kind, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
             "  close_event = VALUES(close_event), scope_role = VALUES(scope_role), "
-            "  interval_days = VALUES(interval_days), level = VALUES(level), is_active = VALUES(is_active)",
+            "  interval_days = VALUES(interval_days), level = VALUES(level), "
+            "  requires_kind = VALUES(requires_kind), is_active = VALUES(is_active)",
             (server_id, fields["kind"], fields["display_name"], fields["open_event"], fields["close_event"],
-             fields["scope_role"], fields["interval_days"], fields["level"], 1 if fields["is_active"] else 0),
+             fields["scope_role"], fields["interval_days"], fields["level"], fields.get("requires_kind"),
+             1 if fields["is_active"] else 0),
         )
 
     def delete_period_type(self, server_id: int, kind: str) -> int:

@@ -756,6 +756,15 @@ export interface PeriodTypeDefinition {
   interval_days: number | null;
   /** The nesting: higher is wider, and a period opens inside the nearest higher level. Null = not nested. */
   level: number | null;
+  /**
+   * Stacked on another kind (#255): it opens periods only while a period of that kind is open, and closing
+   * that one closes them. A different question from the nesting above — this is whether it runs at all.
+   */
+  requires_kind: string | null;
+  /** Why it is not opening anything right now, in words. Null when it is not stacked, or its kind is open. */
+  requirement_problem?: string | null;
+  /** The narrower kinds that only run while this one does: they stop with it. */
+  required_by?: string[];
   is_active: boolean;
   is_open?: boolean;
   open_period_id?: number | null;

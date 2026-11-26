@@ -444,8 +444,29 @@ def validate_pack(bundle: dict) -> list[str]:
             level = item.get("level")
             if level is not None and (not isinstance(level, int) or isinstance(level, bool) or not -2**31 <= level < 2**31):
                 raise ValueError("level must be an integer (higher = wider: a period nests in the open period of the nearest higher level)")
+            requires = item.get("requires_kind")
+            if requires is not None:
+                if not isinstance(requires, str) or not requires:
+                    raise ValueError("requires_kind must be the kind of another period type")
+                if requires == item["kind"]:
+                    raise ValueError("a period type cannot require itself")
             kinds[item["kind"]] = item
         guard(label, check)
+
+    # ---- stacked period types (requires_kind, #255): the kind must be in this pack, and the chain must end ----
+    # A kind from outside the pack is refused here, unlike in the panel: a pack is the whole schema of a game,
+    # so a name that is not in it is a typo rather than something an operator is about to add.
+    for kind, item in kinds.items():
+        def check(kind=kind, item=item):
+            requires, seen = item.get("requires_kind"), [kind]
+            while requires:
+                if requires not in kinds:
+                    raise ValueError(f"requires_kind '{requires}' is not a period type of this pack")
+                if requires in seen:
+                    raise ValueError("requires_kind loops: " + " needs ".join([*seen, requires]))
+                seen.append(requires)
+                requires = kinds[requires].get("requires_kind")
+        guard(f"period_types[{kind}]", check)
 
     # ---- breakdowns (EntityType.breakdown_period): the period kind must exist and be scoped to this very type ----
     for code, entity_type in types.items():
@@ -666,12 +687,12 @@ class MysqlStore:
 
     def upsert_period_type(self, game_id, d):
         self.cur.execute(
-            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
+            "INSERT INTO pulsestats_period_types_defaults (game_id, kind, display_name, open_event, close_event, scope_role, interval_days, level, requires_kind, is_active) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), open_event = VALUES(open_event), "
             "close_event = VALUES(close_event), scope_role = VALUES(scope_role), interval_days = VALUES(interval_days), level = VALUES(level), "
-            "is_active = VALUES(is_active)",
+            "requires_kind = VALUES(requires_kind), is_active = VALUES(is_active)",
             (game_id, d["kind"], d["display_name"], d.get("open_event"), d.get("close_event"), d.get("scope_role"),
-             d.get("interval_days"), d.get("level"), int(d.get("is_active", True))))
+             d.get("interval_days"), d.get("level"), d.get("requires_kind"), int(d.get("is_active", True))))
 
     def upsert_award(self, game_id, type_id, d):
         self.cur.execute(

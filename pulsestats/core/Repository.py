@@ -629,8 +629,8 @@ class Repository:
     # ======================================================================================
     def load_period_types(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT kind, display_name, open_event, close_event, scope_role, interval_days, level, is_active "
-            "FROM pulsestats_period_types WHERE server_id = %s", (server_id,))
+            "SELECT kind, display_name, open_event, close_event, scope_role, interval_days, level, requires_kind, "
+            "is_active FROM pulsestats_period_types WHERE server_id = %s", (server_id,))
         for row in rows:
             row["is_active"] = bool(row["is_active"])
         return rows

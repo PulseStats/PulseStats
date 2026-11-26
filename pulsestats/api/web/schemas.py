@@ -136,6 +136,10 @@ class PeriodTypeBody(Body):
 
     `level` is the nesting: higher is wider (map 10 < event 20 < day 30 < week 40), and a period opens inside
     the open period of the nearest higher level. No level means not nested.
+
+    `requires_kind` **stacks** it on another kind: it opens periods only while a period of that kind is open,
+    and closing that one closes them (a `round` that is only counted during an `event`). That is a different
+    question from the nesting: `level` says which period a period is inside, this says whether it runs at all.
     """
     kind: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z][A-Za-z0-9_]*$",
                       description="Its key, the one awards point at ('map', 'day')")
@@ -146,6 +150,8 @@ class PeriodTypeBody(Body):
                                    description="Role of the open event whose entity the period is about ('map')")
     interval_days: int | None = Field(None, ge=1, le=366, description="A fixed window instead: 1 = a day, 7 = a week")
     level: int | None = Field(None, ge=0, le=1000, description="Nesting; higher is wider. None = not nested")
+    requires_kind: str | None = Field(None, max_length=32, pattern=r"^[A-Za-z][A-Za-z0-9_]*$",
+                                      description="Only run while a period of that kind is open ('event')")
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -156,6 +162,8 @@ class PeriodTypeBody(Body):
             raise ValueError("a fixed window (interval_days) is not opened by events: send one or the other")
         if self.scope_role and not self.open_event:
             raise ValueError("scope_role names a role of open_event, so it needs one")
+        if self.requires_kind == self.kind:
+            raise ValueError("a period type cannot require itself")
         return self
 
 

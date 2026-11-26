@@ -10,6 +10,10 @@
  * (which is why it cannot be deleted yet), and whether the events it names exist. An unknown event is a note,
  * not an error — a pack is installed before the game server ever connects, so "map_start does not exist yet" is
  * what a fresh installation looks like.
+ *
+ * A type can also be **stacked** on another kind (`requires_kind`, #255): it opens periods only while a period
+ * of that kind is open. "Only during an event" is a sentence about the type, so the row says it and says why it
+ * is not opening anything at the moment, which is otherwise indistinguishable from a type that is broken.
  */
 import { useState } from "react";
 
@@ -38,6 +42,7 @@ const EMPTY: PeriodTypeDefinition = {
   scope_role: null,
   interval_days: null,
   level: null,
+  requires_kind: null,
   is_active: true,
 };
 
@@ -122,6 +127,15 @@ export default function PeriodTypeEditor({
                     not registered yet: {(type.unknown_events ?? []).join(", ")}
                   </div>
                 )}
+                {type.requires_kind && (
+                  <div className="muted">
+                    only while a <code>{type.requires_kind}</code> period is open
+                    {type.requirement_problem ? ` — ${type.requirement_problem}` : ""}
+                  </div>
+                )}
+                {(type.required_by ?? []).length > 0 && (
+                  <div className="muted">{(type.required_by ?? []).join(", ")} only run while this one does</div>
+                )}
               </td>
               <td className="numeric">{type.level ?? <span className="muted">—</span>}</td>
               <td className="numeric">{type.awards ?? 0}</td>
@@ -185,6 +199,7 @@ function PeriodTypeDialog({
   const [scopeRole, setScopeRole] = useState(type.scope_role ?? "");
   const [intervalDays, setIntervalDays] = useState(String(type.interval_days ?? 1));
   const [level, setLevel] = useState(type.level == null ? "" : String(type.level));
+  const [requiresKind, setRequiresKind] = useState(type.requires_kind ?? "");
   const [isActive, setIsActive] = useState(type.is_active);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,6 +217,7 @@ function PeriodTypeDialog({
       scope_role: mode === "events" && scopeRole ? scopeRole : null,
       interval_days: mode === "interval" ? Number(intervalDays) : null,
       level: level === "" ? null : Number(level),
+      requires_kind: requiresKind === "" ? null : requiresKind,
       is_active: isActive,
     };
     try {
@@ -361,6 +377,22 @@ function PeriodTypeDialog({
             placeholder="30"
             value={level}
             onChange={(event) => setLevel(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          label="Only while"
+          htmlFor="period-requires"
+          hint="Another period kind this one is stacked on: it opens nothing unless a period of that kind is open, and closing that one closes it. 'event' on a round period counts every round of an event's maps and no rows on an ordinary night. Empty means it always runs."
+        >
+          <input
+            id="period-requires"
+            className="input mono"
+            maxLength={32}
+            pattern="[A-Za-z][A-Za-z0-9_]*"
+            placeholder="event"
+            value={requiresKind}
+            onChange={(event) => setRequiresKind(event.target.value)}
           />
         </Field>
 
