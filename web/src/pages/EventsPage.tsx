@@ -43,6 +43,8 @@ import {
 
 interface EventsPayload extends Page<EventRow> {
   event_names: string[];
+  /** The ones that keep no row at all (`dont_save`, #253): filtering on one of them is always empty. */
+  unlogged_event_names: string[];
   buffered: number;
 }
 
@@ -211,6 +213,7 @@ export default function EventsPage() {
               {(log.data?.event_names ?? []).map((name) => (
                 <option key={name} value={name}>
                   {name}
+                  {(log.data?.unlogged_event_names ?? []).includes(name) ? " (not logged)" : ""}
                 </option>
               ))}
             </select>
@@ -300,6 +303,8 @@ export default function EventsPage() {
                       {!candidate.is_active && <Badge tone="warn">inactive</Badge>}
                       {candidate.overridden && <Badge tone="warn">overridden</Badge>}
                       {candidate.override_name && <Badge>replaces {candidate.override_name}</Badge>}
+                      {/* #253: it counts, it is just never in the list below */}
+                      {candidate.dont_save && <Badge>not logged</Badge>}
                     </td>
                     <td className="shrink">
                       <div className="row nowrap">

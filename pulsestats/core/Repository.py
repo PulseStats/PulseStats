@@ -233,7 +233,7 @@ class Repository:
     def load_event_types(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT e.id, e.event_name, e.event_displayname, t.code AS event_entity_type_code, e.event_data, "
-            "e.event_override_name, e.description, e.is_active "
+            "e.event_override_name, e.description, e.dont_save, e.is_active "
             "FROM pulsestats_event_types e LEFT JOIN pulsestats_entity_types t ON t.id = e.event_entity_type_id "
             "WHERE e.server_id = %s",
             (server_id,),
@@ -241,6 +241,7 @@ class Repository:
         for row in rows:
             row["event_data"] = json_loads_maybe(row["event_data"], {})
             row["is_active"] = bool(row["is_active"])
+            row["dont_save"] = bool(row["dont_save"])
         return rows
 
     def load_event_roles(self, server_id: int) -> list[dict[str, Any]]:
@@ -257,18 +258,19 @@ class Repository:
     def upsert_event_type(
         self, server_id: int, event_name: str, event_displayname: str, event_entity_type_id: int | None,
         event_data: dict, event_override_name: str | None, description: str | None, is_active: bool,
+        dont_save: bool = False,
     ) -> int:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_event_types "
                 "(server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, "
-                "description, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "description, dont_save, is_active) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), "
                 "event_entity_type_id = VALUES(event_entity_type_id), event_data = VALUES(event_data), "
                 "event_override_name = VALUES(event_override_name), description = VALUES(description), "
-                "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+                "dont_save = VALUES(dont_save), is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
                 (server_id, event_name, event_displayname, event_entity_type_id, json.dumps(event_data),
-                 event_override_name, description, int(is_active)),
+                 event_override_name, description, int(dont_save), int(is_active)),
             )
             return int(cur.lastrowid)
 

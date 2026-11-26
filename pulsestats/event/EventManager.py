@@ -97,7 +97,7 @@ class EventManager:
                     event_entity_type=entity_manager.get_entity_type(code=row["event_entity_type_code"])
                     if row["event_entity_type_code"] else None,
                     event_data=unpack_event_data(row["event_data"]), event_override_name=row["event_override_name"],
-                    description=row["description"], is_active=row["is_active"],
+                    description=row["description"], dont_save=row["dont_save"], is_active=row["is_active"],
                 )
             except ValueError as e:
                 self.logger.error("Skipping invalid event '%s': %s", row["event_name"], e)
@@ -122,15 +122,16 @@ class EventManager:
             event_entity_type = prepared["event_entity_type"]
             if existing is not None:
                 fields["is_active"], fields["event_override_name"] = existing.is_active, existing.event_override_name
-                wanted = {**prepared["candidate"].persisted_fields(),
-                          "is_active": existing.is_active, "event_override_name": existing.event_override_name}
+                fields["dont_save"] = existing.dont_save
+                wanted = {**prepared["candidate"].persisted_fields(), "is_active": existing.is_active,
+                          "event_override_name": existing.event_override_name, "dont_save": existing.dont_save}
                 if existing.persisted_fields() == wanted:
                     continue
 
             event_id = self.repository.upsert_event_type(
                 self.server.id, name, fields["event_displayname"], event_entity_type.id if event_entity_type else None,
                 fields["event_data"],
-                fields["event_override_name"], fields["description"], fields["is_active"],
+                fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
             )
             self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in roles.items()])
             if existing is None:
@@ -140,6 +141,7 @@ class EventManager:
                 event = existing
                 event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
                 event.description, event.event_entity_type = fields["description"], event_entity_type
+                event.dont_save = fields["dont_save"]
             event.set_roles(roles)
 
         for name in BUILTIN_EVENT_NAMES:
@@ -461,6 +463,7 @@ class EventManager:
             "event_data": data.get("event_data") or {},
             "event_override_name": override_name,
             "description": data.get("description"),
+            "dont_save": data.get("dont_save", False),
             "is_active": data.get("is_active", True),
         }
         candidate = Event(0, name, event_entity_type=event_entity_type, **fields)
@@ -480,7 +483,7 @@ class EventManager:
             self.repository.upsert_event_type, self.server.id, name, fields["event_displayname"],
             event_entity_type.id if event_entity_type else None,
             fields["event_data"],
-            fields["event_override_name"], fields["description"], fields["is_active"],
+            fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
         )
         await asyncio.to_thread(
             self.repository.replace_event_roles, event_id, [(key, t.id) for key, t in roles.items()]
@@ -491,6 +494,7 @@ class EventManager:
             event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
             event.event_override_name, event.description = fields["event_override_name"], fields["description"]
             event.is_active, event.event_entity_type = fields["is_active"], event_entity_type
+            event.dont_save = fields["dont_save"]
         else:
             event = Event(event_id, name, event_entity_type=event_entity_type, **fields)
             self._add_event(event)
@@ -501,7 +505,7 @@ class EventManager:
     # everything `register` accepts for an event, except its name
     EDITABLE = (
         "event_displayname", "event_entity_type", "event_data",
-        "event_override_name", "description", "is_active", "roles",
+        "event_override_name", "description", "dont_save", "is_active", "roles",
     )
 
     async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -735,13 +739,19 @@ class EventManager:
             return []
 
         # ---- raw event log --------------------------------------------------------------------
+        # `dont_save` (#253): the event is processed exactly as any other, its row is simply never written. The
+        # events that fill `pulsestats_events` are the ones nobody reads back one by one (a chat line, a hit, a
+        # shot), and what is built FROM them - the chat entity, the damage counters - is kept by the stats and
+        # the periods. The seq is still accepted and flushed (`Server.last_seq`), so a reconnection does not
+        # resend it and a later saved event keeps its place in the sequence.
         occurred = occurred_at or from_unix(None)
-        server.buffer_event(
-            BufferedEvent(
-                server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
-                participants={key: entity.id for key, entity in participants.items()},
+        if not event.dont_save:
+            server.buffer_event(
+                BufferedEvent(
+                    server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
+                    participants={key: entity.id for key, entity in participants.items()},
+                )
             )
-        )
 
         # ---- the rules: what they send with player_manager.send_notification waits until they are all done --
         notifications = _RuleNotifications(event.event_name)

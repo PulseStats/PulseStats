@@ -153,7 +153,8 @@ class MemoryRepository:
             for (g, _), r in self.event_types.items():
                 if g == server_id:
                     type_id = r["event_entity_type_id"]
-                    rows.append(dict(r, event_entity_type_code=self._type_code(type_id) if type_id else None))
+                    rows.append(dict({"dont_save": False}, **r,
+                                     event_entity_type_code=self._type_code(type_id) if type_id else None))
             return rows
 
     def load_event_roles(self, server_id):
@@ -165,7 +166,7 @@ class MemoryRepository:
             ]
 
     def upsert_event_type(self, server_id, event_name, event_displayname, event_entity_type_id, event_data,
-                          event_override_name, description, is_active):
+                          event_override_name, description, is_active, dont_save=False):
         with self._lock:
             row = self.event_types.get((server_id, event_name))
             if row is None:
@@ -173,7 +174,7 @@ class MemoryRepository:
                 self.event_types[(server_id, event_name)] = row
             row.update(event_displayname=event_displayname, event_entity_type_id=event_entity_type_id,
                        event_data=dict(event_data), event_override_name=event_override_name,
-                       description=description, is_active=is_active)
+                       description=description, is_active=is_active, dont_save=dont_save)
             return row["id"]
 
     def replace_event_roles(self, event_type_id, roles):

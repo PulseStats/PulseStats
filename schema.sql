@@ -285,6 +285,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types (
     event_data           JSON NOT NULL,                  -- payload field schema, see event/Event.py
     event_override_name  VARCHAR(64) NULL DEFAULT NULL,
     description          VARCHAR(255) NULL DEFAULT NULL,
+    dont_save            TINYINT(1) NOT NULL DEFAULT 0,   -- 1: process it, never keep the row (see event/EventManager.py)
     is_active            TINYINT(1) NOT NULL DEFAULT 1,
     created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -759,6 +760,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types_defaults (
     event_data           JSON NOT NULL,
     event_override_name  VARCHAR(64) NULL DEFAULT NULL,
     description          VARCHAR(255) NULL DEFAULT NULL,
+    dont_save            TINYINT(1) NOT NULL DEFAULT 0,
     is_active            TINYINT(1) NOT NULL DEFAULT 1,
 
     UNIQUE KEY uq_event_type_default (game_id, event_name),

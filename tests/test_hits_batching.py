@@ -185,8 +185,11 @@ class CssDefaultBatchingTests(BatchingBase):
 
         self.assertLess(len(sent_hurts), len(hurts))
         self.assertLess(len(sent_shots), len(shots))
-        self.assertEqual(self.logged("batched", "player_hurt"), len(sent_hurts))
-        self.assertEqual(self.logged("single", "player_hurt"), len(hurts))
+        # The packs keep no row for a hit (`dont_save`, #253): what is read back are the counters, and neither
+        # mode writes 385 rows or 1000 of them. The totals below are the whole of what a hit leaves behind.
+        self.assertEqual(self.logged("batched", "player_hurt"), 0)
+        self.assertEqual(self.logged("single", "player_hurt"), 0)
+        self.assertEqual(self.logged("batched", "weapon_fire"), 0)
         self.assert_same_totals()
 
         # and the totals are the game's, not two equally wrong numbers
