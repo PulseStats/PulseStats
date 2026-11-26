@@ -15,7 +15,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tests.test_integration import A, B, C, IntegrationBase, death
+from tests.test_integration import A, B, IntegrationBase, death
 
 ROOT = Path(__file__).resolve().parent.parent
 
