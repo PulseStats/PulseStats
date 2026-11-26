@@ -10,6 +10,10 @@ Periods and awards, driven by DATA so the daemon never needs to know what a "map
   * Periods NEST: a type with a `level` is a sub-period of the open period of the nearest higher level when it opens
     (map 10 < event 20 < day 30 < week 40). The super period is the period's `parent_id`; it is chosen once, when the
     period opens, so a map that started before midnight stays a sub-period of the day it started in.
+  * A type can be STACKED on another kind (`requires_kind`, #255): it opens periods only while a period of that kind
+    is open, and closing that one closes them. A `round` stacked on `event` costs nothing on an ordinary night and
+    counts every round of the three maps of an event, which is where "who was alive at round_end" is a question.
+    Independent of `level`: nesting is which period a period is INSIDE, this is whether it runs at all.
   * While a period is open, the changes of the stats it TRACKS are added to it: COUNTERS (the sum of the changes, numeric
     stats) and the value before the first change and after the last one (any stat type). A stat is tracked when its
     value_config says `period_tracked: true`, when it says nothing and is a main or ranked stat, and always when an
@@ -82,6 +86,7 @@ class PeriodType:
     interval_days: int | None
     is_active: bool = True
     level: int | None = None                      # nesting: a period is a sub-period of the nearest higher level (None: not nested)
+    requires_kind: str | None = None              # #255: it only opens while a period of THAT kind is open
 
 
 @dataclass
@@ -589,6 +594,12 @@ class PeriodManager:
                     self.logger.exception("[%s] '%s' could not close the '%s' period", self.server.short_name, event_name, ptype.kind)
         for ptype in widest_first(active):
             if ptype.open_event == event_name:
+                problem = self.requirement_problem(ptype)
+                if problem is not None:
+                    # a type stacked on another kind: its open event is simply not an opening right now
+                    self.logger.debug("[%s] '%s' does not open the '%s' period: %s", self.server.short_name,
+                                      event_name, ptype.kind, problem)
+                    continue
                 try:
                     scope = participants.get(ptype.scope_role) if ptype.scope_role else None
                     await self.open_period(ptype, occurred_at, scope)
@@ -628,6 +639,56 @@ class PeriodManager:
             return None
         nearest = min(level for level, _period in candidates)
         return max((period for level, period in candidates if level == nearest), key=lambda p: (p.started_at, p.id))
+
+    # ----------------------------------------------------------------------------------------------
+    # Stacking (requires_kind, #255)
+    # ----------------------------------------------------------------------------------------------
+    def requirement_problem(self, ptype: PeriodType) -> str | None:
+        """
+        Why a type stacked on another kind cannot open right now, or None when it can.
+
+        A string rather than a bool because all three answers are worth logging and worth showing in the panel:
+        the kind does not exist on this server (a pack half-applied, a type somebody deleted), the kind exists
+        and nothing of it is open (the normal "not during an event" state), or there is no requirement at all.
+        """
+        required = ptype.requires_kind
+        if not required:
+            return None
+        if required == ptype.kind:
+            return f"'{ptype.kind}' requires itself"
+        if required not in self.types:
+            return f"requires the '{required}' period, which this server does not have"
+        if required not in self.open:
+            return f"no '{required}' period is open"
+        return None
+
+    def stacked_on(self, kind: str) -> list[PeriodType]:
+        """The active types that only run while `kind` does, narrowest first (the order they close in)."""
+        stacked = [ptype for ptype in self.types.values()
+                   if ptype.is_active and ptype.requires_kind == kind and ptype.kind != kind]
+        return list(reversed(widest_first(stacked)))
+
+    async def close_stacked_on(self, kind: str, ended_at: datetime, _seen: set[str] | None = None) -> None:
+        """
+        Close the open periods of every type stacked on `kind`, narrowest first, before `kind` itself closes.
+
+        Their close event is not coming: what wanted them to be counted is over, and a round period left open
+        would run until the next `round_start`, days later, counting the week in between as one round. The same
+        instant is used for all of them, so an event's last round ends when the event does.
+
+        `_seen` guards a chain (a type stacked on a type stacked on another) against a cycle somebody wrote
+        straight into the database; the API refuses one.
+        """
+        seen = _seen if _seen is not None else set()
+        if kind in seen:
+            return
+        seen.add(kind)
+        for ptype in self.stacked_on(kind):
+            if ptype.kind not in self.open:
+                continue
+            self.logger.info("[%s] the '%s' period is over: closing the '%s' period stacked on it",
+                             self.server.short_name, kind, ptype.kind)
+            await self.close_period(ptype.kind, ended_at, _seen=seen)
 
     def applicable_awards(self, period: Period) -> list[AwardDef]:
         """Global awards, each replaced by the one scoped to this period's entity when there is one."""
@@ -672,11 +733,20 @@ class PeriodManager:
                 out.append((d.award_key, entity_id, rank, value))
         return out
 
-    async def close_period(self, kind: str, ended_at: datetime, replaced: bool = False) -> Period | None:
-        """Stop counting into the open period of `kind` and write its end and awards (retried by tick() if the write fails)."""
+    async def close_period(self, kind: str, ended_at: datetime, replaced: bool = False,
+                           _seen: set[str] | None = None) -> Period | None:
+        """
+        Stop counting into the open period of `kind` and write its end and awards (retried by tick() if the write fails).
+
+        The periods STACKED on this kind (`requires_kind`, #255) close first, narrowest first, at the same
+        instant: an event's last round ends with the event, not at the next `round_start`.
+        """
+        if kind not in self.open:
+            return None
+        await self.close_stacked_on(kind, ended_at, _seen)
         period = self.open.pop(kind, None)
         if period is None:
-            return None
+            return None                       # a stacked close took it (a cycle written by hand)
         await self._write_close(period, ended_at, replaced)
         return period
 
@@ -791,10 +861,13 @@ class PeriodManager:
         kinds = [kind for kind in self.open if not getattr(self.types.get(kind), "interval_days", None)]
         closed = []
         for kind in sorted(kinds, key=lambda k: order.get(k, -1)):     # a type deleted meanwhile is an event period too
-            period = self.open[kind]
+            period = self.open.get(kind)
+            if period is None:
+                continue        # already closed by the one it is stacked on (#255), earlier in this loop
             period.offline = True
             self.logger.info("[%s] the server is offline: closing the '%s' period #%d", self.server.short_name, kind, period.id)
             closed.append(await self.close_period(kind, max(since, period.started_at)))
+        closed = [period for period in closed if period is not None]
         return closed
 
     async def tick(self, now: datetime | None = None) -> None:
@@ -816,4 +889,8 @@ class PeriodManager:
             if current is not None:
                 # the end of the window the period belongs to: after a long downtime it is before the current window
                 await self.close_period(ptype.kind, window_start(current.started_at, days) + timedelta(days=days))
+            # a fixed window stacked on another kind (#255): the window that ended still closes - its counters
+            # are real - and the next one waits for the kind it needs instead of reopening itself at midnight.
+            if self.requirement_problem(ptype) is not None:
+                continue
             await self.open_period(ptype, start)

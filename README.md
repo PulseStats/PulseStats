@@ -681,10 +681,45 @@ never needs to know what a map is:
 | `round` | `open_event = 'round_start'`, `close_event = 'round_end'` | none | none |
 | `map` | `open_event = 'map_start'`, `close_event = 'map_end'`, `scope_role = 'map'` | 10 | the map entity of the event |
 | `event` | `open_event = 'event_start'`, `close_event = 'event_end'` | 20 | none |
+| `round` only during an `event` | the `round` row above plus `requires_kind = 'event'` | none | none |
 | `day` | `interval_days = 1` | 30 | none: calendar days, 00:00 UTC |
 | `week` | `interval_days = 7` | 40 | none: ISO weeks, Monday 00:00 UTC |
 
 A period does **not** need an entity: a daily or weekly period, or an event period without `scope_role`, has none.
+
+### A period type that only runs during another (`requires_kind`)
+
+`round` is the example. A round period is worth its rows while something is going on that wants to know about
+rounds - during the three maps of an `event`, "who was alive when the round ended, and on which side" is the
+whole point of the page - and on an ordinary Tuesday it is a row per round per player for a question nobody
+asks. So a type can be **stacked** on another kind:
+
+```sql
+UPDATE pulsestats_period_types SET requires_kind = 'event' WHERE server_id = 1 AND kind = 'round';
+```
+
+- While no `event` period is open, `round_start` opens nothing: the type is there, it costs nothing, and the
+  panel's period list says why (*only while an `event` period is open - no `event` period is open*) instead of
+  looking like a type that is broken.
+- The moment an `event` period is open, the next `round_start` opens a round as it always did, with its super
+  period, its counters, its awards and its `period_start`. Nothing re-opens the round that was already being
+  played when the event started: a period counts from when it opened or it would say it counted the rest.
+- **Closing the `event` closes the rounds stacked on it**, narrowest first and at the same instant, awards
+  included. Their `round_end` is not coming, and a round period left open would run until the next
+  `round_start` - days later - counting the week in between as one round. The same holds for a close the panel
+  asks for (`also_closed` says which went with it) and for the event periods a server going offline closes.
+- A **fixed window** can be stacked too: the window that ended still closes (its counters are real) and the
+  next one waits for the kind it needs rather than reopening itself at midnight.
+- This is **not** the nesting below and not `level`. A sub-period is a period *inside* another one, which a
+  round already is; this says whether it exists at all. The two are independent, and a stacked period finds its
+  super period the usual way.
+- A type cannot require itself, and a loop (A only during B, B only during A - neither could ever open) is
+  refused by the API and by the pack validator. A kind that does not exist *yet* is not refused - a pack sets a
+  stacked type up before the kind it needs exists, exactly as a period type names an event no plugin has
+  registered - and the list says so. Deleting the kind something is stacked on leaves that something saying it,
+  rather than quietly unstacking it: what it needed may be added again.
+- The panel's period editor has it as **Only while**, and a type that others are stacked on says which ones
+  stop with it.
 
 ### Super and sub periods
 
@@ -1270,7 +1305,7 @@ A few rules keep the permissions honest:
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
 | `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |
 | `POST .../entity-types/{code}/entities` | add one entity by hand — a weapon a pack forgot, a map, a team — with its starting values. Players are refused: their target name is a SteamID the daemon learns when they connect |
-| `GET/POST .../period-types`, `PUT/DELETE .../period-types/{kind}` | the windows a server counts in: an event-driven type (`open_event` / `close_event`, and `scope_role` names the role of the open event whose entity the period is about) or a fixed window (`interval_days`), plus its `level` (the nesting) and `is_active`. One of the two ways to open is required; an event the type names does not have to exist yet (a plugin registers its events on connect) and is reported as `unknown_events` rather than refused. A kind cannot be renamed, and deleting one is refused while a period of it is open (close it first, so its counters are written) or while it has any periods at all — `is_active: false` stops a type from opening another one without throwing that history away. A delete that does go through takes the award definitions of the kind with it |
+| `GET/POST .../period-types`, `PUT/DELETE .../period-types/{kind}` | the windows a server counts in: an event-driven type (`open_event` / `close_event`, and `scope_role` names the role of the open event whose entity the period is about) or a fixed window (`interval_days`), plus its `level` (the nesting), its `requires_kind` ([only during another kind](#a-period-type-that-only-runs-during-another-requires_kind), with `requirement_problem` saying why it is not opening anything and `required_by` the kinds that stop with it) and `is_active`. One of the two ways to open is required; an event the type names does not have to exist yet (a plugin registers its events on connect) and is reported as `unknown_events` rather than refused. A kind cannot be renamed, and deleting one is refused while a period of it is open (close it first, so its counters are written) or while it has any periods at all — `is_active: false` stops a type from opening another one without throwing that history away. A delete that does go through takes the award definitions of the kind with it |
 | `GET/POST .../award-definitions`, `PUT/DELETE .../award-definitions/{kind}/{key}` | what a closing period gives out: `value_expression` or the whole `value_config`, the `entity_type` it ranks, `sort_order`, `min_value`, `top_n` and the `scope_target` that gives one map its own version (`?scope_target=` picks the variant on a `PUT`/`DELETE`). A value that cannot be parsed is a 400; one that parses but names a stat nothing has registered is **saved** and answers `usable: false` with the `problem`, because that is the normal state of a pack whose plugin has not connected and the daemon resolves every award again on each registration. The awards already given are never touched: who won what is history, not configuration. `PATCH .../awards/{kind}/{key}` remains the presentation-only write |
 | `POST/PUT/DELETE .../event-types[/{name}]` | event types: the roles (what rules read as `attacker.stats.kills`) and the payload fields. Built-ins are read-only, and an event with anything in the log cannot be deleted (`is_active: false` stops it from firing without touching its history) |
 | `GET .../rule-reference`, `POST .../rule-check` | everything a rule on this server may name (events with their roles and fields, types with their stats, config keys, operations, functions, colour tags), and "is this `value_config` valid?" compiled by the real `ValueResolver` without saving. The panel's rule editor is generated from the first and validates with the second |

@@ -379,6 +379,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_types (
     scope_role    VARCHAR(64) NULL,
     interval_days INT NULL,
     level         INT NULL,                                  -- nesting: higher = wider (week 40 > day 30 > map 10); NULL = not nested
+    requires_kind VARCHAR(32) COLLATE utf8mb4_bin NULL,      -- only runs while a period of THAT kind is open (period/PeriodManager.py)
     is_active     TINYINT(1) NOT NULL DEFAULT 1,
 
     UNIQUE KEY uq_period_type (server_id, kind),
@@ -803,6 +804,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_period_types_defaults (
     scope_role    VARCHAR(64) NULL,
     interval_days INT NULL,
     level         INT NULL,
+    requires_kind VARCHAR(32) COLLATE utf8mb4_bin NULL,
     is_active     TINYINT(1) NOT NULL DEFAULT 1,
 
     UNIQUE KEY uq_period_type_default (game_id, kind),
