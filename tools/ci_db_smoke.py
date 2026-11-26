@@ -256,6 +256,11 @@ async def main() -> int:
     columns = web.period_gains_for([period["id"]] if period else [], [int(row["id"]) for row in gained], [kills.id])
     check("the other columns of that ranking are summed per player and stat",
           columns.get(int(gained[0]["id"]) if gained else 0, {}).get(kills.id) == 3.0, columns)
+    # the arrow next to each value of the players list: what moved during the player's latest session, read
+    # through a derived table of the latest session per player that only a real server confirms
+    trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
+    check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
+          trend == {alice: {kills.id: 3.0}}, trend)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "
