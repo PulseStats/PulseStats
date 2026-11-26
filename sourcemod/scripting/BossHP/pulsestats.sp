@@ -19,6 +19,11 @@
 // What any of it is WORTH is the game pack's (games/css_ze.json), not this plugin's: the humans are rewarded
 // for a kill by the humans team's `rewarded_players` loop and the boss takes points for every human it kills.
 //
+// MinPlayers (#254): the damage a fight is made of is points, and while the daemon counts nothing (fewer than
+// `MinPlayers` on the server) none of it is added up or sent - PS_Points() is that test. `boss_start` and
+// `boss_dead` are not points: a fight on a quiet server happened, it had that much health and it was won or
+// lost, so games/css_ze.json marks both `ignore_min_players` and the daemon counts them whatever the count is.
+//
 // PulseStats is optional at every level: without pulsestats_core loaded, PS_Ready() is false and this file
 // does nothing at all - the plugin is BossHP first. It does not implement PulseStats_OnNotify either: the
 // core fires that in every plugin that has it, and pulsestats_zombie is the one that shows the messages.
@@ -83,6 +88,22 @@ bool PS_Ready()
 {
 	return g_cvPsEnable.BoolValue
 		&& GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent") == FeatureStatus_Available;
+}
+
+/**
+ * True while an event worth POINTS is worth sending: the daemon is counting stats (#254).
+ *
+ * `boss_start` and `boss_dead` do not go through this - they are the fight's own record, and the daemon counts
+ * them below MinPlayers because their event type says so. Everything per player does: the damage dealt, the
+ * damage taken, the kill, the per-hitter ranking of a dead boss.
+ */
+bool PS_Points(const char[] name)
+{
+	if (!PS_Ready())
+		return false;
+	if (GetFeatureStatus(FeatureType_Native, "PulseStats_AreStatsCounted") != FeatureStatus_Available)
+		return true;                           // an older core: nothing to ask, everything is sent as before
+	return PulseStats_ShouldPushPoints(name);
 }
 
 void PS_OnMapStart()
@@ -203,6 +224,11 @@ void PS_OnBossHit(CBoss Boss, int client, int iAmount)
 	if (GetFeatureStatus(FeatureType_Native, "PulseStats_MarkClientActive") == FeatureStatus_Available)
 		PulseStats_MarkPlaying(client);
 
+	// nothing is being counted (#254): not even added up, or the first flush after the minimum is reached
+	// would carry damage dealt before it
+	if (!PS_Points("boss_damage"))
+		return;
+
 	int iDamage[MAXPLAYERS + 1];
 	int iHits[MAXPLAYERS + 1];
 	PS_GetPending(Boss, iDamage, iHits);
@@ -245,6 +271,9 @@ void PS_OnBossDead(CBoss Boss)
 /** One boss_fight_end per hitter, in the plugin's own ranking: that order IS the rank it is given. */
 void PS_PushFightEnd(CBoss Boss, const char[] sName)
 {
+	if (!PS_Points("boss_fight_end"))          // #254: a podium of hitters is points
+		return;
+
 	int iHits[MAXPLAYERS + 1];
 	Hits_Get(Boss, iHits);
 
@@ -359,7 +388,7 @@ void PS_Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 		&& (GetGameTime() - g_fPsTakenAt[victim]) <= g_cvPsKillWindow.FloatValue)
 	{
 		PS_FlushTaken(victim);                 // the damage that did it goes before the kill
-		if (PS_Ready())
+		if (PS_Points("boss_kill"))            // #254
 		{
 			JSON_Object kill = new JSON_Object();
 			if (PulseStats_SetClient(kill, "victim", victim))
@@ -464,7 +493,7 @@ void PS_PushBossDamage(const char[] sName, int client, int iDamage, int iHits)
 	hit.SetString("team", "humans");
 	hit.SetInt("damage", iDamage);
 	hit.SetInt("hits", iHits);
-	PulseStats_PushJsonEvent("boss_damage", hit);
+	PulseStats_PushJsonEvent("boss_damage", hit);     // what was added up: PS_OnBossHit had the say (#254)
 }
 
 void PS_FlushTaken(int client)
@@ -476,7 +505,7 @@ void PS_FlushTaken(int client)
 	int iHits = g_iPsTakenHits[client];
 	g_iPsTaken[client] = 0;
 	g_iPsTakenHits[client] = 0;
-	if (!PS_Ready())
+	if (!PS_Points("boss_hurt"))                      // #254
 		return;
 
 	JSON_Object hurt = new JSON_Object();

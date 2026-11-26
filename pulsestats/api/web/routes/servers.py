@@ -198,6 +198,9 @@ async def update_config(
             await context.run(repository.set_server_config, server.id, key, value)
             server.config.set_override(key, value)
         changed[key] = value
+    # MinPlayers / IncludeBots* decide whether the game plugins bother sending their point events (#254):
+    # the running server has the new value now, so its plugin hears about it now too.
+    await server.notify_counting()
     await context.audit(viewer, "server.config", f"server:{server.short_name}", changed, client_ip(request))
     return {"success": True, "changed": changed}
 
@@ -258,6 +261,7 @@ async def copy_config(
         await context.run(repository.set_server_config, server.id, key, value)
         server.config.set_override(key, value)
         copied[key] = value
+    await server.notify_counting()                        # the copy may have changed MinPlayers too (#254)
     await context.audit(viewer, "server.config.copy", f"server:{server.short_name}",
                         {"from": source.short_name, "copied": sorted(copied), "skipped": skipped},
                         client_ip(request))

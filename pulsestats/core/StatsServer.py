@@ -189,8 +189,13 @@ class StatsServer:
             "config_count": server.config.count(),
             "config": server.config.to_flat(),
             "main_player_stat": server.main_player_stat or "",
+            # #254: MinPlayers and who counts as a player, so the plugin stops sending what would be dropped.
+            # Sent again as {"method": "counting"} whenever it changes (Server.notify_counting).
+            "counting": server.counting_state(),
         })
         self.logger.info("Server %s authenticated successfully.", server)
+        # the handshake IS the state the plugin now has: remember it so the first change is what gets sent
+        server.remember_counting()
         return server
 
     async def _server_loop(self, server: Server, connection: Connection) -> None:

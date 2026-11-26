@@ -97,7 +97,8 @@ class EventManager:
                     event_entity_type=entity_manager.get_entity_type(code=row["event_entity_type_code"])
                     if row["event_entity_type_code"] else None,
                     event_data=unpack_event_data(row["event_data"]), event_override_name=row["event_override_name"],
-                    description=row["description"], dont_save=row["dont_save"], is_active=row["is_active"],
+                    description=row["description"], dont_save=row["dont_save"],
+                    ignore_min_players=row["ignore_min_players"], is_active=row["is_active"],
                 )
             except ValueError as e:
                 self.logger.error("Skipping invalid event '%s': %s", row["event_name"], e)
@@ -123,8 +124,10 @@ class EventManager:
             if existing is not None:
                 fields["is_active"], fields["event_override_name"] = existing.is_active, existing.event_override_name
                 fields["dont_save"] = existing.dont_save
+                fields["ignore_min_players"] = existing.ignore_min_players
                 wanted = {**prepared["candidate"].persisted_fields(), "is_active": existing.is_active,
-                          "event_override_name": existing.event_override_name, "dont_save": existing.dont_save}
+                          "event_override_name": existing.event_override_name, "dont_save": existing.dont_save,
+                          "ignore_min_players": existing.ignore_min_players}
                 if existing.persisted_fields() == wanted:
                     continue
 
@@ -132,6 +135,7 @@ class EventManager:
                 self.server.id, name, fields["event_displayname"], event_entity_type.id if event_entity_type else None,
                 fields["event_data"],
                 fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
+                fields["ignore_min_players"],
             )
             self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in roles.items()])
             if existing is None:
@@ -141,7 +145,7 @@ class EventManager:
                 event = existing
                 event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
                 event.description, event.event_entity_type = fields["description"], event_entity_type
-                event.dont_save = fields["dont_save"]
+                event.dont_save, event.ignore_min_players = fields["dont_save"], fields["ignore_min_players"]
             event.set_roles(roles)
 
         for name in BUILTIN_EVENT_NAMES:
@@ -464,6 +468,7 @@ class EventManager:
             "event_override_name": override_name,
             "description": data.get("description"),
             "dont_save": data.get("dont_save", False),
+            "ignore_min_players": data.get("ignore_min_players", False),
             "is_active": data.get("is_active", True),
         }
         candidate = Event(0, name, event_entity_type=event_entity_type, **fields)
@@ -484,6 +489,7 @@ class EventManager:
             event_entity_type.id if event_entity_type else None,
             fields["event_data"],
             fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
+            fields["ignore_min_players"],
         )
         await asyncio.to_thread(
             self.repository.replace_event_roles, event_id, [(key, t.id) for key, t in roles.items()]
@@ -494,7 +500,7 @@ class EventManager:
             event.event_displayname, event.event_data = fields["event_displayname"], fields["event_data"]
             event.event_override_name, event.description = fields["event_override_name"], fields["description"]
             event.is_active, event.event_entity_type = fields["is_active"], event_entity_type
-            event.dont_save = fields["dont_save"]
+            event.dont_save, event.ignore_min_players = fields["dont_save"], fields["ignore_min_players"]
         else:
             event = Event(event_id, name, event_entity_type=event_entity_type, **fields)
             self._add_event(event)
@@ -505,7 +511,7 @@ class EventManager:
     # everything `register` accepts for an event, except its name
     EDITABLE = (
         "event_displayname", "event_entity_type", "event_data",
-        "event_override_name", "description", "dont_save", "is_active", "roles",
+        "event_override_name", "description", "dont_save", "ignore_min_players", "is_active", "roles",
     )
 
     async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -762,9 +768,11 @@ class EventManager:
             await server.entity_manager.info_manager.apply_event_rules(event, payload, participants)
 
             # ---- MinPlayers: still logged, but no stats while the server is (nearly) empty ----------------
-            # (not for the period events: a weekly award given at midnight on an empty server still counts)
+            # (not for the period events: a weekly award given at midnight on an empty server still counts, and
+            # not for an event whose type says `ignore_min_players` - a boss fight is a fight, #254)
             period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
-            below_minimum = not period_event and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
+            exempt = period_event or event.ignore_min_players
+            below_minimum = not exempt and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
             changes = [] if below_minimum else self._apply_rules(event, payload, participants)
         finally:
             _RULE_NOTIFICATIONS.reset(token)

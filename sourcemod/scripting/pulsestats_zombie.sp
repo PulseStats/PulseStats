@@ -9,6 +9,9 @@
  *   player_hurt     human -> zombie damage, added up per attacker, victim, weapon and hitgroup and sent every
  *                   sm_pulsestats_hits_interval seconds with `hits` (PulseStats_AddHit, pulsestats_game.inc)
  *   player_death    a human killed a zombie (zombie-caused deaths are reported as player_infect, not here)
+ *
+ * MinPlayers (#254): while the daemon counts nothing, the infection, the kill and the damage are not sent at
+ * all - they are points. What carries state still goes: the map, the round, the team, the scoreboard, the chat.
  *   round_start / round_end    winner: "humans", "zombies" or "none"
  *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
  *                   deaths, at the start of a round and once the round that just ended has been counted
@@ -136,6 +139,15 @@ public void OnClientDisconnect(int client)
 
 public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, bool respawnOverride, bool respawn)
 {
+	// nothing is being counted (#254): an infection is points. The chain is still followed - it is this
+	// plugin's own bookkeeping of who infected whom, and the super-infect window must not jump the gap
+	// between a server that was too empty to count and the same round once it is not.
+	if (!PulseStats_ShouldPushPoints("player_infect"))
+	{
+		g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
+		g_fInfectedAt[client] = GetGameTime();
+		return;
+	}
 	// what this human did before they turned, before the infection that ends it
 	FlushHits(client);
 	JSON_Object data = new JSON_Object();
@@ -183,6 +195,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// What's left: a suicide/fall death, or a human killing a zombie (attacker, when present, is a human: the
 	// zombie-attacker case above was already filtered out).
 	PulseStats_MarkPlaying(attacker);               // killing somebody is being there (PulseStats_MarkPlaying)
+	if (!PulseStats_ShouldPushPoints("player_death"))       // #254
+		return;
 	JSON_Object data = new JSON_Object();
 	if (!PulseStats_SetClient(data, "victim", victim))
 	{
@@ -225,6 +239,10 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	// a human holding +attack on one chokepoint changes neither a button nor an angle, so the core's input
 	// check calls them AFK while they are shooting: hitting a zombie is what says otherwise
 	PulseStats_MarkPlaying(attacker);
+	// nothing is being counted (#254): not even added up, or the first line after the minimum is reached
+	// would carry damage from before it
+	if (!PulseStats_ShouldPushPoints("player_hurt"))
+		return;
 	char weapon[32];
 	event.GetString("weapon", weapon, sizeof(weapon));
 	// an unauthorized attacker or victim is not added (nothing to name them by)

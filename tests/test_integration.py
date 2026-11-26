@@ -57,6 +57,7 @@ class FakeGameServer:
     def __init__(self, reader, writer):
         self.reader, self.writer, self._rid = reader, writer, 0
         self.notified = []      # the "notify" messages of the daemon's own events, kept aside like the plugin does
+        self.counting = []      # the "counting" messages (MinPlayers, #254), kept aside the same way
 
     @classmethod
     async def connect(cls, port, token="secret-token", handshake=True):
@@ -81,8 +82,13 @@ class FakeGameServer:
         self._rid += 1
         await self.send({"request_id": self._rid, **obj})
         response = await self.recv()
-        while response.get("method") == "notify":
-            self.notified.append(response["notify"])
+        # anything with a `method` is the daemon talking on its own, not the reply: the core plugin's
+        # HandleReply tells them apart the same way, by that key being there at all
+        while "method" in response:
+            if response["method"] == "notify":
+                self.notified.append(response["notify"])
+            elif response["method"] == "counting":
+                self.counting.append(response["counting"])
             response = await self.recv()
         assert response["request_id"] == self._rid
         return response

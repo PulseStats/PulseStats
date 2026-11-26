@@ -75,9 +75,9 @@ WHERE d.game_id = @game AND JSON_EXTRACT(d.infos, CONCAT('$.', di.info_key)) IS 
 -- 6. event types
 INSERT IGNORE INTO pulsestats_event_types
     (server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description,
-     dont_save, is_active)
+     dont_save, ignore_min_players, is_active)
 SELECT @srv, e.event_name, e.event_displayname, t.id, e.event_data, e.event_override_name, e.description,
-       e.dont_save, e.is_active
+       e.dont_save, e.ignore_min_players, e.is_active
 FROM pulsestats_event_types_defaults e
 LEFT JOIN pulsestats_entity_types_defaults dt ON dt.id = e.event_entity_type_id
 LEFT JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
@@ -90,6 +90,15 @@ UPDATE pulsestats_event_types
 SET dont_save = (SELECT de.dont_save FROM pulsestats_event_types_defaults de
                  WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name)
 WHERE server_id = @srv AND dont_save = 0
+  AND EXISTS (SELECT 1 FROM pulsestats_event_types_defaults de
+              WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name);
+
+-- and the same for `ignore_min_players` (#254): an event cloned before it existed takes the pack's flag, so a
+-- boss fight on a quiet server counts without anybody editing an event by hand.
+UPDATE pulsestats_event_types
+SET ignore_min_players = (SELECT de.ignore_min_players FROM pulsestats_event_types_defaults de
+                          WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name)
+WHERE server_id = @srv AND ignore_min_players = 0
   AND EXISTS (SELECT 1 FROM pulsestats_event_types_defaults de
               WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name);
 

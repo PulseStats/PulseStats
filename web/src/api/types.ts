@@ -171,6 +171,8 @@ export interface EventType {
   is_active: boolean;
   /** It is processed as usual but no row is written to the event log (issue #253). */
   dont_save: boolean;
+  /** Its stats count however empty the server is: `MinPlayers` does not apply to it (issue #254). */
+  ignore_min_players: boolean;
   builtin: boolean;
   override_name: string | null;
   overridden: boolean;
@@ -186,6 +188,7 @@ export interface EventType {
     event_override_name: string | null;
     description: string | null;
     dont_save: boolean;
+    ignore_min_players: boolean;
     is_active: boolean;
     roles: Record<string, string>;
   };

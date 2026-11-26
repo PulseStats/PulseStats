@@ -726,6 +726,7 @@ def event_type(event: Any) -> dict[str, Any]:
         "description": event.description,
         "is_active": bool(event.is_active),
         "dont_save": bool(event.dont_save),     # #253: processed, never kept in pulsestats_events
+        "ignore_min_players": bool(event.ignore_min_players),    # #254: counted however empty the server is
         "builtin": bool(event.builtin),
         "override_name": event.event_override_name,
         "overridden": event.overridden_by is not None,

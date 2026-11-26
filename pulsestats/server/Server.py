@@ -118,6 +118,8 @@ class Server:
         # ---- runtime info reported by the plugin -------------------------------------------------
         self.max_players_count: int = 0
         self._runtime_saved: dict[str, int] = {}             # the player counts as last written to pulsestats_servers
+        # the counting state as the plugin last heard it (#254): the notice is only sent when it changed
+        self._counting_sent: dict[str, Any] | None = None
 
     # ----------------------------------------------------------------------------------
     # Namespaces: this server's managers, callable from a rule
@@ -252,6 +254,86 @@ class Server:
     @property
     def current_players_count(self) -> int:
         return self.player_manager.counted_count
+
+    # ----------------------------------------------------------------------------------
+    # What the game plugins need to know about MinPlayers (#254)
+    # ----------------------------------------------------------------------------------
+    def counting_state(self) -> dict[str, Any]:
+        """
+        Whether the stats of this server are being counted right now, and the settings that decide it.
+
+        A game plugin that knows this stops building and sending what the daemon would drop anyway: below
+        `MinPlayers` the stat rules do not run, so a death, an infection or a batch of hits is a request, a
+        frame and a round trip for nothing. It is the daemon's answer and not something a plugin works out
+        from `GetClientCount`, because what counts as a player here is `IncludeBotsPlayers` and the sessions
+        the daemon actually has - the two would disagree on a server full of bots, and the plugin's guess is
+        the one that would silently lose real events.
+
+        `counted` is the whole answer; the rest is there so a plugin can say *why* in its own status command.
+        `ignore_min_players` lists the events that count anyway (`boss_start`, `boss_dead`): a plugin holding
+        back its point events must keep sending those, and the list is what saves it a hard-coded one.
+        """
+        config = self.config
+        minimum = int(config.get("MinPlayers", 0) or 0)
+        players = self.player_manager.counted_count
+        return {
+            "counted": players >= minimum,
+            "players": players,
+            "min_players": minimum,
+            "include_bots_players": bool(config.get("IncludeBotsPlayers", False)),
+            "include_bots_involed": bool(config.get("IncludeBotsInvoled", False)),
+            "ignore_min_players": sorted(event.event_name for event in self.event_manager.events.values()
+                                         if event.ignore_min_players and event.is_active),
+        }
+
+    def remember_counting(self) -> None:
+        """The handshake carried the state: record it, so the next notice is sent for the first real change."""
+        self._counting_sent = self.counting_state()
+
+    async def notify_counting(self) -> bool:
+        """
+        Tell the connected plugin the counting state when it has changed (a join, a leave, a config edit).
+
+        Sent as the daemon's own `{"method": "counting"}` frame, the way the notifications of its own events
+        are: no request is waiting for it.
+
+        What is worth a frame is a change to the **decision** - whether stats are counted, the minimum, the bot
+        settings, the exempt events. A server with `MinPlayers` at 0, which is every server until somebody sets
+        one, therefore costs one comparison per join and no traffic at all: the player count moving from 3 to 4
+        changes nothing a plugin would do. Once a minimum IS set, the count goes too, so the plugin can say
+        "3 of 5" in its status command without asking.
+
+        Nothing is ever sent before a handshake has recorded what the plugin was told. That is not an
+        optimisation: a reconnection ends the sessions of the old connection (`ServerManager.connect` ->
+        `PlayerManager.clear`) while the new socket is already the server's, and a frame sent in the middle of
+        that would reach the plugin BEFORE its handshake reply - which reads the first frame it gets as that
+        reply, and would drop the connection as refused.
+        """
+        state = self.counting_state()
+        previous = self._counting_sent
+        if previous is None:
+            return False            # no handshake on this connection yet: the handshake itself carries it
+        if state == previous:
+            return False
+        decisive = ({key: value for key, value in state.items() if key != "players"}
+                    != {key: value for key, value in previous.items() if key != "players"})
+        self._counting_sent = state
+        if not decisive and state["min_players"] <= 0:
+            return False
+        if not self.is_online or self.connection is None:
+            return False
+        try:
+            await self.connection.send({"method": "counting", "success": True, "counting": state})
+        except Exception:
+            # the plugin will get the state again with its next handshake; a send that fails is not an event
+            self.logger.debug("[%s] could not send the counting state", self.short_name, exc_info=True)
+            self._counting_sent = None
+            return False
+        return True
+
+    def forget_counting(self) -> None:
+        """The connection ended: the next one gets the state in its handshake, whatever it was before."""
+        self._counting_sent = None
 
     def accept_seq(self, seq: Any) -> bool:
         """
