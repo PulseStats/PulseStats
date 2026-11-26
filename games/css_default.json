@@ -247,6 +247,8 @@
     "events": [
         {
             "event_name": "chat_message",
+            "_comment_dont_save": "dont_save (#253): a chat line is already its own `chat` entity; the event row would be the same text a second time",
+            "dont_save": true,
             "event_displayname": "Chat message",
             "event_entity_type": "chat",
             "description": "Buffered by the plugin and pushed every sm_pulsestats_chat_batch_interval seconds (default 5), not per line.",
@@ -289,6 +291,8 @@
         },
         {
             "event_name": "player_hurt",
+            "_comment_dont_save": "dont_save (#253): batched hits: what anybody reads back are the hit and damage counters",
+            "dont_save": true,
             "event_displayname": "Player hurt",
             "description": "Added up per attacker, victim and hitgroup by pulsestats_css: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
             "roles": {
@@ -343,6 +347,8 @@
         },
         {
             "event_name": "team_score",
+            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into the team's `current_score`",
+            "dont_save": true,
             "event_displayname": "Team score",
             "description": "The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted",
             "roles": {
@@ -358,6 +364,8 @@
         },
         {
             "event_name": "player_score",
+            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into `current_score` / `current_deaths`",
+            "dont_save": true,
             "event_displayname": "Player score",
             "description": "One player's score on the game's own scoreboard, pushed with the team scores",
             "roles": {
@@ -681,6 +689,8 @@
         },
         {
             "event_name": "weapon_fire",
+            "_comment_dont_save": "dont_save (#253): batched shots: what anybody reads back is the shot counter",
+            "dont_save": true,
             "event_displayname": "Weapon fired",
             "description": "Added up per shooter by pulsestats_css: `shots` is how many shots the event stands for, so a shot counter increments by event.shots.",
             "roles": {

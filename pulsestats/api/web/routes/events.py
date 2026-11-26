@@ -58,5 +58,8 @@ async def list_events(
                                     paging.limit, paging.offset, since, until)
     payload = ser.page([ser.event_row(row) for row in rows], total, paging.limit, paging.offset)
     payload["event_names"] = sorted(e.event_name for e in server.event_manager.events.values())
+    # The types that keep no row (`dont_save`, #253): they are in the filter because they are events of this
+    # server, and the filter says so - picking one and getting nothing back is otherwise read as a broken page.
+    payload["unlogged_event_names"] = sorted(e.event_name for e in server.event_manager.events.values() if e.dont_save)
     payload["buffered"] = len(server.event_buffer)       # events not written yet (the next flush takes them)
     return payload

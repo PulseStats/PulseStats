@@ -74,12 +74,24 @@ WHERE d.game_id = @game AND JSON_EXTRACT(d.infos, CONCAT('$.', di.info_key)) IS 
 
 -- 6. event types
 INSERT IGNORE INTO pulsestats_event_types
-    (server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description, is_active)
-SELECT @srv, e.event_name, e.event_displayname, t.id, e.event_data, e.event_override_name, e.description, e.is_active
+    (server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description,
+     dont_save, is_active)
+SELECT @srv, e.event_name, e.event_displayname, t.id, e.event_data, e.event_override_name, e.description,
+       e.dont_save, e.is_active
 FROM pulsestats_event_types_defaults e
 LEFT JOIN pulsestats_entity_types_defaults dt ON dt.id = e.event_entity_type_id
 LEFT JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
 WHERE e.game_id = @game;
+
+-- An event type cloned before `dont_save` existed (#253) takes the default's flag. Only where the server still
+-- says 0, which is the column's default: turning it back off in the panel is a choice and is left alone the way
+-- a period type's own level is.
+UPDATE pulsestats_event_types
+SET dont_save = (SELECT de.dont_save FROM pulsestats_event_types_defaults de
+                 WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name)
+WHERE server_id = @srv AND dont_save = 0
+  AND EXISTS (SELECT 1 FROM pulsestats_event_types_defaults de
+              WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name);
 
 -- 7. event roles
 INSERT IGNORE INTO pulsestats_event_roles (event_type_id, role_key, role_entity_type_id)

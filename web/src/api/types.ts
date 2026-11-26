@@ -169,6 +169,8 @@ export interface EventType {
   display_name: string;
   description: string | null;
   is_active: boolean;
+  /** It is processed as usual but no row is written to the event log (issue #253). */
+  dont_save: boolean;
   builtin: boolean;
   override_name: string | null;
   overridden: boolean;
@@ -183,6 +185,7 @@ export interface EventType {
     event_data: Record<string, unknown>;
     event_override_name: string | null;
     description: string | null;
+    dont_save: boolean;
     is_active: boolean;
     roles: Record<string, string>;
   };

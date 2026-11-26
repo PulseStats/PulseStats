@@ -773,6 +773,7 @@ interface EventDefinition {
   roles: Record<string, string>;
   event_data: Record<string, unknown>;
   event_override_name: string | null;
+  dont_save: boolean;
   is_active: boolean;
 }
 
@@ -802,6 +803,7 @@ export function EventTypeDialog({
     roles: existing?.definition.roles ?? {},
     event_data: existing?.definition.event_data ?? {},
     event_override_name: existing?.definition.event_override_name ?? null,
+    dont_save: existing?.definition.dont_save ?? false,
     is_active: existing?.definition.is_active ?? true,
   }));
   const [view, setView] = useState<"form" | "json">("form");
@@ -1100,6 +1102,13 @@ export function EventTypeDialog({
               hint="Turn it off to stop the event from firing — no rules, no log entry — without touching what it already logged."
               checked={definition.is_active}
               onChange={(value) => set("is_active", value)}
+            />
+
+            <SwitchRow
+              label="Keep no log entry"
+              hint="The event still happens — its rules, periods and notifications all run — but no row is written to the event log. For the ones nobody reads back one by one: a chat line, a batch of hits, a scoreboard mirror. What it already logged stays."
+              checked={definition.dont_save}
+              onChange={(value) => set("dont_save", value)}
             />
           </>
         )}

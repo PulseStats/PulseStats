@@ -335,6 +335,7 @@ class EventTypeBody(Body):
         description="{\"headshot\": {\"type\": \"bool\", \"default\": false}}; empty accepts any scalar field")
     event_override_name: str | None = Field(None, max_length=64,
                                             description="This event replaces that one on this server")
+    dont_save: bool = Field(False, description="Process it but keep no row in the event log (a chat line, a hit)")
     is_active: bool = True
 
 

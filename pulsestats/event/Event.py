@@ -151,6 +151,12 @@ class Event:
             "validator": lambda x: x is None or (isinstance(x, str) and len(x) <= 255),
             "error_msg": "description must be a string (max 255)",
         },
+        # the event happens and its rules run, but no row is kept in pulsestats_events (issue #253)
+        "dont_save": {
+            "essential": False,
+            "validator": lambda x: isinstance(x, bool),
+            "error_msg": "dont_save must be a boolean",
+        },
         "is_active": {
             "essential": False,
             "validator": lambda x: isinstance(x, bool),
@@ -167,6 +173,7 @@ class Event:
         event_data: Mapping[str, Any] | None = None,
         event_override_name: str | None = None,
         description: str | None = None,
+        dont_save: bool = False,
         is_active: bool = True,
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
@@ -182,6 +189,9 @@ class Event:
         self.overridden_by: Event | None = None                       # the event that overrides THIS one (resolved later)
         self.builtin: bool = False                                    # fired by the daemon itself, never pushed by a plugin
         self.description: str | None = description
+        # #253: the raw event is not written to pulsestats_events. Everything else about it is unchanged -
+        # the rules, the periods and the notifications - so a stat built from it counts exactly as before.
+        self.dont_save: bool = dont_save
         self.is_active: bool = is_active
         self.created_at = created_at
         self.updated_at = updated_at
@@ -219,6 +229,7 @@ class Event:
             "event_data": self.event_data,
             "event_override_name": self.event_override_name,
             "description": self.description,
+            "dont_save": self.dont_save,
             "is_active": self.is_active,
             "roles": {key: role.entity_type.code for key, role in self.roles.items()},
         }
