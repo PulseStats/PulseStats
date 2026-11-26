@@ -106,6 +106,24 @@ class CountingNoticeTests(IntegrationBase):
         self.assertEqual(second.hello["counting"]["min_players"], 3)
         self.assertFalse(second.hello["counting"]["counted"])
 
+    async def test_a_reconnection_gets_its_handshake_first(self):
+        """
+        The old connection's sessions end while the new socket is already the server's, and the plugin reads
+        the first frame it gets as its handshake reply: a counting frame there would be read as a refusal.
+        """
+        self.set_config(MinPlayers=2)
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+
+        second = await self.client()                     # a reconnect: the two sessions end during it
+        self.assertTrue(second.hello["success"])          # ...and the handshake is still the first frame
+        self.assertEqual(second.hello["id"], 1)
+        # it says what is true after the sessions of the old connection ended, and says it once
+        self.assertEqual(second.hello["counting"]["players"], 0)
+        self.assertEqual(second.hello["counting"]["counted"], False)
+        self.c = second
+        self.assertIsNone(await self.counting_frame(0.3))
+
     async def test_the_exempt_events_are_named(self):
         _, errors = await self.server.apply_schema_bundle(BOSS)
         self.assertEqual(errors, [])

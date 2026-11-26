@@ -302,9 +302,17 @@ class Server:
         one, therefore costs one comparison per join and no traffic at all: the player count moving from 3 to 4
         changes nothing a plugin would do. Once a minimum IS set, the count goes too, so the plugin can say
         "3 of 5" in its status command without asking.
+
+        Nothing is ever sent before a handshake has recorded what the plugin was told. That is not an
+        optimisation: a reconnection ends the sessions of the old connection (`ServerManager.connect` ->
+        `PlayerManager.clear`) while the new socket is already the server's, and a frame sent in the middle of
+        that would reach the plugin BEFORE its handshake reply - which reads the first frame it gets as that
+        reply, and would drop the connection as refused.
         """
         state = self.counting_state()
-        previous = self._counting_sent or {}
+        previous = self._counting_sent
+        if previous is None:
+            return False            # no handshake on this connection yet: the handshake itself carries it
         if state == previous:
             return False
         decisive = ({key: value for key, value in state.items() if key != "players"}
