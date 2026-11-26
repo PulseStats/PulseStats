@@ -774,6 +774,7 @@ interface EventDefinition {
   event_data: Record<string, unknown>;
   event_override_name: string | null;
   dont_save: boolean;
+  ignore_min_players: boolean;
   is_active: boolean;
 }
 
@@ -804,6 +805,7 @@ export function EventTypeDialog({
     event_data: existing?.definition.event_data ?? {},
     event_override_name: existing?.definition.event_override_name ?? null,
     dont_save: existing?.definition.dont_save ?? false,
+    ignore_min_players: existing?.definition.ignore_min_players ?? false,
     is_active: existing?.definition.is_active ?? true,
   }));
   const [view, setView] = useState<"form" | "json">("form");
@@ -1109,6 +1111,13 @@ export function EventTypeDialog({
               hint="The event still happens — its rules, periods and notifications all run — but no row is written to the event log. For the ones nobody reads back one by one: a chat line, a batch of hits, a scoreboard mirror. What it already logged stays."
               checked={definition.dont_save}
               onChange={(value) => set("dont_save", value)}
+            />
+
+            <SwitchRow
+              label="Count below the minimum"
+              hint="Its stats count however empty the server is, ignoring MinPlayers — for something that happened whoever was there, like a boss fight. It also tells the game plugins to keep sending it while they hold back their point events."
+              checked={definition.ignore_min_players}
+              onChange={(value) => set("ignore_min_players", value)}
             />
           </>
         )}

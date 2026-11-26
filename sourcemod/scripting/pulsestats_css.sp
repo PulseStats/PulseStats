@@ -17,6 +17,12 @@
  *
  * Event notifications are configured in the game pack. Events without a template show their requested stat changes.
  *
+ * MinPlayers (#254): while the daemon is counting nothing (fewer than `MinPlayers` on the server) the events
+ * whose only purpose is points are not sent at all - the kill, the hits, the shots, the streaks, the bomb and
+ * hostage actions, the team rewards, the MVP. The ones that carry STATE still go out whatever the count is,
+ * because the daemon's info rules run below the minimum and its periods still open and close: `map_start` /
+ * `map_end`, `round_start` / `round_end`, `player_team`, `team_score` / `player_score` and the chat.
+ *
  * Schema: the plugin does not register its pack. Load games/css_default.json into the server from the panel ("Load a
  * pack") or import it into the game's defaults (tools/import_pack_to_defaults.py --pack games/css_default.json --game css).
  */
@@ -148,14 +154,24 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
+	// the streak is kept whether or not anything is sent: it is this plugin's own count of what happened, so
+	// a kill nobody counted still ends the victim's streak and still adds to the attacker's. The first streak
+	// event after the minimum is reached therefore stands for the kills they really got.
+	if (victim > 0)
+		g_iKillStreak[victim] = 0;
+	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else
+	if (!PulseStats_ShouldPushPoints("player_death"))
+	{
+		if (attacker > 0 && attacker != victim)
+			g_iKillStreak[attacker]++;
+		return;
+	}
 	// the hits that killed them, before the kill: player_hurt fires before player_death, so they are pending
 	// (client 0 would be every line: a victim who is gone already had theirs sent when they left)
 	if (victim > 0)
 		FlushHits(victim);
 	PulseStats_PushCssDeath(event, PulseStats_ShowConfiguredEvent);
 
-	if (victim > 0)
-		g_iKillStreak[victim] = 0;
 	if (attacker < 1 || attacker == victim)
 		return;
 
@@ -180,8 +196,13 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
 	// a sniper holding +attack on one chokepoint changes neither a button nor an angle: hitting somebody is
-	// what says they are playing, and the core cannot see it (PulseStats_MarkPlaying)
+	// what says they are playing, and the core cannot see it (PulseStats_MarkPlaying). This happens whatever
+	// the player count is: being AFK or not is not a stat.
 	PulseStats_MarkPlaying(attacker);
+	// nothing is being counted (#254): not even added up, or the first line after the minimum is reached
+	// would carry damage from before it
+	if (!PulseStats_ShouldPushPoints("player_hurt"))
+		return;
 	// css_default.json's player_hurt has no weapon role: a line is one attacker, victim and hitgroup
 	PulseStats_AddHit(attacker, victim, "", event.GetInt("hitgroup"), event.GetInt("dmg_health"));
 }
@@ -265,6 +286,8 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 	if (client < 1 || g_sMap[0] == '\0')
 		return;
 
+	if (!PulseStats_ShouldPushPoints("weapon_fire"))     // #254: a shot counter is points too
+		return;
 	// the id is read for the first shot only: the others of the second are an increment
 	if (g_iShots[client] == 0 && !PulseStats_GetClientId(client, g_sShooterId[client], sizeof(g_sShooterId[])))
 		return;
@@ -400,6 +423,10 @@ public void Event_RoundMVP(Event event, const char[] name, bool dontBroadcast)
 bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 0, int team = 0,
 	bool includeTeam = false, bool includeMap = false)
 {
+	// every one of these is a reward: the headshot, the streak, the bomb, the hostages, the VIP, the MVP (#254)
+	if (!PulseStats_ShouldPushPoints(name))
+		return false;
+
 	JSON_Object data = new JSON_Object();
 	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
 	{
@@ -555,6 +582,9 @@ void PulseStats_PushCssRoundStart()
  */
 void PulseStats_PushTeamReward(const char[] action, int team)
 {
+	if (!PulseStats_ShouldPushPoints(action))            // #254
+		return;
+
 	JSON_Object data = new JSON_Object();
 	data.SetString("team", team == TEAM_T ? "t" : "ct");
 

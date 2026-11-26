@@ -272,6 +272,7 @@ class PlayerManager:
             # reload). What they did before that is unknowable - nothing stored a snapshot - so the session
             # counts from here and says so, which is better than counting from zero and calling it the visit.
             self.snapshot_session(session, await self.rank_of(player), resumed=True)
+            await self.server.notify_counting()          # #254: one more player may be one enough to count
             return session
         # the built-in player_connect event (the session exists now, so the role resolves). The rank is the one
         # the session keeps as its starting place: computing it twice would be two queries for one number.
@@ -281,6 +282,8 @@ class PlayerManager:
             "player_connect",
             {"player": unique_id, "name": name, "is_bot": is_bot, "rank": rank},
         )
+        # #254: after the event, so a plugin that reacts to the connect sees the state it will push under
+        await self.server.notify_counting()
         return session
 
     def snapshot_session(self, session: PlayerSession, rank: int = 0, resumed: bool = False) -> None:
@@ -578,6 +581,7 @@ class PlayerManager:
                     await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
             except Exception:
                 self.logger.exception("Could not close the session of player %s", unique_id)
+        await self.server.notify_counting()              # #254: one fewer player may be one too few to count
         return session
 
     async def set_state(self, unique_id: Any = None, userid: Any = None, state: str = "active") -> bool:

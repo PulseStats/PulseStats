@@ -344,6 +344,7 @@ class EventTypeBody(Body):
     event_override_name: str | None = Field(None, max_length=64,
                                             description="This event replaces that one on this server")
     dont_save: bool = Field(False, description="Process it but keep no row in the event log (a chat line, a hit)")
+    ignore_min_players: bool = Field(False, description="Its stats count however empty the server is (a boss fight)")
     is_active: bool = True
 
 

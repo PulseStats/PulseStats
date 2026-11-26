@@ -298,6 +298,42 @@ class GamePluginTests(unittest.TestCase):
                 with self.subTest(plugin=plugin.name, schema=kind):
                     self.assertEqual(set(pushed) - set(by_key(bundle, "events")), set())
 
+    def test_every_point_event_a_plugin_holds_back_is_one_the_daemon_would_drop(self):
+        """
+        #254: a plugin asks `PulseStats_ShouldPushPoints("<event>")` before sending an event whose only
+        purpose is points. The name it asks with must be an event of its pack - a typo would hold back
+        nothing and never be noticed - and must not be one of the events that carry STATE, because the
+        daemon's info rules and its periods run below MinPlayers and would then never see them.
+        """
+        state_events = {"map_start", "map_end", "round_start", "round_end", "round_over", "player_team",
+                        "team_score", "player_score", "chat_message", "boss_start", "boss_dead", "boss_win"}
+        asked = False
+        for plugin in PLUGINS:
+            names = {name for _, body in plugin.code.values()
+                     for name in re.findall(r'PulseStats_ShouldPushPoints\("(\w+)"\)', body)}
+            for pack_name, bundle in plugin.packs:
+                events = by_key(bundle, "events")
+                for name in names:
+                    with self.subTest(plugin=plugin.name, pack=pack_name, event=name):
+                        self.assertIn(name, events, "not an event of this pack")
+                        self.assertNotIn(name, state_events, "this event carries state: it must always be sent")
+            asked = asked or bool(names)
+        self.assertTrue(asked, "no plugin holds any event back any more: has the native been renamed?")
+
+    def test_the_events_a_plugin_must_keep_sending_are_exempt_in_the_pack(self):
+        """
+        The other half of #254: `boss_start` and `boss_dead` are sent whatever the player count is, so the
+        pack has to tell the daemon to count them (`ignore_min_players`) or they would be sent and dropped.
+        """
+        for plugin in PLUGINS:
+            for pack_name, bundle in plugin.packs:
+                events = by_key(bundle, "events")
+                for name in ("boss_start", "boss_dead"):
+                    if name not in events:
+                        continue
+                    with self.subTest(pack=pack_name, event=name):
+                        self.assertTrue(events[name].get("ignore_min_players"), name)
+
     def test_a_plugin_of_a_whole_game_pushes_its_deaths(self):
         """The reader is regular expressions over the source: this is what says it still reads a push."""
         for plugin in MAIN:
@@ -707,7 +743,8 @@ class ZombieEscapeTests(unittest.TestCase):
         """
         They are BossHP, TopDefenders and TopInfectors first: a server that runs them without PulseStats
         must not even notice. `<pulsestats>` is included with REQUIRE_PLUGIN undefined (which marks its
-        natives optional) and every push is behind PS_Ready(), which asks whether the core is there at all.
+        natives optional) and every push is behind PS_Ready(), which asks whether the core is there at all -
+        or behind PS_Points() (#254), which asks that first and then whether anything is counted.
         """
         for plugin in (self.boss, self.defenders, self.infectors):
             source = read(SCRIPTING / plugin.name)
@@ -716,7 +753,11 @@ class ZombieEscapeTests(unittest.TestCase):
                                          r"#define REQUIRE_PLUGIN")
                 self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent")',
                               plugin.code["PS_Ready"][1])
-            guarded = {name for name, (_, body) in plugin.code.items() if "PS_Ready()" in body}
+            # PS_Points() is a guard too: it returns false when PS_Ready() does, then asks MinPlayers (#254)
+            guarded = {name for name, (_, body) in plugin.code.items()
+                       if "PS_Ready()" in body or "PS_Points(" in body}
+            if "PS_Points" in plugin.code:
+                self.assertIn("PS_Ready()", plugin.code["PS_Points"][1])
             # ...and a function every one of whose callers is guarded is guarded too
             for _ in range(4):
                 guarded |= {name for name, (_, body) in plugin.code.items()

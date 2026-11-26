@@ -78,7 +78,9 @@ then `spcomp pulsestats_core.sp -i include` (same for the two others).
 | `sm_pulsestats_queue_size` | `5000` | Events kept while the daemon is unreachable, sent when it is back. |
 | `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
 
-Admin commands (RCON flag): `sm_pulsestats_status`, `sm_pulsestats_reconnect`.
+Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
+state of #254: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
+and how many events have been held back), `sm_pulsestats_reconnect`.
 
 ## AFK
 
@@ -194,6 +196,22 @@ the summed `damage`, sent as one `player_hurt` every `sm_pulsestats_hits_interva
 `0.1` and `10`). `pulsestats_css` does the same with `weapon_fire`: one event per shooter with `shots`. The packs count
 `event.hits` and `event.shots`, so the totals are the ones one event per hit would give (main README, *Protocol*).
 
+**MinPlayers (#254).** The daemon counts no stats while fewer than `MinPlayers` are on the server, and it says
+so: `counting` in the handshake and a `{"method": "counting"}` frame whenever the answer changes. The core keeps
+it (`PulseStats_AreStatsCounted()`, `PulseStats_GetMinPlayers()`, `PulseStats_GetCountedPlayers()`,
+`PulseStats_BotsCountAsPlayers()`, `PulseStats_BotsCountWhenInvolved()`, the forward
+`PulseStats_OnCountingChanged`, and `sm_pulsestats_status` prints it), and the game plugins stop sending the
+events whose only purpose is points: the kill, the infection, the damage, the shots, the streaks, the bomb and
+hostage actions, the team rewards, the boss damage and its podium, the round's top defender and top infector.
+
+What carries **state** is always sent, because the daemon's info rules run below the minimum and its periods
+still open and close: `map_start` / `map_end`, `round_start` / `round_end`, `player_team`, `team_score` /
+`player_score`, the chat, and the player pushes. `boss_start` and `boss_dead` are always sent too, and the ZE
+pack marks them `ignore_min_players` so the daemon counts them: a fight on a quiet server still happened.
+`PulseStats_ShouldPushPoints("<event>")` is the one test for all of it - it asks the daemon's own list rather
+than keeping a copy. The damage is not even added up while nothing counts, so the first line after the minimum
+is reached carries no hits from before it.
+
 A line is sent early when something should see it first: the victim's `player_death` (and in ZE the human's
 `player_infect`), `round_end` and `round_start` (the round period), `map_end` (the map period and its awards), a
 `player_team` (`ct_hits` / `ts_shots` read the attacker's team when the event is processed) and a disconnection. A
@@ -235,6 +253,12 @@ public void PulseStats_OnStart(int server_id)          // after every (re)connec
 
 public void Event_Something(Event event, const char[] name, bool dontBroadcast)
 {
+    // an event that is only worth points: not while the daemon counts nothing (MinPlayers, #254). Ask before
+    // building the data - the saving is the object and the request, not the call - and only for events whose
+    // whole purpose is points: what carries state (a map, a round, a team, the scoreboard) is always sent.
+    if (!PulseStats_ShouldPushPoints("player_hurt"))
+        return;
+
     JSON_Object data = new JSON_Object();
     PulseStats_SetClient(data, "attacker", GetClientOfUserId(event.GetInt("attacker")));
     data.SetInt("damage", event.GetInt("dmg_health"));

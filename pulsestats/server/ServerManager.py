@@ -144,6 +144,10 @@ class ServerManager:
         """Make `connection` THE connection of `server`, closing a previous one (reconnect)."""
         previous = server.connection
         server.connection = connection
+        # #254: nothing may send a counting frame until this connection's handshake has gone out - the plugin
+        # reads the first frame it gets as its handshake reply. The sessions of the old connection end a few
+        # lines below, and each of those would otherwise be a change worth telling the new socket about.
+        server.forget_counting()
         # Its uptime (#236). A reconnect inside the grace keeps the moment it already had, for the same reason the
         # event periods below survive one: the plugin comes back in seconds, the map is still the same map, and the
         # game server never restarted. Past the grace it IS a new session of that server, so the clock starts over.
@@ -178,6 +182,7 @@ class ServerManager:
         server.connection = None
         went_offline = utcnow()
         server.connected_since = None                          # it has no uptime while it is not up
+        server.forget_counting()                               # #254: the next handshake carries the state again
         await server.player_manager.clear()
         try:
             await server.flush()

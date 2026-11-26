@@ -9,6 +9,10 @@
  *   3. from the daemon on its own: {"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [...]}}
  *      the notifications of an event the daemon fired itself (period_end, award_given, player_connect...), given to
  *      the game plugins through PulseStats_OnNotify.
+ *   4. also from the daemon on its own: {"method": "counting", "success": true, "counting": {...}} - MinPlayers and
+ *      whether the stats are being counted right now (#254). It comes in the handshake and again whenever it
+ *      changes; PulseStats_AreStatsCounted() is what a game plugin reads it with, so it can stop building and
+ *      sending the events the daemon would drop while the server is (nearly) empty.
  *
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
@@ -97,6 +101,7 @@ GlobalForward g_fwdOnStop;
 GlobalForward g_fwdOnNotify;
 GlobalForward g_fwdOnClientState;
 GlobalForward g_fwdOnClientAlive;
+GlobalForward g_fwdOnCounting;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -105,6 +110,21 @@ bool g_bAuthRefused;
 int g_iServerId = -1;
 float g_fHeartbeat = 40.0;
 char g_szServerMainPlayerStat[64];
+
+// ---- MinPlayers, as the daemon reports it (#254) -------------------------------------------------
+// The daemon's answer and not a count of our own: what counts as a player there is IncludeBotsPlayers and the
+// sessions it actually has, so GetClientCount() and this disagree on a server full of bots - and our guess is
+// the one that would silently drop real events. True until it says otherwise: a daemon that never mentions it
+// (an older one) counts everything, which is what every server did before this.
+bool g_bStatsCounted = true;
+int g_iMinPlayers;
+int g_iCountedPlayers;
+bool g_bBotsAsPlayers;
+bool g_bBotsWhenInvolved;
+// the events the daemon counts however empty the server is (`ignore_min_players`: boss_start, boss_dead): a
+// plugin holding back its point events keeps sending these, and asks here instead of hard-coding the list
+StringMap g_smCountsWhenEmpty;
+int g_iHeldEvents;                        // what PulseStats_ShouldPushPoints held back, for the status command
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
@@ -142,6 +162,13 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_IsReady", Native_IsReady);
 	CreateNative("PulseStats_GetServerId", Native_GetServerId);
 	CreateNative("PulseStats_GetServerMainPlayerStat", Native_GetMainPlayerStat);
+	CreateNative("PulseStats_AreStatsCounted", Native_AreStatsCounted);
+	CreateNative("PulseStats_GetMinPlayers", Native_GetMinPlayers);
+	CreateNative("PulseStats_GetCountedPlayers", Native_GetCountedPlayers);
+	CreateNative("PulseStats_BotsCountAsPlayers", Native_BotsCountAsPlayers);
+	CreateNative("PulseStats_BotsCountWhenInvolved", Native_BotsCountWhenInvolved);
+	CreateNative("PulseStats_EventCountsWhenEmpty", Native_EventCountsWhenEmpty);
+	CreateNative("PulseStats_NoteHeldEvent", Native_NoteHeldEvent);
 	CreateNative("PulseStats_GetClientState", Native_GetClientState);
 	CreateNative("PulseStats_IsClientAfk", Native_IsClientAfk);
 	CreateNative("PulseStats_GetClientIdleTime", Native_GetClientIdleTime);
@@ -154,6 +181,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	                                       Param_Cell, Param_String, Param_String);
 	g_fwdOnClientAlive = new GlobalForward("PulseStats_OnClientAliveChanged", ET_Ignore,
 	                                       Param_Cell, Param_Cell);
+	g_fwdOnCounting = new GlobalForward("PulseStats_OnCountingChanged", ET_Ignore,
+	                                    Param_Cell, Param_Cell, Param_Cell);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -175,6 +204,7 @@ public void OnPluginStart()
 	g_smCallbacks = new StringMap();
 	g_smEventCallbacks = new StringMap();
 	g_smEventPushes = new StringMap();
+	g_smCountsWhenEmpty = new StringMap();
 	g_alEvents = new ArrayList(sizeof(QueuedEvent));
 
 	// the two ends of a session, the game's own events rather than a SourceMod forward (see Event_PlayerConnect).
@@ -258,6 +288,10 @@ public Action Command_Status(int client, int args)
 	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection, %d pending request(s), %d event callback(s)",
 		host, g_cvPort.IntValue, g_bReady ? "ready" : (g_bConnected ? "authenticating" : "disconnected"),
 		g_iServerId, g_alEvents.Length, g_iSentEvents, g_smCallbacks.Size, g_smEventCallbacks.Size);
+	// MinPlayers (#254): why the point events are or are not going out right now
+	ReplyToCommand(client, "[PulseStats] stats %s - %d player(s) counted, MinPlayers %d, bots %s as players / %s when involved, %d event(s) held back",
+		g_bStatsCounted ? "counting" : "NOT counting", g_iCountedPlayers, g_iMinPlayers,
+		g_bBotsAsPlayers ? "count" : "do not count", g_bBotsWhenInvolved ? "count" : "do not count", g_iHeldEvents);
 	// and what every player is doing, which is the only way to see the AFK tracking from the server console
 	float now = GetEngineTime();
 	for (int target = 1; target <= MaxClients; target++)
@@ -499,6 +533,9 @@ void HandleHandshake(JSON_Object reply)
 
 	// Get the main player stat of the server
 	reply.GetString("main_player_stat", g_szServerMainPlayerStat, sizeof(g_szServerMainPlayerStat));
+	// MinPlayers and whether anything is being counted (#254). Absent from an older daemon, which leaves the
+	// defaults: everything counts, exactly as before.
+	ReadCounting(reply.GetObject("counting"), false);
 
 	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here. Somebody
 	// it already heard about is pushed as `resumed` (see PushPlayerConnect), so the link going down and coming
@@ -524,6 +561,8 @@ void HandleReply(JSON_Object reply, const char[] message)
 	{
 		if (StrEqual(method, "notify"))
 			HandleNotify(reply.GetObject("notify"));
+		else if (StrEqual(method, "counting"))
+			ReadCounting(reply.GetObject("counting"), true);
 		return;                                          // a message of the daemon, not a reply
 	}
 
@@ -584,6 +623,48 @@ void HandleNotify(JSON_Object notify)
 	Call_StartForward(g_fwdOnNotify);
 	Call_PushString(eventName);
 	Call_PushString(encoded);
+	Call_Finish();
+}
+
+/**
+ * The daemon's counting state (#254): MinPlayers, who counts as a player, whether it is counting right now,
+ * and the events it counts anyway. In the handshake and again in a {"method": "counting"} frame whenever it
+ * changes, so a plugin reads it with a native instead of asking the daemon.
+ *
+ * `announce` fires PulseStats_OnCountingChanged, but only when the answer really moved: the frame arrives on
+ * any change (one more player below the minimum is a change), and a plugin that prints "stats are counting
+ * again" does not want it on every join.
+ */
+void ReadCounting(JSON_Object counting, bool announce)
+{
+	if (counting == null)
+		return;
+
+	bool wasCounted = g_bStatsCounted;
+	g_bStatsCounted = counting.GetBool("counted", true);
+	g_iCountedPlayers = counting.GetInt("players", 0);
+	g_iMinPlayers = counting.GetInt("min_players", 0);
+	g_bBotsAsPlayers = counting.GetBool("include_bots_players", false);
+	g_bBotsWhenInvolved = counting.GetBool("include_bots_involed", false);
+
+	g_smCountsWhenEmpty.Clear();
+	JSON_Array exempt = view_as<JSON_Array>(counting.GetObject("ignore_min_players"));
+	if (exempt != null)
+	{
+		char name[PS_EVENT_NAME];
+		for (int i = 0; i < exempt.Length; i++)
+		{
+			if (exempt.GetString(i, name, sizeof(name)) && name[0] != '\0')
+				g_smCountsWhenEmpty.SetValue(name, true);
+		}
+	}
+
+	if (!announce || wasCounted == g_bStatsCounted)
+		return;
+	Call_StartForward(g_fwdOnCounting);
+	Call_PushCell(g_bStatsCounted);
+	Call_PushCell(g_iCountedPlayers);
+	Call_PushCell(g_iMinPlayers);
 	Call_Finish();
 }
 
@@ -722,6 +803,64 @@ public any Native_GetMainPlayerStat(Handle plugin, int numParams)
 	strcopy(buff, len, g_szServerMainPlayerStat);
 	SetNativeString(1, buff, len);
 	return 1;
+}
+
+/**
+ * ------------------------------------------------------------------------------------------------
+ * MinPlayers (#254)
+ * ------------------------------------------------------------------------------------------------
+ * The daemon drops the stats of every event while fewer than `MinPlayers` are on the server (its infos still
+ * run, and so do the events whose type says otherwise). A game plugin that knows this stops building the JSON
+ * and sending the request for what would be dropped - a death, an infection, a batch of hits - instead of
+ * paying a frame and a round trip for nothing.
+ */
+
+/** True while the daemon is counting stats: at least `MinPlayers` are on the server. */
+public any Native_AreStatsCounted(Handle plugin, int numParams)
+{
+	return g_bStatsCounted;
+}
+
+/** `ServerConfig_Default.MinPlayers` of this server, 0 when nothing is held back. */
+public any Native_GetMinPlayers(Handle plugin, int numParams)
+{
+	return g_iMinPlayers;
+}
+
+/** How many players the daemon is counting (bots among them only when IncludeBotsPlayers does). */
+public any Native_GetCountedPlayers(Handle plugin, int numParams)
+{
+	return g_iCountedPlayers;
+}
+
+/** IncludeBotsPlayers: whether a bot is a player with stats of its own. */
+public any Native_BotsCountAsPlayers(Handle plugin, int numParams)
+{
+	return g_bBotsAsPlayers;
+}
+
+/** IncludeBotsInvoled: whether an event with a bot in it is processed at all. */
+public any Native_BotsCountWhenInvolved(Handle plugin, int numParams)
+{
+	return g_bBotsWhenInvolved;
+}
+
+/** True when the daemon counts this event however empty the server is (`ignore_min_players`). */
+public any Native_EventCountsWhenEmpty(Handle plugin, int numParams)
+{
+	char name[PS_EVENT_NAME];
+	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE || name[0] == '\0')
+		return false;
+
+	bool exempt;
+	return g_smCountsWhenEmpty.GetValue(name, exempt) && exempt;
+}
+
+/** Count one event a game plugin did not send because nothing was being counted (sm_pulsestats_status). */
+public any Native_NoteHeldEvent(Handle plugin, int numParams)
+{
+	g_iHeldEvents++;
+	return g_iHeldEvents;
 }
 
 /**

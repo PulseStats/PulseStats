@@ -151,6 +151,12 @@ class Event:
             "validator": lambda x: x is None or (isinstance(x, str) and len(x) <= 255),
             "error_msg": "description must be a string (max 255)",
         },
+        # its stats count however empty the server is: MinPlayers does not apply to it (issue #254)
+        "ignore_min_players": {
+            "essential": False,
+            "validator": lambda x: isinstance(x, bool),
+            "error_msg": "ignore_min_players must be a boolean",
+        },
         # the event happens and its rules run, but no row is kept in pulsestats_events (issue #253)
         "dont_save": {
             "essential": False,
@@ -174,6 +180,7 @@ class Event:
         event_override_name: str | None = None,
         description: str | None = None,
         dont_save: bool = False,
+        ignore_min_players: bool = False,
         is_active: bool = True,
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
@@ -192,6 +199,9 @@ class Event:
         # #253: the raw event is not written to pulsestats_events. Everything else about it is unchanged -
         # the rules, the periods and the notifications - so a stat built from it counts exactly as before.
         self.dont_save: bool = dont_save
+        # #254: MinPlayers does not apply to this event. A boss fight on a quiet server is still a fight, and
+        # it is what tells a game plugin which of its events it must keep sending while nothing else counts.
+        self.ignore_min_players: bool = ignore_min_players
         self.is_active: bool = is_active
         self.created_at = created_at
         self.updated_at = updated_at
@@ -230,6 +240,7 @@ class Event:
             "event_override_name": self.event_override_name,
             "description": self.description,
             "dont_save": self.dont_save,
+            "ignore_min_players": self.ignore_min_players,
             "is_active": self.is_active,
             "roles": {key: role.entity_type.code for key, role in self.roles.items()},
         }
