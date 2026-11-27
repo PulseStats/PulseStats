@@ -1737,21 +1737,27 @@ class WebRepository:
         """
         if not player_ids or not stat_ids:
             return {}
+        # The latest session of each player is picked first, in a derived table, and only then joined to the
+        # periods and their stats. With the session filter as a correlated `s.id = (SELECT MAX(s2.id) ...)`,
+        # MySQL 8.4 was free to start from pulsestats_period_stats instead: on the GunGame test server (26/11/2026,
+        # 463k period_stats rows, kind 'map', 50 players) it scanned the whole table and re-ran the subquery for
+        # every candidate session, 95M rows examined and 60 s for one players page. This shape reads 50 sessions,
+        # the periods that overlap them and primary-key lookups on period_stats: 11 ms, same result.
         rows = self.db.fetch_all(
             f"SELECT ps.entity_id, ps.stat_id, SUM(ps.value) AS delta "
-            f"FROM pulsestats_player_sessions s "
+            # the latest session of each player, by id: the column is an AUTO_INCREMENT, so the newest row wins
+            f"FROM (SELECT player_id, MAX(id) AS id FROM pulsestats_player_sessions "
+            f"      WHERE server_id = %s AND player_id IN ({_placeholders(player_ids)}) "
+            f"      GROUP BY player_id) latest "
+            f"JOIN pulsestats_player_sessions s ON s.id = latest.id "
             f"JOIN pulsestats_periods p ON p.server_id = s.server_id AND p.kind = %s "
-            f"  AND COALESCE(p.ended_at, UTC_TIMESTAMP()) >= s.connected_at "
+            f"  AND (p.ended_at IS NULL OR p.ended_at >= s.connected_at) "
             f"  AND p.started_at <= COALESCE(s.disconnected_at, UTC_TIMESTAMP()) "
             f"JOIN pulsestats_period_stats ps ON ps.period_id = p.id AND ps.entity_id = s.player_id "
             f"  AND ps.stat_id IN ({_placeholders(stat_ids)}) "
-            f"WHERE s.server_id = %s AND s.player_id IN ({_placeholders(player_ids)}) "
-            # the latest session of each player, by id: the column is an AUTO_INCREMENT, so the newest row wins
-            f"  AND s.id = (SELECT MAX(s2.id) FROM pulsestats_player_sessions s2 "
-            f"              WHERE s2.player_id = s.player_id AND s2.server_id = s.server_id) "
             f"GROUP BY ps.entity_id, ps.stat_id",
-            (kind, *(int(stat_id) for stat_id in stat_ids), server_id,
-             *(int(player_id) for player_id in player_ids)),
+            (server_id, *(int(player_id) for player_id in player_ids), kind,
+             *(int(stat_id) for stat_id in stat_ids)),
         )
         trends: dict[int, dict[int, float]] = {}
         for row in rows:
