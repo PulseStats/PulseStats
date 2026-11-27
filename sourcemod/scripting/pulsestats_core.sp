@@ -68,6 +68,7 @@ enum struct ClientInfo
 	bool counted;                         // the daemon was told about this visit once: announcing it again resumes it
 	bool connected;                       // player_connect fired for them and player_disconnect has not
 	char id[PS_ID_SIZE];                  // SteamID64 or BOT_<name>
+	int userid;                           // the userid the session was announced with: player_disconnect's key
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
 	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
@@ -85,7 +86,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.3",
+	version     = "1.0.4",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -1225,6 +1226,7 @@ public void Event_PlayerConnect(Event event, const char[] name, bool dontBroadca
 	if (client < 1 || client > MaxClients)
 		return;
 
+	CloseStaleSession(client, GetClientUserId(client));
 	ForgetClient(client);
 	g_Clients[client].connected = true;
 	event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH);
@@ -1246,6 +1248,7 @@ public void OnClientConnected(int client)
 	if (!IsFakeClient(client))
 		return;
 	// a new client in this slot: forget whoever had it (their own player_disconnect closed their session)
+	CloseStaleSession(client, GetClientUserId(client));
 	ForgetClient(client);
 	g_Clients[client].connected = true;
 	g_Clients[client].lastActive = GetEngineTime();
@@ -1275,15 +1278,51 @@ public void OnClientPostAdminCheck(int client)
  *
  * It is the only end. OnClientDisconnect would be the obvious net, but it also runs when the map ends and the
  * clients are carried over to the next one, and those players never left: closing their session there would cut
- * every visit at the map change and start a new one, which is the opposite of what a session is for.
+ * every visit at the map change and start a new one, which is the opposite of what a session is for. The only
+ * net is the next client in the same slot (CloseStaleSession).
  */
 public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
 {
-	int client = GetClientOfUserId(event.GetInt("userid"));
+	int userid = event.GetInt("userid");
+	int client = GetClientOfUserId(userid);
 	if (client < 1 || client > MaxClients)
+		client = FindAnnouncedClient(userid);
+	if (client < 1)
 		return;
 
 	CloseClientSession(client);
+}
+
+/**
+ * The slot whose session was announced with this userid, for a `player_disconnect` SourceMod cannot place.
+ *
+ * At a map change SourceMod disconnects every client on its side, and a player carried over to the next map is
+ * only connected again once their client has loaded it. Somebody who leaves during that load fires a real
+ * `player_disconnect`, but GetClientOfUserId answers 0 for them: their session was never closed and they stayed
+ * online on the website until the daemon or the plugin restarted (GunGame, 27/11/2026: a player left 2 s into the
+ * load of the next map and was still "playing" three hours later).
+ */
+int FindAnnouncedClient(int userid)
+{
+	if (userid <= 0)
+		return 0;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_Clients[client].announced && g_Clients[client].userid == userid)
+			return client;
+	}
+	return 0;
+}
+
+/**
+ * The net behind it: a new client in a slot whose previous session is still open means its owner left without a
+ * `player_disconnect` this plugin could read. Close that session before the slot is forgotten, or it stays open
+ * in the daemon for good.
+ */
+void CloseStaleSession(int client, int userid)
+{
+	if (g_Clients[client].announced && g_Clients[client].userid != userid)
+		CloseClientSession(client);
 }
 
 /**
@@ -1365,6 +1404,7 @@ void ForgetClient(int client)
 	g_Clients[client].counted = false;
 	g_Clients[client].connected = false;
 	g_Clients[client].id[0] = '\0';
+	g_Clients[client].userid = 0;
 	g_Clients[client].name[0] = '\0';
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
@@ -1496,7 +1536,8 @@ void PushPlayerConnect(int client)
 	JSON_Object player = new JSON_Object();
 	player.SetString("unique_id", g_Clients[client].id);
 	player.SetString("name", name);
-	player.SetInt("userid", GetClientUserId(client));
+	g_Clients[client].userid = GetClientUserId(client);
+	player.SetInt("userid", g_Clients[client].userid);
 	player.SetBool("bot", IsFakeClient(client));
 	char ip[64];
 	if (!IsFakeClient(client) && GetClientIP(client, ip, sizeof(ip)))
