@@ -239,7 +239,25 @@ class CoreSessionTests(unittest.TestCase):
         """OnClientDisconnect runs at the map end too, and a player carried to the next map has not left."""
         self.assertNotIn("OnClientDisconnect", self.code)
         closers = [name for name, (_, body) in self.code.items() if "CloseClientSession(client)" in body]
-        self.assertEqual(closers, ["Event_PlayerDisconnect"])
+        self.assertEqual(sorted(closers), ["CloseStaleSession", "Event_PlayerDisconnect"])
+
+    def test_a_disconnect_during_the_map_load_still_closes_the_session(self):
+        """
+        SourceMod cannot place a player who leaves while the next map loads (GetClientOfUserId answers 0):
+        the slot is found by the userid the session was announced with.
+        """
+        body = self.code["Event_PlayerDisconnect"][1]
+        self.assertIn("FindAnnouncedClient(userid)", body)
+        self.assertIn("g_Clients[client].userid == userid", self.code["FindAnnouncedClient"][1])
+        self.assertIn("g_Clients[client].userid = GetClientUserId(client)", self.code["PushPlayerConnect"][1])
+
+    def test_a_new_client_closes_only_a_session_left_open_by_somebody_else(self):
+        """The net at the next connection in that slot: a different userid, never the same client again."""
+        self.assertIn("g_Clients[client].userid != userid", self.code["CloseStaleSession"][1])
+        for opener in ("Event_PlayerConnect", "OnClientConnected"):
+            with self.subTest(opener=opener):
+                body = self.code[opener][1]
+                self.assertLess(body.index("CloseStaleSession(client"), body.index("ForgetClient(client)"))
 
     def test_the_id_is_read_without_waiting_for_the_client_to_be_in_game(self):
         """PulseStats_GetClientId needs IsClientInGame, and at player_connect nobody is: the core has its own."""
