@@ -76,8 +76,8 @@ interface PlayersPayload extends Page<PlayerRow> {
   trend_days?: number | null;
 }
 
-type Sort = "stat" | "last_seen" | "first_joined" | "name";
-const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name"];
+type Sort = "stat" | "last_seen" | "first_joined" | "name" | "playtime";
+const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name", "playtime"];
 
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -335,6 +335,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
             <option value="stat">Ranking</option>
             <option value="last_seen">Last seen</option>
             <option value="first_joined">First joined</option>
+            <option value="playtime">Playtime</option>
             <option value="name">Name</option>
           </select>
         )}
@@ -474,7 +475,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                   { label: "Player", sort: "name", numeric: false },
                   // the main stat (skill) first, then how much and how often they play (#296), then the rest
                   ...columns.slice(0, 1).map(statColumn),
-                  { label: "Playtime", align: "right" as const },
+                  { label: "Playtime", align: "right" as const, sort: "playtime" },
                   { label: "Activity" },
                   ...columns.slice(1).map(statColumn),
                   { label: "Last seen", sort: "last_seen" },
@@ -524,8 +525,9 @@ export default function PlayersPage({ country, heading }: { country?: string; he
 }
 
 /**
- * How active a player has been (#296): on how many of the last 14 days they connected, as a small bar — green when
- * they play most days, yellow now and then, red when they have hardly been around.
+ * How active a player is (#296, #315): full for anyone seen in the last couple of days, 5% less for every day
+ * away after that — green until about two weeks away, yellow, then red. The tooltip says on how many of the
+ * last 14 days they played.
  */
 function ActivityBar({ percent, days }: { percent: number; days: number }) {
   const tone = percent >= 50 ? "high" : percent >= 20 ? "mid" : "low";
@@ -533,8 +535,8 @@ function ActivityBar({ percent, days }: { percent: number; days: number }) {
     <span
       className={`activity-bar ${tone}`}
       role="img"
-      aria-label={`Played on ${days} of the last 14 days (${percent}%)`}
-      title={`Played on ${days} of the last 14 days`}
+      aria-label={`Activity ${percent}% · played on ${days} of the last 14 days`}
+      title={`Activity ${percent}% · played on ${days} of the last 14 days`}
     >
       <span style={{ width: `${Math.max(percent, 4)}%` }} />
     </span>
