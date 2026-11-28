@@ -353,6 +353,9 @@ async def get_player(
         # account id. Derived, never stored - the SteamID64 is the identity - and null for a bot.
         "steam_ids": steam_ids(target_name),
         "first_joined": ser.iso((profile or {}).get("first_joined")),
+        # the how-manieth player of the server they are (#302), next to how long ago they first joined
+        "player_number": await context.run(repository.entity_number, player_type.id, int(row["id"])),
+        "players_total": (await context.run(repository.count_entities_by_type, [player_type.id])).get(player_type.id, 0),
         "last_seen": ser.iso((profile or {}).get("last_seen")),
         "hide_rank": bool((profile or {}).get("hide_rank")),
         "hide_profile": bool((profile or {}).get("hide_profile")),
