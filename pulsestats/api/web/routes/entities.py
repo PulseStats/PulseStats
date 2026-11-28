@@ -323,12 +323,15 @@ async def list_entities(
     definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
-    await listings.attach_infos(context, repository, server, entity_type, info_definitions, rows, items)
+    # the columns are the pack's choice once it made one (value_config.ranking, #274); the search above still looks
+    # inside the same infos it always did, so flagging a column never narrows what a search finds
+    shown_infos = ser.shown_info_definitions(entity_type, _hidden_allowed(viewer))
+    await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
     payload["around"] = around
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)
-    payload["infos"] = ser.info_columns(info_definitions)
+    payload["infos"] = ser.info_columns(shown_infos)
     payload["sorted_by"] = stat
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
@@ -462,6 +465,9 @@ async def leaderboard(
               if other.stat_key != definition.stat_key]
     trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
                                         items, trend_days)
+    # ...and the infos the pack put in the ranking (value_config.ranking, #274): a map's level beside its rounds
+    ranked_infos = ser.ranking_info_definitions(entity_type, _hidden_allowed(viewer))
+    await listings.attach_infos(context, repository, server, entity_type, ranked_infos, rows, items)
     for item in items:
         ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
         item["trend"] = ranked_stat["trend"] if ranked_stat else None
@@ -469,6 +475,7 @@ async def leaderboard(
     payload = ser.page(items, total, paging.limit, paging.offset)
     payload["stat"] = ser.stat_definition(definition)
     payload["stats"] = listings.stat_columns(others)
+    payload["infos"] = ser.info_columns(ranked_infos)
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]

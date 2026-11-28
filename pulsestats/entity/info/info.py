@@ -10,7 +10,7 @@ from typing import Any, TYPE_CHECKING, Mapping
 from pulsestats.Constants import ValueType, parse_duration_value
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation
 from pulsestats.resolvers.ValueResolver import ValueResolver
-from pulsestats.utils.common import is_identifier, parse_scoreboard, valid_target_name
+from pulsestats.utils.common import is_identifier, parse_column_flag, parse_scoreboard, valid_target_name
 
 if TYPE_CHECKING:
     from pulsestats.entity.EntityType import EntityType
@@ -121,6 +121,8 @@ class EntityInfoDefinition:
             raise ValueError(f"Invalid value_config for info '{info_key}': {e}") from None
         # `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else None
         self.scoreboard: bool | int | None = parse_scoreboard(self.value_config.get("scoreboard"), info_key)
+        # `value_config.ranking` (#274): true or a column number when the type's listing and leaderboard show it
+        self.ranking: bool | int | None = parse_column_flag(self.value_config.get("ranking"), info_key, "ranking")
 
     @staticmethod
     def _check_value_type(value_type: str) -> tuple[ValueType, str | None]:
@@ -155,6 +157,7 @@ class EntityInfoDefinition:
         resolver = ValueResolver(config)
         resolver.resolve()
         scoreboard = parse_scoreboard(config.get("scoreboard"), self.info_key)
+        ranking = parse_column_flag(config.get("ranking"), self.info_key, "ranking")
 
         for key in ("display_name", "description", "is_hidden"):
             if key in fields:
@@ -168,6 +171,7 @@ class EntityInfoDefinition:
         self.value_config = config
         self.value_resolver = resolver
         self.scoreboard = scoreboard
+        self.ranking = ranking
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type

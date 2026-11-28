@@ -507,19 +507,72 @@ function ScoreboardField({
   value: ValueConfig;
   onChange: (value: ValueConfig) => void;
 }) {
-  const raw = value.scoreboard;
+  return (
+    <ColumnFlagField
+      id={id}
+      flag="scoreboard"
+      label="On the online scoreboard"
+      hint="A column of the server's 'Online now' list (a yes/no one is a badge beside the name). Once any stat or info of players is on it, the scoreboard shows exactly those."
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * Whether an info is a column of its type's ranking (#274): its `value_config.ranking`, `true` or the column's
+ * place. A map's level beside its rounds played, on the Ranking tab and on the listing alike.
+ */
+function RankingField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: ValueConfig;
+  onChange: (value: ValueConfig) => void;
+}) {
+  return (
+    <ColumnFlagField
+      id={id}
+      flag="ranking"
+      label="In the ranking"
+      hint="A column of this type's Ranking and Entities tabs. Once any info of the type is in it, the listing shows exactly those infos."
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
+
+/** A `value_config` key that is `true` or a column number (1 first); off removes the key rather than writing false. */
+function ColumnFlagField({
+  id,
+  flag,
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  id: string;
+  flag: "scoreboard" | "ranking";
+  label: string;
+  hint: string;
+  value: ValueConfig;
+  onChange: (value: ValueConfig) => void;
+}) {
+  const raw = (value as Record<string, unknown>)[flag];
   const shown = raw === true || (typeof raw === "number" && raw >= 1);
 
   function set(next: true | number | null) {
-    const { scoreboard: _previous, ...rest } = value;
-    onChange(next === null ? (rest as ValueConfig) : { ...rest, scoreboard: next });
+    const { [flag]: _previous, ...rest } = value as Record<string, unknown>;
+    onChange((next === null ? rest : { ...rest, [flag]: next }) as ValueConfig);
   }
 
   return (
     <>
       <SwitchRow
-        label="On the online scoreboard"
-        hint="A column of the server's 'Online now' list (a yes/no one is a badge beside the name). Once any stat or info of players is on it, the scoreboard shows exactly those."
+        label={label}
+        hint={hint}
         checked={shown}
         onChange={(on) => set(on ? true : null)}
       />
@@ -652,6 +705,7 @@ export function InfoDialog({
             onChange={setIsHidden}
           />
           {entityType.is_player && <ScoreboardField id="info-scoreboard" value={valueConfig} onChange={setValueConfig} />}
+          <RankingField id="info-ranking" value={valueConfig} onChange={setValueConfig} />
         </div>
 
         <h4 className="flush">The rule</h4>
