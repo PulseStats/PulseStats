@@ -449,6 +449,37 @@ class StatsTests(IntegrationBase):
         self.assertEqual(bot.get_stat_value("deaths"), 1)                    # so the kill resolved its victim
         self.assertEqual(self.stat("player", A, "kills"), 1)
 
+    async def test_an_event_does_not_call_adopt_bots_when_no_bot_waits_for_an_entity(self):
+        """#264: the event path checks a flag first, so a server with nothing to adopt never awaits adopt_bots."""
+        manager = self.server.player_manager
+        calls = []
+        original = manager.adopt_bots
+
+        async def counting():
+            calls.append(1)
+            return await original()
+
+        manager.adopt_bots = counting
+        try:
+            self.assertFalse(manager.has_bots_to_adopt)
+            await self.c.push_events(death(1, A, B))
+            self.assertEqual(calls, [])
+
+            await self.c.connect_player("BOT", "Bot", userid=99, bot=True)   # IncludeBotsPlayers is off
+            self.assertTrue(manager.has_bots_to_adopt)
+            before = len(calls)
+            await self.c.push_events(death(2, A, B))
+            self.assertEqual(len(calls), before + 1)                         # waiting for the setting
+
+            self.server.config.set_overrides({"IncludeBotsPlayers": True, "IncludeBotsInvoled": True})
+            await self.c.push_events(death(3, A, B))
+            self.assertFalse(manager.has_bots_to_adopt)                      # adopted: the flag is down again
+            before = len(calls)
+            await self.c.push_events(death(4, A, B))
+            self.assertEqual(len(calls), before)
+        finally:
+            manager.adopt_bots = original
+
     async def test_legacy_include_bots_override_enables_both_options(self):
         self.server.config.set_overrides({"IncludeBots": True})
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
