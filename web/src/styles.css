@@ -1121,6 +1121,12 @@ tbody tr:hover > td {
   background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
 }
 
+/* the row a "Go to message" link opened the log at (#272): found again at a glance among its neighbours */
+tbody tr.row-target > td,
+tbody tr.row-target:hover > td {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 td.wrap,
 th.wrap {
   white-space: normal;

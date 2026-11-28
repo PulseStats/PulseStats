@@ -309,6 +309,12 @@ class MemoryWebRepository:
     def _data_of(self, entity_id: int) -> dict:
         return dict(self.repository.entity_data.get(int(entity_id)) or {})
 
+    def entity_position(self, type_id: int, entity_id: int, descending: bool = True) -> int | None:
+        ids = [one for (held_type, _name), one in self.repository.entities.items() if held_type == int(type_id)]
+        if int(entity_id) not in ids:
+            return None
+        return sum(1 for one in ids if (one > int(entity_id) if descending else one < int(entity_id)))
+
     def get_entity_row(self, type_id: int, target_name: str) -> dict | None:
         entity_id = self.repository.entities.get((int(type_id), target_name))
         if entity_id is None:
