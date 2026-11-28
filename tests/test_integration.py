@@ -548,9 +548,10 @@ class PersistenceTests(IntegrationBase):
         self.assertEqual(len(death_events), 2)
         self.assertEqual(len(self.repo.events), 4)                      # + the two built-in player_connect events
         death_ids = {e["id"] for e in death_events}
-        # the pack's player_death also names the server (srv) and the map, which is unset: no map participant
+        # the pack's player_death also names the map, which is unset: no map participant. It names the server
+        # (srv) too, which is the event row's own server_id and is not written again (#265)
         self.assertEqual({role for eid, role, _ in self.repo.participants if eid in death_ids},
-                         {"attacker", "victim", "weapon", "srv"})
+                         {"attacker", "victim", "weapon"})
         self.assertEqual(self.repo.servers[0]["last_event_seq"], 2)
         self.assertEqual(await self.server.flush(), 0)                    # nothing dirty any more -> nothing written
 
