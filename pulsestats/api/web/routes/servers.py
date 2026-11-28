@@ -36,6 +36,7 @@ from pulsestats.api.web.schemas import (
     CountdownCreateBody,
     CountdownUpdateBody,
     SCHEDULE_REQUIRED,
+    ScheduleActionBody,
     ScheduleCreateBody,
     ScheduleUpdateBody,
     ServerConfigUpdateBody,
@@ -444,6 +445,53 @@ async def run_due_schedules(
     await server.schedule_manager.run_due()
     await context.audit(viewer, "schedule.run", f"server:{server.short_name}", ip=client_ip(request))
     return {"success": True}
+
+
+@router.post("/{server_ref}/schedules/action")
+async def run_schedule_action(
+    body: ScheduleActionBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SCHEDULES_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    Run one of the actions a schedule can do, once and now, with no schedule (#252): drop the stale weapons
+    after a pack change, clear one player's per-map totals, reset a stat for everybody.
+
+    It is `ScheduleManager.run_action`, the code a schedule runs, under the same lock. What a schedule would
+    silently skip is a mistake to report here: a type, a stat or an entity this server does not have is a 404
+    or a 400 rather than "0 rows". The answer says how many rows it touched.
+    """
+    entity_type = get_entity_type(server, body.entity_type)      # 404 for a type this server does not have
+    stat_keys = None
+    if body.action == "reset_stats" and body.stat_keys:
+        stat_keys = list(dict.fromkeys(key.strip() for key in body.stat_keys if key.strip())) or None
+        unknown = [key for key in stat_keys or [] if key not in entity_type.stats]
+        if unknown:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"Not stats of '{entity_type.code}': {', '.join(unknown)}")
+        derived = [key for key in stat_keys or [] if entity_type.stats[key].is_derived]
+        if derived:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"Computed from other stats, nothing stored to reset: {', '.join(derived)}")
+    target_name = (body.target_name or "").strip() or None
+    if body.action == "delete_entities":
+        target_name = None                       # it picks its entities by age, never by name
+    elif target_name is not None and entity_type.get_entity_by_targetname(target_name) is None:
+        if await context.run(repository.get_entity_row, entity_type.id, target_name) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                f"'{entity_type.code}' has no entity '{target_name}'")
+    try:
+        result = await server.schedule_manager.run_action(
+            body.action, entity_type.code, target_name, stat_keys,
+            body.older_than_days if body.action == "delete_entities" else None)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    await context.audit(viewer, "schedule.action", f"server:{server.short_name}/{entity_type.code}",
+                        result, client_ip(request))
+    return result
 
 
 # ======================================================================================
