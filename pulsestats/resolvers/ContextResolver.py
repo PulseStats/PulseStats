@@ -6,7 +6,8 @@ A ContextResolver collects named objects ("attacker", "victim", "event", "server
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any
 
 from pulsestats.resolvers.Evaluator import Evaluator
 

@@ -19,7 +19,7 @@ from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
-from pulsestats.utils.common import is_identifier
+from pulsestats.utils.common import VersionedDict, is_identifier
 
 
 MAX_FAVOURITES = 32           # favourites a type can declare: each one is a block of a profile
@@ -124,8 +124,11 @@ class EntityType:
         self.data: dict[str, Any] = dict(data or {})
         self.entity_class: type[Entity] = entity_class
 
-        self.stats: dict[str, EntityStatDefinition] = {}
-        self.infos: dict[str, EntityInfoDefinition] = {}
+        # versioned (#263): an entity caches the stats and infos part of its rule context, and a definition added,
+        # replaced or removed changes which keys that context has. `definitions_version` is what it compares.
+        self.stats: VersionedDict = VersionedDict()
+        self.infos: VersionedDict = VersionedDict()
+        self._definitions_changed: int = 0
 
         self.entities: dict[str, Entity] = {}
         self.entities_by_id: dict[int, Entity] = {}
@@ -448,6 +451,15 @@ class EntityType:
         definition = EntityInfoDefinition(entity_type=self, **kwargs)
         self.infos[info_key] = definition
         return definition
+
+    def definitions_changed(self) -> None:
+        """A definition changed in place (its initial value, whether it is derived): the cached contexts are stale."""
+        self._definitions_changed += 1
+
+    @property
+    def definitions_version(self) -> tuple[int, int, int]:
+        """Moves whenever a stat or info definition of this type is added, removed or changed (#263)."""
+        return self.stats.version, self.infos.version, self._definitions_changed
 
     def get_stat_by_id(self, stat_id: int) -> EntityStatDefinition | None:
         for definition in self.stats.values():

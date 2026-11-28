@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Mapping, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players

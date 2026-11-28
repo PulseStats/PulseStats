@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Callable, Mapping, TYPE_CHECKING
+from collections.abc import Callable, Mapping
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import (
     BUILTIN_TYPE_IMAGES,

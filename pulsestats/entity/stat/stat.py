@@ -6,7 +6,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Mapping, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, Operation, ValueType, parse_duration_value
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
@@ -273,6 +274,9 @@ class EntityStatDefinition:
             setattr(self, key, dict(value) if key == "value_config" else value)
         if compiled is not None:
             self._apply_compiled(compiled)
+        # the initial value or whether it is derived may have changed: the cached entity contexts are stale (#263)
+        if self.entity_type is not None:
+            self.entity_type.definitions_changed()
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type

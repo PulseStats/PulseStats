@@ -31,6 +31,11 @@ class Entity:
 
         self.dirty_stats: set[str] = set()
         self.dirty_infos: set[str] = set()
+        # the `stats` and `infos` of the rule context, kept across events (#263): (version key, stats, infos).
+        # `_values_version` moves with every value attached, changed or removed below, and the type's
+        # definitions_version with every definition, so a stale copy is never handed out.
+        self._values_version: int = 0
+        self._values_context: tuple[Any, dict[str, Any], dict[str, Any]] | None = None
         self.last_used: float = time.monotonic()       # EntityManager.evict_offline_players() keeps recently used players
 
     @property
@@ -56,10 +61,12 @@ class Entity:
         if definition.stat_key in self.stats:
             return False
         self.stats[definition.stat_key] = EntityStat(definition, value, modified_at)
+        self._values_version += 1
         return True
 
     def remove_stat(self, stat_key: str) -> bool:
         self.dirty_stats.discard(stat_key)
+        self._values_version += 1
         return self.stats.pop(stat_key, None) is not None
 
     def get_stat_value(self, stat_key: str) -> Any:
@@ -80,6 +87,7 @@ class Entity:
             self.stats[stat_key] = stat
         else:
             stat.value = value
+        self._values_version += 1
         stat.modified_at = utcnow()
         if mark_dirty:
             self.dirty_stats.add(stat_key)
@@ -93,10 +101,12 @@ class Entity:
         if definition.info_key in self.infos:
             return False
         self.infos[definition.info_key] = EntityInfo(definition, value)
+        self._values_version += 1
         return True
 
     def remove_info(self, info_key: str) -> bool:
         self.dirty_infos.discard(info_key)
+        self._values_version += 1
         return self.infos.pop(info_key, None) is not None
 
     def get_info_value(self, info_key: str) -> Any:
@@ -115,6 +125,7 @@ class Entity:
             self.infos[info_key] = EntityInfo(definition, value)
         else:
             info.value = value
+        self._values_version += 1
         if mark_dirty:
             self.dirty_infos.add(info_key)
             self._mark_dirty()
@@ -131,19 +142,38 @@ class Entity:
         (`session`, `is_alive`, `is_online` - PlayerManager.entity_context). It is injected by the owner rather
         than looked up here, because an Entity has no path back to the server and most types have no session.
         """
+        stats, infos = self._values()
         context = {
             "id": self.id,
             "type": self.type.code,
             "target_name": self.target_name,
             "name": self.display_name,
-            "stats": {key: self.get_stat_value(key) for key, d in self.type.stats.items() if not d.is_derived},
-            "infos": {key: self.get_info_value(key) for key in self.type.infos},
+            # copies: to_context() replaces the entity infos in its own, and a caller may keep what it was given
+            "stats": dict(stats),
+            "infos": dict(infos),
         }
         if self.type.context_callback is not None:
             # a stat or info of the same name wins: `stats` and `infos` are the pack's own namespaces and
             # nothing here may shadow them
             context = {**self.type.context_callback(self), **context}
         return context
+
+    def _values(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """
+        Every non-derived stat and every info of the type, with their value or the initial one (#263).
+
+        Built again only when a value of this entity or a definition of its type changed since the last time.
+        A kill dirties the attacker and the victim; the weapon, the map, the server and the teams of that event
+        were rebuilt stat by stat on every event all the same, and are now one version check each.
+        """
+        key = (self._values_version, self.type.definitions_version)
+        cached = self._values_context
+        if cached is None or cached[0] != key:
+            stats = {stat_key: self.get_stat_value(stat_key)
+                     for stat_key, d in self.type.stats.items() if not d.is_derived}
+            infos = {info_key: self.get_info_value(info_key) for info_key in self.type.infos}
+            cached = self._values_context = (key, stats, infos)
+        return cached[1], cached[2]
 
     def to_context(self) -> dict[str, Any]:
         """
