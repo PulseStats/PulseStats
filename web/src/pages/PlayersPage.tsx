@@ -15,13 +15,14 @@
  * stat gained that day rather than what it stands at. The advanced filters describe a player's whole history, so
  * they belong to "All time" and are put away while a day is ranked.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import type { DailyRanking, ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import {
   AdvancedSearch,
   Badge,
@@ -50,6 +51,19 @@ interface Filters {
 
 const NO_FILTERS: Filters = { online: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
 
+/** The page's search as URL fields (#271): what a link to it carries. */
+const PLAYERS_SEARCH = {
+  q: "",
+  sort: "stat",
+  stat: "",
+  day: "",
+  online: "",
+  sessions: "",
+  seen_since: "",
+  seen_before: "",
+  order: "desc",
+};
+
 /** The page's `stats` columns, and how each trend beside them was measured. */
 interface PlayersPayload extends Page<PlayerRow> {
   stats?: StatColumn[];
@@ -59,6 +73,7 @@ interface PlayersPayload extends Page<PlayerRow> {
 }
 
 type Sort = "stat" | "last_seen" | "first_joined" | "name";
+const SORTS: Sort[] = ["stat", "last_seen", "first_joined", "name"];
 
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -99,15 +114,35 @@ function Gain({ value }: { value: unknown }) {
 export default function PlayersPage({ country, heading }: { country?: string; heading?: ReactNode } = {}) {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
-  const [search, setSearch] = useState("");
+  // the whole search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(PLAYERS_SEARCH);
+  const search = url.q;
+  const setSearch = (value: string) => setUrl({ q: value });
   // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
-  const [sort, setSort] = useState<Sort>("stat");
+  const sort: Sort = SORTS.includes(url.sort as Sort) ? (url.sort as Sort) : "stat";
+  const setSort = (value: Sort) => setUrl({ sort: value });
   // which stat `sort=stat` ranks by. Empty = the server's own main stat, which is what the page opens on.
-  const [statKey, setStatKey] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const statKey = url.stat;
+  const setStatKey = (value: string) => setUrl({ stat: value });
+  const filters: Filters = {
+    online: url.online === "true" || url.online === "false" ? url.online : "",
+    minSessions: url.sessions,
+    seenSince: url.seen_since,
+    seenBefore: url.seen_before,
+    order: url.order === "asc" ? "asc" : "desc",
+  };
+  const setFilters = (next: Filters) =>
+    setUrl({
+      online: next.online,
+      sessions: next.minSessions,
+      seen_since: next.seenSince,
+      seen_before: next.seenBefore,
+      order: next.order,
+    });
   const [offset, setOffset] = useState(0);
   // "" is all time; a YYYY-MM-DD ranks that day alone
-  const [day, setDay] = useState("");
+  const day = url.day;
+  const setDay = (value: string) => setUrl({ day: value });
   const debounced = useDebounced(search);
 
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
@@ -144,11 +179,11 @@ export default function PlayersPage({ country, heading }: { country?: string; he
     () =>
       [filters.online, filters.minSessions, filters.seenSince, filters.seenBefore, filters.order === "asc" ? "asc" : ""]
         .filter(Boolean).length,
-    [filters],
+    [url],
   );
 
   function change<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setFilters((current) => ({ ...current, [key]: value }));
+    setFilters({ ...filters, [key]: value });
     setOffset(0);
   }
 
@@ -158,8 +193,11 @@ export default function PlayersPage({ country, heading }: { country?: string; he
     if (sort === "stat" && error?.status === 400) setSort("last_seen");
   }, [sort, error]);
 
-  // another server's days are not this one's
+  // another server's days are not this one's - but the day a link opened with is this server's
+  const shownServer = useRef(serverRef);
   useEffect(() => {
+    if (shownServer.current === serverRef) return;
+    shownServer.current = serverRef;
     setDay("");
   }, [serverRef]);
 
@@ -187,7 +225,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
       } else if (by) {
         setSort(by as Sort);
       }
-      setFilters((current) => ({ ...current, order: desc ? "desc" : "asc" }));
+      setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
     },
   };

@@ -31,6 +31,7 @@ import {
   useConfirm,
   useToast,
 } from "../components/ui";
+import { useUrlState } from "../hooks/useUrlState";
 
 interface GamesPayload {
   items: Game[];
@@ -39,13 +40,18 @@ interface GamesPayload {
   servers_online: number;
 }
 
+const GAMES_SEARCH = { q: "" };
+
 export default function GamesPage() {
   const { gameRef } = useParams();
   const games = useApi<GamesPayload>(gameRef ? null : "/api/games", undefined, { refreshMs: 30000 });
   const single = useApi<Game>(gameRef ? `/api/games/${encodeURIComponent(gameRef)}` : null, undefined, {
     refreshMs: 30000,
   });
-  const [search, setSearch] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(GAMES_SEARCH);
+  const search = url.q;
+  const setSearch = (value: string) => setUrl({ q: value });
   const [editing, setEditing] = useState<Game | null>(null);
   const [creating, setCreating] = useState(false);
   const [addingServerTo, setAddingServerTo] = useState<Game | null>(null);

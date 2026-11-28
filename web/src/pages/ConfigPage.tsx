@@ -44,6 +44,7 @@ import {
   useConfirm,
   useToast,
 } from "../components/ui";
+import { useUrlState } from "../hooks/useUrlState";
 
 function expectedKind(row: ConfigRow) {
   const kind = jsonKind(row.value);
@@ -52,6 +53,8 @@ function expectedKind(row: ConfigRow) {
 
 type Source = "" | "override" | "default" | "plugin";
 
+const CONFIG_SEARCH = { q: "", source: "" };
+
 export default function ConfigPage() {
   const { serverRef = "" } = useParams();
   const config = useApi<{ items: ConfigRow[] }>(serverPath(serverRef, "/config"));
@@ -59,8 +62,12 @@ export default function ConfigPage() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [removals, setRemovals] = useState<string[]>([]);
   const [token, setToken] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [source, setSource] = useState<Source>("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(CONFIG_SEARCH);
+  const filter = url.q;
+  const setFilter = (value: string) => setUrl({ q: value });
+  const source = url.source as Source;
+  const setSource = (value: Source) => setUrl({ source: value });
   const [adding, setAdding] = useState(false);
   const [copying, setCopying] = useState(false);
   const [confirmDialog, confirm] = useConfirm();

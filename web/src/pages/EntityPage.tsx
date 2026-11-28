@@ -57,6 +57,7 @@ import {
   useConfirm,
   useToast,
 } from "../components/ui";
+import { useUrlState } from "../hooks/useUrlState";
 
 type Tab = "overview" | "players" | "together" | "stats" | "daily" | "infos" | "about";
 
@@ -156,6 +157,8 @@ function titleCase(key: string): string {
     .join(" ");
 }
 
+const ENTITY_SEARCH = { find: "" };
+
 export default function EntityPage() {
   const { serverRef = "", code = "", targetName = "" } = useParams();
   const navigate = useNavigate();
@@ -174,7 +177,10 @@ export default function EntityPage() {
   const [infoEdits, setInfoEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
-  const [statSearch, setStatSearch] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(ENTITY_SEARCH);
+  const statSearch = url.find;
+  const setStatSearch = (value: string) => setUrl({ find: value });
   // the same history endpoint a player profile draws: an entity's main stats over the last periods
   const [kind, setKind] = useState<string>("");
   const [cumulative, setCumulative] = useState(true);

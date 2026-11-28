@@ -36,6 +36,9 @@ import {
   useConfirm,
   useToast,
 } from "../components/ui";
+import { useUrlState } from "../hooks/useUrlState";
+
+const TYPES_SEARCH = { q: "" };
 
 export default function EntityTypesPage() {
   const { serverRef = "" } = useParams();
@@ -44,7 +47,10 @@ export default function EntityTypesPage() {
     serverPath(serverRef, "/entity-types"),
   );
   const schemaEditor = can("definitions.manage");
-  const [search, setSearch] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(TYPES_SEARCH);
+  const search = url.q;
+  const setSearch = (value: string) => setUrl({ q: value });
   const [editing, setEditing] = useState<EntityTypeSummary | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
