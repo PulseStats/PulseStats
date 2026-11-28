@@ -22,6 +22,7 @@ import type {
   LeaderboardRow,
   ListedStat,
   Page,
+  Period,
   StatColumn,
   StatDefinition,
   TrendMeta,
@@ -90,6 +91,9 @@ interface Filters {
   /** An exact match on one info: `infoKey` names it, `infoValue` is what it must hold. */
   infoKey: string;
   infoValue: string;
+  /** Only what was created while this period was open (#273): its kind, then which one of that kind. */
+  periodKind: string;
+  period: string;
   order: "desc" | "asc";
 }
 
@@ -103,6 +107,9 @@ const ENTITIES_SEARCH = {
   before: "",
   info: "",
   info_value: "",
+  /** The chat of one map, one day, one week (#273): the period's kind and its id. */
+  period_kind: "",
+  period: "",
   order: "desc",
   /** "Go to message" (#272): the id of the row the whole listing is opened at. */
   around: "",
@@ -115,6 +122,8 @@ const NO_FILTERS: Filters = {
   createdBefore: "",
   infoKey: "",
   infoValue: "",
+  periodKind: "",
+  period: "",
   order: "desc",
 };
 
@@ -144,6 +153,8 @@ export default function EntityTypePage() {
     createdBefore: url.before,
     infoKey: url.info,
     infoValue: url.info_value,
+    periodKind: url.period_kind,
+    period: Number(url.period) > 0 ? url.period : "",
     order: url.order === "asc" ? "asc" : "desc",
   };
   const setFilters = (next: Filters) =>
@@ -154,6 +165,8 @@ export default function EntityTypePage() {
       before: next.createdBefore,
       info: next.infoKey,
       info_value: next.infoValue,
+      period_kind: next.periodKind,
+      period: next.period,
       order: next.order,
     });
   // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
@@ -196,7 +209,7 @@ export default function EntityTypePage() {
   );
   // a link to a search of the entities (#271) opens on the entities, where that search is
   const linkedSearch = Boolean(
-    url.q || url.min || url.max || url.since || url.before || url.info_value || around,
+    url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || around,
   );
   const tab: Tab = tabState ?? (type.data ? (canRank && !linkedSearch ? "ranking" : "entities") : "ranking");
 
@@ -222,6 +235,8 @@ export default function EntityTypePage() {
       players_stats?: StatColumn[];
       /** The player stat the countries are ranked by, chosen or defaulted by the daemon (#208). */
       players_sorted_by?: string | null;
+      /** The period the listing is narrowed to with `?period=` (#273), null without one. */
+      period?: Period | null;
     }
   >(
     tab === "entities" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/entities`) : null,
@@ -238,6 +253,8 @@ export default function EntityTypePage() {
       // "only the ones this entity is attached to" — the messages one player sent
       info: filters.infoKey || undefined,
       info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
+      // what was said during one period (#273): the API turns it into that period's window of time
+      period: filters.period || undefined,
       // "Go to message": the API picks the page that holds it, so no offset is sent with it
       around: around || undefined,
       limit: 50,
@@ -253,6 +270,7 @@ export default function EntityTypePage() {
         filters.createdSince,
         filters.createdBefore,
         filters.infoKey && filters.infoValue ? filters.infoValue : "",
+        filters.period,
         filters.order === "asc" ? "asc" : "",
       ].filter(Boolean).length,
     [url, stat],
@@ -272,6 +290,18 @@ export default function EntityTypePage() {
     if (around) setUrl({ around: "" });
     setOffset(next);
   }
+  /**
+   * The periods a log can be narrowed to (#273): what was said on one map, one day, one week. Only for a log and
+   * only for a role that may see the periods, the newest 50 of the chosen kind (the open one among them).
+   */
+  const periodChoices = useApi<{ items: Period[]; kinds: { kind: string; display_name: string }[] }>(
+    tab === "entities" && type.data?.is_log && can("periods.view") ? serverPath(serverRef, "/periods") : null,
+    { kind: filters.periodKind || undefined, limit: 50 },
+  );
+  const periodLabel = (period: Period) =>
+    `${period.scope_target_name ? `${period.scope_target_name} · ` : ""}${formatDate(period.started_at)}${
+      period.is_open ? " (running)" : ""
+    }`;
   // a log narrowed by a search or a filter: each row it found can be opened among what was said around it
   const searchNarrowed = Boolean(debounced) || activeFilters > 0;
 
@@ -643,6 +673,53 @@ export default function EntityTypePage() {
                 }}
               />
             </Field>
+            {/* the chat of one map, one day, one week (#273): a log's rows are what happened, so "during"
+                is a question worth asking of them. The kind first, then which one of that kind. */}
+            {isLog && can("periods.view") && (
+              <>
+                <Field label="During a period of" hint="Map, day, week… as this server's periods are defined.">
+                  <select
+                    className="input"
+                    value={filters.periodKind}
+                    onChange={(event) => {
+                      setFilters({ ...filters, periodKind: event.target.value, period: "" });
+                      setOffset(0);
+                    }}
+                  >
+                    <option value="">Any kind</option>
+                    {(periodChoices.data?.kinds ?? []).map((kind) => (
+                      <option key={kind.kind} value={kind.kind}>
+                        {kind.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Which one" hint="Only what was said while it was open. The newest 50 are listed.">
+                  <select
+                    className="input"
+                    value={filters.period}
+                    onChange={(event) => {
+                      setFilters({ ...filters, period: event.target.value });
+                      setOffset(0);
+                    }}
+                  >
+                    <option value="">Any time</option>
+                    {/* a period opened from a link may be older than the newest 50: it is still an option */}
+                    {filters.period &&
+                      entities.data?.period &&
+                      !(periodChoices.data?.items ?? []).some((period) => String(period.id) === filters.period) && (
+                        <option value={filters.period}>{periodLabel(entities.data.period)}</option>
+                      )}
+                    {(periodChoices.data?.items ?? []).map((period) => (
+                      <option key={period.id} value={String(period.id)}>
+                        {filters.periodKind ? "" : `${period.display_name} · `}
+                        {periodLabel(period)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </>
+            )}
             <Field label="First seen after">
               <input
                 className="input"
@@ -779,7 +856,37 @@ export default function EntityTypePage() {
         )}
 
         {tab === "entities" && (
-          <Card title="All entities" bodyClassName="flush">
+          <Card
+            title={
+              entities.data?.period
+                ? `During ${entities.data.period.display_name.toLowerCase()}${
+                    entities.data.period.scope_target_name ? ` · ${entities.data.period.scope_target_name}` : ""
+                  }`
+                : "All entities"
+            }
+            action={
+              entities.data?.period ? (
+                <span className="row nowrap">
+                  <span className="muted">
+                    {formatDate(entities.data.period.started_at)} –{" "}
+                    {entities.data.period.ended_at ? formatDate(entities.data.period.ended_at) : "now"}
+                  </span>
+                  <Link to={`/servers/${serverRef}/periods/${entities.data.period.id}`}>the period</Link>
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    onClick={() => {
+                      setFilters({ ...filters, period: "", periodKind: "" });
+                      setOffset(0);
+                    }}
+                  >
+                    Show all
+                  </button>
+                </span>
+              ) : undefined
+            }
+            bodyClassName="flush"
+          >
             {entities.error ? (
               <ErrorBox error={entities.error} onRetry={entities.reload} />
             ) : entities.loading && !entities.data ? (

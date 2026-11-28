@@ -15,7 +15,8 @@ import { useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { PeriodDetail } from "../api/types";
+import type { EntityTypeSummary, PeriodDetail } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { AwardGivenCard, groupGivenAwards } from "../components/Awards";
 import {
@@ -37,6 +38,12 @@ export default function PeriodPage() {
   const { data, error, loading, reload } = useApi<PeriodDetail>(serverPath(serverRef, `/periods/${periodId}`), {
     stat: stat || undefined,
   });
+  // the server's logs (its chat): each one can be opened at what was said during this period (#273)
+  const { can } = useAuth();
+  const types = useApi<{ items: EntityTypeSummary[] }>(
+    can("definitions.view") ? serverPath(serverRef, "/entity-types") : null,
+  );
+  const logs = (types.data?.items ?? []).filter((entityType) => entityType.is_log);
 
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -83,6 +90,18 @@ export default function PeriodPage() {
         <div className="row">
           {data.is_open && <Badge tone="online">open</Badge>}
           {data.aborted && <Badge tone="warn">aborted</Badge>}
+          {logs.map((entityType) => (
+            <Link
+              key={entityType.code}
+              className="button ghost small"
+              to={`/servers/${serverRef}/types/${encodeURIComponent(entityType.code)}?period_kind=${encodeURIComponent(
+                data.kind,
+              )}&period=${data.id}`}
+              title={`What was in ${entityType.display_name.toLowerCase()} while this period was open`}
+            >
+              {entityType.display_name} during it
+            </Link>
+          ))}
           <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>

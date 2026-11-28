@@ -138,6 +138,9 @@ async def list_entities(
                                                        "together in this player stat"),
     by_players_count: bool = Query(False, description="Countries only: rank them by how many players are from "
                                                       "each (#269), the way any stat ranks them"),
+    period: int | None = Query(None, ge=1, description="Only the entities created while this period was open (#273): "
+                                                    "the chat of one map, one day, one week. Its id, as "
+                                                    "GET .../periods answers it; an open period runs until now"),
     around: int | None = Query(None, ge=1, description="Open the page of the whole listing, newest first or as "
                                                     "?order= says, that holds this entity id (a chat message "
                                                     "found by a search, #272). Answers that page's offset"),
@@ -169,6 +172,8 @@ async def list_entities(
     who said it - on a history narrowed to Alice, `?search=Alice` matches every line she ever wrote, because
     she is the sender of all of them. `?text_match=` says how it is read (the phrase anywhere, every word in any
     order, or the whole message), and `created_since`/`created_before` are the date range of the same search.
+    `?period=<id>` is that range taken from a period (#273) - the chat of one map, one day, one week - and the
+    answer's `period` says which one it was.
 
     A country also carries what its players did together (#162): `players_stats` lists the players' main
     stats as columns, each row's `players_stats` holds the country's combined value of each - summed, the latest
@@ -183,6 +188,21 @@ async def list_entities(
                             "min_value and max_value narrow the stat being sorted by: send ?stat= too")
     if info_value is not None and not info:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "info_value needs ?info= to say which info it matches")
+
+    # "what was said on that map" (#273): a period is a window of time on this server, so it narrows the same
+    # range as created_since / created_before, and a range sent with it narrows it further
+    period_payload = None
+    if period is not None:
+        window = await context.run(repository.get_period, period)
+        if window is None or int(window["server_id"]) != server.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such period on this server")
+        started, ended = window.get("started_at"), window.get("ended_at")
+        if started is not None:
+            created_since = started if created_since is None else max(created_since, started)
+        if ended is not None:
+            created_before = ended if created_before is None else min(created_before, ended)
+        period_type = server.period_manager.types.get(window["kind"])
+        period_payload = ser.period_row(window, getattr(period_type, "display_name", None))
 
     info_definitions = ser.listed_info_definitions(entity_type, _hidden_allowed(viewer))
     filter_info_id = None
@@ -294,7 +314,7 @@ async def list_entities(
         narrowed = [name for name, value in (("search", search), ("text", text), ("info", info), ("stat", stat),
                                              ("players_stat", players_stat), ("min_value", min_value),
                                              ("max_value", max_value), ("created_since", created_since),
-                                             ("created_before", created_before))
+                                             ("created_before", created_before), ("period", period))
                     if value not in (None, "")]
         if narrowed or by_players_count:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -329,6 +349,8 @@ async def list_entities(
     await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
     payload["around"] = around
+    # the period the listing is narrowed to (#273), so the page can say "the chat of ze_a, 28 Nov" without asking
+    payload["period"] = period_payload
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)
     payload["infos"] = ser.info_columns(shown_infos)
