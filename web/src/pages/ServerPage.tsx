@@ -530,13 +530,17 @@ export default function ServerPage() {
           {detail.open_periods.length === 0 ? (
             <Empty>No period is running.</Empty>
           ) : (
-            <Table align={[undefined, undefined, "right", "right"]} head={["Kind", "Scope", "Players", "Counters"]}>
+            <Table align={[undefined, undefined, "right", "right", "right"]} head={["Kind", "Scope", "Running for", "Players", "Counters"]}>
               {detail.open_periods.map((period) => (
                 <tr key={period.id}>
                   <td>
                     <Link to={`/servers/${serverRef}/periods/${period.id}`}>{period.display_name}</Link>
                   </td>
                   <td className="muted">{period.scope_target_name ?? "—"}</td>
+                  {/* how long it has been open, ticking (#301) */}
+                  <td className="numeric nowrap" title={formatDate(period.started_at)}>
+                    <LiveDuration seconds={secondsSince(period.started_at)} />
+                  </td>
                   <td className="numeric">{period.players_count}</td>
                   <td className="numeric">{period.counters_count}</td>
                 </tr>
@@ -913,4 +917,10 @@ function ScoreboardBadges({ columns, player }: { columns: ScoreboardColumn[]; pl
         ))}
     </>
   );
+}
+
+/** Whole seconds from an ISO moment to now; 0 for one that cannot be read or is in the future. */
+function secondsSince(moment: string): number {
+  const started = Date.parse(moment);
+  return Number.isNaN(started) ? 0 : Math.max(0, Math.floor((Date.now() - started) / 1000));
 }
