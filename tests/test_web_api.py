@@ -3010,6 +3010,32 @@ class InfoListingTests(WebBase):
         payload = await self.listing(info="player", info_value=B)
         self.assertEqual(payload["total"], 1)
 
+    async def test_go_to_message_opens_the_page_of_the_whole_log_that_holds_it(self):
+        """#272: a message found by a search, shown among what was said around it."""
+        found = (await self.listing(search="rush"))["items"][0]
+        def texts(page):
+            return [next(i["value"] for i in row["infos"] if i["info_key"] == "text") for row in page["items"]]
+        # newest first: "nice shot", "rush B", "hello everyone" - so at one row a page, it is page 2
+        page = await self.listing(around=found["id"], limit=1)
+        self.assertEqual((page["offset"], page["around"]), (1, found["id"]))
+        self.assertEqual(texts(page), ["rush B"])
+        page = await self.listing(around=found["id"], limit=2)
+        self.assertEqual(page["offset"], 0)
+        self.assertIn("rush B", texts(page))
+        # oldest first it is still the second
+        page = await self.listing(around=found["id"], limit=1, order="asc")
+        self.assertEqual((page["offset"], texts(page)), (1, ["rush B"]))
+        # and the whole log is listed, not the search
+        self.assertEqual((await self.listing(around=found["id"]))["total"], 3)
+
+    async def test_go_to_message_with_a_search_or_a_stranger_is_refused(self):
+        admin = await self.as_admin()
+        found = (await self.listing(search="rush"))["items"][0]
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", around=found["id"], search="rush")
+        self.assertEqual(response.status, 400, response.text)
+        response = await admin.get("/api/servers/test1/entity-types/chat/entities", around=987654)
+        self.assertEqual(response.status, 404, response.text)
+
     async def test_an_info_value_without_an_info_is_a_400(self):
         admin = await self.as_admin()
         response = await admin.get("/api/servers/test1/entity-types/chat/entities", info_value=A)

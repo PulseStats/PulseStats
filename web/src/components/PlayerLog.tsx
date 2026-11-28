@@ -214,7 +214,12 @@ export function PlayerLogTable({
         {body ?? (
           <>
             <Table
-              columns={[{ label: "When" }, ...columns.map((column) => ({ label: column.display_name }))]}
+              columns={[
+                { label: "When" },
+                ...columns.map((column) => ({ label: column.display_name })),
+                // one player's lines are already a search of the log: each opens among everybody's (#272)
+                { label: "" },
+              ]}
               empty={false}
             >
               {rows.map((row) => (
@@ -245,6 +250,15 @@ export function PlayerLogTable({
                       </td>
                     );
                   })}
+                  {/* a line found by a search, read among what everybody said around it (#272) */}
+                  <td className="shrink nowrap">
+                    <Link
+                      to={`/servers/${serverRef}/types/${encodeURIComponent(log.entity_type)}?around=${row.id}`}
+                      title="Open the whole log at this line, with what was said before and after it"
+                    >
+                      Go to message
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </Table>

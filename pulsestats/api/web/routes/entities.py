@@ -138,6 +138,9 @@ async def list_entities(
                                                        "together in this player stat"),
     by_players_count: bool = Query(False, description="Countries only: rank them by how many players are from "
                                                       "each (#269), the way any stat ranks them"),
+    around: int | None = Query(None, ge=1, description="Open the page of the whole listing, newest first or as "
+                                                    "?order= says, that holds this entity id (a chat message "
+                                                    "found by a search, #272). Answers that page's offset"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -283,8 +286,26 @@ async def list_entities(
                                 "from the totals, a bool or a string does not add up)")
         holders_sort = (ranked_by_players.id, ranked_by_players.stat_type.column,
                         ranked_by_players.initial_value, aggregate.upper())
+    # "Go to message" (#272): the page of the whole log that holds one row, so what was said around it can be
+    # read. It is the unfiltered listing on purpose - a search is what found the message, and the point is to
+    # leave it - so it refuses to be combined with one rather than answering a page of something else.
+    offset = paging.offset
+    if around is not None:
+        narrowed = [name for name, value in (("search", search), ("text", text), ("info", info), ("stat", stat),
+                                             ("players_stat", players_stat), ("min_value", min_value),
+                                             ("max_value", max_value), ("created_since", created_since),
+                                             ("created_before", created_before))
+                    if value not in (None, "")]
+        if narrowed or by_players_count:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "?around= opens the whole listing at one entity: send it without "
+                                + ", ".join(f"?{name}=" for name in narrowed or ["by_players_count"]))
+        position = await context.run(repository.entity_position, entity_type.id, around, order == "desc")
+        if position is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not an entity of '{code}'")
+        offset = position // paging.limit * paging.limit
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc", paging.limit, paging.offset, hide_private, min_value,
+                                    order == "desc", paging.limit, offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
                                     filter_info_id, info_values, search_info_targets, holders_info_id,
                                     holders_sort, text, text_infos, text_match)
@@ -303,7 +324,8 @@ async def list_entities(
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
     await listings.attach_infos(context, repository, server, entity_type, info_definitions, rows, items)
-    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload = ser.page(items, total, paging.limit, offset)
+    payload["around"] = around
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)
     payload["infos"] = ser.info_columns(info_definitions)

@@ -515,6 +515,23 @@ class WebRepository:
             row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total["total"]) if total else 0
 
+    def entity_position(self, type_id: int, entity_id: int, descending: bool = True) -> int | None:
+        """
+        How many entities of the type come before `entity_id` in the default listing (by id, newest first when
+        `descending`), or None when it is not one of them. The listing's "Go to message" (#272) turns it into the
+        offset of the page that holds the row. Both are counts on the primary key.
+        """
+        row = self.db.fetch_one("SELECT id FROM pulsestats_entities WHERE id = %s AND type_id = %s",
+                                (int(entity_id), int(type_id)))
+        if not row:
+            return None
+        before = self.db.fetch_one(
+            f"SELECT COUNT(*) AS before_it FROM pulsestats_entities "
+            f"WHERE type_id = %s AND id {'>' if descending else '<'} %s",
+            (int(type_id), int(entity_id)),
+        )
+        return int(before["before_it"]) if before else 0
+
     def get_entity_row(self, type_id: int, target_name: str) -> dict[str, Any] | None:
         row = self.db.fetch_one(
             "SELECT e.id, e.server_id, e.type_id, e.target_name, e.data, e.created_at, e.updated_at "
