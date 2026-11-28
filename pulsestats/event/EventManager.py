@@ -757,7 +757,11 @@ class EventManager:
             server.buffer_event(
                 BufferedEvent(
                     server_id=server.id, event_type_id=event.id, seq=seq, data=payload, occurred_at=occurred,
-                    participants={key: entity.id for key, entity in participants.items()},
+                    # a server-typed role is always THIS server, which the event row's server_id already says:
+                    # writing it again was one participant row per event, ~16% of them (#265). The event log
+                    # puts it back when it is read (routes/events.py: with_server_roles).
+                    participants={key: entity.id for key, entity in participants.items()
+                                  if event.roles[key].entity_type.code != SERVER_ENTITY_TYPE},
                 )
             )
 

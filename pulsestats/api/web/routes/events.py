@@ -17,8 +17,39 @@ from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, get_context, get_paging, get_server, require, web_repository
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.Constants import SERVER_ENTITY_TYPE
 
 router = APIRouter(prefix="/api/servers", tags=["events"])
+
+
+def server_role_event_ids(server: Any) -> list[int]:
+    """The event types with a role of type 'server': the events the server's own entity takes part in."""
+    return [event.id for event in server.event_manager.events.values()
+            if any(role.entity_type.code == SERVER_ENTITY_TYPE for role in event.roles.values())]
+
+
+def with_server_roles(server: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Put the server-typed roles back into a page of logged events (#265).
+
+    A role of type 'server' is always the server the event happened on, which the event row already holds, so
+    the daemon no longer writes a participant row for it (EventManager.process_event). The log reads the same as
+    before: `srv` is filled in from the server's entity, the way an older row still has it stored.
+    """
+    entity = server.entity
+    if entity is None:
+        return rows
+    for row in rows:
+        event = server.event_manager.events.get(int(row.get("event_type_id") or 0))
+        if event is None:
+            continue
+        for key, role in event.roles.items():
+            if role.entity_type.code == SERVER_ENTITY_TYPE:
+                participants = row.setdefault("participants", {}) or {}
+                participants.setdefault(key, {"entity_id": int(entity.id), "target_name": entity.target_name,
+                                              "name": entity.target_name})
+                row["participants"] = participants
+    return rows
 
 
 @router.get("/{server_ref}/events")
@@ -44,6 +75,7 @@ async def list_events(
         event_type_id = event_object.id
 
     entity_id = None
+    event_type_ids = None
     if target_name:
         code = entity_type or "player"
         type_object = server.entity_manager.get_entity_type(code=code)
@@ -53,9 +85,14 @@ async def list_events(
         if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
         entity_id = int(row["id"])
+        if code == SERVER_ENTITY_TYPE:
+            # the server's own entity has no participant rows any more (#265): what it took part in is every
+            # event of a type with a server role, which is what those rows used to say
+            entity_id, event_type_ids = None, server_role_event_ids(server)
 
     rows, total = await context.run(repository.list_events, server.id, event_type_id, entity_id,
-                                    paging.limit, paging.offset, since, until)
+                                    paging.limit, paging.offset, since, until, event_type_ids)
+    with_server_roles(server, rows)
     payload = ser.page([ser.event_row(row) for row in rows], total, paging.limit, paging.offset)
     payload["event_names"] = sorted(e.event_name for e in server.event_manager.events.values())
     # The types that keep no row (`dont_save`, #253): they are in the filter because they are events of this

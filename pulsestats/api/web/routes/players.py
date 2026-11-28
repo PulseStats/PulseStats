@@ -38,6 +38,7 @@ from pulsestats.api.web.dependencies import (
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes import breakdowns
+from pulsestats.api.web.routes.events import with_server_roles
 from pulsestats.entity import breakdown
 from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
@@ -657,6 +658,7 @@ async def player_events(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
     rows, total = await context.run(repository.list_events, server.id, None, int(row["id"]),
                                     paging.limit, paging.offset)
+    with_server_roles(server, rows)     # an award_given still says which server gave it (#265)
     return ser.page([ser.event_row(event) for event in rows], total, paging.limit, paging.offset)
 
 

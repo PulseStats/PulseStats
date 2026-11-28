@@ -1369,12 +1369,20 @@ class WebRepository:
     # ==================================================================================
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: datetime | None = None,
-                    until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+                    until: datetime | None = None,
+                    event_type_ids: Collection[int] | None = None) -> tuple[list[dict[str, Any]], int]:
         conditions: list[str] = ["ev.server_id = %s"]
         where_params: list[Any] = [server_id]
         if event_type_id is not None:
             conditions.append("ev.event_type_id = %s")
             where_params.append(event_type_id)
+        # "the events the server took part in" (#265): the types with a server role, not participant rows
+        if event_type_ids is not None:
+            if not event_type_ids:
+                conditions.append("1 = 0")
+            else:
+                conditions.append(f"ev.event_type_id IN ({_placeholders(event_type_ids)})")
+                where_params += [int(one) for one in event_type_ids]
         # the advanced search's "between these two moments"; occurred_at is the game server's clock, and indexed
         if since is not None:
             conditions.append("ev.occurred_at >= %s")
