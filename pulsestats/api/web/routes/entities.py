@@ -117,7 +117,10 @@ async def list_entities(
                                            "(a chat message's own text)"),
     stat: str | None = Query(None, description="Sort by this stat instead of by newest"),
     info: str | None = Query(None, description="Only entities whose `info` holds exactly `info_value`"),
-    info_value: str | None = Query(None, max_length=255, description="The value `info` must hold (needs ?info=)"),
+    info_value: str | None = Query(None, max_length=255,
+                                   description="The value `info` must hold (needs ?info=). For an info that points "
+                                               "at another entity, a name works too: a player's name matches "
+                                               "the messages of every player it names"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     text: str | None = Query(None, max_length=128,
                              description="Only entities whose own text holds this (a chat message's words), "
@@ -182,6 +185,21 @@ async def list_entities(
         if chosen_info is None or (chosen_info.is_hidden and not _hidden_allowed(viewer)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{info}' is not an info of '{code}'")
         filter_info_id = chosen_info.id
+    # "only the messages Alice sent" (#270). An entity info stores a target name - for a player, a SteamID - so
+    # an exact match alone made the advanced search useless to anybody who knows the sender by name. A value
+    # that IS a target name of the type the info points at is still matched exactly; anything else is read as a
+    # name and matches every entity of that type it names, the way ?search= resolves senders.
+    info_values: list[str] | None = None
+    if filter_info_id is not None and info_value is not None:
+        info_values = [info_value]
+        target_type = entity_type.infos[info].value_entity_type
+        needle = info_value.strip()
+        if target_type is not None and needle:
+            exact = await context.run(repository.get_entity_row, target_type.id, needle)
+            if exact is None:
+                named = await context.run(repository.entity_ids_named, target_type.id, needle)
+                if named:
+                    info_values = named
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
@@ -255,7 +273,7 @@ async def list_entities(
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
                                     order == "desc", paging.limit, paging.offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_value, search_info_targets, holders_info_id,
+                                    filter_info_id, info_values, search_info_targets, holders_info_id,
                                     holders_sort, text, text_infos, text_match)
     items = []
     for row in rows:
