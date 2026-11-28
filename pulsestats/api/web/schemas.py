@@ -414,6 +414,20 @@ class ScheduleCreateBody(Body):
         return self
 
 
+class ScheduleActionBody(Body):
+    """One schedule action run once, now, with no schedule (#252): what a schedule row would hold, minus its timing."""
+    entity_type: str = Field(min_length=1, max_length=64)
+    action: str = Field(pattern=r"^(delete_entities|reset_stats|reset_breakdowns)$")
+    target_name: str | None = Field(None, max_length=128)
+    stat_keys: list[str] | None = None
+    older_than_days: int = Field(28, ge=0)
+
+    @model_validator(mode="after")
+    def _delete_needs_an_age(self) -> "ScheduleActionBody":
+        check_schedule(self.action, self.older_than_days)
+        return self
+
+
 def check_schedule(action: str | None, older_than_days: int | None) -> None:
     """delete_entities with 0 days would delete every entity of the type (and, by cascade, all of its history)."""
     if action == "delete_entities" and (older_than_days or 0) < 1:

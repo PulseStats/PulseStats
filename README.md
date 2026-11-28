@@ -1069,6 +1069,15 @@ INSERT INTO pulsestats_schedules (server_id, name, entity_type, action, stat_key
 VALUES (1, 'weekly skill reset', 'player', 'reset_stats', '["skill"]', 168);
 ```
 
+**Once, now, without a schedule** (#252): `POST /api/servers/{ref}/schedules/action` with a schedule's fields and no
+name or interval - `{"entity_type": "player", "action": "reset_stats", "target_name": "<steamid>", "stat_keys":
+["kills"]}` - runs that action right away, with the code and the lock a schedule uses, and answers how many rows it
+touched (`affected`). What a schedule would silently skip is an error here: a type, a stat, or an entity this server
+does not have is a 404 or a 400, and `delete_entities` still needs `older_than_days` of at least 1. It needs
+`schedules.manage` and is audited as `schedule.action`. In the panel it is the Schedules page's **Run an action** tab,
+and each schedule's **Run once** button (its action now, whether it is due or not; its own `last_run_at` is not
+moved).
+
 ## Countdowns
 
 `pulsestats_countdowns` is "what is this server counting down to", shown on its overview page and managed from
