@@ -44,6 +44,8 @@ from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
+# a player's activity (#296): on how many of the last this-many days they connected, as a percentage
+ACTIVITY_DAYS = 14
 
 
 def _sensitive(viewer: Viewer) -> bool:
@@ -118,6 +120,18 @@ async def list_players(
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
+    # playtime and how active they have been (#296): the closed sessions from one query for the page, plus the
+    # sitting an online player is in right now (its seconds are only written on disconnect)
+    activity = await context.run(repository.players_activity, [item["id"] for item in items], ACTIVITY_DAYS)
+    now = time.monotonic()
+    for item in items:
+        found = activity.get(item["id"]) or {}
+        live = server.player_manager.sessions.get(item["target_name"])
+        current = int(live.totals(now).get("total") or 0) if live is not None else 0
+        item["playtime"] = int(found.get("playtime") or 0) + current
+        active_days = int(found.get("active_days") or 0)
+        item["active_days"] = active_days
+        item["activity"] = round(100 * min(active_days, ACTIVITY_DAYS) / ACTIVITY_DAYS)
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
@@ -127,6 +141,7 @@ async def list_players(
     payload["country"] = country
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
+    payload["activity_days"] = ACTIVITY_DAYS
     return payload
 
 @router.get("/{server_ref}/players/online")

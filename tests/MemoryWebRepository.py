@@ -626,6 +626,22 @@ class MemoryWebRepository:
                 totals[key] = totals.get(key, 0) + int(value)
         return totals
 
+    def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
+        since = utcnow() - timedelta(days=int(days))
+        wanted = {int(one) for one in player_ids}
+        out: dict[int, dict[str, Any]] = {}
+        for session in self.repository.sessions.values():
+            player_id = int(session["player_id"])
+            if player_id not in wanted:
+                continue
+            entry = out.setdefault(player_id, {"playtime": 0, "days": set()})
+            entry["playtime"] += int((session.get("session_seconds") or {}).get("total") or 0)
+            connected = session.get("connected_at")
+            if connected is not None and connected >= since:
+                entry["days"].add(connected.date())
+        return {player_id: {"playtime": entry["playtime"], "active_days": len(entry["days"])}
+                for player_id, entry in out.items()}
+
     def online_players(self, server_id: int) -> list[dict]:
         names = self._entity_ids()
         return [{"target_name": names.get(session["player_id"], (0, ""))[1],

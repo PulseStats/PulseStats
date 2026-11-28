@@ -890,6 +890,24 @@ class WebRepository:
                     totals[key] = totals.get(key, 0) + int(value)
         return totals
 
+    def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
+        """
+        player_id -> {"playtime": seconds of every closed session, "active_days": the distinct days of the last
+        `days` they connected on}, for a whole listing page in one query (#296).
+        """
+        if not player_ids:
+            return {}
+        since = utcnow() - timedelta(days=int(days))
+        rows = self.db.fetch_all(
+            "SELECT player_id, "
+            "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0)) AS playtime, "
+            "COUNT(DISTINCT CASE WHEN connected_at >= %s THEN DATE(connected_at) END) AS active_days "
+            f"FROM pulsestats_player_sessions WHERE player_id IN ({_placeholders(player_ids)}) GROUP BY player_id",
+            (since, *(int(one) for one in player_ids)),
+        )
+        return {int(row["player_id"]): {"playtime": int(row["playtime"] or 0), "active_days": int(row["active_days"] or 0)}
+                for row in rows}
+
     def online_players(self, server_id: int) -> list[dict[str, Any]]:
         """The open sessions of a server: the fallback for a daemon that is not connected to the server."""
         return self.db.fetch_all(
