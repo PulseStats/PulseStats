@@ -6,6 +6,8 @@ parsed with `ast` and walked by hand: only the syntax and the functions listed b
 starting with "_" are refused, and size guards stop huge powers, products (of nested lists too) and round() digits.
 `%` is the modulo of numbers only: string formatting could build a string of any size.
 
+A `config.*` value that is itself an expression is evaluated too, in the rule's context: see `config_formula_names()`.
+
 A division by zero is `0`, not an error: see `_divide()`.
 """
 from __future__ import annotations
@@ -29,6 +31,10 @@ MAX_POW_EXPONENT = 64
 MAX_INT_BITS = 4096
 MAX_SEQUENCE_LENGTH = 10_000
 MAX_ROUND_DIGITS = 64
+# a config formula may read another one (`config.a` = "config.b * 2"): this deep at most, and never itself
+MAX_CONFIG_DEPTH = 8
+# the config keys being worked out, in the context of the formula of each: "_" so no expression can read or set it
+_CONFIG_STACK = "_config_stack"
 
 
 def _floor(x: Any) -> int:
@@ -283,7 +289,8 @@ class Evaluator:
             base = Evaluator._eval_node(node.value, context)
             if isinstance(base, Mapping):
                 if node.attr in base:
-                    return base[node.attr]
+                    value = base[node.attr]
+                    return Evaluator._config_value(node, value, context) if isinstance(value, str) else value
                 raise EvaluationError(f"Key '{node.attr}' not found")
             raise EvaluationError(f"Cannot read '.{node.attr}' of a {type(base).__name__}")
 
@@ -293,7 +300,8 @@ class Evaluator:
             index = Evaluator._eval_node(node.slice, context)
             if isinstance(base, Mapping):
                 if index in base:
-                    return base[index]
+                    value = base[index]
+                    return Evaluator._config_value(node, value, context) if isinstance(value, str) else value
                 raise EvaluationError(f"Key {index!r} not found")
             if isinstance(base, (list, tuple, str)) and isinstance(index, int) and not isinstance(index, bool):
                 return base[index]
@@ -383,6 +391,35 @@ class Evaluator:
         raise EvaluationError(f"Unsupported expression node: {type(node).__name__}")
 
     @staticmethod
+    def _config_value(node: ast.Attribute | ast.Subscript, value: str, context: Mapping[str, Any]) -> Any:
+        """
+        A string read under `config`: the value of the expression it is when it is one (#294), else the string.
+
+        `"increment": "config.boss_points"` with `"boss_points": "10 if server.current_map.infos.level > 1 else 5"`
+        in the server config gives 10 or 5, worked out in the rule's own context, so a per-server value can depend
+        on the map, the event or the players like the rule itself can. A config formula may read another one.
+        """
+        key = _config_key(node)
+        if key is None:
+            return value
+        names = config_formula_names(value)
+        if names is None or not all(name in context or name in Evaluator.NAME_CONSTANTS for name in names):
+            return value
+        stack: tuple[str, ...] = context.get(_CONFIG_STACK, ())
+        if key in stack:
+            raise EvaluationError(f"config.{key} reads itself: {' -> '.join(f'config.{k}' for k in (*stack, key))}")
+        if len(stack) >= MAX_CONFIG_DEPTH:
+            raise EvaluationError(f"config.{key}: config formulas read each other at most {MAX_CONFIG_DEPTH} deep")
+        try:
+            return Evaluator._eval_node(_parse(value), {**context, _CONFIG_STACK: (*stack, key)})
+        except EvaluationError as e:
+            if stack:
+                raise
+            raise EvaluationError(f"config.{key} ({value!r}): {e}") from None
+        except (TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError) as e:
+            raise EvaluationError(f"config.{key} ({value!r}): {e}") from e
+
+    @staticmethod
     def _guard_binop(op_type: type, left: Any, right: Any) -> None:
         """Resource guards (see the limits at the top of this file)."""
         if op_type is ast.Pow:
@@ -405,3 +442,41 @@ class Evaluator:
         if op_type is ast.Mod and isinstance(left, str):
             # '%0*d' % (10**9, 1) is a 1 GB string; text is built with + and str()
             raise EvaluationError("% is the modulo of numbers, string formatting is not supported")
+
+
+def _config_key(node: ast.expr) -> str | None:
+    """"a.b" for `config.a.b` / `config["a"].b`, None for anything that is not read straight out of `config`."""
+    parts: list[str] = []
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        if isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+        elif isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+            parts.append(node.slice.value)
+        else:
+            return None
+        node = node.value
+    if isinstance(node, ast.Name) and node.id == "config" and parts:
+        return ".".join(reversed(parts))
+    return None
+
+
+@lru_cache(maxsize=1024)
+def config_formula_names(text: str) -> frozenset[str] | None:
+    """
+    The names a config string reads when it is an expression, None when it is text.
+
+    A config value has no type that says "formula", and most strings in a config are text: `ChatTag` is
+    `"{green}[PulseStats]{default}"`, `MainPlayerStat` is `"skill"`. So a string is a formula when it is valid
+    expression syntax and more than a lone name or literal (`"skill"` stays the word skill). Evaluator then also
+    wants every name it reads to be in the context it is read from (`server`, `event`, `this`...), so
+    `"Top-Killer"` is a title and not `Top - Killer`.
+    """
+    try:
+        Evaluator.check_syntax(text)
+        tree = _parse(text)
+    except EvaluationError:
+        return None
+    if isinstance(tree, (ast.Name, ast.Constant)):
+        return None
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    return frozenset(node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and id(node) not in called)

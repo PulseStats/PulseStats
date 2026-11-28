@@ -115,7 +115,7 @@ def merge(parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
             raise PackInheritanceError(f"{section}: the same key is listed twice")
         mentioned = set(keys)
         items = [item for item in items if item_key(section, item) not in mentioned]
-        for key, item in zip(keys, listed):
+        for key, item in zip(keys, listed, strict=True):
             own = {k: copy.deepcopy(v) for k, v in item.items() if k != REPLACE}
             if key in inherited and not item.get(REPLACE):
                 own = merge_value(inherited[key], item)
