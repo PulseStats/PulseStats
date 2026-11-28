@@ -10,11 +10,11 @@ games/css_default.json: a team reward (cts_win, bomb_defused...) is pushed once,
 `rewarded_players` stat gives each of its online players the skill - instead of one more copy of the event per
 player, which is what pulsestats_css did before 1.1.3.
 """
-import json
 import unittest
 
 from pulsestats.core.Config import Config
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler
+from pulsestats.utils.packfile import read_pack
 from tests.MemoryRepository import MemoryRepository
 from tests.test_integration import A, B, C, ROOT, ZE_CONFIG, FakeGameServer
 
@@ -27,7 +27,7 @@ class PackBase(unittest.IsolatedAsyncioTestCase):
     PACK_FILE = None
 
     async def asyncSetUp(self):
-        self.pack = json.loads((ROOT / "games" / self.PACK_FILE).read_text(encoding="utf-8"))
+        self.pack = read_pack(ROOT / "games" / self.PACK_FILE)
         repo = MemoryRepository()
         repo.server_config.setdefault(1, {**self.pack.get("server_config", {}), **ZE_CONFIG})
         handler = PulseStatsHandler(Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}}),

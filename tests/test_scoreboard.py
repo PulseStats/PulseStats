@@ -5,7 +5,8 @@ A player stat or info whose `value_config` has `"scoreboard": true` - or a numbe
 of `GET .../players/online`, with its label and its value type so the page can format it. A pack that flags
 nothing keeps the columns every server showed before: the game's score and deaths, then the ranked stat.
 """
-import json
+
+from pulsestats.utils.packfile import read_pack
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -180,7 +181,7 @@ class ParseScoreboardTests(unittest.TestCase):
         for pack, expected in (("css_default.json", {"current_score": 1, "current_deaths": 2, "kills": 3}),
                                ("css_ze.json", {"current_score": 1, "current_deaths": 2, "skill": 3,
                                                 "is_mz": True})):
-            data = json.loads((root / pack).read_text(encoding="utf-8"))
+            data = read_pack(root / pack)
             flagged = {item.get("stat_key") or item.get("info_key"): item["value_config"]["scoreboard"]
                        for item in [*data["stats"], *data["infos"]]
                        if item["entity_type"] == "player" and "scoreboard" in item.get("value_config", {})}

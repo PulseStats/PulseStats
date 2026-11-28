@@ -1,137 +1,981 @@
 {
     "_comment": "Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infections, the damage humans deal to zombies, favourite weapons and hit groups, rounds and the game's own scoreboard. It is games/css_ze.json without the Zombie Escape half - no bosses, no top defenders - so a Zombie Riot or Zombie Plague server has a pack of its own instead of one that declares events its plugins never push (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie. Use it INSTEAD of games/css_default.json, with pulsestats_zombie instead of pulsestats_css. A Zombie Escape server loads games/css_ze.json instead: that is this pack plus what pulsestats_ze adds.",
+    "extends": "css_default.json",
+    "remove": {
+        "infos": [
+            {
+                "entity_type": "weapon",
+                "info_key": "slot"
+            },
+            {
+                "entity_type": "weapon",
+                "info_key": "multiplier"
+            }
+        ],
+        "events": [
+            "begin_bomb_defuse_without_kit",
+            "begin_bomb_defuse_with_kit",
+            "planted_the_bomb",
+            "defused_the_bomb",
+            "touched_a_hostage",
+            "rescued_a_hostage",
+            "killed_a_hostage",
+            "spawned_with_the_bomb",
+            "got_the_bomb",
+            "dropped_the_bomb",
+            "cts_win",
+            "terrorists_win",
+            "all_hostages_rescued",
+            "target_bombed",
+            "bomb_defused",
+            "escaped_as_vip",
+            "assassinated_the_vip",
+            "became_vip",
+            "headshot",
+            "round_mvp",
+            "kill_streak_2",
+            "kill_streak_3",
+            "kill_streak_4",
+            "kill_streak_5",
+            "kill_streak_6",
+            "kill_streak_7",
+            "kill_streak_8",
+            "kill_streak_9",
+            "kill_streak_10",
+            "kill_streak_11",
+            "kill_streak_12",
+            "domination",
+            "revenge",
+            "weapon_fire"
+        ],
+        "stats": [
+            {
+                "entity_type": "player",
+                "stat_key": "kills"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "deaths"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "ct_time"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "t_time"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "round_wins"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "team_points"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "rewarded_players"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_begin_bomb_defuse_without_kit"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_begin_bomb_defuse_with_kit"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_planted_the_bomb"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_planted_the_bomb"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_defused_the_bomb"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_touched_a_hostage"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_rescued_a_hostage"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_rescued_a_hostage"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_killed_a_hostage"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_killed_a_hostage"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_spawned_with_the_bomb"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_got_the_bomb"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_dropped_the_bomb"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_cts_win"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_terrorists_win"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_all_hostages_rescued"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_target_bombed"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_bomb_defused"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_escaped_as_vip"
+            },
+            {
+                "entity_type": "team",
+                "stat_key": "action_assassinated_the_vip"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_became_vip"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_headshot"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_round_mvp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_2"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_3"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_4"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_5"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_6"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_7"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_8"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_9"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_10"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_11"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_kill_streak_12"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_domination"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "action_revenge"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_knife"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_knife"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_usp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_usp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_glock"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_glock"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_deagle"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_deagle"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_p228"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_p228"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_m3"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_m3"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_xm1014"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_xm1014"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_mp5navy"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_mp5navy"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_tmp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_tmp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_p90"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_p90"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_m4a1"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_m4a1"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_ak47"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_ak47"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_sg552"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_sg552"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_scout"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_scout"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_awp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_awp"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_g3sg1"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_g3sg1"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_m249"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_m249"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_hegrenade"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_hegrenade"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_flashbang"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_flashbang"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_elite"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_elite"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_aug"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_aug"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_mac10"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_mac10"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_fiveseven"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_fiveseven"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_ump45"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_ump45"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_sg550"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_sg550"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_famas"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_famas"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_galil"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_galil"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_smokegrenade_projectile"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_smokegrenade_projectile"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "kills_prop_physics"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "headshots_prop_physics"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "suicides"
+            },
+            {
+                "entity_type": "player",
+                "stat_key": "teamkills"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "kills"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "rounds"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "suicides"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "headshots"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "bombs_planted"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "bombs_defused"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ct_wins"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ts_wins"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_rounds"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ct_wins"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ts_wins"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_started"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_changes"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ct_shots"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ct_shots"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ct_hits"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ct_hits"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ts_shots"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ts_shots"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "ts_hits"
+            },
+            {
+                "entity_type": "server",
+                "stat_key": "map_ts_hits"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "rounds"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ct_wins"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ts_wins"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "kills"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "suicides"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "headshots"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "bombs_planted"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "bombs_defused"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ct_shots"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ct_hits"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ts_shots"
+            },
+            {
+                "entity_type": "map",
+                "stat_key": "ts_hits"
+            }
+        ],
+        "awards": [
+            {
+                "period_kind": "map",
+                "award_key": "best_killer"
+            },
+            {
+                "period_kind": "week",
+                "award_key": "weekly_killer"
+            },
+            {
+                "period_kind": "week",
+                "award_key": "weekly_climber"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "most_killer"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "most_deaths"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_headshots"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "most_suicides"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "most_teamkills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_points"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_begin_bomb_defuse_without_kit"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_begin_bomb_defuse_with_kit"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_planted_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_planted_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_defused_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_touched_a_hostage"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_rescued_a_hostage"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_rescued_a_hostage"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_killed_a_hostage"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_killed_a_hostage"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_spawned_with_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_got_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_dropped_the_bomb"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_cts_win"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_terrorists_win"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_all_hostages_rescued"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_target_bombed"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_bomb_defused"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_escaped_as_vip"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_team_action_assassinated_the_vip"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_became_vip"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_headshot"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_round_mvp"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_2"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_3"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_4"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_5"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_6"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_7"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_8"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_9"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_10"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_11"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_kill_streak_12"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_domination"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_action_revenge"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_knife_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_usp_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_glock_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_deagle_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_p228_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_m3_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_xm1014_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_mp5navy_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_tmp_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_p90_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_m4a1_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_ak47_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_sg552_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_scout_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_awp_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_g3sg1_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_m249_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_hegrenade_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_flashbang_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_elite_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_aug_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_mac10_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_fiveseven_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_ump45_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_sg550_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_famas_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_galil_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_smokegrenade_projectile_kills"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "best_prop_physics_kills"
+            },
+            {
+                "period_kind": "round",
+                "award_key": "best_round_mvp"
+            },
+            {
+                "period_kind": "day",
+                "award_key": "map_most_rounds"
+            }
+        ],
+        "entities": [
+            {
+                "entity_type": "team",
+                "target_name": "ct"
+            },
+            {
+                "entity_type": "team",
+                "target_name": "t"
+            },
+            {
+                "entity_type": "weapon",
+                "target_name": "knife"
+            },
+            {
+                "entity_type": "weapon",
+                "target_name": "smokegrenade_projectile"
+            },
+            {
+                "entity_type": "weapon",
+                "target_name": "prop_physics"
+            }
+        ],
+        "server_config": [
+            "SkillMinChange",
+            "SkillMaxChange",
+            "SkillRatioCap",
+            "SkillMode"
+        ]
+    },
     "entity_types": [
         {
             "code": "player",
-            "display_name": "Players",
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zombie.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
             "data": {
-                "type_image": "/api/images/types/player.svg",
-                "auto_create": true,
                 "favourites": {
-                    "team": {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
-                    "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
-                    "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
-                    "map": {"breakdown": "map", "display_name": "Favourite map", "score": {"damage_total": 0.001, "infections": 1, "periods": 1}}
+                    "team": {
+                        "score": {
+                            "humans_time": 1,
+                            "zombies_time": 1,
+                            "ct_time": null,
+                            "t_time": null
+                        }
+                    },
+                    "map": {
+                        "score": {
+                            "damage_total": 0.001,
+                            "infections": 1
+                        }
+                    }
                 }
             }
         },
         {
-            "code": "weapon",
-            "display_name": "Weapons",
-            "data": {
-                "type_image": "/api/images/types/weapon.svg",
-                "image": "/api/images/weapons/light/svg/{target_name_lower}.svg",
-                "auto_create": true
-            }
+            "code": "weapon"
         },
         {
-            "code": "map",
-            "display_name": "Maps",
-            "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
-            "data": {
-                "type_image": "/api/images/types/map.svg",
-                "image_fit": "cover",
-                "auto_create": true,
-                "breakdown": {"period": "map"}
-            }
+            "code": "map"
         },
         {
-            "code": "team",
-            "display_name": "Teams",
-            "data": {
-                "type_image": "/api/images/types/team.svg",
-                "auto_create": true
-            }
+            "code": "team"
         },
         {
-            "code": "country",
-            "display_name": "Countries",
-            "data": {
-                "type_image": "/api/images/types/country.svg",
-                "auto_create": true,
-                "image": "/api/images/flags/h32/{target_name_lower}.png"
-            }
+            "code": "country"
         },
         {
-            "code": "chat",
-            "display_name": "Chat messages",
-            "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
-            "data": {
-                "type_image": "/api/images/types/chat.svg",
-                "auto_create": true,
-                "keep_in_memory": false,
-                "is_log": true
-            }
+            "code": "chat"
         },
         {
-            "code": "hitgroup",
-            "display_name": "Hit Groups",
-            "data": {
-                "auto_create": false,
-                "type_image": "/api/images/hitgroups/svg/overview.svg"
-            }
+            "code": "hitgroup"
         }
     ],
     "infos": [
-        {
-            "entity_type": "player",
-            "info_key": "current_team",
-            "display_name": "Current team",
-            "description": "The team the player is currently on",
-            "value_config": {
-                "initial": "",
-                "type": "entity_team",
-                "events": {
-                    "player_team": {
-                        "role": "player",
-                        "absolute": "team.target_name"
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "player",
-            "info_key": "current_score",
-            "display_name": "Current score",
-            "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "scoreboard": 1,
-                "events": {
-                    "player_score": {
-                        "role": "player",
-                        "absolute": "event.score"
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "player",
-            "info_key": "current_deaths",
-            "display_name": "Current deaths",
-            "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "scoreboard": 2,
-                "events": {
-                    "player_score": {
-                        "role": "player",
-                        "absolute": "event.deaths"
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "player",
-            "info_key": "country",
-            "display_name": "Country",
-            "description": "The country the player is from",
-            "value_type": "entity_country",
-            "default_value": ""
-        },
         {
             "entity_type": "player",
             "info_key": "is_mz",
@@ -180,123 +1024,38 @@
         },
         {
             "entity_type": "server",
-            "info_key": "current_map",
-            "display_name": "Current map",
-            "description": "The map the game server is currently running",
-            "value_config": {
-                "initial": "",
-                "type": "entity_map",
-                "events": {
-                    "map_start": {
-                        "role": "srv",
-                        "absolute": "map.target_name"
-                    }
-                }
-            }
+            "info_key": "current_map"
         },
         {
             "entity_type": "team",
-            "info_key": "color",
-            "display_name": "Team Color",
-            "description": "Hex or display color code representing the team",
-            "value_type": "string",
-            "default_value": "#FFFFFF"
+            "info_key": "color"
         },
         {
             "entity_type": "team",
-            "info_key": "name",
-            "display_name": "Team Name",
-            "description": "The display name of the team",
-            "value_type": "string",
-            "default_value": ""
+            "info_key": "name"
         },
         {
             "entity_type": "team",
-            "info_key": "order",
-            "display_name": "Scoreboard Order",
-            "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
-            "value_type": "int",
-            "default_value": 0
+            "info_key": "order"
         },
         {
             "entity_type": "team",
-            "info_key": "current_score",
-            "display_name": "Current score",
-            "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "team_score": {
-                        "role": "team",
-                        "absolute": "event.score"
-                    }
-                }
-            }
+            "info_key": "current_score"
         },
         {
             "entity_type": "country",
-            "info_key": "name",
-            "display_name": "Country Name",
-            "description": "The display name of the country",
-            "value_type": "string",
-            "default_value": ""
+            "info_key": "name"
         },
         {
             "entity_type": "chat",
-            "info_key": "text",
-            "display_name": "Message",
-            "description": "What was said",
-            "value_config": {
-                "initial": "",
-                "type": "string",
-                "events": {
-                    "chat_message": {
-                        "role": "chat",
-                        "absolute": "event.text"
-                    }
-                }
-            }
+            "info_key": "text"
         },
         {
             "entity_type": "chat",
-            "info_key": "player",
-            "display_name": "Sent by",
-            "value_config": {
-                "initial": "",
-                "type": "entity_player",
-                "events": {
-                    "chat_message": {
-                        "role": "chat",
-                        "absolute": "player.target_name"
-                    }
-                }
-            }
+            "info_key": "player"
         }
     ],
     "events": [
-        {
-            "event_name": "chat_message",
-            "_comment_dont_save": "dont_save (#253): a chat line is already its own `chat` entity; the event row would be the same text a second time",
-            "dont_save": true,
-            "event_displayname": "Chat message",
-            "event_entity_type": "chat",
-            "description": "Buffered by the plugin and pushed every sm_pulsestats_chat_batch_interval seconds (default 5), not per line.",
-            "roles": {
-                "player": "player",
-                "chat": "chat"
-            },
-            "event_data": {
-                "text": {
-                    "type": "string",
-                    "required": true
-                },
-                "team_only": {
-                    "type": "bool",
-                    "default": false
-                }
-            }
-        },
         {
             "event_name": "player_infect",
             "event_displayname": "Zombie infected a human",
@@ -317,149 +1076,52 @@
         },
         {
             "event_name": "player_hurt",
-            "_comment_dont_save": "dont_save (#253): batched hits: what anybody reads back are the hit and damage counters",
-            "dont_save": true,
             "event_displayname": "Human damaged a zombie",
             "event_entity_type": "player",
             "description": "Human -> zombie damage only (see pulsestats_zombie.sp), added up per attacker, victim, weapon and hitgroup: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
             "roles": {
-                "attacker": "player",
-                "victim": "player",
                 "weapon": "weapon",
-                "hitgroup": "hitgroup",
-                "srv": "server"
-            },
-            "event_data": {
-                "damage": {
-                    "type": "int",
-                    "required": true
-                },
-                "hits": {
-                    "type": "int",
-                    "default": 1
-                }
+                "map": null
             }
         },
         {
             "event_name": "player_death",
-            "event_displayname": "Player death",
-            "event_entity_type": "player",
             "description": "attacker is present only when a human killed a zombie (zombie-caused deaths are reported as player_infect, not here).",
             "roles": {
-                "attacker": "player",
-                "victim": "player",
-                "weapon": "weapon",
-                "srv": "server"
-            }
-        },
-        {
-            "event_name": "player_team",
-            "event_displayname": "Player team",
-            "roles": {
-                "player": "player",
-                "team": "team",
-                "oldteam": "team"
-            }
-        },
-        {
-            "event_name": "round_start",
-            "event_displayname": "Round start",
-            "roles": {
-                "srv": "server",
-                "map": "map"
-            }
-        },
-        {
-            "event_name": "round_end",
-            "event_displayname": "Round end",
-            "roles": {
-                "srv": "server",
-                "map": "map",
-                "team": "team"
+                "map": null
             },
-            "event_data": {
-                "winner": {
-                    "type": "string",
-                    "default": "none"
-                }
-            }
+            "event_data": null
         },
         {
-            "event_name": "team_score",
-            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into the team's `current_score`",
-            "dont_save": true,
-            "event_displayname": "Team score",
-            "description": "The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted",
-            "roles": {
-                "team": "team"
-            },
-            "event_data": {
-                "score": {
-                    "type": "int",
-                    "default": 0,
-                    "required": true
-                }
-            }
+            "event_name": "player_team"
         },
         {
-            "event_name": "player_score",
-            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into `current_score` / `current_deaths`",
-            "dont_save": true,
-            "event_displayname": "Player score",
-            "description": "One player's score on the game's own scoreboard, pushed with the team scores",
-            "roles": {
-                "player": "player"
-            },
-            "event_data": {
-                "score": {
-                    "type": "int",
-                    "default": 0,
-                    "required": true
-                },
-                "deaths": {
-                    "type": "int",
-                    "default": 0,
-                    "required": true
-                }
-            }
+            "event_name": "round_start"
         },
         {
-            "event_name": "map_start",
-            "event_displayname": "Map started",
-            "description": "Opens the 'map' period. The map role is the map name, e.g. {\"map\": \"de_dust2\"}",
-            "roles": {
-                "map": "map",
-                "srv": "server"
-            },
-            "event_data": {
-                "is_change": {
-                    "type": "bool",
-                    "default": false
-                }
-            }
+            "event_name": "round_end"
         },
         {
-            "event_name": "map_end",
-            "event_displayname": "Map ended",
-            "description": "Closes the 'map' period and gives its awards",
-            "roles": {
-                "map": "map"
-            }
+            "event_name": "team_score"
+        },
+        {
+            "event_name": "player_score"
+        },
+        {
+            "event_name": "map_start"
+        },
+        {
+            "event_name": "map_end"
         }
     ],
     "stats": [
         {
             "entity_type": "player",
             "stat_key": "skill",
-            "display_name": "Skill",
             "is_main": true,
-            "is_leaderboard": true,
             "description": "Points earned from infecting, defending and killing zombies. All configurable (server_config css_zombie.*).",
             "value_config": {
-                "type": "int",
-                "initial": 1000,
                 "scoreboard": 3,
-                "min": 0,
                 "events": {
                     "player_infect": [
                         {
@@ -519,7 +1181,30 @@
                             "attacker": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}",
                             "victim": "{config.ChatTag} {lightgreen}{attacker.current_name}{default} {grey}({format_num(attacker.stats.skill)}){default} got {yellow}{variables.attacker_skill_change} point(s){default} for killing {olive}{victim.current_name if victim else 'a zombie'}{default}{grey}{concat(' (', format_num(victim.stats.skill), ')') if victim else ''}{default}"
                         }
-                    }
+                    },
+                    "planted_the_bomb": null,
+                    "defused_the_bomb": null,
+                    "rescued_a_hostage": null,
+                    "killed_a_hostage": null,
+                    "spawned_with_the_bomb": null,
+                    "got_the_bomb": null,
+                    "dropped_the_bomb": null,
+                    "became_vip": null,
+                    "headshot": null,
+                    "kill_streak_2": null,
+                    "kill_streak_3": null,
+                    "kill_streak_4": null,
+                    "kill_streak_5": null,
+                    "kill_streak_6": null,
+                    "kill_streak_7": null,
+                    "kill_streak_8": null,
+                    "kill_streak_9": null,
+                    "kill_streak_10": null,
+                    "kill_streak_11": null,
+                    "kill_streak_12": null,
+                    "domination": null,
+                    "revenge": null,
+                    "award_given": null
                 }
             }
         },
@@ -605,14 +1290,10 @@
         {
             "entity_type": "player",
             "stat_key": "connections",
-            "display_name": "Connections",
             "description": "Uses the BUILT-IN player_connect event",
             "value_config": {
-                "type": "int",
-                "initial": 0,
                 "events": {
                     "player_connect": {
-                        "increment": 1,
                         "notification": {
                             "broadcast": "{config.ChatTag} {green}{player.current_name} {default}({format_num(player.stats.skill)}) connected from {green}{player.infos.country.target_name}",
                             "enabled": "config.ConnectAnnounce and not player.is_bot"
@@ -623,61 +1304,15 @@
         },
         {
             "entity_type": "player",
-            "stat_key": "playtime",
-            "display_name": "Play time",
-            "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
-            "value_config": {
-                "type": "duration",
-                "initial": 0,
-                "period_tracked": true,
-                "events": {
-                    "player_disconnect": {
-                        "increment": "event.playtime"
-                    }
-                }
-            }
+            "stat_key": "playtime"
         },
         {
             "entity_type": "player",
-            "stat_key": "afk_time",
-            "display_name": "Time AFK",
-            "description": "Uses the BUILT-IN player_state event: every span they spent away, added up as it closes",
-            "value_config": {
-                "type": "duration",
-                "initial": 0,
-                "events": {
-                    "player_state": {
-                        "role": "player",
-                        "increment": [
-                            {
-                                "if": "event.previous == 'afk'",
-                                "then": "event.seconds"
-                            }
-                        ]
-                    }
-                }
-            }
+            "stat_key": "afk_time"
         },
         {
             "entity_type": "player",
-            "stat_key": "spec_time",
-            "display_name": "Time spectating",
-            "description": "Uses the BUILT-IN player_state event: every span they spent in the spectators, added up as it closes",
-            "value_config": {
-                "type": "duration",
-                "initial": 0,
-                "events": {
-                    "player_state": {
-                        "role": "player",
-                        "increment": [
-                            {
-                                "if": "event.previous == 'spec'",
-                                "then": "event.seconds"
-                            }
-                        ]
-                    }
-                }
-            }
+            "stat_key": "spec_time"
         },
         {
             "entity_type": "player",
@@ -820,16 +1455,7 @@
             "entity_type": "weapon",
             "stat_key": "kills",
             "display_name": "Zombies killed with this weapon",
-            "is_leaderboard": true,
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "player_death": {
-                        "increment": 1
-                    }
-                }
-            }
+            "description": null
         },
         {
             "entity_type": "weapon",
@@ -1576,252 +2202,44 @@
         },
         {
             "entity_type": "player",
-            "stat_key": "generic_hits",
-            "display_name": "Generic Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "0",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '0'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "generic_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "head_hits",
-            "display_name": "Head Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "1",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '1'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "head_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "chest_hits",
-            "display_name": "Chest Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "2",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '2'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "chest_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "stomach_hits",
-            "display_name": "Stomach Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "3",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '3'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "stomach_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "left_arm_hits",
-            "display_name": "Left-Arm Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "4",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '4'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "left_arm_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "right_arm_hits",
-            "display_name": "Right-Arm Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "5",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '5'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "right_arm_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "left_leg_hits",
-            "display_name": "Left-Leg Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "6",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '6'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "left_leg_hits"
         },
         {
             "entity_type": "player",
-            "stat_key": "right_leg_hits",
-            "display_name": "Right-Leg Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "category": {
-                    "entity_type": "hitgroup",
-                    "target_name": "7",
-                    "group": "hitgroup"
-                },
-                "events": {
-                    "player_hurt": [
-                        {
-                            "role": "attacker",
-                            "increment": [
-                                {
-                                    "if": "hitgroup.target_name == '7'",
-                                    "then": "event.hits"
-                                }
-                            ]
-                        }
-                    ]
-                }
-            }
+            "stat_key": "right_leg_hits"
         },
         {
             "entity_type": "map",
             "stat_key": "played",
-            "display_name": "Times played",
-            "is_leaderboard": true,
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "map_start": {
-                        "increment": 1
-                    }
-                }
-            }
+            "description": null
         },
         {
             "entity_type": "map",
-            "stat_key": "last_played",
-            "display_name": "Last played",
-            "description": "When this map was last on, so a nomination menu can show the ones nobody has played lately",
-            "value_config": {
-                "type": "time",
-                "initial": "never",
-                "events": {
-                    "map_start": {
-                        "absolute": "now"
-                    },
-                    "map_end": {
-                        "absolute": "now"
-                    }
-                }
-            }
+            "stat_key": "last_played"
         },
         {
             "entity_type": "server",
@@ -1858,14 +2276,10 @@
         {
             "entity_type": "server",
             "stat_key": "rounds_played",
-            "display_name": "Rounds played",
             "value_config": {
-                "type": "int",
-                "initial": 0,
                 "events": {
                     "round_end": {
-                        "role": "srv",
-                        "increment": 1
+                        "role": "srv"
                     }
                 }
             }
@@ -1946,46 +2360,23 @@
         },
         {
             "entity_type": "hitgroup",
-            "stat_key": "hits_count",
-            "display_name": "Total Hits",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "player_hurt": {
-                        "role": "hitgroup",
-                        "increment": "event.hits"
-                    }
-                }
-            }
+            "stat_key": "hits_count"
         }
     ],
     "period_types": [
         {
             "kind": "round",
-            "display_name": "Round",
-            "open_event": "round_start",
-            "close_event": "round_end"
+            "scope_role": null,
+            "level": null
         },
         {
-            "kind": "map",
-            "display_name": "Map",
-            "open_event": "map_start",
-            "close_event": "map_end",
-            "scope_role": "map",
-            "level": 10
+            "kind": "map"
         },
         {
-            "kind": "day",
-            "display_name": "Day",
-            "interval_days": 1,
-            "level": 30
+            "kind": "day"
         },
         {
-            "kind": "week",
-            "display_name": "Week",
-            "interval_days": 7,
-            "level": 40
+            "kind": "week"
         }
     ],
     "awards": [
@@ -2016,10 +2407,7 @@
         {
             "period_kind": "day",
             "award_key": "player_of_the_day",
-            "display_name": "Player of the day",
-            "entity_type": "player",
-            "value_expression": "zombie_kills + infections",
-            "top_n": 3
+            "value_expression": "zombie_kills + infections"
         },
         {
             "period_kind": "week",
@@ -2041,55 +2429,21 @@
         },
         {
             "period_kind": "day",
-            "award_key": "map_of_the_day",
-            "display_name": "Map of the day",
-            "description": "The map that was played the most times today. Ranks the maps themselves, not the players on them.",
-            "entity_type": "map",
-            "value_expression": "played",
-            "top_n": 3,
-            "min_value": 1
+            "award_key": "map_of_the_day"
         },
         {
             "period_kind": "week",
-            "award_key": "map_of_the_week",
-            "display_name": "Map of the week",
-            "description": "The map that was played the most times this week.",
-            "entity_type": "map",
-            "value_expression": "played",
-            "top_n": 3,
-            "min_value": 1
+            "award_key": "map_of_the_week"
         },
         {
             "period_kind": "day",
-            "award_key": "most_playtime",
-            "display_name": "Most time played today",
-            "description": "Whoever spent the most time on the server today. A session counts when it ends, so somebody still playing is counted on the day they leave.",
-            "entity_type": "player",
-            "value_expression": "playtime",
-            "top_n": 3,
-            "min_value": 60
+            "award_key": "most_playtime"
         },
         {
             "period_kind": "week",
-            "award_key": "weekly_playtime",
-            "display_name": "Most time played this week",
-            "description": "Whoever spent the most time on the server this week.",
-            "entity_type": "player",
-            "value_expression": "playtime",
-            "top_n": 3,
-            "min_value": 60
+            "award_key": "weekly_playtime"
         }
     ],
-    "server_config": {
-        "MainPlayerStat": "skill",
-        "css_zombie.infect_skill_points": 2,
-        "css_zombie.super_infect_skill_points": 2,
-        "css_zombie.zombie_kill_skill_points": 5,
-        "css_zombie.human_damage_required": 1000,
-        "css_zombie.human_damage_points": 1,
-        "ChatTag": "{green}[PulseStats]{default}",
-        "ConnectAnnounce": true
-    },
     "entities": [
         {
             "entity_type": "team",
@@ -2113,217 +2467,183 @@
         },
         {
             "entity_type": "team",
-            "target_name": "spec",
-            "display_name": "Spectator",
-            "infos": {
-                "name": "Spectator",
-                "color": "grey"
-            }
+            "target_name": "spec"
         },
         {
             "entity_type": "team",
-            "target_name": "none",
-            "display_name": "None",
-            "infos": {
-                "name": "None"
-            }
+            "target_name": "none"
         },
         {
             "entity_type": "weapon",
             "target_name": "usp",
-            "display_name": "H&K USP .45 Tactical"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "glock",
-            "display_name": "Glock 18 Select Fire"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "deagle",
-            "display_name": "Desert Eagle .50AE"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "p228",
-            "display_name": "Sig Sauer P-228"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "m3",
-            "display_name": "Benelli M3 Super 90 Combat"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "xm1014",
-            "display_name": "Benelli/H&K M4 Super 90 XM1014"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "mp5navy",
-            "display_name": "H&K MP5-Navy"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "tmp",
-            "display_name": "Steyr Tactical Machine Pistol"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "p90",
-            "display_name": "FN P90"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "m4a1",
-            "display_name": "Colt M4A1 Carbine"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "ak47",
-            "display_name": "Kalashnikov AK-47"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "sg552",
-            "display_name": "Sig Sauer SG-552 Commando"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "scout",
-            "display_name": "Steyr Scout"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "awp",
-            "display_name": "Arctic Warfare Magnum (Police)"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "g3sg1",
-            "display_name": "H&K G3/SG1 Sniper Rifle"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "m249",
-            "display_name": "M249 PARA Light Machine Gun"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "hegrenade",
-            "display_name": "High Explosive Grenade"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "flashbang",
-            "display_name": "Flashbang"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "elite",
-            "display_name": "Dual Beretta 96G Elite"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "aug",
-            "display_name": "Steyr Aug"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "mac10",
-            "display_name": "Ingram MAC-10"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "fiveseven",
-            "display_name": "FN Five-Seven"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "ump45",
-            "display_name": "H&K UMP45"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "sg550",
-            "display_name": "Sig SG-550 Sniper"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "famas",
-            "display_name": "Fusil Automatique"
+            "infos": null
         },
         {
             "entity_type": "weapon",
             "target_name": "galil",
-            "display_name": "Galil"
+            "infos": null
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "0",
-            "display_name": "Generic Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/generic.svg"
-            }
+            "target_name": "0"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "1",
-            "display_name": "Head Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/head.svg"
-            }
+            "target_name": "1"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "2",
-            "display_name": "Chest Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/chest.svg"
-            }
+            "target_name": "2"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "3",
-            "display_name": "Stomach Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/stomach.svg"
-            }
+            "target_name": "3"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "4",
-            "display_name": "Left-Arm Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/left_arm.svg"
-            }
+            "target_name": "4"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "5",
-            "display_name": "Right-Arm Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/right_arm.svg"
-            }
+            "target_name": "5"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "6",
-            "display_name": "Left-Leg Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/left_leg.svg"
-            }
+            "target_name": "6"
         },
         {
             "entity_type": "hitgroup",
-            "target_name": "7",
-            "display_name": "Right-Leg Hit",
-            "data": {
-                "image": "/api/images/hitgroups/svg/right_leg.svg"
-            }
+            "target_name": "7"
         }
-    ]
-,
+    ],
+    "server_config": {
+        "css_zombie.infect_skill_points": 2,
+        "css_zombie.super_infect_skill_points": 2,
+        "css_zombie.zombie_kill_skill_points": 5,
+        "css_zombie.human_damage_required": 1000,
+        "css_zombie.human_damage_points": 1,
+        "ConnectAnnounce": true
+    },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
         "plugins": [

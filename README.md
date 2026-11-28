@@ -1229,6 +1229,41 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
   (`kills` on the default pack) is still what answers then.
 
+### A pack built on another one (`extends`)
+
+A pack can inherit another pack of the same folder and only say what it does differently (#291) -
+`games/css_ze.json` and `games/css_zombie.json` are both built on `games/css_default.json`:
+
+```json
+{
+    "extends": "css_default.json",
+    "remove": {
+        "events": ["bomb_planted"],
+        "stats": [{"entity_type": "player", "stat_key": "kills"}],
+        "server_config": ["SkillMode"]
+    },
+    "stats": [
+        {"entity_type": "player", "stat_key": "skill", "display_name": "Points"},
+        {"entity_type": "player", "stat_key": "infections", "display_name": "Infections", "value_config": {}}
+    ]
+}
+```
+
+- Each list (`entity_types`, `infos`, `events`, `stats`, `period_types`, `awards`, `entities`) is matched on its key:
+  `code`, `entity_type`+`info_key`, `event_name`, `entity_type`+`stat_key`, `kind`, `period_kind`+`award_key`,
+  `entity_type`+`target_name`.
+- An item the parent has is **changed**: its fields are merged into the parent's, objects recursively, a list
+  replacing the whole list, `null` removing a field. `"_replace": true` replaces the parent's item instead.
+- An item the parent does not have is **added**.
+- `remove` **deletes** parent items (a string for the one-field keys, an object for the others) and
+  `server_config` keys. `server_config` itself is merged key by key.
+- Order: the parent's items the child does not list come first, then the child's, in the child's order; an item
+  listed by its key alone changes nothing but its place.
+- `_comment` and `tests` are never inherited. A parent can extend another one; a circle is an error.
+
+Everything that reads a pack (the panel's "Load a pack", `tools/import_pack_to_defaults.py`, the tests) gets the
+resolved pack, so a child is validated as the whole pack it stands for.
+
 ### A pack's own tests (`tests`)
 
 A pack carries what its rules must do with a game (#146), next to the rules themselves. `tests/test_pack_scenarios.py`

@@ -15,13 +15,13 @@ pack twice does what applying it once did.
 """
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any
 
 from pulsestats.api.web.schemas import AwardDefinitionBody, PeriodTypeBody
 from pulsestats.period.PeriodManager import award_config, parse_award_config
+from pulsestats.utils.packfile import read_pack
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +39,7 @@ def available() -> list[dict[str, Any]]:
         entry: dict[str, Any] = {"pack": path.name, "bytes": path.stat().st_size,
                                  "game": None, "display_name": _title_of(path.stem), "description": None}
         try:
-            bundle = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(bundle, dict):
-                raise ValueError("not an object")
+            bundle = read_pack(path)              # a pack that extends another one is counted resolved (#291)
             # a pack file is a bundle, not a game record: the ones that ship here carry no `game` key at all,
             # so the file name is the name, and a pack that does name a game says so as well
             game = bundle.get("game")
@@ -82,10 +80,7 @@ def load(name: str) -> dict[str, Any]:
         raise FileNotFoundError(safe)
     if path.stat().st_size > MAX_PACK_BYTES:
         raise ValueError(f"{safe} is larger than {MAX_PACK_BYTES // 1024 // 1024} MB")
-    bundle = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(bundle, dict):
-        raise ValueError(f"{safe} is not an object")
-    return bundle
+    return read_pack(path)                            # its `extends` resolved (#291); ValueError when broken
 
 
 async def apply_rest(context: Any, repository: Any, server: Any,
