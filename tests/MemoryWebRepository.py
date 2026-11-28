@@ -216,7 +216,7 @@ class MemoryWebRepository:
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: Any = None,
                       created_before: Any = None, search_info_ids: Collection[int] = (),
-                      info_id: int | None = None, info_value: str | None = None,
+                      info_id: int | None = None, info_value: Any = None,
                       search_info_targets: Any = None,
                       holders_info_id: int | None = None,
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
@@ -245,8 +245,10 @@ class MemoryWebRepository:
                 if not matched:
                     continue
             if info_id is not None and info_value is not None:
+                # like the SQL: one value, or any of several (the players a name resolved to, #270)
+                wanted = {info_value} if isinstance(info_value, str) else {str(one) for one in info_value}
                 stored = self.repository.info_values.get((entity_id, int(info_id)))
-                if stored is None or str(stored) != str(info_value):
+                if stored is None or str(stored) not in wanted:
                     continue
             if text:
                 # like the SQL (text_match_clause): only the text infos, case-insensitive, `%` and `_` literal -

@@ -348,7 +348,7 @@ class WebRepository:
                       offset: int = 0, exclude_hidden_profiles: bool = False, min_value: Any = None,
                       max_value: Any = None, created_since: datetime | None = None,
                       created_before: datetime | None = None, search_info_ids: Collection[int] = (),
-                      info_id: int | None = None, info_value: str | None = None,
+                      info_id: int | None = None, info_value: str | Collection[str] | None = None,
                       search_info_targets: Mapping[int, Sequence[str]] | None = None,
                       holders_info_id: int | None = None,
                       holders_sort: tuple[int, str, Any, str] | None = None,
@@ -367,7 +367,8 @@ class WebRepository:
         chat" could only ever match ids nobody has seen.
 
         `info_id` + `info_value` is an exact match on one info, which is how "only the messages this player sent"
-        is asked: the info is `entity_player` and its stored value is the player's target name.
+        is asked: the info is `entity_player` and its stored value is the player's target name. `info_value` may
+        be several target names, any of which matches - the players a name resolved to (#270).
 
         The advanced search adds two more things: `min_value`/`max_value` narrow the sorted stat (the weapons with
         more than 100 kills), which only applies while one is being sorted by - the join is what holds the value -
@@ -421,11 +422,16 @@ class WebRepository:
                     where_params += [str(one) for one in targets]
             conditions.append("(" + " OR ".join(clauses) + ")")
         if info_id is not None and info_value is not None:
-            conditions.append(
-                "EXISTS (SELECT 1 FROM pulsestats_info_values iv2 WHERE iv2.entity_id = e.id "
-                "AND iv2.info_id = %s AND JSON_UNQUOTE(iv2.info_value) = %s)"
-            )
-            where_params += [int(info_id), str(info_value)]
+            # one value, or (#270) the target names a sender's name resolved to: any of them matches
+            wanted = [info_value] if isinstance(info_value, str) else [str(one) for one in info_value]
+            if not wanted:
+                conditions.append("1 = 0")
+            else:
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM pulsestats_info_values iv2 WHERE iv2.entity_id = e.id "
+                    f"AND iv2.info_id = %s AND JSON_UNQUOTE(iv2.info_value) IN ({_placeholders(wanted)}))"
+                )
+                where_params += [int(info_id), *wanted]
         if text:
             if not text_info_ids:
                 # nothing of this type holds text, so nothing can contain it: an empty page, not every row
