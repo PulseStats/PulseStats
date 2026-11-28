@@ -1025,6 +1025,23 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
 
+    async def test_a_config_formula_and_a_number_may_replace_each_other(self):
+        """#294: a formula is the number it works out to, so the kind check lets one replace the other."""
+        admin = await self.as_admin()
+        self.server.config.set_game_default("boss_points", 5)
+        formula = "10 if server.players > 10 else 5"
+        response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": formula}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("boss_points"), formula)
+        response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": 2}})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.server.config.get("boss_points"), 2)
+        response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": "two"}})
+        self.assertEqual(response.status, 400, response.text)
+        # the daemon reads MinPlayers itself and would never work a formula out
+        response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": formula}})
+        self.assertEqual(response.status, 400, response.text)
+
     # ---- exposure ------------------------------------------------------------------------------
     async def test_visitors_cannot_read_settings_schedules_or_server_config(self):
         visitor = WebClient(self.app)

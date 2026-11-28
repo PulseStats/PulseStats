@@ -1,0 +1,97 @@
+"""A config value that is an expression is worked out in the context of the rule that reads it (#294)."""
+import unittest
+
+from pulsestats.resolvers.Evaluator import MAX_CONFIG_DEPTH, Evaluator, EvaluationError, config_formula_names
+from pulsestats.resolvers.ValueResolver import ValueResolver
+from pulsestats.server.ServerConfig import ServerConfig
+
+
+def context(**config):
+    return {
+        "server": {"current_map": {"infos": {"level": 2}}, "players": 10},
+        "event": {"headshot": True},
+        "config": config,
+    }
+
+
+class ConfigFormulaTests(unittest.TestCase):
+    def test_the_example_of_the_issue(self):
+        ctx = context(skill_config_for_boss="10 if server.current_map.infos.level > 1 else 5")
+        self.assertEqual(Evaluator.evaluate("config.skill_config_for_boss", ctx), 10)
+        ctx["server"]["current_map"]["infos"]["level"] = 1
+        self.assertEqual(Evaluator.evaluate("config.skill_config_for_boss", ctx), 5)
+
+    def test_it_is_a_value_like_any_other(self):
+        ctx = context(points="2 if event.headshot else 1", section={"bonus": "server.players // 5"})
+        self.assertEqual(Evaluator.evaluate("config.points * 3", ctx), 6)
+        self.assertEqual(Evaluator.evaluate("config['points'] + config.section.bonus", ctx), 4)
+        self.assertEqual(Evaluator.evaluate("config.section['bonus']", ctx), 2)
+
+    def test_a_formula_may_read_another_one(self):
+        ctx = context(a="config.b * 2", b="config.c + 1", c="server.players")
+        self.assertEqual(Evaluator.evaluate("config.a", ctx), 22)
+
+    def test_a_formula_that_reads_itself_is_an_error_not_a_hang(self):
+        ctx = context(a="config.b + 1", b="config.a + 1")
+        with self.assertRaisesRegex(EvaluationError, "config.a reads itself: config.a -> config.b -> config.a"):
+            Evaluator.evaluate("config.a", ctx)
+
+    def test_formulas_nest_only_so_deep(self):
+        chain = {f"k{i}": f"config.k{i + 1} + 1" for i in range(MAX_CONFIG_DEPTH + 1)}
+        chain[f"k{MAX_CONFIG_DEPTH + 1}"] = 0
+        with self.assertRaisesRegex(EvaluationError, "at most"):
+            Evaluator.evaluate("config.k0", context(**chain))
+        short = {f"k{i}": f"config.k{i + 1} + 1" for i in range(MAX_CONFIG_DEPTH)}
+        short[f"k{MAX_CONFIG_DEPTH}"] = 0
+        self.assertEqual(Evaluator.evaluate("config.k0", context(**short)), MAX_CONFIG_DEPTH)
+
+    def test_text_stays_text(self):
+        ctx = context(ChatTag="{green}[PulseStats]{default}", MainPlayerStat="skill", title="Top-Killer",
+                      greeting="Welcome to the server!", number="5", empty="", quoted="'x'")
+        for key, value in ctx["config"].items():
+            self.assertEqual(Evaluator.evaluate(f"config.{key}", ctx), value, key)
+        # and a notification still shows the tag as it is written
+        self.assertEqual(Evaluator.evaluate("concat(config.ChatTag, ' hi')", ctx), "{green}[PulseStats]{default} hi")
+
+    def test_a_string_outside_config_is_never_evaluated(self):
+        ctx = {**context(), "event": {"text": "server.players + 1"}, "variables": {"v": "1 + 1"}}
+        self.assertEqual(Evaluator.evaluate("event.text", ctx), "server.players + 1")
+        self.assertEqual(Evaluator.evaluate("variables.v", ctx), "1 + 1")
+
+    def test_a_failing_formula_names_its_key(self):
+        ctx = context(bad="server.missing + 1")
+        with self.assertRaisesRegex(EvaluationError, r"config\.bad \('server.missing \+ 1'\)"):
+            Evaluator.evaluate("config.bad", ctx)
+
+    def test_a_formula_cannot_reach_what_its_context_cannot(self):
+        # a formula's context (stats / infos / this / config) has no entity_manager: the call is refused there,
+        # as it is for any expression read outside an event rule
+        ctx = {"config": {"side": "1 if entity_manager.entity_exists('player', 'x') else 0"}, "stats": {}}
+        self.assertEqual(Evaluator.evaluate("config.side", ctx), ctx["config"]["side"])
+        with self.assertRaises(EvaluationError):
+            Evaluator.evaluate("config.side", {**ctx, "entity_manager": {}})
+
+    def test_what_counts_as_a_formula(self):
+        self.assertEqual(config_formula_names("10 if server.current_map.infos.level > 1 else 5"), {"server"})
+        self.assertEqual(config_formula_names("max(this.stats.kills, 3)"), {"this"})
+        self.assertEqual(config_formula_names("1 + 2"), frozenset())
+        for text in ("skill", "5", "'x'", "{green}[Tag]{default}", "hello world", "", "__import__('os')"):
+            self.assertIsNone(config_formula_names(text), text)
+
+
+class ConfigFormulaInRulesTests(unittest.TestCase):
+    def test_an_increment_reads_a_config_formula(self):
+        resolver = ValueResolver({"events": {"boss_killed": {"increment": "config.skill_config_for_boss"}}})
+        resolver.resolve()
+        config = ServerConfig()
+        config.set_game_default("skill_config_for_boss", "10 if server.current_map.infos.level > 1 else 5")
+        ctx = {**context(), "config": config.to_context()}
+        self.assertEqual([value for _, value in resolver.evaluate(ctx, "boss_killed")], [10])
+        # a server's own override is a plain number again
+        config.set_override("skill_config_for_boss", 7)
+        ctx["config"] = config.to_context()
+        self.assertEqual([value for _, value in resolver.evaluate(ctx, "boss_killed")], [7])
+
+
+if __name__ == "__main__":
+    unittest.main()

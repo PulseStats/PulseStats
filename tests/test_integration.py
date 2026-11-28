@@ -409,6 +409,14 @@ class StatsTests(IntegrationBase):
         await self.c.push_events(*events)                                # 20 * 2 = 40, capped at 25
         self.assertEqual(self.stat("player", A, "infect_points"), 25)
 
+    async def test_a_config_formula_is_worked_out_on_each_event(self):
+        """#294: a config value that is an expression gives what it works out to in the rule that reads it."""
+        await self.add_ze_rules()
+        self.server.config.set_override("css_zescape.zombie_infect_points_normal", "5 if event.mother else 1")
+        await self.c.push_events({"name": "player_infect", "data": {"attacker": A, "victim": B, "mother": True}},
+                                 {"name": "player_infect", "data": {"attacker": A, "victim": B}})
+        self.assertEqual(self.stat("player", A, "infect_points"), 6)
+
     async def test_server_is_an_entity_with_its_own_stats(self):
         await self.c.push_events({"name": "round_end", "data": {"winner": "humans"}}, {"name": "round_end", "data": {}})
         self.assertEqual(self.server.entity.get_stat_value("rounds_played"), 2)
