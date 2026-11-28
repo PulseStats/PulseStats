@@ -136,6 +136,8 @@ async def list_entities(
                               Query(description="Only entities created at or before this moment")] = None,
     players_stat: str | None = Query(None, description="Countries only: rank them by what their players did "
                                                        "together in this player stat"),
+    by_players_count: bool = Query(False, description="Countries only: rank them by how many players are from "
+                                                      "each (#269), the way any stat ranks them"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -168,7 +170,8 @@ async def list_entities(
     A country also carries what its players did together (#162): `players_stats` lists the players' main
     stats as columns, each row's `players_stats` holds the country's combined value of each - summed, the latest
     for a point in time, a derived stat computed from the totals - and `?players_stat=<player stat>` ranks the
-    countries by one of them instead of by how many players they have.
+    countries by one of them instead of by how many players they have. `?by_players_count=true` ranks them by
+    that head count instead (#269), the `Players` column's own sort.
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
@@ -248,7 +251,17 @@ async def list_entities(
     # most countries have one or two players is the tie-breaker's order - the entity id, so first seen (#208).
     # The honest default is the same question the players page answers, asked of a country: what its players did
     # together in the stat this server ranks players by.
-    if not players_stat and not stat and country_definition is not None:
+    if by_players_count:
+        # "Players" is a column like every other on the countries page, so it sorts like one (#269): the head
+        # count the repository already counts per row, ordered by itself (holders_sort stays None)
+        if country_definition is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "by_players_count ranks countries by their players: this is not a country, or "
+                                "the pack declares no `entity_country` info on players")
+        if stat or players_stat:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Rank by ?by_players_count= alone, not with ?stat= or ?players_stat=")
+    if not players_stat and not stat and not by_players_count and country_definition is not None:
         main = server.main_stat(player_type)
         if (main is not None and ser.combined_aggregate(main) in ("sum", "max")
                 and (not main.is_hidden or _hidden_allowed(viewer))):
@@ -308,6 +321,7 @@ async def list_entities(
                                             items)
         payload["players_stats"] = listings.stat_columns(player_stats)
         payload["players_sorted_by"] = players_stat
+        payload["sorted_by_players_count"] = by_players_count
     return payload
 
 

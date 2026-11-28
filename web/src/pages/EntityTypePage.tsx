@@ -62,6 +62,8 @@ import {
 /** `stats` is the type's main stats, carried on every row of a listing: the columns a ranking shows beside it. */
 /** The sort key of a country listing's player-stat column: `players.<stat_key>`, sent as `?players_stat=`. */
 const PLAYERS_SORT = "players.";
+/** The sort key of a country listing's Players column (#269): sent as `?by_players_count=true`. */
+const PLAYERS_COUNT_SORT = "players_count";
 
 /** The tooltip of a combined value: how it was put together, and what it is per player when it is a sum. */
 function combinedTitle(combined: CombinedStat | undefined): string | undefined {
@@ -126,6 +128,8 @@ export default function EntityTypePage() {
   const stat = params.get("stat") ?? "";
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
+  // countries only: ranked by how many players are from each, the Players column's own sort (#269)
+  const byPlayersCount = params.get("by_players_count") === "1";
 
   const [editingStat, setEditingStat] = useState<StatDefinition | null>(null);
   const [addingStat, setAddingStat] = useState(false);
@@ -181,6 +185,7 @@ export default function EntityTypePage() {
       search: debounced || undefined,
       stat: stat || undefined,
       players_stat: playersStat || undefined,
+      by_players_count: byPlayersCount || undefined,
       order: filters.order,
       min_value: stat ? filters.minValue || undefined : undefined,
       max_value: stat ? filters.maxValue || undefined : undefined,
@@ -207,13 +212,15 @@ export default function EntityTypePage() {
     [filters, stat],
   );
 
-  function setStat(next: string, nextPlayersStat = "") {
+  function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false) {
     const query = new URLSearchParams(params);
     if (next) query.set("stat", next);
     else query.delete("stat");
     // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up
     if (nextPlayersStat) query.set("players_stat", nextPlayersStat);
     else query.delete("players_stat");
+    if (nextByPlayersCount) query.set("by_players_count", "1");
+    else query.delete("by_players_count");
     setParams(query, { replace: true });
     setOffset(0);
   }
@@ -398,10 +405,15 @@ export default function EntityTypePage() {
    * mark on "First seen" while the page was ordered by something else entirely.
    */
   const sortState: SortState = {
-    by: sortedByPlayersStat ? `${PLAYERS_SORT}${sortedByPlayersStat}` : stat || "created",
+    by: byPlayersCount
+      ? PLAYERS_COUNT_SORT
+      : sortedByPlayersStat
+        ? `${PLAYERS_SORT}${sortedByPlayersStat}`
+        : stat || "created",
     desc: filters.order !== "asc",
     onSort: (by, desc) => {
-      if (by?.startsWith(PLAYERS_SORT)) setStat("", by.slice(PLAYERS_SORT.length));
+      if (by === PLAYERS_COUNT_SORT) setStat("", "", true);
+      else if (by?.startsWith(PLAYERS_SORT)) setStat("", by.slice(PLAYERS_SORT.length));
       else setStat(by && by !== "created" ? by : "");
       setFilters({ ...filters, order: desc ? "desc" : "asc" });
       setOffset(0);
@@ -755,7 +767,7 @@ export default function EntityTypePage() {
                       // A country counts no stat of its own, so its people are what it has (#152). The head
                       // count is a column and a sort of its own; the page's default order is what those people
                       // did together in the server's main player stat (#208).
-                      ...(isCountry ? [{ label: "Players", align: "right" as const }] : []),
+                      ...(isCountry ? [{ label: "Players", align: "right" as const, sort: PLAYERS_COUNT_SORT }] : []),
                       // ...and what those players did together: their main stats added up, each one a way to
                       // rank the countries (#162). A derived one is computed from the totals, so there is no
                       // stored total to order by.
