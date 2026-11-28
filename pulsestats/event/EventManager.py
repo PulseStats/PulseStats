@@ -720,9 +720,11 @@ class EventManager:
 
         # IncludeBotsPlayers can be turned on while the server is running, and the bots already on it were
         # given no player entity when they connected. This is where that is noticed: a bot of a running map
-        # becomes countable from the next event on, instead of needing a daemon restart (issue #95). It costs
-        # a set lookup when there is nothing to adopt, which is every event on a server without bots.
-        await server.player_manager.adopt_bots()
+        # becomes countable from the next event on, instead of needing a daemon restart (issue #95). The flag
+        # is checked here rather than inside adopt_bots (#264): with nothing to adopt, which is every event on a
+        # server without bots, the event pays for one set's truthiness and not for a coroutine.
+        if server.player_manager.has_bots_to_adopt:
+            await server.player_manager.adopt_bots()
 
         # ---- roles -> entities --------------------------------------------------------------
         participants: dict[str, Entity] = {}
