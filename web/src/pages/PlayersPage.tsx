@@ -38,6 +38,7 @@ import {
   type SortState,
   Thumb,
   formatAgo,
+  formatDuration,
   formatValue,
 } from "../components/ui";
 
@@ -464,6 +465,8 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                     sort: column.is_derived ? undefined : column.stat_key,
                   })),
                   { label: "Last seen", sort: "last_seen" },
+                  { label: "Playtime", align: "right" as const },
+                  { label: "Activity" },
                   { label: "Sessions", align: "right" as const },
                   ...(sensitive ? [{ label: "IP" }] : []),
                 ]}
@@ -497,6 +500,10 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                       );
                     })}
                     <td className="muted">{formatAgo(player.last_seen)}</td>
+                    <td className="numeric nowrap">{formatDuration(player.playtime)}</td>
+                    <td>
+                      <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+                    </td>
                     <td className="numeric">{player.sessions_count}</td>
                     {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
                   </tr>
@@ -508,5 +515,23 @@ export default function PlayersPage({ country, heading }: { country?: string; he
         </Card>
       )}
     </>
+  );
+}
+
+/**
+ * How active a player has been (#296): on how many of the last 14 days they connected, as a small bar — green when
+ * they play most days, yellow now and then, red when they have hardly been around.
+ */
+function ActivityBar({ percent, days }: { percent: number; days: number }) {
+  const tone = percent >= 50 ? "high" : percent >= 20 ? "mid" : "low";
+  return (
+    <span
+      className={`activity-bar ${tone}`}
+      role="img"
+      aria-label={`Played on ${days} of the last 14 days (${percent}%)`}
+      title={`Played on ${days} of the last 14 days`}
+    >
+      <span style={{ width: `${Math.max(percent, 4)}%` }} />
+    </span>
   );
 }

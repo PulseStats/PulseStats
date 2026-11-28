@@ -558,6 +558,11 @@ export interface PlayerRow {
   hide_profile: boolean;
   sessions_count: number;
   is_online: boolean;
+  /** Seconds played, the sitting they are in included (#296). */
+  playtime?: number;
+  /** On how many of the last `activity_days` days they connected, and that as a percentage (#296). */
+  active_days?: number;
+  activity?: number;
   ip?: string;
   stats?: ListedStat[];
 }
