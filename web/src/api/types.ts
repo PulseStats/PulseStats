@@ -100,6 +100,8 @@ export interface InfoDefinition {
   is_hidden: boolean;
   /** Its `value_config.scoreboard`: true or a column number when the online scoreboard shows it, else null. */
   scoreboard?: boolean | number | null;
+  /** Its `value_config.ranking` (#274): true or a column number when the type's ranking and listing show it. */
+  ranking?: boolean | number | null;
   value_config: ValueConfig;
 }
 
@@ -645,6 +647,8 @@ export interface LeaderboardRow {
   /** The ranked stat's own movement over the window the payload's `trend` describes. */
   trend: number | null;
   stats?: ListedStat[];
+  /** The infos the pack put in the ranking (`value_config.ranking`, #274), the payload's `infos` columns. */
+  infos?: ListedInfo[];
 }
 
 export interface EntityRow {

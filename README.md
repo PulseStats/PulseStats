@@ -536,6 +536,30 @@ blocks every column is a cell of the same width under one row of labels, the fir
 `games/css_default.json` flags the game's score, deaths and `kills`; `games/css_ze.json` the score, deaths,
 `skill` and `is_mz`.
 
+### An info in its type's ranking (`ranking`)
+
+A stat is a column of its type's listing and leaderboard when it is `is_main` / `is_leaderboard`. An info gets
+there with `value_config.ranking` (#274): a map's `level` beside its rounds played.
+
+```json
+{"entity_type": "map", "info_key": "level", "display_name": "Level",
+ "value_config": {"type": "int", "initial": 0, "ranking": 1, "events": {"...": "..."}}}
+```
+
+- The values are the ones `scoreboard` takes: `true` shows it, a number from 1 shows it **at that place**
+  among the info columns (numbered ones first, then the `true` ones in the pack's order). `false`, or no key at
+  all, leaves it out. Anything else is refused when the definition is registered.
+- **The leaderboard** (`GET .../entity-types/<code>/leaderboard`, the panel's *Ranking* tab) lists the flagged
+  infos as `infos` after its stat columns, and each row carries their values in its own `infos`, an entity info
+  with the name to print, as on the listing.
+- **The listing** (`GET .../entity-types/<code>/entities`, the *Entities* tab) shows **exactly** the flagged infos
+  once any info of the type is flagged. A type that flags nothing keeps the listing it always had: its first six
+  infos, the entity ones first. Choosing columns never narrows a search: `?search=` and `?text=` look inside
+  the same infos as before.
+- Any entity type can use it, players included. It is in the `value_config`, so a pack, the definitions API and
+  the panel's info editor (an "In the ranking" switch and a column number) all carry it, with no column and no
+  migration. A hidden info is a column only for a viewer with `hidden.view`.
+
 ### Durations and points in time
 
 Two of the value types are seconds with a meaning, for stats and infos alike:
