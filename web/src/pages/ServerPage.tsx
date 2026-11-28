@@ -479,6 +479,15 @@ export default function ServerPage() {
                         {player.name}
                       </Link>
                       <CountryFlag country={player.country} />
+              {player.clan && (
+                <Link
+                  to={`/servers/${serverRef}/types/clan/${encodeURIComponent(player.clan.target_name)}`}
+                  className="badge neutral"
+                  title={`Clan: ${player.clan.name}`}
+                >
+                  {player.clan.name}
+                </Link>
+              )}
                       {player.is_bot && <Badge>bot</Badge>}
                       <ScoreboardBadges columns={badgeColumns} player={player} />
                     </span>
@@ -882,6 +891,15 @@ function TeamList({
                 {player.name}
               </Link>
               <CountryFlag country={player.country} />
+              {player.clan && (
+                <Link
+                  to={`/servers/${serverRef}/types/clan/${encodeURIComponent(player.clan.target_name)}`}
+                  className="badge neutral"
+                  title={`Clan: ${player.clan.name}`}
+                >
+                  {player.clan.name}
+                </Link>
+              )}
               {player.is_bot && <Badge>bot</Badge>}
               {player.state !== "active" && <Badge tone="warn">{player.state}</Badge>}
               <ScoreboardBadges columns={badgeColumns} player={player} />

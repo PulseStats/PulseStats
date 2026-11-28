@@ -961,6 +961,9 @@
             "code": "country"
         },
         {
+            "code": "clan"
+        },
+        {
             "code": "boss",
             "display_name": "Bosses",
             "data": {

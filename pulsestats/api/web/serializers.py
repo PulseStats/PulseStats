@@ -142,6 +142,13 @@ TEAM_ORDER_INFO = "order"
 # on a connect (player/PlayerManager.py), so it is already in memory for everybody online.
 COUNTRY_INFO = "country"
 COUNTRY_NAME_INFO = "name"
+# A player's clan, the same way (#304): an `entity_clan` info on the player naming the clan entity (named by its
+# Steam group's SteamID64), which carries the group's `name` and `url`.
+CLAN_INFO = "clan"
+CLAN_URL_INFO = "url"
+# The built-in types whose people are players, and the player info that says which one a player belongs to. A
+# country and a clan are the same thing to the website: what they have is their people (#152, #304).
+GROUP_INFOS: dict[str, str] = {"country": COUNTRY_INFO, "clan": CLAN_INFO}
 
 
 def player_team(player: Any) -> dict[str, Any] | None:
@@ -191,6 +198,54 @@ def player_team(player: Any) -> dict[str, Any] | None:
         if isinstance(order, (int, float)) and not isinstance(order, bool) and order > 0:
             payload["order"] = int(order)
     return payload
+
+
+def group_info(player_type: Any, type_code: str) -> Any:
+    """
+    The player info that makes players the people of a country or a clan (`GROUP_INFOS`), when the pack
+    declares it and points it at an entity type - None otherwise, and then that type has no people.
+    """
+    key = GROUP_INFOS.get(type_code)
+    if player_type is None or key is None:
+        return None
+    definition = player_type.infos.get(key)
+    if definition is None or definition.value_entity_type is None:
+        return None
+    return definition
+
+
+def clan_info(player_type: Any) -> Any:
+    """The `clan` info definition of a type of players, when it points at an entity type (#304)."""
+    return group_info(player_type, CLAN_INFO)
+
+
+def player_clan(player: Any) -> dict[str, Any] | None:
+    """
+    The clan a player wears the tag of, resolved the way `player_country` resolves a country: the clan's
+    SteamID64, its name (the id while Steam has not answered), its Steam group link and its picture. None when
+    the pack has no clans or the player is in none.
+    """
+    if player is None:
+        return None
+    definition = clan_info(player.type)
+    if definition is None:
+        return None
+    target = player.get_info_value(CLAN_INFO)
+    if not isinstance(target, str) or not target.strip():
+        return None
+    target = target.strip()
+    clan_type = definition.value_entity_type
+    entity = clan_type.get_entity_by_targetname(target)
+    name = entity.get_info_value(COUNTRY_NAME_INFO) if entity is not None else None
+    url = entity.get_info_value(CLAN_URL_INFO) if entity is not None and CLAN_URL_INFO in clan_type.infos else None
+    return {
+        "entity_type": clan_type.code,
+        "entity_id": entity.id if entity is not None else None,
+        "target_name": target,
+        "name": name.strip() if isinstance(name, str) and name.strip() else target,
+        "url": url if isinstance(url, str) and url.startswith("https://") else None,
+        "image": entity_image(entity.data if entity is not None else None, clan_type, target),
+    }
 
 
 def country_info(player_type: Any) -> Any:
@@ -1228,6 +1283,7 @@ def online_player(session: Any, include_sensitive: bool = False, server: Server 
                   if session.player is not None else None),
         "team": player_team(session.player),
         "country": player_country(session.player),
+        "clan": player_clan(session.player),
         "main_stat": player_main_stat(server, session.player),
         "score": entity_score(session.player),
         "deaths": entity_deaths(session.player),

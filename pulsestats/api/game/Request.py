@@ -226,7 +226,7 @@ class PushRequest(Request):
         return self.ok(reply)
 
     # ---- players -------------------------------------------------------------------------------
-    PLAYER_PUSH_ACTIONS = ("connect", "disconnect", "state", "alive", "name", "privacy")
+    PLAYER_PUSH_ACTIONS = ("connect", "disconnect", "state", "alive", "name", "privacy", "clan")
 
     async def _push_players(self, push: dict[str, Any]) -> Response:
         action = push.get("action")
@@ -247,9 +247,12 @@ class PushRequest(Request):
             if action == "connect":
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
-                    resumed=info.get("resumed") is True,
+                    resumed=info.get("resumed") is True, clan_id=info.get("clan_id"),
                 )
                 accepted += 1 if session else 0
+            elif action == "clan":      # {"unique_id" or "userid", "clan_id": their cl_clanid} (#304)
+                accepted += 1 if await pm.set_clan(info.get("unique_id"), info.get("userid"),
+                                                   info.get("clan_id")) else 0
             elif action == "name":
                 accepted += 1 if await pm.change_name(info.get("unique_id"), info.get("name")) else 0
             elif action == "privacy":
@@ -421,7 +424,12 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"awards","entity_type":"player","target_name":"7656...","limit":10}}
       {"method":"get","get":{"type":"period","kind":"map","target_name":"7656..."}}
       {"method":"get","get":{"type":"session","target_name":"7656..."}}
+      {"method":"get","get":{"type":"group","entity_type":"clan","player":"7656..."}}    (or "target_name": the clan)
+      {"method":"get","get":{"type":"groups","entity_type":"clan","limit":10}}
     """
+
+    # the built-in types whose people are players, and the player info that says which one a player is in (#304)
+    GROUP_INFOS = {"clan": "clan", "country": "country"}
 
     async def run(self) -> Response | None:
         get_data = self.section("get")
@@ -434,10 +442,13 @@ class GetRequest(Request):
             "awards": self._get_awards,
             "period": self._get_period,
             "session": self._get_session,
+            "group": self._get_group,
+            "groups": self._get_groups,
         }
         handler = handlers.get(get_type.lower()) if isinstance(get_type, str) else None
         if handler is None:
-            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, awards, period, session")
+            raise RequestError("'type' must be one of: entity, leaderboard, server, rank, awards, period, session, "
+                               "group, groups")
         return await handler(get_data)
 
     # ----------------------------------------------------------------------------------
@@ -871,6 +882,87 @@ class GetRequest(Request):
             row.update(_display(definition.stat_type, row.get("value")))
         return self.ok({"entity_type": entity_type.code, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "rows": rows})
+
+    # ----------------------------------------------------------------------------------
+    # Groups of players: a clan, a country (#304)
+    # ----------------------------------------------------------------------------------
+    async def _group_rows(self, get: dict[str, Any]) -> tuple[Any, Any, Any, list[dict[str, Any]]]:
+        """(group type, the player info linking to it, the main stat or None, every group best first)."""
+        em = self.server.entity_manager
+        code = get.get("entity_type", "clan")
+        info_key = self.GROUP_INFOS.get(code) if isinstance(code, str) else None
+        group_type = em.get_entity_type(code=code) if info_key else None
+        if group_type is None:
+            raise RequestError("'entity_type' must be one of: " + ", ".join(self.GROUP_INFOS))
+        player_type = em.player_entity_type
+        link = player_type.infos.get(info_key)
+        if link is None:
+            raise RequestError(f"This server's players have no '{info_key}' info")
+        main = self.server.main_stat(player_type)
+        aggregate = None
+        if main is not None and not main.is_derived:
+            aggregate = ("sum" if main.stat_type.is_cumulative
+                         else "max" if main.stat_type is ValueType.TIME else None)
+        stat = main if aggregate else None
+        await self.server.flush()                 # what has not been written yet counts too
+        rows = await asyncio.to_thread(self.handler.repository.group_totals, link.id,
+                                       stat.id if stat else None, stat.stat_type if stat else None,
+                                       aggregate or "sum")
+        return group_type, link, stat, rows
+
+    async def _group_entry(self, group_type: Any, stat: Any, row: dict[str, Any]) -> dict[str, Any]:
+        entity = await self.server.entity_manager.get_or_create_entity(group_type, row["target_name"], create=False)
+        name = entity.get_info_value("name") if entity is not None else None
+        url = entity.get_info_value("url") if entity is not None and "url" in group_type.infos else None
+        value = row.get("value")
+        entry = {"target_name": row["target_name"],
+                 "name": name if isinstance(name, str) and name.strip() else row["target_name"],
+                 "members": int(row.get("members") or 0), "value": value}
+        if isinstance(url, str) and url:
+            entry["url"] = url
+        if stat is not None:
+            entry.update(_display(stat.stat_type, value))
+        return entry
+
+    async def _get_group(self, get: dict[str, Any]) -> Response:
+        """
+        One clan (or country): its name, its link, how many players are in it and what they did together in
+        the server's main stat, and where that puts it among the others. `player` asks for that player's own.
+        """
+        group_type, link, stat, rows = await self._group_rows(get)
+        target = get.get("target_name")
+        player_id = get.get("player")
+        if target is None and isinstance(player_id, str) and player_id.strip():
+            player = await self.server.entity_manager.get_or_create_entity(
+                self.server.entity_manager.player_entity_type, player_id.strip(), create=False)
+            if player is None:
+                raise RequestError("Unknown player")
+            target = player.get_info_value(link.info_key)
+            if not isinstance(target, str) or not target:
+                raise RequestError(f"Not in any {group_type.display_name.lower()}")
+        if not isinstance(target, str) or not target:
+            raise RequestError("Name the 'target_name' or the 'player'")
+        position = next((index + 1 for index, row in enumerate(rows) if row["target_name"] == target), None)
+        if position is None:
+            raise RequestError("Unknown target_name")
+        entry = await self._group_entry(group_type, stat, rows[position - 1])
+        return self.ok({"entity_type": group_type.code, **entry, "position": position, "total": len(rows),
+                        "stat_key": stat.stat_key if stat else None,
+                        "display_name": stat.display_name if stat else "Members"})
+
+    async def _get_groups(self, get: dict[str, Any]) -> Response:
+        """The best clans (or countries) by what their players did together: the shape of `get leaderboard`."""
+        limit, offset = get.get("limit", 10), get.get("offset", 0)
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (limit, offset)) or limit > 100:
+            raise RequestError("limit must be 0-100 and offset >= 0")
+        group_type, _link, stat, rows = await self._group_rows(get)
+        page = [await self._group_entry(group_type, stat, row) for row in rows[offset:offset + limit]]
+        if stat is None:
+            for entry in page:
+                entry["value"] = entry["members"]
+        return self.ok({"entity_type": group_type.code, "stat_key": stat.stat_key if stat else None,
+                        "display_name": stat.display_name if stat else "Members", "rows": page,
+                        "total": len(rows)})
 
     async def _get_server(self, get: dict[str, Any]) -> Response:
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)

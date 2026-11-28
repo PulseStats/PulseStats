@@ -166,7 +166,8 @@ export default function EntityPage() {
   const [params, setParams] = useSearchParams();
   // A country's people ARE its content - nothing in a game increments a country's stat - so its page opens on
   // them rather than on an overview of the nothing it counts (#152).
-  const isCountry = code === "country";
+  // A clan is the same: its members are what it has (#304).
+  const isCountry = code === "country" || code === "clan";
   const tab = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
   const setTab = (next: Tab) =>
     setParams(next === (isCountry ? "players" : "overview") ? {} : { tab: next }, { replace: true });
@@ -310,6 +311,9 @@ export default function EntityPage() {
   const groupOpen = (group: StatGroup): boolean =>
     Boolean(needle) || (openGroups[group.key] ?? group.stats.length <= bigGroup);
 
+  // a clan's Steam group, which the daemon read from Steam (#304)
+  const steamGroup = data.infos.find((info) => info.info_key === "url")?.value;
+
   const TABS: { value: Tab; label: string; count?: number }[] = [
     ...(isCountry
       ? [
@@ -337,6 +341,14 @@ export default function EntityPage() {
             <p className="muted">
               <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
               <code>{data.target_name}</code>
+              {code === "clan" && typeof steamGroup === "string" && steamGroup.startsWith("https://") && (
+                <>
+                  {" · "}
+                  <a href={steamGroup} target="_blank" rel="noopener noreferrer">
+                    Steam group
+                  </a>
+                </>
+              )}
               {isPlayerLike && (
                 <>
                   {" · "}
@@ -596,7 +608,11 @@ export default function EntityPage() {
               ))}
             </div>
           )}
-          <PlayersPage country={targetName} heading={null} />
+          {code === "clan" ? (
+            <PlayersPage clan={targetName} heading={null} />
+          ) : (
+            <PlayersPage country={targetName} heading={null} />
+          )}
         </>
       )}
 

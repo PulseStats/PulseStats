@@ -518,6 +518,32 @@ class Repository:
             parameters,
         )
 
+    def group_totals(self, info_id: int, stat_id: int | None, value_type: ValueType | None,
+                     aggregate: str = "sum") -> list[dict[str, Any]]:
+        """
+        Every value of one player info (a clan, a country) with how many players hold it and what they did
+        together in one stat - summed, or the latest one for a point in time - best first (#304). What the
+        in-game `get group` / `get groups` read. Never one query per group.
+        """
+        if stat_id is None or value_type is None:
+            rows = self.db.fetch_all(
+                "SELECT JSON_UNQUOTE(iv.info_value) AS target_name, COUNT(*) AS members, NULL AS value "
+                "FROM pulsestats_info_values iv WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) <> '' "
+                "GROUP BY JSON_UNQUOTE(iv.info_value) ORDER BY members DESC", (int(info_id),))
+            return [dict(row) for row in rows]
+        column = value_type.column              # from an enum: safe in the statement
+        function = "MAX" if aggregate == "max" else "SUM"
+        rows = self.db.fetch_all(
+            f"SELECT JSON_UNQUOTE(iv.info_value) AS target_name, COUNT(*) AS members, "
+            f"{function}(sv.{column}) AS value "
+            f"FROM pulsestats_info_values iv "
+            f"LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id AND sv.stat_id = %s "
+            f"WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) <> '' "
+            f"GROUP BY JSON_UNQUOTE(iv.info_value) "
+            f"ORDER BY {function}(sv.{column}) IS NULL, {function}(sv.{column}) DESC, COUNT(*) DESC",
+            (int(stat_id), int(info_id)))
+        return [dict(row) for row in rows]
+
     # ======================================================================================
     # Flush (the hot write path)
     # ======================================================================================

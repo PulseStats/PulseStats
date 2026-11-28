@@ -62,6 +62,28 @@ def activity_percent(last_seen: datetime | None, online: bool, now: datetime) ->
     return max(0, min(100, 100 - ACTIVITY_DECAY_PER_DAY * max(0, away - ACTIVITY_GRACE_DAYS)))
 
 
+def _group_filter(player_type: Any, country: str | None, clan: str | None) -> tuple[int | None, str | None]:
+    """
+    The info filter of `?country=` or `?clan=` (#304): the player info that links a player to it, and the
+    value it has to hold. A country's page and a clan's page are both this listing with that one filter.
+    """
+    if country is not None and clan is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?country= or by ?clan=, not both")
+    if country is not None:
+        definition = ser.country_info(player_type)
+        if definition is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "This server's players have no country: its pack declares no `entity_country` info")
+        return definition.id, country
+    if clan is not None:
+        definition = ser.clan_info(player_type)
+        if definition is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "This server's players have no clan: its pack declares no `entity_clan` info")
+        return definition.id, clan
+    return None, None
+
+
 def _sensitive(viewer: Viewer) -> bool:
     return viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
 
@@ -83,6 +105,8 @@ async def list_players(
                       description="with: everybody; without: no bots; only: only the bots (#300)"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
+    clan: str | None = Query(None, max_length=128,
+                             description="Only the members of this clan (its Steam group's SteamID64, #304)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -108,10 +132,7 @@ async def list_players(
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     definitions = ser.main_stat_definitions(player_type, server, include_hidden)
 
-    country_definition = ser.country_info(player_type)
-    if country is not None and country_definition is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "This server's players have no country: its pack declares no `entity_country` info")
+    group_id, group_value = _group_filter(player_type, country, clan)
 
     ranked = None
     if sort == "stat":
@@ -129,7 +150,7 @@ async def list_players(
                                     seen_since, seen_before, online, min_sessions,
                                     ranked.id if ranked else None,
                                     ranked.stat_type.column if ranked else None,
-                                    country_definition.id if country is not None else None, country,
+                                    group_id, group_value,
                                     {"with": None, "without": False, "only": True}[bots])
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
@@ -155,6 +176,7 @@ async def list_players(
     payload["stats"] = listings.stat_columns(definitions)
     payload["ranked_by"] = ranked.stat_key if ranked else None
     payload["country"] = country
+    payload["clan"] = clan
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     payload["activity_days"] = ACTIVITY_DAYS
@@ -226,6 +248,8 @@ async def daily_ranking(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
+    clan: str | None = Query(None, max_length=128,
+                             description="Only the members of this clan (its Steam group's SteamID64, #304)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -259,11 +283,8 @@ async def daily_ranking(
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     daily = ser.daily_kind(server)
     empty = {**ser.page([], 0, paging.limit, paging.offset), "daily_kind": daily, "day": None, "days": [],
-             "ranked_by": None, "stat": None, "stats": [], "country": country}
-    country_definition = ser.country_info(player_type)
-    if country is not None and country_definition is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "This server's players have no country: its pack declares no `entity_country` info")
+             "ranked_by": None, "stat": None, "stats": [], "country": country, "clan": clan}
+    group_id, group_value = _group_filter(player_type, country, clan)
     if daily is None:
         return empty
 
@@ -299,7 +320,7 @@ async def daily_ranking(
     period_ids = selected["period_ids"]
     rows, total = await context.run(repository.period_ranking, period_ids, ranked.id, player_type.id,
                                     paging.limit, paging.offset, not _sensitive(viewer), search,
-                                    country_definition.id if country is not None else None, country)
+                                    group_id, group_value)
     gains = await context.run(repository.period_gains_for, period_ids, [int(row["id"]) for row in rows],
                               [definition.id for definition in others])
     items = []

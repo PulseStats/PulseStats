@@ -16,6 +16,7 @@ from typing import Any, TYPE_CHECKING
 from pulsestats.Constants import (
     BUILTIN_TYPE_IMAGES,
     COUNTRY_DEFAULT_IMAGE,
+    CLAN_ENTITY_TYPE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
     PLAYER_ENTITY_TYPE,
@@ -107,6 +108,7 @@ class EntityManager:
             (PLAYER_ENTITY_TYPE, "Players"),
             (SERVER_ENTITY_TYPE, "Servers"),
             (COUNTRY_ENTITY_TYPE, "Countries"),
+            (CLAN_ENTITY_TYPE, "Clans"),            # a player's Steam group (#304)
         ):
             existing = self._types_by_code.get(code)
             if existing is not None and existing.auto_create:

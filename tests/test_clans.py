@@ -1,0 +1,152 @@
+"""
+Clans (#304): a country for one group of players.
+
+A player's clan is the Steam group they wear the tag of - their `cl_clanid`, which the plugin sends on a connect
+and again when it changes. The daemon names the clan by the group's SteamID64, points the player's `clan` info
+at it and asks Steam for its name, link and picture. On the website a clan is what a country is: its people.
+In game, `get group` / `get groups` are what `!clan` and `!clans` print.
+"""
+from pulsestats.Constants import CLAN_ENTITY_TYPE, STEAM_GROUP_ID64_BASE
+from pulsestats.utils.steam import clan_gid
+from tests.test_integration import A, B, C, death
+from tests.test_web_api import WebBase
+
+GROUP = 4242                                      # what cl_clanid holds: the group's 32-bit account id
+GID = str(STEAM_GROUP_ID64_BASE + GROUP)
+OTHER = 77
+OTHER_GID = str(STEAM_GROUP_ID64_BASE + OTHER)
+
+
+class FakeGroups:
+    """SteamGroups without the network."""
+
+    def __init__(self):
+        self.asked = []
+
+    async def details(self, gid):
+        self.asked.append(gid)
+        return {"name": f"Group {gid[-4:]}", "url": f"https://steamcommunity.com/groups/g{gid[-4:]}",
+                "avatar": "https://avatars.example/g.jpg", "members": "3"}
+
+
+class ClanIdTests(WebBase):
+    def test_cl_clanid_is_the_groups_account_id(self):
+        self.assertEqual(clan_gid(GROUP), GID)
+        self.assertEqual(clan_gid(str(GROUP)), GID)
+        self.assertEqual(clan_gid(GID), GID)               # already a SteamID64
+        for nothing in (0, "0", "", None, "abc", -5):
+            self.assertIsNone(clan_gid(nothing))
+
+
+class ClanTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.groups = self.handler.steam_groups = FakeGroups()
+        self.game_client = await self.client()
+        await self.connect(A, "Alice", 1, GROUP)
+        await self.connect(B, "Bob", 2, GROUP)
+        await self.connect(C, "Carol", 3, OTHER)
+        await self.game_client.push_events(death(1, A, C), death(2, A, C), death(3, B, C))
+        await self.settle()
+        await self.server.flush()
+
+    async def connect(self, unique_id, name, userid, clan_id):
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "connect", "player": {
+                "unique_id": unique_id, "name": name, "userid": userid, "ip": "1.2.3.4",
+                "clan_id": str(clan_id)}}})
+        self.assertTrue(reply["success"], reply)
+
+    async def settle(self):
+        import asyncio
+        for _ in range(5):
+            tasks = list(self.server.player_manager._avatar_tasks)
+            if not tasks:
+                return
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def clan(self, gid=GID):
+        return self.server.entity_manager.get_entity_type(code=CLAN_ENTITY_TYPE).get_entity_by_targetname(gid)
+
+    # ---------------------------------------------------------------- the daemon
+    async def test_a_connect_puts_the_player_in_their_clan(self):
+        player = self.server.player_manager.get_player(A)
+        self.assertEqual(player.get_info_value("clan"), GID)
+        self.assertIsNotNone(self.clan())
+
+    async def test_steam_names_the_clan(self):
+        clan = self.clan()
+        self.assertEqual(clan.get_info_value("name"), f"Group {GID[-4:]}")
+        self.assertTrue(clan.get_info_value("url").startswith("https://steamcommunity.com/groups/"))
+        self.assertEqual(clan.display_name, f"Group {GID[-4:]}")
+        self.assertIn(GID, self.groups.asked)
+
+    async def test_the_picture_needs_a_web_api_key(self):
+        self.assertNotEqual((self.clan().data or {}).get("image"), "https://avatars.example/g.jpg")
+        self.handler.steam_avatars.configure(api_key="key")
+        await self.server.player_manager.apply_clan_details(self.clan())
+        self.assertEqual(self.clan().data["image"], "https://avatars.example/g.jpg")
+
+    async def test_changing_the_tag_changes_the_clan(self):
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "clan", "player": {"unique_id": A, "clan_id": str(OTHER)}}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual(reply["data"]["accepted"], 1)
+        self.assertEqual(self.server.player_manager.get_player(A).get_info_value("clan"), OTHER_GID)
+        await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "clan", "player": {"unique_id": A, "clan_id": "0"}}})
+        self.assertEqual(self.server.player_manager.get_player(A).get_info_value("clan"), "")
+
+    async def test_a_plugin_that_says_nothing_leaves_the_clan_alone(self):
+        await self.game_client.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                                    "player": {"unique_id": A}}})
+        await self.game_client.connect_player(A, "Alice", 1)
+        self.assertEqual(self.server.player_manager.get_player(A).get_info_value("clan"), GID)
+
+    # ---------------------------------------------------------------- in game
+    async def test_get_group_is_a_players_clan_and_its_place(self):
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": A}})
+        self.assertTrue(reply["success"], reply)
+        data = reply["data"]
+        self.assertEqual((data["target_name"], data["members"], data["position"], data["total"]), (GID, 2, 1, 2))
+        self.assertEqual(data["name"], f"Group {GID[-4:]}")
+        self.assertTrue(data["url"].startswith("https://"))
+
+    async def test_get_groups_is_a_leaderboard_of_clans(self):
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "groups", "entity_type": "clan", "limit": 10}})
+        self.assertTrue(reply["success"], reply)
+        rows = reply["data"]["rows"]
+        self.assertEqual([row["target_name"] for row in rows], [GID, OTHER_GID])
+        self.assertEqual(rows[0]["members"], 2)
+
+    async def test_somebody_in_no_clan_is_told_so(self):
+        await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "clan", "player": {"unique_id": C, "clan_id": "0"}}})
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": C}})
+        self.assertFalse(reply["success"], reply)
+
+    # ---------------------------------------------------------------- the website
+    async def test_the_players_page_narrows_to_one_clan(self):
+        payload = (await self.web.get("/api/servers/test1/players", clan=GID)).json()
+        self.assertEqual(payload["clan"], GID)
+        self.assertEqual({row["target_name"] for row in payload["items"]}, {A, B})
+
+    async def test_a_clan_says_how_many_members_it_has(self):
+        payload = (await self.web.get(f"/api/servers/test1/entities/clan/{GID}")).json()
+        self.assertEqual(payload["players_count"], 2)
+        listing = (await self.web.get("/api/servers/test1/entity-types/clan/entities")).json()
+        counts = {row["target_name"]: row["players_count"] for row in listing["items"]}
+        self.assertEqual(counts, {GID: 2, OTHER_GID: 1})
+
+    async def test_country_and_clan_together_is_refused(self):
+        response = await self.web.get("/api/servers/test1/players", clan=GID, country="FR")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_the_online_list_says_who_is_in_which_clan(self):
+        payload = (await self.web.get("/api/servers/test1/players/online")).json()
+        clans = {row["target_name"]: (row.get("clan") or {}).get("target_name") for row in payload["items"]}
+        self.assertEqual(clans[A], GID)
+        self.assertEqual(clans[C], OTHER_GID)

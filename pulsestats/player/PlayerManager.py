@@ -16,7 +16,14 @@ from typing import Any, TYPE_CHECKING
 
 import geoip2
 
-from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_TEAM_INFO
+from pulsestats.Constants import (
+    CLAN_ENTITY_TYPE,
+    CLAN_NAME_INFO,
+    CLAN_URL_INFO,
+    COUNTRY_ENTITY_TYPE,
+    PLAYER_CLAN_INFO,
+    PLAYER_TEAM_INFO,
+)
 from pulsestats.player.Player import Player
 from pulsestats.utils.common import VersionedDict, is_bot_id, utcnow
 from pulsestats.utils.geoip import lookup_country
@@ -194,7 +201,7 @@ class PlayerManager:
     # ----------------------------------------------------------------------------------
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
-        resumed: bool = False,
+        resumed: bool = False, clan_id: Any = None,
     ) -> PlayerSession | None:
         """
         Called when the plugin reports a client as connected+authorized. Returns None if rejected.
@@ -257,6 +264,11 @@ class PlayerManager:
                 self.logger.debug("Could not look up the country of %s: address not found", ip)
             except Exception:
                 self.logger.exception("Could not look up the country of %s", ip)
+
+        # their clan (#304): the Steam group they wear the tag of. None is a plugin that does not say, and then
+        # whatever they had stays; "0" is no clan at all.
+        if player is not None and not is_bot and clan_id is not None:
+            await self.apply_clan(player, clan_id)
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
@@ -535,6 +547,87 @@ class PlayerManager:
         session.player.hide_rank = hide_rank
         session.player.hide_profile = hide_profile
         return True
+
+    async def set_clan(self, unique_id: Any, userid: Any, clan_id: Any) -> bool:
+        """A connected player changed the clan they wear the tag of (the plugin's `clan` push, #304)."""
+        session = self.find(unique_id) if unique_id is not None else self.find(userid)
+        if session is None or session.player is None or session.is_bot:
+            return False
+        return await self.apply_clan(session.player, clan_id)
+
+    async def apply_clan(self, player: Player, clan_id: Any) -> bool:
+        """
+        Point a player's `clan` info at their Steam group, creating the clan the first time anybody wears it,
+        and have Steam fill in its name, link and picture in the background. Returns whether the info changed.
+
+        A pack with no `clan` info on players has no clans: nothing is created for it.
+        """
+        from pulsestats.utils.steam import clan_gid
+
+        definition = player.type.infos.get(PLAYER_CLAN_INFO)
+        if definition is None:
+            return False
+        gid = clan_gid(clan_id)
+        old = player.get_info_value(PLAYER_CLAN_INFO)
+        periods = self.server.period_manager
+        if gid is None:
+            if not old:
+                return False
+            if player.set_info_value(PLAYER_CLAN_INFO, ""):
+                periods.count_info_change(player, PLAYER_CLAN_INFO, old, "")
+                return True
+            return False
+
+        clan = await self.server.entity_manager.get_or_create_entity(CLAN_ENTITY_TYPE, gid)
+        if clan is None:
+            self.logger.warning("Could not create the clan %s", gid)
+            return False
+        changed = False
+        if old != gid and player.set_info_value(PLAYER_CLAN_INFO, gid):
+            periods.count_info_change(player, PLAYER_CLAN_INFO, old, gid)
+            changed = True
+        task = asyncio.create_task(self.apply_clan_details(clan), name=f"steam-group-{gid}")
+        self._avatar_tasks.add(task)
+        task.add_done_callback(self._avatar_tasks.discard)
+        return changed
+
+    async def apply_clan_details(self, clan: Any) -> None:
+        """
+        A clan's name and link from its Steam group, and its picture when this installation has a Web API key
+        and nobody chose one by hand. Quiet on every failure: the clan keeps what it had.
+        """
+        groups = getattr(self.server.pulsestats_handler, "steam_groups", None)
+        if groups is None:
+            return
+        try:
+            details = await groups.details(clan.target_name)
+        except Exception:
+            self.logger.exception("Could not look up the Steam group %s", clan.target_name)
+            return
+        if not details:
+            return
+        periods = self.server.period_manager
+        for key, value in ((CLAN_NAME_INFO, details.get("name")), (CLAN_URL_INFO, details.get("url"))):
+            old = clan.get_info_value(key)
+            if value and old != value and clan.set_info_value(key, value):
+                periods.count_info_change(clan, key, old, value)
+
+        data = dict(clan.data or {})
+        changed = False
+        # its name everywhere a name is shown (a leaderboard, a menu), unless somebody named it by hand: a name
+        # the daemon wrote is the one Steam gave last time, so a renamed group follows its new name
+        name = details.get("name")
+        if name and data.get("display_name") in (None, "", data.get("steam_name")) and data.get("display_name") != name:
+            data.update({"display_name": name, "steam_name": name})
+            changed = True
+        handler = self.server.pulsestats_handler
+        avatar = details.get("avatar")
+        if (avatar and handler.steam_avatars.enabled and data.get("image_source") != "manual"
+                and data.get("image") != avatar):
+            data.update({"image": avatar, "image_source": "steam", "image_checked_at": utcnow().isoformat()})
+            changed = True
+        if changed:
+            await self._store_entity_data(clan, data)
 
     async def change_name(self, unique_id: Any, name: Any) -> bool:
         """Update a connected player's profile and alias history after an in-session rename."""

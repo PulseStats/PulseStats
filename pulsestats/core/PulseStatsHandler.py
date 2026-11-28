@@ -34,7 +34,7 @@ from pulsestats.core.Config import Config
 from pulsestats.core.StatsServer import StatsServer
 from pulsestats.game.GameManager import GameManager
 from pulsestats.server.ServerManager import ServerManager
-from pulsestats.utils.steam import SteamAvatars
+from pulsestats.utils.steam import SteamAvatars, SteamGroups
 
 
 class PulseStatsHandler:
@@ -93,6 +93,8 @@ class PulseStatsHandler:
             size=str(self.config.get("Steam.AvatarSize", "full") or "full"),
             timeout=float(self.config.get("Steam.RequestTimeoutSeconds", 5) or 5),
         )
+        # what a clan is called and its picture (#304): a Steam group's public page, no key needed for it
+        self.steam_groups = SteamGroups(timeout=float(self.config.get("Steam.RequestTimeoutSeconds", 5) or 5))
 
     # ----------------------------------------------------------------------------------
     def apply_settings(self, changed: Mapping[str, Any]) -> list[str]:
