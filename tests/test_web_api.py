@@ -1025,6 +1025,17 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
 
+    async def test_new_players_per_day(self):
+        """#298: ?days= gives one point per day, today last."""
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/charts/new-players", days=30)
+        self.assertEqual(response.status, 200, response.text)
+        body = response.json()
+        self.assertEqual(len(body["points"]), 30)
+        self.assertEqual(body["days"], 30)
+        self.assertEqual(body["total"], sum(point["players"] for point in body["points"]))
+        self.assertEqual((await admin.get("/api/servers/test1/charts/new-players", days=93)).status, 422)
+
     async def test_every_session_of_a_player_a_page_at_a_time(self):
         """#299: GET .../players/<target>/sessions pages through all of them."""
         admin = await self.as_admin()
