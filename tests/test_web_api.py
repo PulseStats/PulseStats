@@ -1035,6 +1035,23 @@ class ReviewFixesTests(WebBase):
             self.assertGreaterEqual(row["playtime"], 0)
             self.assertTrue(0 <= row["activity"] <= 100)
 
+    async def test_the_players_listing_sorts_by_playtime(self):
+        """#315: sort=playtime orders the page by the seconds played, most first."""
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/players", sort="playtime")
+        self.assertEqual(response.status, 200, response.text)
+        playtimes = [row["playtime"] for row in response.json()["items"]]
+        self.assertEqual(playtimes, sorted(playtimes, reverse=True))
+
+    def test_activity_decays_with_the_days_away(self):
+        """#315: two days away is still 100%, three 95%, and it never goes below 0."""
+        from pulsestats.api.web.routes.players import activity_percent
+        now = utcnow()
+        self.assertEqual(activity_percent(now - timedelta(days=2), False, now), 100)
+        self.assertEqual(activity_percent(now - timedelta(days=3), False, now), 95)
+        self.assertEqual(activity_percent(now - timedelta(days=200), False, now), 0)
+        self.assertEqual(activity_percent(None, True, now), 100)
+
     async def test_new_players_per_day(self):
         """#298: ?days= gives one point per day, today last."""
         admin = await self.as_admin()
