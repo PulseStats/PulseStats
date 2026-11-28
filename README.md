@@ -1229,6 +1229,48 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
   (`kills` on the default pack) is still what answers then.
 
+### A pack's own tests (`tests`)
+
+A pack carries what its rules must do with a game (#146), next to the rules themselves. `tests/test_pack_scenarios.py`
+runs every scenario of **every** file in `games/`, each on a fresh daemon running that pack and nothing else, so a
+new pack brings its tests with it rather than somebody writing a test class that names it. The defaults import and
+*Load a pack* ignore the section; `--dry-run` checks it.
+
+```json
+"tests": {
+    "plugins": ["pulsestats_css.sp"],
+    "shared_plugins": [],
+    "config": {},
+    "scenarios": [{
+        "name": "a headshot with an AK-47",
+        "players": {"A": "Alice", "B": "Bob"},
+        "config": {"MinPlayers": 0},
+        "steps": [
+            {"event": "player_death", "data": {"attacker": "$A", "victim": "$B", "weapon": "ak47", "headshot": true}},
+            {"push": {"type": "info", "entity_type": "player", "target_name": "$A", "info_key": "current_score", "value": 1}}
+        ],
+        "expect": [
+            {"entity_type": "player", "target_name": "$A", "stat": "kills", "equals": 1},
+            {"entity_type": "player", "target_name": "$B", "stat": "skill", "less_than": 1000},
+            {"entity_type": "weapon", "target_name": "ak47", "stat": "kills", "equals": 1}
+        ]
+    }]
+}
+```
+
+- `players` connect first, in order; `$A`, `$B`... anywhere in a step or an expectation stand for their SteamIDs.
+- A step is an `event` (with its `data`, pushed like a plugin pushes it) or a raw `push` of the protocol. Every
+  event must be accepted: a step the daemon refuses fails the scenario.
+- An expectation names one `stat` (a derived one is computed) or one `info` of an entity, and exactly one of
+  `equals`, `at_least`, `at_most`, `greater_than`, `less_than`.
+- `config` (the section's, then the scenario's) goes over the pack's `server_config`.
+- `plugins` are the SourceMod plugins this pack is **the** schema of, and `shared_plugins` the ones it serves as well
+  (`pulsestats_zombie` is the zombie half of a ZE server). `tests/test_plugin_contract.py` reads them to know which
+  packs each plugin's pushes are checked against, the plugin's own pack first.
+- The shipped packs each test a round of their game: the kill, the headshot, the weapon and the round in
+  `css_default` (and that nothing counts below MinPlayers while the teams and the map still follow), the infection,
+  the damage and the zombie kill in `css_zombie` and `css_ze`, and the boss fight and the top defender in `css_ze`.
+
 ## Web API and panel
 
 The daemon serves the website's API itself (`pulsestats/api/web/`, FastAPI), as one more background task in its own
@@ -1732,7 +1774,15 @@ the panel's tables.
 
 `tests/test_plugin_contract.py` reads the SourceMod plugins' source and checks them against the daemon: the protocol
 version and push limits of `pulsestats_core.sp`, and for each game plugin that its `FALLBACK_SCHEMA` is valid and the
-same as its pack in `games/`, and that every event, event key and info it sends is declared there.
+same as its pack in `games/`, and that every event, event key and info it sends is declared there. Which packs a
+plugin goes with is the packs' own `tests.plugins` ([A pack's own tests](#a-packs-own-tests-tests)).
+
+**The packs in the tests** (#146). `tests/packs.py` is how a test reaches them: `ALL_PACKS` (every file of `games/`),
+`load_pack`, and `start_pack_server`, a daemon running one pack the way a clone of the defaults sets a server up
+(its config, period types, awards, schema and seeded entities). A test about "every pack" loops over `ALL_PACKS`
+rather than naming the three that ship, and what one pack's rules must do is a scenario in that pack, run by
+`tests/test_pack_scenarios.py`. `tests/test_integration.py`'s `IntegrationBase` stays the css_default server most
+of the suite is written against.
 
 `tests/test_panel_styles.py` checks that `web/src/styles.css` parses: braces that balance, no comment left open
 and no selector nested inside another rule. A lost `}` there is only a *warning* from `npm run build`, and what

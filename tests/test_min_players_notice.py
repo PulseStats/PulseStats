@@ -11,10 +11,10 @@ Two halves:
     case the issue names, and it is what a plugin holding back its point events must keep sending.
 """
 import asyncio
-import json
 import unittest
 from pathlib import Path
 
+from tests.packs import ALL_PACKS, load_pack
 from tests.test_integration import A, B, IntegrationBase, death
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -186,12 +186,13 @@ class IgnoreMinPlayersTests(IntegrationBase):
 
 class PackTests(unittest.TestCase):
     def test_the_ze_pack_exempts_the_fight_and_nothing_else(self):
-        bundle = json.loads((ROOT / "games" / "css_ze.json").read_text(encoding="utf-8"))
+        bundle = load_pack("css_ze.json")
         exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
         self.assertEqual(exempt, {"boss_start", "boss_dead"})
 
     def test_the_other_packs_exempt_nothing(self):
-        for name in ("css_default.json", "css_zombie.json"):
-            bundle = json.loads((ROOT / "games" / name).read_text(encoding="utf-8"))
+        """Every pack of games/ but the ZE one (#146), so a pack added later is checked too."""
+        for name in (path.name for path in ALL_PACKS if path.name != "css_ze.json"):
+            bundle = load_pack(name)
             self.assertEqual([event["event_name"] for event in bundle["events"]
                               if event.get("ignore_min_players")], [], name)

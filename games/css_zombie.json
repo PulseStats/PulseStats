@@ -2323,4 +2323,144 @@
             }
         }
     ]
+,
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_zombie.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "an infection, 1200 damage on a zombie and the kill that ends it",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carl"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$C",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_hurt",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90",
+                            "hitgroup": "1",
+                            "damage": 1200,
+                            "hits": 12
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$C",
+                            "mother": false
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "infections",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1002,
+                        "_comment": "css_zombie.infect_skill_points"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "equals": 1006,
+                        "_comment": "css_zombie.zombie_kill_skill_points (5) and one css_zombie.human_damage_points per css_zombie.human_damage_required of damage (1)"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "damage_total",
+                        "equals": 1200
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "damage_weapon_p90",
+                        "equals": 1200
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "head_hits",
+                        "equals": 12
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "hitgroup",
+                        "target_name": "1",
+                        "stat": "hits_count",
+                        "equals": 12
+                    }
+                ]
+            }
+        ]
+    }
 }

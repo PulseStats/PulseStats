@@ -7,24 +7,18 @@ What has to hold is that nothing a pack counts can tell the difference: the same
 the plugin's timer cuts it, must end with the same value in every stat of every entity, the same counters in the
 open periods and the same awards. Both packs, through the real daemon and its protocol.
 """
-import json
 import logging
 import random
 import unittest
 from collections import Counter, defaultdict
 
 from pulsestats.Constants import ValueType
-from pulsestats.core.Config import Config
-from pulsestats.core.PulseStatsHandler import PulseStatsHandler
 from tests.MemoryRepository import MemoryRepository
-from tests.test_integration import A, B, C, ROOT, ZE_CONFIG, FakeGameServer
+from tests.packs import load_pack, start_pack_server
+from tests.test_integration import A, B, C, ZE_CONFIG, FakeGameServer
 
 D = "76561198000000004"
 WINDOW = 7      # hits a flush of the plugin's timer happens to carry: small, so lines span several windows
-
-
-def load_pack(name):
-    return json.loads((ROOT / "games" / name).read_text(encoding="utf-8"))
 
 
 def batched(events, keys, count_field, summed=()):
@@ -64,27 +58,9 @@ class BatchingBase(unittest.IsolatedAsyncioTestCase):
                 await client.connect_player(player, f"p{userid}", userid=userid)
 
     async def make_pack_handler(self, repo):
-        config = Config.from_dict({"PulseStats": {"port": 0, "FlushIntervalSeconds": 3600}})
-        repo.server_config.setdefault(1, dict(ZE_CONFIG))
         # the pack's periods and awards, as the defaults import stores them: the totals of a map period and the
-        # awards it would give are counted too, not only the all-time values
-        for row in self.pack.get("period_types", []):
-            repo.period_types.append({"server_id": 1, "open_event": None, "close_event": None, "scope_role": None,
-                                      "interval_days": None, "is_active": True, "level": None, **row})
-        for row in self.pack.get("awards", []):
-            repo.award_defs.append({"server_id": 1, "description": None, "sort_order": "desc", "min_value": 0,
-                                    "top_n": 1, "scope_target": "", "is_active": True, "image": None,
-                                    "entity_type_code": row["entity_type"],
-                                    **{k: v for k, v in row.items() if k != "entity_type"}})
-        handler = PulseStatsHandler(config, repository=repo)
-        await handler.start()
-        for server in handler.server_manager.servers.values():
-            await server.apply_schema_bundle(self.pack)
-            # the hitgroups are not auto_create: the defaults import seeds them from the pack's `entities`
-            entity_manager = server.entity_manager
-            for item in self.pack.get("entities", []):
-                await entity_manager.declare_entity(entity_manager.get_entity_type(code=item["entity_type"]),
-                                                    item["target_name"])
+        # awards it would give are counted too, not only the all-time values (tests/packs.py)
+        handler, _ = await start_pack_server(self.pack, ZE_CONFIG, repo, with_pack_config=False)
         self.addAsyncCleanup(handler.shutdown)
         return handler
 

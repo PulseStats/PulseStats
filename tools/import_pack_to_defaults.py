@@ -521,8 +521,11 @@ def validate_pack(bundle: dict) -> list[str]:
         guard(f"entity_types[{code}]", check)
 
     # ---- award definitions ---------------------------------------------------------------------------------
+    # every numeric value type ranks, a duration (playtime) and a point in time included: the award ranks the
+    # period's counters, which are numbers whatever unit the stat is shown in
     numeric = {(it.get("entity_type"), it.get("stat_key")) for it in bundle.get("stats") or []
-               if (it.get("value_config") or {}).get("type") in ("int", "float") and "formula" not in (it.get("value_config") or {})}
+               if _is_numeric_type((it.get("value_config") or {}).get("type"))
+               and "formula" not in (it.get("value_config") or {})}
     seen_awards = set()
     for item in bundle.get("awards") or []:
         label = f"awards[{item.get('period_kind')}.{item.get('award_key')}]"
@@ -565,6 +568,106 @@ def validate_pack(bundle: dict) -> list[str]:
         for key, value in config.items():
             if not ServerConfig.valid_key(key) or not isinstance(value, (str, int, float, bool)):
                 errors.append(f"server_config[{key}]: key must be dotted identifiers and the value a string, number or boolean")
+
+    errors.extend(validate_tests(bundle, set(types)))
+    return errors
+
+
+def _is_numeric_type(raw: object) -> bool:
+    try:
+        return isinstance(raw, str) and ValueType(raw).is_numeric
+    except ValueError:
+        return False
+
+
+TEST_COMPARISONS = ("equals", "at_least", "at_most", "greater_than", "less_than")
+
+
+def validate_tests(bundle: dict, type_codes: set[str]) -> list[str]:
+    """
+    The pack's own `tests` section (#146), which tests/test_pack_scenarios.py runs and the defaults import ignores.
+
+        "tests": {"plugins": ["pulsestats_css.sp"], "shared_plugins": [], "config": {"MinPlayers": 0},
+                  "scenarios": [{"name": "...", "players": {"A": "Alice"}, "config": {},
+                                 "steps": [{"event": "player_death", "data": {...}}, {"push": {...}}],
+                                 "expect": [{"entity_type": "player", "target_name": "$A", "stat": "kills",
+                                             "equals": 1}]}]}
+
+    Only its shape and its names are checked here - that the events, stats and infos it names are the pack's -
+    because what the values must be is what running it says.
+    """
+    tests = bundle.get("tests")
+    if tests is None:
+        return []
+    if not isinstance(tests, dict):
+        return ["tests must be an object"]
+    errors: list[str] = []
+    for key in ("plugins", "shared_plugins"):
+        plugins = tests.get(key, [])
+        if not isinstance(plugins, list) or not all(isinstance(p, str) and p.endswith(".sp") for p in plugins):
+            errors.append(f"tests.{key} must be a list of plugin files (\"pulsestats_css.sp\")")
+    if not isinstance(tests.get("config", {}), dict):
+        errors.append("tests.config must be an object of server config values")
+
+    event_names = {e.get("event_name") for e in bundle.get("events") or []} | set(BUILTIN_EVENT_NAMES)
+    stats = {(s.get("entity_type"), s.get("stat_key")) for s in bundle.get("stats") or []}
+    infos = {(i.get("entity_type"), i.get("info_key")) for i in bundle.get("infos") or []}
+    scenarios = tests.get("scenarios", [])
+    if not isinstance(scenarios, list):
+        return [*errors, "tests.scenarios must be a list"]
+    seen: set[str] = set()
+    for index, scenario in enumerate(scenarios):
+        label = f"tests.scenarios[{index}]"
+        if not isinstance(scenario, dict):
+            errors.append(f"{label} must be an object")
+            continue
+        name = scenario.get("name")
+        if not isinstance(name, str) or not name:
+            errors.append(f"{label}: name is required")
+        elif name in seen:
+            errors.append(f"{label}: duplicate name '{name}'")
+        else:
+            seen.add(name)
+            label = f"tests.scenarios[{name}]"
+        players = scenario.get("players", {})
+        if not isinstance(players, dict) or not all(isinstance(alias, str) and alias.isidentifier()
+                                                    and isinstance(nick, str) for alias, nick in players.items()):
+            errors.append(f"{label}: players must be {{alias: name}}, the aliases identifiers (used as $alias)")
+        if not isinstance(scenario.get("config", {}), dict):
+            errors.append(f"{label}: config must be an object")
+        for step_index, step in enumerate(scenario.get("steps", [])):
+            where = f"{label}.steps[{step_index}]"
+            if not isinstance(step, dict) or ("event" in step) == ("push" in step):
+                errors.append(f"{where}: a step is {{\"event\": name, \"data\": {{...}}}} or {{\"push\": {{...}}}}")
+            elif "event" in step and step["event"] not in event_names:
+                errors.append(f"{where}: '{step['event']}' is not an event of this pack")
+            elif "event" in step and not isinstance(step.get("data", {}), dict):
+                errors.append(f"{where}: data must be an object")
+            elif "push" in step and not isinstance(step["push"], dict):
+                errors.append(f"{where}: push must be an object")
+        expectations = scenario.get("expect", [])
+        if not isinstance(expectations, list) or not expectations:
+            errors.append(f"{label}: expect must be a non-empty list: a scenario that checks nothing passes always")
+            continue
+        for expect_index, expectation in enumerate(expectations):
+            where = f"{label}.expect[{expect_index}]"
+            if not isinstance(expectation, dict):
+                errors.append(f"{where} must be an object")
+                continue
+            code = expectation.get("entity_type")
+            if code not in type_codes:
+                errors.append(f"{where}: unknown entity type '{code}'")
+                continue
+            if not isinstance(expectation.get("target_name"), str) or not expectation["target_name"]:
+                errors.append(f"{where}: target_name is required")
+            if ("stat" in expectation) == ("info" in expectation):
+                errors.append(f"{where}: name one stat or one info")
+            elif "stat" in expectation and (code, expectation["stat"]) not in stats:
+                errors.append(f"{where}: '{expectation['stat']}' is not a stat of '{code}' in this pack")
+            elif "info" in expectation and (code, expectation["info"]) not in infos:
+                errors.append(f"{where}: '{expectation['info']}' is not an info of '{code}' in this pack")
+            if sum(comparison in expectation for comparison in TEST_COMPARISONS) != 1:
+                errors.append(f"{where}: exactly one of {', '.join(TEST_COMPARISONS)}")
     return errors
 
 

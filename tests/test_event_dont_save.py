@@ -6,11 +6,11 @@ created, the notifications go out and the `seq` is acknowledged exactly as befor
 has nothing for that type. The flag is a field of the definition like any other, so it round-trips through a
 register, an edit and a restart, and the packs ship it on their own noisy events.
 """
-import json
 import unittest
 from pathlib import Path
 
 from pulsestats.event.Event import Event
+from tests.packs import ALL_PACKS, load_pack
 from tests.test_integration import A, B, PACK, IntegrationBase, death
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -137,12 +137,16 @@ class DefinitionTests(unittest.TestCase):
         self.assertIn("dont_save", Event.FIELDS)
 
     def test_every_shipped_pack_flags_its_chat_and_its_hits(self):
-        for name in ("css_default.json", "css_ze.json", "css_zombie.json"):
-            bundle = json.loads((ROOT / "games" / name).read_text(encoding="utf-8"))
+        """Every pack of games/ (#146): one added later is held to the same rule without being named here."""
+        for path in ALL_PACKS:
+            bundle = load_pack(path)
+            declared = {event["event_name"] for event in bundle["events"]}
             flagged = {event["event_name"] for event in bundle["events"] if event.get("dont_save")}
-            self.assertIn("chat_message", flagged, name)
-            self.assertIn("player_hurt", flagged, name)
-            self.assertNotIn("player_death", flagged, name)
+            with self.subTest(pack=path.name):
+                for noisy in ("chat_message", "player_hurt"):
+                    if noisy in declared:
+                        self.assertIn(noisy, flagged, path.name)
+                self.assertNotIn("player_death", flagged, path.name)
 
 
 class StorageTests(IntegrationBase):
