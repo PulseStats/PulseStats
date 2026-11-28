@@ -429,6 +429,17 @@ class PlayerManager:
         await self._sync_profile(entity, name, ip)
         return entity
 
+    @property
+    def has_bots_to_adopt(self) -> bool:
+        """
+        Whether `adopt_bots` has anything to look at: a bot session that started without a player entity.
+
+        The event path asks this before every event (#264). Awaiting `adopt_bots` itself cost a coroutine and a
+        config lookup on every event of every server, about 2% of the event, to find out in almost every case that
+        there was nothing to do. This is one set's truthiness.
+        """
+        return bool(self._bots_without_entity)
+
     # ----------------------------------------------------------------------------------
     async def adopt_bots(self) -> int:
         """
