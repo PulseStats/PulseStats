@@ -132,6 +132,21 @@ def hourly_points(rows: list[dict[str, Any]], hours: int, now: datetime | None =
     return points
 
 
+def daily_points(rows: list[dict[str, Any]], days: int, now: datetime | None = None) -> list[dict[str, Any]]:
+    """One point per UTC day over the last `days` days, oldest first, from the hour buckets (#298)."""
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = hour_key(row.get("hour"))
+        if key is not None:
+            counts[key[:10]] = counts.get(key[:10], 0) + int(row.get("players") or 0)
+    today = (now or utcnow()).replace(hour=0, minute=0, second=0, microsecond=0)
+    points = []
+    for step in range(days - 1, -1, -1):
+        day = today - timedelta(days=step)
+        points.append({"hour": ser.iso(day), "players": counts.get(day.strftime("%Y-%m-%d"), 0)})
+    return points
+
+
 # ======================================================================================
 # One server
 # ======================================================================================
@@ -159,6 +174,8 @@ async def players_per_period(
 @router.get("/servers/{server_ref}/charts/new-players")
 async def new_players(
     hours: int = Query(24, ge=1, le=24 * 30, description="How far back to count, in hours"),
+    days: int | None = Query(None, ge=1, le=92,
+                             description="Per day over the last N days instead (#298): up to 3 months"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -166,11 +183,19 @@ async def new_players(
 ) -> dict:
     """Players who joined this server for the first time, per hour over the last `hours` (24 by default)."""
     _require_activity(viewer)
-    rows = await context.run(repository.new_players_per_hour, server.id, hours)
-    points = hourly_points(rows, hours)
+    if days is not None:
+        # the hours of today count too, so the window reaches back to the start of the first day
+        window = (days - 1) * 24 + utcnow().hour + 1
+        rows = await context.run(repository.new_players_per_hour, server.id, window)
+        points = daily_points(rows, days)
+        hours = window
+    else:
+        rows = await context.run(repository.new_players_per_hour, server.id, hours)
+        points = hourly_points(rows, hours)
     return {
         "server": {"short_name": server.short_name, "name": server.name},
         "hours": hours,
+        "days": days,
         "total": sum(point["players"] for point in points),
         "points": points,
     }

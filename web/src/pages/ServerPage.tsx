@@ -99,9 +99,14 @@ export default function ServerPage() {
     kind: kind || undefined,
     limit: Number(points),
   });
-  const joins = useApi<NewPlayersChart>(canSeePlayers ? serverPath(serverRef, "/charts/new-players") : null, {
-    hours: 24,
-  });
+  // the last day per hour, or the last week / month / three months per day (#298)
+  const [joinSpan, setJoinSpan] = useState<"24h" | "7" | "30" | "92">("24h");
+  const joins = useApi<NewPlayersChart>(
+    canSeePlayers ? serverPath(serverRef, "/charts/new-players") : null,
+    joinSpan === "24h" ? { hours: 24 } : { days: Number(joinSpan) },
+  );
+  const perDay = joinSpan !== "24h";
+  const joinSpanLabel = joinSpan === "24h" ? "24 hours" : joinSpan === "92" ? "3 months" : joinSpan + " days";
 
   // only the ones an operator both kept and chose to show. It polls because a clock the page never refreshes
   // drifts by however long the tab was open, and because a schedule that just ran moves its countdown.
@@ -384,8 +389,23 @@ export default function ServerPage() {
           </Card>
 
           <Card
-            title="New players, last 24 hours"
-            action={<span className="muted">{(joins.data?.total ?? 0).toLocaleString()} in total</span>}
+            title={"New players, last " + joinSpanLabel}
+            action={
+              <div className="row">
+                <span className="muted">{(joins.data?.total ?? 0).toLocaleString()} in total</span>
+                <select
+                  className="input input-filter"
+                  aria-label="Over how long"
+                  value={joinSpan}
+                  onChange={(event) => setJoinSpan(event.target.value as typeof joinSpan)}
+                >
+                  <option value="24h">24 hours</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                  <option value="92">3 months</option>
+                </select>
+              </div>
+            }
           >
             {joins.error ? (
               <ErrorBox error={joins.error} onRetry={joins.reload} />
@@ -397,15 +417,17 @@ export default function ServerPage() {
                 points={(joins.data?.points ?? []).map(
                   (point): ChartPoint => ({
                     key: point.hour,
-                    label: new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    label: perDay
+                      ? new Date(point.hour).toLocaleDateString([], { month: "short", day: "numeric" })
+                      : new Date(point.hour).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
                     value: point.players,
-                    hint: formatDate(point.hour),
+                    hint: formatDate(point.hour, !perDay),
                   }),
                 )}
                 valueLabel="New players"
-                axisLabel="Hour"
-                caption={`Players who joined ${detail.name} for the first time, per hour`}
-                empty="Nobody has joined for the first time in the last day."
+                axisLabel={perDay ? "Day" : "Hour"}
+                caption={`Players who joined ${detail.name} for the first time, per ${perDay ? "day" : "hour"}`}
+                empty={perDay ? "Nobody has joined for the first time in that time." : "Nobody has joined for the first time in the last day."}
               />
             )}
           </Card>

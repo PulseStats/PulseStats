@@ -717,6 +717,8 @@ export interface HourPoint {
 export interface NewPlayersChart {
   server?: { short_name: string; name: string };
   hours: number;
+  /** Set when the points are per day (#298); each point's hour is then the start of its day. */
+  days?: number | null;
   total: number;
   points: HourPoint[];
 }
