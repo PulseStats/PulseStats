@@ -1280,6 +1280,36 @@ A pack can inherit another pack of the same folder and only say what it does dif
 Everything that reads a pack (the panel's "Load a pack", `tools/import_pack_to_defaults.py`, the tests) gets the
 resolved pack, so a child is validated as the whole pack it stands for.
 
+### Packs from the panel
+
+The **Game packs** page (`/packs`, `definitions.view` to read, `definitions.manage` to change) is everything that
+can be done to a file of `games/` (#293):
+
+- **Edit**: the file as it is written, in a JSON editor; a pack that `extends` another can also be shown whole,
+  read-only. **Download** hands the file to the browser.
+- **New pack**: blank (every section there, empty), built on another pack (a file holding only `extends`), or a
+  `.json` file from your computer.
+- **Copy**: as a pack built on it (it follows every later change of the original and holds only what you change)
+  or as a plain copy of the file.
+- **Delete**: refused while another pack extends it. A server it was loaded into keeps what it got.
+- A server's page has **Make a pack**: everything the server has (entity types, infos, stats, events without the
+  built-in ones, period types, awards, the config its rules read — the game's defaults with this server's overrides
+  on top, never the `ServerConfig_Default.*` settings) as one pack, downloaded or saved to `games/`, where *Load
+  a pack* gives it to another server. It carries the entities of the types you tick, with their names, pictures
+  and infos but never their stats; the types that do not auto-create (whose entities only exist because somebody
+  declared them, like the hit groups) are ticked to begin with. At most 1,000 entities per type.
+
+A file is only written when it is a pack: a JSON object whose `extends` resolves (no missing parent, no circle).
+Past that it is saved as it is, and the answer lists what `tools/import_pack_to_defaults.py --dry-run` would refuse
+in it (`problems`) and the packs built on it that the change broke (`broken_children`): a pack being written is
+unfinished most of the time it exists. A file is written whole or not at all, never half. Names are plain file
+names (`my_pack.json`, letters, digits, `_ - .`); a create or a copy never replaces an existing pack. Every
+change is in the audit log (`pack.*`, `server.generate_pack`).
+
+**In Docker**, `games/` is part of the image: mount a named volume on `/app/games` (`- pulsestats-games:/app/games`)
+to keep the packs made from the panel when the container is recreated. A new, empty named volume starts with the
+packs of the image; it then keeps its own, so a newer image's shipped packs have to be copied in.
+
 ### A pack's own tests (`tests`)
 
 A pack carries what its rules must do with a game (#146), next to the rules themselves. `tests/test_pack_scenarios.py`
@@ -1439,6 +1469,9 @@ A few rules keep the permissions honest:
 | `GET .../schema` | the whole schema of a server as one document, in the shape of a pack file in `games/` |
 | `PATCH .../entities/{code}/{name}` | correct an entity's values — through `entity_manager.edit_values`, so limits apply and the game server sees the new value immediately (an `UPDATE` would be overwritten by the next flush) — and set its name and image |
 | `POST .../config/copy` | copy another server's configuration onto this one (`source`, its short name or id): only the **overrides** travel, because the defaults are already shared and copying the merged values would freeze every inherited one here. A key this server has already set is kept and reported in `skipped` unless `overwrite` is sent. Applied to the running server in the same request, like the editor |
+| `POST .../packs/generate` | a pack made of this server (#293, [Packs from the panel](#packs-from-the-panel)): `entity_types` (whose entities it carries; the types that do not auto-create when `null`), `description`, and `name` to save it to `games/` (409 when taken, unless `overwrite`). Answers the pack as `content` with its `counts` and `problems` |
+| `GET /api/packs`, `GET /api/packs/<name>` | every pack file with what it holds, the pack it `extends` and the ones that extend it; one file as written, or `?resolved=true` the whole pack it stands for |
+| `POST /api/packs`, `PUT /api/packs/<name>`, `POST /api/packs/<name>/copy`, `DELETE /api/packs/<name>` | a new pack (`name`, and `content`, or `description` / `extends` for a blank one), a save (`content`), a copy (`name`, `mode`: `copy` or `extend`), a delete (409 while another pack extends it). `definitions.manage` |
 | `GET .../packs`, `POST .../apply-pack` | the pack files in the daemon's `games/` folder (each with what it holds, so a picker can name it), and loading one into this server: its entity types, infos, stats and events, then its period types, award definitions and its own named entities. It **registers** exactly as a plugin's bundle does on connect — an existing definition is updated, a missing one added, nothing deleted — so applying a pack twice does what applying it once did and no stat is lost. An entity's `data` keys and infos it already has are kept, and its stats are only ever set on one this call created. The pack's `server_config` becomes the defaults of the server's game (`pulsestats_servers_config_defaults`, read by every server of it), not this server's overrides. One bad item is reported in `errors` and the rest still go in |
 | `POST /api/images-manage/upload`, `GET/DELETE .../uploads[/{name}]` | put a picture where `/api/images/` serves it, so an `image` field can be filled in from the panel instead of from a web host: JSON (`{"name": "ak47.png", "data": "<base64 or a data: URL>"}`, which is what `FileReader` and a `<canvas>` crop both hand the browser), at most 2 MB, into an `uploads/` subfolder of `WebAPI.ImagesPath`, and the answer's `path` is what goes in the field. The extension has to match what the bytes really are, and an SVG carrying a script or an event handler is refused rather than cleaned — the folder is served to every visitor. Any role that manages something with a picture may upload (`entities`, `definitions`, `servers`, `games`, `periods` or `settings` `.manage` — the site's own logo is a `Website.*` setting); deleting removes the file and leaves the fields that named it alone, so they draw their fallback |
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |

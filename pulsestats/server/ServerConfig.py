@@ -84,6 +84,15 @@ class ServerConfig:
         """
         return key in self._defaults or key == "IncludeBots"
 
+    def pack_values(self) -> dict[str, Any]:
+        """
+        What a pack of this server carries as its `server_config` (#293): the game's defaults and this server's own
+        overrides, the values its rules read. Not the daemon's settings (`is_setting`), which are a deployment's,
+        nor what a plugin registers, which the plugin says again on every connect.
+        """
+        values = {**self._game_defaults, **self._overrides}
+        return {key: value for key, value in values.items() if not self.is_setting(key)}
+
     def source_of(self, key: str) -> str:
         """Where the effective value of `key` comes from: override, default, game or plugin (empty: nowhere)."""
         if key in self._overrides:
