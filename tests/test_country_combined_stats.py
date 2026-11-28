@@ -114,6 +114,27 @@ class CountryCombinedStatsTests(WebBase):
         rows = {row["target_name"]: row for row in payload["items"]}
         self.assertEqual((rows["FR"]["players_count"], rows["DE"]["players_count"]), (2, 1))
 
+    async def test_countries_can_be_ranked_by_how_many_players_are_from_each(self):
+        """#269: the Players column sorts like any stat. France has two players and Germany one, but more kills."""
+        payload = (await self.web.get(COUNTRIES, by_players_count="true")).json()
+        self.assertTrue(payload["sorted_by_players_count"])
+        self.assertIsNone(payload["players_sorted_by"])                # not the main stat's default any more
+        ranked = [row["target_name"] for row in payload["items"] if row["target_name"] in ("FR", "DE")]
+        self.assertEqual(ranked, ["FR", "DE"])
+        payload = (await self.web.get(COUNTRIES, by_players_count="true", order="asc")).json()
+        ranked = [row["target_name"] for row in payload["items"] if row["target_name"] in ("FR", "DE")]
+        self.assertEqual(ranked, ["DE", "FR"])
+        counts = [row["players_count"] for row in payload["items"]]
+        self.assertEqual(counts, sorted(counts))                       # ascending all the way down
+
+    async def test_a_head_count_and_a_stat_at_once_is_a_400(self):
+        response = await self.web.get(COUNTRIES, by_players_count="true", players_stat="kills")
+        self.assertEqual(response.status, 400, response.text)
+
+    async def test_a_head_count_ranks_nothing_but_countries(self):
+        response = await self.web.get("/api/servers/test1/entity-types/weapon/entities", by_players_count="true")
+        self.assertEqual(response.status, 400, response.text)
+
     async def test_ranked_by_a_stat_of_its_own_a_country_still_counts_its_people(self):
         """The head count is what the players with no row are counted from, even when the page did not rank by it."""
         admin = await self.as_admin()
