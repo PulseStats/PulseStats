@@ -212,6 +212,20 @@ export default function PlayersPage({ country, heading }: { country?: string; he
   const columns = data?.stats ?? [];
   const trend = data?.trend;
   const ranked = data?.ranked_by ?? null;
+  const statColumn = (column: (typeof columns)[number]) => ({
+    label: column.display_name,
+    align: "right" as const,
+    // a derived stat is computed, so there is no column to order by in SQL
+    sort: column.is_derived ? undefined : column.stat_key,
+  });
+  const statCell = (player: PlayerRow, column: (typeof columns)[number]) => {
+    const stat = statOf(player, column.stat_key);
+    return (
+      <td key={column.stat_key} className="numeric">
+        {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
+      </td>
+    );
+  };
 
   /**
    * Clicking a column header orders the listing by it.
@@ -458,15 +472,12 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                 columns={[
                   ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
                   { label: "Player", sort: "name", numeric: false },
-                  ...columns.map((column) => ({
-                    label: column.display_name,
-                    align: "right" as const,
-                    // a derived stat is computed, so there is no column to order by in SQL
-                    sort: column.is_derived ? undefined : column.stat_key,
-                  })),
-                  { label: "Last seen", sort: "last_seen" },
+                  // the main stat (skill) first, then how much and how often they play (#296), then the rest
+                  ...columns.slice(0, 1).map(statColumn),
                   { label: "Playtime", align: "right" as const },
                   { label: "Activity" },
+                  ...columns.slice(1).map(statColumn),
+                  { label: "Last seen", sort: "last_seen" },
                   { label: "Sessions", align: "right" as const },
                   ...(sensitive ? [{ label: "IP" }] : []),
                 ]}
@@ -491,19 +502,13 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                         {player.hide_rank && <Badge>unranked</Badge>}
                       </span>
                     </td>
-                    {columns.map((column) => {
-                      const stat = statOf(player, column.stat_key);
-                      return (
-                        <td key={column.stat_key} className="numeric">
-                          {stat ? <StatCell stat={stat} trend={trend} /> : "—"}
-                        </td>
-                      );
-                    })}
-                    <td className="muted">{formatAgo(player.last_seen)}</td>
+                    {columns.slice(0, 1).map((column) => statCell(player, column))}
                     <td className="numeric nowrap">{formatDuration(player.playtime)}</td>
                     <td>
                       <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
                     </td>
+                    {columns.slice(1).map((column) => statCell(player, column))}
+                    <td className="muted">{formatAgo(player.last_seen)}</td>
                     <td className="numeric">{player.sessions_count}</td>
                     {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
                   </tr>
