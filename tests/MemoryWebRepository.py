@@ -503,10 +503,13 @@ class MemoryWebRepository:
                      include_hidden: bool = False, seen_since: Any = None, seen_before: Any = None,
                      online: bool | None = None, min_sessions: int | None = None,
                      sort_stat_id: int | None = None, sort_column: str | None = None,
-                     info_id: int | None = None, info_value: str | None = None) -> tuple[list[dict], int]:
+                     info_id: int | None = None, info_value: str | None = None,
+                     bots: bool | None = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id):
+                continue
+            if bots is not None and name.upper().startswith("BOT") != bots:
                 continue
             profile = self.repository.players.get(entity_id)
             if profile is None:

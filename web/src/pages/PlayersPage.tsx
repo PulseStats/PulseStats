@@ -43,13 +43,15 @@ import {
 
 interface Filters {
   online: "" | "true" | "false";
+  /** #300: "" is everybody, bots included */
+  bots: "" | "without" | "only";
   minSessions: string;
   seenSince: string;
   seenBefore: string;
   order: "desc" | "asc";
 }
 
-const NO_FILTERS: Filters = { online: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
+const NO_FILTERS: Filters = { online: "", bots: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
 
 /** The page's search as URL fields (#271): what a link to it carries. */
 const PLAYERS_SEARCH = {
@@ -58,6 +60,7 @@ const PLAYERS_SEARCH = {
   stat: "",
   day: "",
   online: "",
+  bots: "",
   sessions: "",
   seen_since: "",
   seen_before: "",
@@ -126,6 +129,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
   const setStatKey = (value: string) => setUrl({ stat: value });
   const filters: Filters = {
     online: url.online === "true" || url.online === "false" ? url.online : "",
+    bots: url.bots === "without" || url.bots === "only" ? url.bots : "",
     minSessions: url.sessions,
     seenSince: url.seen_since,
     seenBefore: url.seen_before,
@@ -134,6 +138,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
   const setFilters = (next: Filters) =>
     setUrl({
       online: next.online,
+      bots: next.bots,
       sessions: next.minSessions,
       seen_since: next.seenSince,
       seen_before: next.seenBefore,
@@ -168,6 +173,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
     stat: sort === "stat" ? statKey || undefined : undefined,
     order: filters.order,
     online: filters.online || undefined,
+    bots: filters.bots || undefined,
     min_sessions: filters.minSessions || undefined,
     seen_since: asMoment(filters.seenSince),
     seen_before: asMoment(filters.seenBefore),
@@ -177,7 +183,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
 
   const activeFilters = useMemo(
     () =>
-      [filters.online, filters.minSessions, filters.seenSince, filters.seenBefore, filters.order === "asc" ? "asc" : ""]
+      [filters.online, filters.bots, filters.minSessions, filters.seenSince, filters.seenBefore, filters.order === "asc" ? "asc" : ""]
         .filter(Boolean).length,
     [url],
   );
@@ -330,6 +336,13 @@ export default function PlayersPage({ country, heading }: { country?: string; he
                 <option value="">Anyone</option>
                 <option value="true">Only who is online</option>
                 <option value="false">Only who is not</option>
+              </select>
+            </Field>
+            <Field label="Bots">
+              <select className="input" value={filters.bots} onChange={(event) => change("bots", event.target.value as Filters["bots"])}>
+                <option value="">With bots</option>
+                <option value="without">Without bots</option>
+                <option value="only">Only bots</option>
               </select>
             </Field>
             <Field label="At least this many sessions" hint="Who actually plays here, rather than who connected once.">

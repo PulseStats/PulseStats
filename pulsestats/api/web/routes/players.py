@@ -63,6 +63,8 @@ async def list_players(
                            Query(description="Only players last seen at or before this moment")] = None,
     online: bool | None = Query(None, description="true: only players with an open session; false: only the rest"),
     min_sessions: int | None = Query(None, ge=1, description="Only players with at least this many sessions"),
+    bots: str = Query("with", pattern="^(with|without|only)$",
+                      description="with: everybody; without: no bots; only: only the bots (#300)"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
     context: WebContext = Depends(get_context),
@@ -111,7 +113,8 @@ async def list_players(
                                     seen_since, seen_before, online, min_sessions,
                                     ranked.id if ranked else None,
                                     ranked.stat_type.column if ranked else None,
-                                    country_definition.id if country is not None else None, country)
+                                    country_definition.id if country is not None else None, country,
+                                    {"with": None, "without": False, "only": True}[bots])
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
