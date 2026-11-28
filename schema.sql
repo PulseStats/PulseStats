@@ -169,6 +169,9 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
 
     INDEX idx_sessions_open (server_id, disconnected_at),
     INDEX idx_sessions_player (player_id, connected_at),
+    -- the latest session of each player on a server (session_stat_trends: MAX(id) GROUP BY player_id) is read
+    -- from this index alone, so the players page's trend step stays constant as the sessions grow (#268)
+    INDEX idx_sessions_server_player (server_id, player_id, id),
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE RESTRICT,
     FOREIGN KEY (player_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
