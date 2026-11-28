@@ -32,6 +32,7 @@ import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
 import GeneratePackDialog from "../components/GeneratePackDialog";
+import ServerBest from "../components/ServerBest";
 import PackDialog from "../components/PackDialog";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
@@ -541,6 +542,8 @@ export default function ServerPage() {
       </Can>
 
       <div className="grid wide" style={{ marginTop: "1rem" }}>
+        <ServerBest serverRef={serverRef} />
+
         <Card
           title="Periods"
           action={
