@@ -332,6 +332,15 @@ class WebRepository:
     # ==================================================================================
     # Entities (browsing a type: weapons, maps, teams, countries, players...)
     # ==================================================================================
+    def entity_number(self, type_id: int, entity_id: int) -> int:
+        """
+        Which one of its type this entity is, by order of arrival: the 1,204th player to join (#302). Ids only
+        grow, so the rows of the type with an id up to its own are the ones that came before it, and it.
+        """
+        row = self.db.fetch_one("SELECT COUNT(*) AS n FROM pulsestats_entities WHERE type_id = %s AND id <= %s",
+                                (int(type_id), int(entity_id)))
+        return int(row["n"]) if row else 0
+
     def count_entities_by_type(self, type_ids: Collection[int]) -> dict[int, int]:
         """type_id -> number of rows, for the entity-types listing. One query for every type of the server."""
         if not type_ids:

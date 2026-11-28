@@ -544,7 +544,22 @@ export default function PlayerPage() {
                 </>
               )}
               <Fact label="Name" value={profile?.name ?? data.name} />
-              <Fact label="First joined" value={formatDate(profile?.first_joined)} />
+              {profile?.player_number ? (
+                <Fact
+                  label="Player number"
+                  value={`#${profile.player_number.toLocaleString()}${
+                    profile.players_total ? ` of ${profile.players_total.toLocaleString()}` : ""
+                  }`}
+                />
+              ) : null}
+              <Fact
+                label="First joined"
+                value={
+                  profile?.first_joined
+                    ? `${formatDate(profile.first_joined)} (${formatAgo(profile.first_joined)})`
+                    : formatDate(null)
+                }
+              />
               <Fact label="Last seen" value={formatAgo(profile?.last_seen)} />
               <Fact
                 label="Playtime"

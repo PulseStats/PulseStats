@@ -204,6 +204,10 @@ class MemoryWebRepository:
     def _entity_ids(self) -> dict[int, tuple[int, str]]:
         return {entity_id: (type_id, name) for (type_id, name), entity_id in self.repository.entities.items()}
 
+    def entity_number(self, type_id: int, entity_id: int) -> int:
+        return sum(1 for (one_type, _name), one_id in self.repository.entities.items()
+                   if one_type == int(type_id) and one_id <= int(entity_id))
+
     def count_entities_by_type(self, type_ids: Collection[int]) -> dict[int, int]:
         counts: dict[int, int] = {int(type_id): 0 for type_id in type_ids}
         for (type_id, _name) in self.repository.entities:
