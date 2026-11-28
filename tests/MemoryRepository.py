@@ -333,6 +333,24 @@ class MemoryRepository:
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]
 
+    def group_totals(self, info_id, stat_id, value_type, aggregate="sum"):
+        with self._lock:
+            groups: dict[str, dict] = {}
+            for (entity_id, iid), value in self.info_values.items():
+                if iid != int(info_id) or not isinstance(value, str) or not value:
+                    continue
+                row = groups.setdefault(value, {"target_name": value, "members": 0, "value": None})
+                row["members"] += 1
+                if stat_id is None:
+                    continue
+                stored = (self.stat_values.get((entity_id, int(stat_id))) or {}).get(value_type.column)
+                if stored is not None:
+                    row["value"] = stored if row["value"] is None else (
+                        max(row["value"], stored) if aggregate == "max" else row["value"] + stored)
+            rows = list(groups.values())
+            rows.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0), -r["members"]))
+            return rows
+
     # ---- flush ------------------------------------------------------------------------------------
     def write_batch(self, batch: FlushBatch):
         with self._lock:

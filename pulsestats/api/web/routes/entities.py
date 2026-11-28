@@ -46,7 +46,7 @@ from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
 from pulsestats.api.web.routes import breakdowns
 from pulsestats.entity import breakdown
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
-from pulsestats.Constants import COUNTRY_ENTITY_TYPE, ValueType
+from pulsestats.Constants import ValueType
 from pulsestats.utils.common import valid_target_name
 
 router = APIRouter(prefix="/api/servers", tags=["entities"])
@@ -75,9 +75,10 @@ def _players_link(server: Any, entity_type: Any) -> Any:
     Only the country type has one, on purpose (#152): it is a built-in type, so what its entities are is not a
     pack's decision. None too when the pack declares no country info, and then a country has no people.
     """
-    if entity_type.code != COUNTRY_ENTITY_TYPE:
+    # a clan's people are its members the same way (#304)
+    if entity_type.code not in ser.GROUP_INFOS:
         return None
-    return ser.country_info(server.entity_manager.player_entity_type)
+    return ser.group_info(server.entity_manager.player_entity_type, entity_type.code)
 
 
 async def _attach_players(context: WebContext, repository: WebRepository, server: Any,

@@ -407,7 +407,8 @@ export default function EntityTypePage() {
   if (!type.data) return <Empty />;
   const detail = type.data;
   // the one built-in type whose content is its PEOPLE rather than its own stats: see the Players column
-  const isCountry = code === "country";
+  // ...and a clan, whose members are what it has the same way (#304)
+  const isCountry = code === "country" || code === "clan";
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
   const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);

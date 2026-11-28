@@ -613,6 +613,8 @@ export interface OnlinePlayer {
   team?: OnlineTeam | null;
   /** Where they are from, looked up from their address on the connect. Null for anybody unplaced — a bot, a LAN address. */
   country?: OnlineCountry | null;
+  /** The clan (Steam group) they wear the tag of (#304). Null for anybody in none. */
+  clan?: OnlineClan | null;
   /** Their value for each column of the payload's `scoreboard`, keyed by the column's `key`. Empty offline. */
   scoreboard?: Record<string, unknown>;
 }
@@ -632,6 +634,16 @@ export interface ScoreboardColumn {
   display_name: string;
   description: string | null;
   type: string;
+}
+
+/** A player's clan (#304): its Steam group's SteamID64, its name, its Steam group link and its picture. */
+export interface OnlineClan {
+  entity_type: string;
+  entity_id: number | null;
+  target_name: string;
+  name: string;
+  url: string | null;
+  image: string | null;
 }
 
 /** A player's country: the code, the full name to label it with, and the flag picture. */

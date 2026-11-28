@@ -54,6 +54,17 @@ COUNTRY_ENTITY_TYPE: str = "country"
 # It is the country type's default image, which an admin can change like any other type's.
 COUNTRY_DEFAULT_IMAGE: str = "/api/images/flags/h32/{target_name_lower}.png"
 
+# A clan is a country for one group of players (#304): a Steam group, the one a player wears the tag of
+# (their `cl_clanid`). The plugin sends that id on a connect, the daemon names the clan entity by the group's
+# SteamID64 and points the player's `clan` info at it, then asks Steam for the group's name, link and picture.
+CLAN_ENTITY_TYPE: str = "clan"
+# the player info that holds their clan, and the clan infos the daemon fills in from Steam
+PLAYER_CLAN_INFO: str = "clan"
+CLAN_NAME_INFO: str = "name"
+CLAN_URL_INFO: str = "url"
+# cl_clanid is a group's 32-bit account id; its SteamID64 is that plus this (universe 1, account type 7: a clan)
+STEAM_GROUP_ID64_BASE: int = 103582791429521408
+
 # The icon of each type the DAEMON creates itself (EntityManager._ensure_builtin_types), from
 # pulsestats_images/types/, which the web API serves under /api/images/ (WebAPI.ImagesPath).
 #
@@ -70,6 +81,7 @@ BUILTIN_TYPE_IMAGES: dict[str, str] = {
     PLAYER_ENTITY_TYPE: "/api/images/types/player.svg",
     SERVER_ENTITY_TYPE: "/api/images/types/server.svg",
     COUNTRY_ENTITY_TYPE: "/api/images/types/country.svg",
+    CLAN_ENTITY_TYPE: "/api/images/types/clan.svg",
 }
 
 # Which team a player is on, as a game pack writes it: an `entity_<team type>` info on the player. The daemon
