@@ -1025,6 +1025,16 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
 
+    async def test_the_players_listing_carries_playtime_and_activity(self):
+        """#296: every row has its playtime, its active days of the last 14 and that as a percentage."""
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/players", sort="last_seen")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["activity_days"], 14)
+        for row in response.json()["items"]:
+            self.assertGreaterEqual(row["playtime"], 0)
+            self.assertTrue(0 <= row["activity"] <= 100)
+
     async def test_new_players_per_day(self):
         """#298: ?days= gives one point per day, today last."""
         admin = await self.as_admin()

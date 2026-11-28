@@ -4822,3 +4822,31 @@ th.center .th-sort {
   flex-direction: column;
   min-width: 0;
 }
+
+/* ---- a player's activity in the rankings (#296) ----------------------------------------- */
+.activity-bar {
+  background: var(--border);
+  border-radius: 999px;
+  display: inline-block;
+  height: 0.4rem;
+  overflow: hidden;
+  vertical-align: middle;
+  width: 4rem;
+}
+
+.activity-bar > span {
+  display: block;
+  height: 100%;
+}
+
+.activity-bar.high > span {
+  background: #2ea043;
+}
+
+.activity-bar.mid > span {
+  background: #d29922;
+}
+
+.activity-bar.low > span {
+  background: #da3633;
+}
