@@ -710,7 +710,8 @@ class MemoryWebRepository:
             joined = profile.get("first_joined")
             if joined is None:
                 continue
-            key = joined.strftime("%Y-%m-%dT%H:00:00")
+            # a DATETIME cut to the hour, like the MySQL query answers (#260)
+            key = joined.replace(minute=0, second=0, microsecond=0)
             counts[key] = counts.get(key, 0) + 1
         return [{"hour": hour, "players": players} for hour, players in sorted(counts.items())]
 
