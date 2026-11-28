@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 
 import type { AuditEntry } from "../api/types";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import {
   AdvancedSearch,
   Card,
@@ -44,13 +45,18 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+const AUDIT_SEARCH = { group: "", action: "", user: "", target: "", since: "", until: "" };
+
 export default function AuditPage() {
-  const [group, setGroup] = useState("");
-  const [action, setAction] = useState("");
-  const [username, setUsername] = useState("");
-  const [target, setTarget] = useState("");
-  const [since, setSince] = useState("");
-  const [until, setUntil] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(AUDIT_SEARCH);
+  const { group, action, user: username, target, since, until } = url;
+  const setGroup = (value: string) => setUrl({ group: value });
+  const setAction = (value: string) => setUrl({ action: value });
+  const setUsername = (value: string) => setUrl({ user: value });
+  const setTarget = (value: string) => setUrl({ target: value });
+  const setSince = (value: string) => setUrl({ since: value });
+  const setUntil = (value: string) => setUrl({ until: value });
   const [offset, setOffset] = useState(0);
   const debouncedUser = useDebounced(username);
   const debouncedTarget = useDebounced(target);
