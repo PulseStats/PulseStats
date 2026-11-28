@@ -18,7 +18,8 @@ import re
 import time
 from datetime import datetime
 from urllib.parse import quote
-from typing import Any, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from typing import Any
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity

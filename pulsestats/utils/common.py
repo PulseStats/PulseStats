@@ -13,7 +13,8 @@ import json
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 
 # --------------------------------------------------------------------------------------
@@ -223,6 +224,53 @@ MAX_TARGET_NAME = 128          # pulsestats_entities.target_name is a VARCHAR(12
 def is_identifier(value: Any) -> bool:
     # fullmatch: with match(), `$` also matches before a final "\n", so "kills\n" passed
     return isinstance(value, str) and IDENTIFIER_RE.fullmatch(value) is not None
+
+
+class VersionedDict(dict):
+    """
+    A dict that counts its changes (#263): `version` moves on every write, so a cache built from it can tell it
+    is stale by comparing one int instead of rebuilding or diffing what it read.
+
+    Every mutating method of dict is covered. Reading costs exactly what a dict read costs.
+    """
+    __slots__ = ("version",)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.version = 0
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        super().__setitem__(key, value)
+        self.version += 1
+
+    def __delitem__(self, key: Any) -> None:
+        super().__delitem__(key)
+        self.version += 1
+
+    def pop(self, *args: Any) -> Any:
+        self.version += 1
+        return super().pop(*args)
+
+    def popitem(self) -> Any:
+        self.version += 1
+        return super().popitem()
+
+    def clear(self) -> None:
+        super().clear()
+        self.version += 1
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        super().update(*args, **kwargs)
+        self.version += 1
+
+    def setdefault(self, key: Any, default: Any = None) -> Any:
+        if key not in self:
+            self.version += 1
+        return super().setdefault(key, default)
+
+    def __ior__(self, other: Any) -> VersionedDict:
+        self.update(other)
+        return self
 
 
 def parse_column_flag(raw: Any, key: str, flag: str) -> bool | int | None:

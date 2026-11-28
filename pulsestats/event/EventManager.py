@@ -12,7 +12,8 @@ import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.core.Batch import BufferedEvent

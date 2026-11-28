@@ -38,6 +38,12 @@ class ServerConfig:
         # (config.SkillMode...), and every rule that read one failed with "Key 'SkillMode' not found".
         self._game_defaults: dict[str, Any] = {}
         self._overrides: dict[str, Any] = {}
+        # to_context() is read by every rule of every event and changes only when one of the layers does (#263):
+        # built once, then handed out until a setter below drops it
+        self._context: dict[str, Any] | None = None
+
+    def _changed(self) -> None:
+        self._context = None
 
     @staticmethod
     def valid_key(key: Any) -> bool:
@@ -57,16 +63,19 @@ class ServerConfig:
             raise ValueError(f"Config '{key}' default must be a finite number")
         definition = ServerConfigDefinition(key, default_value, description)
         self._definitions[key] = definition
+        self._changed()
         return definition
 
     # ---- game defaults (database) ---------------------------------------------------------------
     def set_game_defaults(self, values: Mapping[str, Any]) -> None:
         self._game_defaults = {k: v for k, v in values.items() if self.valid_key(k)}
+        self._changed()
 
     def set_game_default(self, key: str, value: Any) -> None:
         if not self.valid_key(key):
             raise ValueError(f"Invalid config key {key!r}")
         self._game_defaults[key] = value
+        self._changed()
 
     def source_of(self, key: str) -> str:
         """Where the effective value of `key` comes from: override, default, game or plugin (empty: nowhere)."""
@@ -81,14 +90,17 @@ class ServerConfig:
     # ---- overrides (database) ------------------------------------------------------------------
     def set_overrides(self, overrides: Mapping[str, Any]) -> None:
         self._overrides = {k: v for k, v in overrides.items() if self.valid_key(k)}
+        self._changed()
 
     def set_override(self, key: str, value: Any) -> None:
         if not self.valid_key(key):
             raise ValueError(f"Invalid config key {key!r}")
         self._overrides[key] = value
+        self._changed()
 
     def clear_override(self, key: str) -> None:
         self._overrides.pop(key, None)
+        self._changed()
 
     # ---- reading ----------------------------------------------------------------------------------
     def get(self, key: str, default: Any = None) -> Any:
@@ -127,5 +139,11 @@ class ServerConfig:
     def to_context(self) -> dict[str, Any]:
         """
         Nested {"css_zescape": {"human_damage_points": 1}}: what expressions read (`config.css_zescape.human_damage_points`).
+
+        Built once and kept until a layer changes (#263): every event read it, and merging four layers and
+        unflattening them on each one was paid for a value that changes when somebody edits the config. The dict
+        is shared, so it is **read-only**: expressions only read it, and a caller that needs to change it copies it.
         """
-        return unflatten_dict(self.merged())
+        if self._context is None:
+            self._context = unflatten_dict(self.merged())
+        return self._context

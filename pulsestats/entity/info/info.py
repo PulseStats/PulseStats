@@ -172,6 +172,9 @@ class EntityInfoDefinition:
         self.value_resolver = resolver
         self.scoreboard = scoreboard
         self.ranking = ranking
+        # its default may have changed: the cached entity contexts are stale (#263)
+        if self.entity_type is not None:
+            self.entity_type.definitions_changed()
 
     def set_entity_type(self, entity_type: EntityType) -> None:
         self.entity_type = entity_type

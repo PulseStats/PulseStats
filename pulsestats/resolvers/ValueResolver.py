@@ -22,7 +22,8 @@ import logging
 import keyword
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from pulsestats.Constants import Operation
 from pulsestats.resolvers.Evaluator import Evaluator, EvaluationError
