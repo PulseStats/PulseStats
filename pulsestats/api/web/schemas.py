@@ -397,6 +397,33 @@ class ApplyPackBody(Body):
     pack: str = Field(min_length=1, max_length=128, description="A file name from games/, e.g. css_ze.json")
 
 
+# ---- the pack files (#293) ---------------------------------------------------------------------------
+class PackCreateBody(Body):
+    """A new file in games/: `content` as given (an upload), else a blank pack, or one that `extends` another."""
+    name: str = Field(min_length=1, max_length=64, description="my_pack or my_pack.json")
+    content: dict[str, Any] | None = None
+    description: str | None = Field(None, max_length=1024, description="Its _comment")
+    extends: str | None = Field(None, max_length=64, description="The pack it is built on (#291)")
+
+
+class PackSaveBody(Body):
+    content: dict[str, Any]
+
+
+class PackCopyBody(Body):
+    name: str = Field(min_length=1, max_length=64, description="The new file")
+    mode: str = Field("copy", pattern="^(copy|extend)$",
+                      description="copy: the same file; extend: a child that only says what it changes")
+
+
+class PackGenerateBody(Body):
+    """A pack made of what a server has. `name` saves it to games/; without one it is only answered."""
+    name: str | None = Field(None, min_length=1, max_length=64)
+    description: str | None = Field(None, max_length=1024)
+    entity_types: list[str] | None = Field(None, description="Whose entities it carries; the declared-only types when null")
+    overwrite: bool = Field(False, description="Replace a pack of that name instead of refusing")
+
+
 # ---- schedules --------------------------------------------------------------------------------------
 class ScheduleCreateBody(Body):
     name: str = Field(min_length=1, max_length=128)

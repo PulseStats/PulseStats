@@ -12,16 +12,29 @@ nothing here invents a second way to write a definition.
 
 Everything REGISTERS: an existing definition is updated, a missing one is added, nothing is deleted. Applying a
 pack twice does what applying it once did.
+
+And the files themselves, from the panel (#293): one read (`read_file`), a new one (`create`, blank, built on another
+one, or given whole), a copy (`copy` / an `extends` child of it), a save (`save`), a delete (`delete`), and a pack made
+out of what a running server has (`generate`). Every write goes through `_write`, which refuses a file that is not a
+pack (not an object, an `extends` that does not resolve) and answers what the defaults import would say about it.
 """
 from __future__ import annotations
 
+import asyncio
+import copy
+import importlib.util
+import json
 import logging
+import os
+import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from pulsestats.api.web.schemas import AwardDefinitionBody, PeriodTypeBody
 from pulsestats.period.PeriodManager import award_config, parse_award_config
-from pulsestats.utils.packfile import read_pack
+from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
+from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +67,29 @@ def available() -> list[dict[str, Any]]:
             entry["counts"] = {key: len(bundle.get(key) or []) for key in
                                ("entity_types", "infos", "stats", "events", "entities",
                                 "period_types", "awards")}
+            entry["counts"]["server_config"] = len(bundle.get("server_config") or {})
+            entry["extends"] = _raw_extends(path)
         except (OSError, ValueError) as e:
             entry["error"] = str(e)                   # a broken file is listed as broken, not hidden
+            entry["extends"] = _raw_extends(path)
         items.append(entry)
+    children: dict[str, list[str]] = {}
+    for entry in items:
+        if entry.get("extends"):
+            children.setdefault(entry["extends"], []).append(entry["pack"])
+    for entry in items:
+        entry["extended_by"] = children.get(entry["pack"], [])
     return items
+
+
+def _raw_extends(path: Path) -> str | None:
+    """The `extends` a file itself names (not resolved): what the panel shows as its parent."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    parent = raw.get(EXTENDS) if isinstance(raw, dict) else None
+    return Path(parent).name if isinstance(parent, str) and parent else None
 
 
 def _title_of(stem: str) -> str:
@@ -81,6 +113,349 @@ def load(name: str) -> dict[str, Any]:
     if path.stat().st_size > MAX_PACK_BYTES:
         raise ValueError(f"{safe} is larger than {MAX_PACK_BYTES // 1024 // 1024} MB")
     return read_pack(path)                            # its `extends` resolved (#291); ValueError when broken
+
+
+# ---- the files (#293) ---------------------------------------------------------------------------------------------
+# a file name a pack may be written under: no folder, no dot first (no hidden file), and .json
+_PACK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,59}\.json")
+
+
+class PackExists(ValueError):
+    """There is already a pack under that name (a create or a copy never overwrites one)."""
+
+
+class PackInUse(ValueError):
+    """Other packs extend this one: deleting it would break them."""
+
+
+def pack_name(name: Any) -> str:
+    """`css_ze` or `css_ze.json` -> "css_ze.json"; ValueError for anything that is not a plain file name."""
+    text = str(name or "").strip()
+    if text and not text.endswith(".json"):
+        text += ".json"
+    if not _PACK_NAME.fullmatch(text) or ".." in text:
+        raise ValueError("a pack name is letters, digits, '_', '-' and '.', like my_pack.json")
+    return text
+
+
+def _path(name: str) -> Path:
+    return PACKS_DIR / pack_name(name)
+
+
+def read_file(name: str, resolved: bool = False) -> dict[str, Any]:
+    """The file as it is written (its own `extends` / `remove`), or with `resolved` the whole pack it stands for."""
+    path = _path(name)
+    if not path.is_file():
+        raise FileNotFoundError(path.name)
+    if path.stat().st_size > MAX_PACK_BYTES:
+        raise ValueError(f"{path.name} is larger than {MAX_PACK_BYTES // 1024 // 1024} MB")
+    if resolved:
+        return read_pack(path)
+    content = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(content, dict):
+        raise ValueError(f"{path.name} is not an object")
+    return content
+
+
+def _resolve_unsaved(name: str, content: dict[str, Any]) -> dict[str, Any]:
+    """The pack `content` would stand for under `name`, read before anything is written."""
+    own = _path(name).resolve()
+
+    def load_parent(parent: str) -> dict[str, Any]:
+        path = PACKS_DIR / Path(parent).name
+        if path.resolve() == own:
+            raise PackInheritanceError(f"{own.name} cannot extend itself")
+        if not path.is_file():
+            raise PackInheritanceError(f"{own.name} extends {parent}, which is not in {PACKS_DIR.name}/")
+        return read_pack(path, _seen=(own,))         # a parent that comes back to this one is a circle
+
+    return resolve(content, load_parent)
+
+
+def problems_of(bundle: dict[str, Any]) -> list[str] | None:
+    """
+    What `tools/import_pack_to_defaults.py --dry-run` says about a resolved pack: the daemon's own checks of every
+    definition, expression and reference. None when the tool is not there to ask (a deployment without tools/).
+
+    They are reported, not enforced: a pack being written from the panel is unfinished most of the time it exists,
+    and a save that refused every half-written rule could never get it finished.
+    """
+    validate = _validator()
+    if validate is None:
+        return None
+    try:
+        # a copy: the checks build the daemon's definitions out of the items, and those fill in their defaults
+        return list(validate(copy.deepcopy(bundle)))
+    except Exception as e:                            # noqa: BLE001 - a crash of the checker is a finding too
+        return [f"the check failed: {e}"]
+
+
+_VALIDATOR: Any = None
+
+
+def _validator() -> Any:
+    global _VALIDATOR
+    if _VALIDATOR is None:
+        tool = PACKS_DIR.parent / "tools" / "import_pack_to_defaults.py"
+        if not tool.is_file():
+            tool = Path(__file__).resolve().parent.parent.parent.parent / "tools" / "import_pack_to_defaults.py"
+        if not tool.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("pulsestats_pack_validator", tool)
+        module = importlib.util.module_from_spec(spec)              # type: ignore[arg-type]
+        spec.loader.exec_module(module)                             # type: ignore[union-attr]
+        _VALIDATOR = module.validate_pack
+    return _VALIDATOR
+
+
+def _write(name: str, content: Any, *, must_exist: bool | None) -> dict[str, Any]:
+    """
+    Write one pack file. `must_exist`: True for a save (404 when there is nothing to save over), False for a create or
+    a copy (never over another pack), None for either.
+
+    The content must be an object whose `extends` resolves: that is what makes it a pack every reader can open, and
+    a file that is not would break the picker, *Load a pack*, the import and every pack built on it. It is written to
+    a temporary file and moved into place, so a reader never sees half of it. The packs that extend it are read
+    again afterwards: a change here that breaks one of them is said, by name.
+    """
+    name = pack_name(name)
+    path = PACKS_DIR / name
+    if must_exist is True and not path.is_file():
+        raise FileNotFoundError(name)
+    if must_exist is False and path.exists():
+        raise PackExists(f"there is already a pack called {name}")
+    if not isinstance(content, dict):
+        raise ValueError("a pack is a JSON object")
+    text = json.dumps(content, indent=4, ensure_ascii=False) + "\n"
+    if len(text.encode("utf-8")) > MAX_PACK_BYTES:
+        raise ValueError(f"a pack is at most {MAX_PACK_BYTES // 1024 // 1024} MB")
+    bundle = _resolve_unsaved(name, content)
+
+    PACKS_DIR.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=".pack-", suffix=".tmp", dir=PACKS_DIR)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+    broken = []
+    for entry in available():
+        if entry.get("extends") == name and entry.get("error"):
+            broken.append(f"{entry['pack']} (it extends {name}): {entry['error']}")
+    return {"pack": name, "problems": problems_of(bundle), "broken_children": broken,
+            "counts": counts_of(bundle)}
+
+
+def counts_of(bundle: dict[str, Any]) -> dict[str, int]:
+    counts = {key: len(bundle.get(key) or []) for key in
+              ("entity_types", "infos", "stats", "events", "entities", "period_types", "awards")}
+    counts["server_config"] = len(bundle.get("server_config") or {})
+    return counts
+
+
+def blank(description: str | None = None, extends: str | None = None) -> dict[str, Any]:
+    """A new pack: every section there and empty, or only what a child adds when it `extends` another one."""
+    content: dict[str, Any] = {}
+    if description:
+        content["_comment"] = description
+    if extends:
+        parent = pack_name(extends)
+        if not (PACKS_DIR / parent).is_file():
+            raise FileNotFoundError(parent)
+        content[EXTENDS] = parent
+        return content
+    for key in ("entity_types", "infos", "events", "stats", "period_types", "awards", "entities"):
+        content[key] = []
+    content["server_config"] = {}
+    return content
+
+
+def create(name: str, content: dict[str, Any] | None = None, description: str | None = None,
+           extends: str | None = None) -> dict[str, Any]:
+    """A new pack file: `content` as it is given (an upload, a generated pack), or a blank one."""
+    if content is None:
+        content = blank(description, extends)
+    return _write(name, content, must_exist=False)
+
+
+def save(name: str, content: dict[str, Any]) -> dict[str, Any]:
+    """An existing pack, replaced by `content`."""
+    return _write(name, content, must_exist=True)
+
+
+def duplicate(source: str, name: str, mode: str = "copy") -> dict[str, Any]:
+    """
+    `source` under a new name. "copy": the same file, its own `extends` included, to be changed apart from it.
+    "extend": a child of it that changes nothing yet, so it follows every later change of `source` and only says
+    what it does differently (#291) - usually what a copy was wanted for.
+    """
+    content = read_file(source)
+    if mode == "extend":
+        content = {"_comment": f"Built on {pack_name(source)}: only what differs from it is written here.",
+                   EXTENDS: pack_name(source)}
+    elif mode != "copy":
+        raise ValueError("mode is 'copy' or 'extend'")
+    return _write(name, content, must_exist=False)
+
+
+def delete(name: str) -> None:
+    """Delete a pack file. One that other packs extend is refused (PackInUse): they would stop resolving."""
+    name = pack_name(name)
+    path = PACKS_DIR / name
+    if not path.is_file():
+        raise FileNotFoundError(name)
+    children = [entry["pack"] for entry in available() if entry.get("extends") == name]
+    if children:
+        raise PackInUse(f"{', '.join(children)} extend{'s' if len(children) == 1 else ''} {name}: "
+                        f"change or delete {'it' if len(children) == 1 else 'them'} first")
+    path.unlink()
+
+
+# ---- a pack out of a running server (#293) ---------------------------------------------------------------------
+# a type with thousands of entities (every map ever played) is not a pack's business past this many
+MAX_GENERATED_ENTITIES = 1000
+
+
+def default_entity_types(server: Any) -> list[str]:
+    """
+    The types whose entities a generated pack carries unless told otherwise: the ones that do not auto-create.
+
+    Their entities exist only because somebody declared them (a pack's hit groups, a boss), so a pack without them
+    could never make them again. The others are made by the events themselves - a weapon the first time it kills -
+    and carrying every one a server has met would make a pack of somebody's history rather than of a game.
+    """
+    return [entity_type.code for entity_type in server.entity_manager.entity_types.values()
+            if entity_type.code not in (PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE) and not entity_type.auto_create]
+
+
+async def generate(context: Any, repository: Any, server: Any, entity_types: list[str] | None = None,
+                   description: str | None = None) -> dict[str, Any]:
+    """
+    Everything a server has, as a pack: what *Load a pack* would need to make another server the same.
+
+    Its entity types, infos, stats and events (the built-in events are the daemon's own and left out), its period
+    types and awards, the entities of `entity_types` (`default_entity_types` when None; never players or the server
+    itself) with their pictures, names and stored infos - never their stats, which are what this server played - and
+    the config its rules read: the game's defaults with this server's own overrides on top. The daemon's own
+    settings (`ServerConfig_Default.*`) are a deployment's, not a game's, and stay out.
+
+    Every value that is a default anyway is left out, so the file reads like one somebody wrote.
+    """
+    em = server.entity_manager
+    types = sorted(em.entity_types.values(),
+                   key=lambda t: (0 if t.code == PLAYER_ENTITY_TYPE else 1 if t.code == SERVER_ENTITY_TYPE else 2,
+                                  t.code))
+    pack: dict[str, Any] = {}
+    if description:
+        pack["_comment"] = description
+    pack["entity_types"] = [_compact({"code": t.code, "display_name": t.display_name, "data": dict(t.data)})
+                            for t in types]
+    pack["infos"] = [
+        _compact({"entity_type": t.code, "info_key": d.info_key, "display_name": d.display_name,
+                  "description": d.description, "is_hidden": d.is_hidden or None,
+                  "value_config": d.value_config})
+        for t in types for d in t.infos.values()
+    ]
+    pack["events"] = [
+        _compact({"event_name": event.event_name, **_event_fields(event)})
+        for event in sorted(server.event_manager.events.values(), key=lambda e: e.event_name)
+        if not event.builtin
+    ]
+    pack["stats"] = [
+        _compact({"entity_type": t.code, "stat_key": d.stat_key, "display_name": d.display_name,
+                  "description": d.description, "is_main": d.is_main or None,
+                  "is_leaderboard": d.is_leaderboard or None, "is_hidden": d.is_hidden or None,
+                  "value_config": d.value_config})
+        for t in types for d in t.stats.values()
+    ]
+    pack["period_types"] = [
+        _compact({"kind": p.kind, "display_name": p.display_name, "open_event": p.open_event,
+                  "close_event": p.close_event, "scope_role": p.scope_role, "interval_days": p.interval_days,
+                  "level": p.level, "requires_kind": p.requires_kind, "is_active": None if p.is_active else False})
+        for p in sorted(server.period_manager.types.values(), key=lambda p: (-(p.level or 0), p.kind))
+    ]
+    rows = await asyncio.to_thread(server.repository.load_award_definitions, server.id)
+    pack["awards"] = [_award(row) for row in sorted(rows, key=lambda r: (r["period_kind"], r["award_key"],
+                                                                          r.get("scope_target") or ""))]
+    codes = default_entity_types(server) if entity_types is None else list(entity_types)
+    pack["entities"] = []
+    for code in codes:
+        entity_type = em.get_entity_type(code=code)
+        if entity_type is None or code in (PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE):
+            raise ValueError(f"'{code}' is not an entity type a pack can carry the entities of")
+        pack["entities"] += await _entities(context, repository, entity_type)
+    pack["server_config"] = dict(sorted(server.config.pack_values().items()))
+    # the definitions' own value_config / data objects are in there: the pack is the caller's to change
+    return copy.deepcopy(pack)
+
+
+def _compact(item: dict[str, Any]) -> dict[str, Any]:
+    """Without the fields that say nothing: None, an empty object."""
+    return {key: value for key, value in item.items() if value is not None and value != {}}
+
+
+def _event_fields(event: Any) -> dict[str, Any]:
+    fields = dict(event.persisted_fields())
+    for key, default in (("is_active", True), ("dont_save", False), ("ignore_min_players", False),
+                         ("event_override_name", None)):
+        if fields.get(key) == default:
+            fields.pop(key, None)
+    if not fields.get("roles"):
+        fields.pop("roles", None)
+    return fields
+
+
+def _award(row: dict[str, Any]) -> dict[str, Any]:
+    award = {"period_kind": row["period_kind"], "award_key": row["award_key"], "display_name": row["display_name"],
+             "description": row.get("description"), "entity_type": row["entity_type_code"]}
+    if row.get("value_expression"):
+        award["value_expression"] = row["value_expression"]
+    else:
+        award["value_config"] = row.get("value_config")
+    for key, default in (("image", None), ("sort_order", "desc"), ("min_value", 1.0), ("top_n", 1),
+                         ("scope_target", ""), ("is_active", True)):
+        value = row.get(key)
+        if value is not None and value != default:
+            award[key] = int(value) if key == "min_value" and float(value).is_integer() else value
+    return _compact(award)
+
+
+async def _entities(context: Any, repository: Any, entity_type: Any) -> list[dict[str, Any]]:
+    """The entities of one type, as a pack declares them: the stored ones, and the cached ones as they are now."""
+    rows: list[dict[str, Any]] = []
+    while len(rows) < MAX_GENERATED_ENTITIES:
+        page, total = await context.run(repository.list_entities, entity_type.id, None, None, None, False,
+                                        min(200, MAX_GENERATED_ENTITIES - len(rows)), len(rows))
+        rows += page
+        if not page or len(rows) >= total:
+            break
+    keys = {d.id: d.info_key for d in entity_type.infos.values() if getattr(d, "id", None) is not None}
+    stored = await context.run(repository.info_values_for, [int(row["id"]) for row in rows], list(keys)) if rows else {}
+
+    out: dict[str, dict[str, Any]] = {}
+    for row in sorted(rows, key=lambda r: str(r["target_name"])):
+        infos = {keys[info_id]: value for info_id, value in (stored.get(int(row["id"])) or {}).items()
+                 if info_id in keys and value is not None}
+        out[str(row["target_name"])] = _entity(entity_type.code, str(row["target_name"]), row.get("data") or {},
+                                               infos)
+    for target_name, entity in entity_type.entities.items():
+        if target_name in out or len(out) < MAX_GENERATED_ENTITIES:
+            infos = {key: info.value for key, info in entity.infos.items() if info.value is not None}
+            out[str(target_name)] = _entity(entity_type.code, str(target_name), entity.data, infos)
+    return list(out.values())
+
+
+def _entity(code: str, target_name: str, data: dict[str, Any], infos: dict[str, Any]) -> dict[str, Any]:
+    data = dict(data)
+    entity: dict[str, Any] = {"entity_type": code, "target_name": target_name}
+    if data.get("display_name") is not None:
+        entity["display_name"] = data.pop("display_name")
+    entity["data"] = data                 # a picture stays in data: `image` is not an entity field of a pack file
+    entity["infos"] = infos
+    return _compact(entity)
 
 
 async def apply_rest(context: Any, repository: Any, server: Any,

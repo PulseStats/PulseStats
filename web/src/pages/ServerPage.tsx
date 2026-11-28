@@ -31,6 +31,7 @@ import { useApi } from "../hooks/useApi";
 import { ServerHeader } from "../components/Layout";
 import { ServerDialog } from "../components/AdminForms";
 import { CountdownRow } from "../components/Countdowns";
+import GeneratePackDialog from "../components/GeneratePackDialog";
 import PackDialog from "../components/PackDialog";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { IconEdit, IconRefresh, IconTrash } from "../components/icons";
@@ -113,6 +114,8 @@ export default function ServerPage() {
   const [editing, setEditing] = useState(false);
   // a new server has the built-in types and nothing else: this is how it gets a game's schema (#170)
   const [loadingPack, setLoadingPack] = useState(false);
+  // ...and how one becomes a pack another server can load (#293)
+  const [makingPack, setMakingPack] = useState(false);
   // only while the dialog is open: it is the one place that needs the player type's ranked stats
   const playerType = useApi<EntityTypeDetail>(editing ? serverPath(serverRef, "/entity-types/player") : null);
   const games = useApi<{ items: { short_name: string; name: string }[] }>(editing ? "/api/games" : null);
@@ -189,6 +192,9 @@ export default function ServerPage() {
         <Can permission="definitions.manage">
           <button type="button" className="button ghost small" onClick={() => setLoadingPack(true)}>
             Load a pack
+          </button>
+          <button type="button" className="button ghost small" onClick={() => setMakingPack(true)}>
+            Make a pack
           </button>
         </Can>
         <Can permission="servers.manage">
@@ -593,6 +599,9 @@ export default function ServerPage() {
           onClose={() => setLoadingPack(false)}
           onApplied={server.reload}
         />
+      )}
+      {makingPack && (
+        <GeneratePackDialog serverRef={serverRef} serverName={detail.name} onClose={() => setMakingPack(false)} />
       )}
     </>
   );

@@ -31,6 +31,7 @@ from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web import packs
 from pulsestats.api.web.schemas import (
     ApplyPackBody,
+    PackGenerateBody,
     COUNTDOWN_REQUIRED,
     ConfigCopyBody,
     CountdownCreateBody,
@@ -331,6 +332,45 @@ async def apply_pack(
     return {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors,
             "note": "the pack's server_config is stored as the defaults of the game (every server of it reads "
                     "them); a server's own overrides still win"}
+
+
+@router.post("/{server_ref}/packs/generate")
+async def generate_pack(
+    body: PackGenerateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    A game pack made of everything this server has (#293): its schema, periods, awards, the entities of
+    `entity_types` and the config its rules read (see `packs.generate`). Answered as JSON, which the panel offers
+    as a download; with a `name` it is also saved to games/, where *Load a pack* gives it to another server.
+    """
+    try:
+        content = await packs.generate(context, repository, server, body.entity_types, body.description)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+    answer: dict[str, Any] = {"success": True, "pack": None, "content": content, "counts": packs.counts_of(content),
+                              "entity_types": packs.default_entity_types(server) if body.entity_types is None
+                              else body.entity_types}
+    if body.name:
+        try:
+            if body.overwrite and (packs.PACKS_DIR / packs.pack_name(body.name)).is_file():
+                written = packs.save(body.name, content)
+            else:
+                written = packs.create(body.name, content)
+        except packs.PackExists as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from None
+        except (OSError, ValueError) as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+        answer.update(pack=written["pack"], problems=written["problems"], broken_children=written["broken_children"])
+    else:
+        answer["problems"] = packs.problems_of(content)
+    await context.audit(viewer, "server.generate_pack", f"server:{server.short_name}",
+                        {"pack": answer["pack"], "counts": answer["counts"]}, client_ip(request))
+    return answer
 
 
 @router.post("/{server_ref}/token")
