@@ -33,6 +33,7 @@ const ACTION_GROUPS = [
   { value: "event_type.", label: "Event types" },
   { value: "server", label: "Servers" },
   { value: "game.", label: "Games" },
+  { value: "pack.", label: "Game packs" },
   { value: "schedule.", label: "Schedules" },
   { value: "settings.", label: "Settings" },
   { value: "user.", label: "Panel users" },
