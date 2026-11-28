@@ -26,6 +26,7 @@ import { Link } from "react-router-dom";
 import { serverPath } from "../api/client";
 import type { EntityRow, InfoColumn, LogType, Page } from "../api/types";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import {
   AdvancedSearch,
   Card,
@@ -62,6 +63,9 @@ interface Filters {
 
 const NO_FILTERS: Filters = { match: "contains", since: "", until: "", order: "desc" };
 
+/** The search as URL fields (#271). Prefixed: the player's page keeps its own (`tab`) beside them. */
+const LOG_SEARCH = { log_q: "", log_match: "contains", log_since: "", log_until: "", log_order: "desc" };
+
 /** A date-time field gives `2026-01-31T18:30`; the API wants an instant, and the daemon stores UTC. */
 function asMoment(value: string): string | undefined {
   if (!value) return undefined;
@@ -79,8 +83,18 @@ export function PlayerLogTable({
   log: LogType;
 }) {
   const [offset, setOffset] = useState(0);
-  const [text, setText] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // the search is in the URL, so a link to "what Alice said about the map" carries it (#271)
+  const [url, setUrl] = useUrlState(LOG_SEARCH);
+  const text = url.log_q;
+  const setText = (value: string) => setUrl({ log_q: value });
+  const filters: Filters = {
+    match: MATCHES.some((one) => one.value === url.log_match) ? (url.log_match as Match) : "contains",
+    since: url.log_since,
+    until: url.log_until,
+    order: url.log_order === "asc" ? "asc" : "desc",
+  };
+  const setFilters = (next: Filters) =>
+    setUrl({ log_match: next.match, log_since: next.since, log_until: next.until, log_order: next.order });
   // typing is not one request per key: the box is read once it has been quiet for a moment
   const searched = useDebounced(text.trim());
   const { data, error, loading, reload } = useApi<Page<EntityRow> & { infos?: InfoColumn[] }>(
@@ -103,7 +117,7 @@ export function PlayerLogTable({
   const activeFilters = useMemo(
     () =>
       [filters.match !== "contains", filters.since, filters.until, filters.order !== "desc"].filter(Boolean).length,
-    [filters],
+    [url],
   );
   const narrowed = Boolean(searched) || Boolean(filters.since) || Boolean(filters.until);
   const change = (next: Partial<Filters>) => {

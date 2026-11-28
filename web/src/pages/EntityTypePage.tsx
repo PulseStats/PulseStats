@@ -9,7 +9,7 @@
  * because the stored values are found by the key and nothing else.
  */
 import { useMemo, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type {
@@ -28,6 +28,7 @@ import type {
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
 import { useRuleReference } from "../components/RuleBuilder";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
@@ -92,6 +93,19 @@ interface Filters {
   order: "desc" | "asc";
 }
 
+/** The entities tab's search as URL fields (#271), and the definitions tab's (`find`). */
+const ENTITIES_SEARCH = {
+  q: "",
+  find: "",
+  min: "",
+  max: "",
+  since: "",
+  before: "",
+  info: "",
+  info_value: "",
+  order: "desc",
+};
+
 const NO_FILTERS: Filters = {
   minValue: "",
   maxValue: "",
@@ -111,17 +125,38 @@ function asMoment(value: string): string | undefined {
 
 export default function EntityTypePage() {
   const { serverRef = "", code = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+  // the search, its filters and the sort are in the URL, so a link carries them (#271)
+  const [url, setUrl, params] = useUrlState(ENTITIES_SEARCH);
   const { can } = useAuth();
   // the JSON tab is a schema author's view, not a reader's: see JsonBlock
   const schemaEditor = can("definitions.manage");
   // null = whatever this type's default is; it depends on `detail`, which has not loaded yet here
   const [tabState, setTab] = useState<Tab | null>(null);
   const [offset, setOffset] = useState(0);
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const search = url.q;
+  const setSearch = (value: string) => setUrl({ q: value });
+  const filters: Filters = {
+    minValue: url.min,
+    maxValue: url.max,
+    createdSince: url.since,
+    createdBefore: url.before,
+    infoKey: url.info,
+    infoValue: url.info_value,
+    order: url.order === "asc" ? "asc" : "desc",
+  };
+  const setFilters = (next: Filters) =>
+    setUrl({
+      min: next.minValue,
+      max: next.maxValue,
+      since: next.createdSince,
+      before: next.createdBefore,
+      info: next.infoKey,
+      info_value: next.infoValue,
+      order: next.order,
+    });
   // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
-  const [definitionSearch, setDefinitionSearch] = useState("");
+  const definitionSearch = url.find;
+  const setDefinitionSearch = (value: string) => setUrl({ find: value });
   const debounced = useDebounced(search);
   // the advanced search's "sent by" resolves a name on the server (#270): one request per pause, not per key
   const debouncedInfoValue = useDebounced(filters.infoValue);
@@ -156,7 +191,9 @@ export default function EntityTypePage() {
   const canRank = (type.data?.stats ?? []).some(
     (definition) => definition.is_leaderboard && !definition.is_derived,
   );
-  const tab: Tab = tabState ?? (type.data ? (canRank ? "ranking" : "entities") : "ranking");
+  // a link to a search of the entities (#271) opens on the entities, where that search is
+  const linkedSearch = Boolean(url.q || url.min || url.max || url.since || url.before || url.info_value);
+  const tab: Tab = tabState ?? (type.data ? (canRank && !linkedSearch ? "ranking" : "entities") : "ranking");
 
   // only the definitions tab and the editors need it, and it is one request per server
   const reference = useRuleReference(serverRef, tab === "definitions");
@@ -209,19 +246,14 @@ export default function EntityTypePage() {
         filters.infoKey && filters.infoValue ? filters.infoValue : "",
         filters.order === "asc" ? "asc" : "",
       ].filter(Boolean).length,
-    [filters, stat],
+    [url, stat],
   );
 
   function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false) {
-    const query = new URLSearchParams(params);
-    if (next) query.set("stat", next);
-    else query.delete("stat");
-    // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up
-    if (nextPlayersStat) query.set("players_stat", nextPlayersStat);
-    else query.delete("players_stat");
-    if (nextByPlayersCount) query.set("by_players_count", "1");
-    else query.delete("by_players_count");
-    setParams(query, { replace: true });
+    // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up, or (a
+    // country) its head count. Written with the search's own hook, so a header click that also flips the order
+    // is one URL change and not two that undo each other.
+    setUrl({ stat: next, players_stat: nextPlayersStat, by_players_count: nextByPlayersCount ? "1" : "" });
     setOffset(0);
   }
 

@@ -20,6 +20,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, serverPath } from "../api/client";
 import type { OpenPeriod, Page, Period, PeriodTypeDefinition } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import PeriodTypeEditor from "../components/PeriodTypeEditor";
 import { IconChevronDown } from "../components/icons";
 import {
@@ -68,14 +69,21 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+const PERIODS_SEARCH = { kind: "", state: "any", since: "", until: "" };
+
 export default function PeriodsPage() {
   const { serverRef = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const view = (VIEWS.find((entry) => entry.value === params.get("view"))?.value ?? "history") as View;
-  const [kind, setKind] = useState("");
-  const [state, setState] = useState<"any" | "open" | "closed">("any");
-  const [since, setSince] = useState("");
-  const [until, setUntil] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(PERIODS_SEARCH);
+  const kind = url.kind;
+  const state = (["open", "closed"].includes(url.state) ? url.state : "any") as "any" | "open" | "closed";
+  const { since, until } = url;
+  const setKind = (value: string) => setUrl({ kind: value });
+  const setState = (value: "any" | "open" | "closed") => setUrl({ state: value });
+  const setSince = (value: string) => setUrl({ since: value });
+  const setUntil = (value: string) => setUrl({ until: value });
   const [offset, setOffset] = useState(0);
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();

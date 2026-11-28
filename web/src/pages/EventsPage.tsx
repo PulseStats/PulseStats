@@ -14,12 +14,13 @@
  * So both halves are staff-only now, and the page itself is: the route and the sidebar ask for either.
  */
 import { useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
 import type { EntityTypeSummary, EventRow, EventType, Page } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
+import { useUrlState } from "../hooks/useUrlState";
 import { EventTypeDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
@@ -56,13 +57,18 @@ function asMoment(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+const EVENTS_SEARCH = { find: "", event: "", target: "", since: "", until: "" };
+
 export default function EventsPage() {
   const { serverRef = "" } = useParams();
-  const [params] = useSearchParams();
+  // both tabs' searches are in the URL, so a link carries them (#271)
+  const [url, setUrl] = useUrlState(EVENTS_SEARCH);
   const { can } = useAuth();
   const canSeeTypes = can("definitions.manage");
   const canSeeLog = can("events.view");
-  const [tab, setTab] = useState<Tab>(canSeeTypes ? "types" : "log");
+  // a link to a search of the log opens on the log
+  const linkedLog = Boolean(url.target || url.event || url.since || url.until);
+  const [tab, setTab] = useState<Tab>(canSeeTypes && !linkedLog ? "types" : "log");
 
   // ---- the schema -------------------------------------------------------------------------------
   const types = useApi<{ items: EventType[] }>(
@@ -71,7 +77,8 @@ export default function EventsPage() {
   const entityTypes = useApi<{ items: EntityTypeSummary[] }>(
     canSeeTypes && tab === "types" ? serverPath(serverRef, "/entity-types") : null,
   );
-  const [typeSearch, setTypeSearch] = useState("");
+  const typeSearch = url.find;
+  const setTypeSearch = (value: string) => setUrl({ find: value });
   const [showJson, setShowJson] = useState<string | null>(null);
   const [editing, setEditing] = useState<EventType | null>(null);
   const [creating, setCreating] = useState(false);
@@ -125,10 +132,11 @@ export default function EventsPage() {
   }
 
   // ---- the raw log ------------------------------------------------------------------------------
-  const [event, setEvent] = useState("");
-  const [target, setTarget] = useState(params.get("target") ?? "");
-  const [since, setSince] = useState("");
-  const [until, setUntil] = useState("");
+  const { event, target, since, until } = url;
+  const setEvent = (value: string) => setUrl({ event: value });
+  const setTarget = (value: string) => setUrl({ target: value });
+  const setSince = (value: string) => setUrl({ since: value });
+  const setUntil = (value: string) => setUrl({ until: value });
   const [offset, setOffset] = useState(0);
   const debouncedTarget = useDebounced(target);
 

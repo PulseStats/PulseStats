@@ -37,6 +37,7 @@ import {
   parseTyped,
   useToast,
 } from "../components/ui";
+import { useUrlState } from "../hooks/useUrlState";
 
 function expectedKind(row: Setting) {
   const kind = jsonKind(row.default);
@@ -46,11 +47,16 @@ function expectedKind(row: Setting) {
 /** The one open-ended family: the per-server defaults a rule reads as `config.<name>` (see routes/admin.py). */
 const OPEN_PREFIX = "ServerConfig_Default.";
 
+const SETTINGS_SEARCH = { q: "" };
+
 export default function SettingsPage() {
   const { data, error, loading, reload } = useApi<{ items: Setting[] }>("/api/settings");
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  // the search is in the URL, so a link carries it (#271)
+  const [url, setUrl] = useUrlState(SETTINGS_SEARCH);
+  const filter = url.q;
+  const setFilter = (value: string) => setUrl({ q: value });
   const [adding, setAdding] = useState(false);
   const toast = useToast();
 
