@@ -9,12 +9,12 @@ tests/test_pack_scenarios.py and tests/test_plugin_contract.py.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from pulsestats.core.Config import Config
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler
+from pulsestats.utils.packfile import read_pack
 from tests.MemoryRepository import MemoryRepository
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +25,7 @@ ALL_PACKS: list[Path] = sorted(GAMES.glob("*.json"))
 def load_pack(name: str | Path) -> dict[str, Any]:
     """A pack of games/ by file name (or path), parsed."""
     path = name if isinstance(name, Path) else GAMES / name
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_pack(path)
 
 
 def pack_tests(pack: dict[str, Any]) -> dict[str, Any]:

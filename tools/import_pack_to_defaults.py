@@ -40,6 +40,7 @@ from pulsestats.period.PeriodManager import award_config, parse_award_config  # 
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token  # noqa: E402
 from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
+from pulsestats.utils.packfile import read_pack                         # noqa: E402
 
 BUILTIN_TYPES = {"player": "Players", "server": "Servers"}
 BASE_NAMES = {"event", "server", "config", "now", "this", "variables"}  # always available to rule expressions
@@ -59,7 +60,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
 
 def load_pack(path) -> dict:
     """Read a pack file. Raises ValueError for invalid JSON and for a key that appears twice in the same object."""
-    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
+    return read_pack(path, object_pairs_hook=_reject_duplicate_keys)    # `extends` resolved (#291)
 
 
 def names_used(expression) -> set[str]:
