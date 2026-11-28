@@ -228,18 +228,28 @@ class SignatureApiTests(WebBase):
         self.assertNotEqual(default.text, chosen.text)
 
     async def test_more_than_the_card_holds_is_capped(self):
-        """The first few win, rather than the figures shrinking until nobody can read any of them."""
-        response = await self.fetch(client=WebClient(self.app),
-                                    stats="kills,deaths,skill,headshots,suicides,teamkills")
+        """
+        The first few win, rather than the figures shrinking until nobody can read any of them.
+
+        The card holds sig.MAX_STATS of them since #245 (it was 4 before), so the request asks for more stats than
+        that, all of them real: a list of six was simply drawn whole once the card grew.
+        """
+        player_type = self.server.entity_manager.player_entity_type
+        keys = [key for key, definition in player_type.stats.items()
+                if not definition.is_derived and not definition.is_hidden][:sig.MAX_STATS + 4]
+        self.assertGreater(len(keys), sig.MAX_STATS)
+        response = await self.fetch(client=WebClient(self.app), stats=",".join(keys))
         self.assertEqual(response.status, 200, response.text)
         parsed(response.text)
         # a stat label is the centred one; the rank's label is anchored to the end and shares the tracking
         self.assertEqual(response.text.count('text-anchor="middle" letter-spacing="0.06em"'), sig.MAX_STATS)
-        self.assertNotIn("TEAMKILLS", response.text)
 
     async def test_an_absurdly_long_list_is_refused_outright(self):
-        """Only a hand-written URL can be this: the panel never sends more than the card holds."""
-        response = await self.fetch(client=WebClient(self.app), stats=",".join(["kills"] * 100))
+        """
+        Only a hand-written URL can be this: the panel never sends more than the card holds. The limit is on the
+        length of `?stats=` (1024), which MAX_STATS keys of a real pack stay under: past it is a 422.
+        """
+        response = await self.fetch(client=WebClient(self.app), stats=",".join(["kills"] * 250))
         self.assertEqual(response.status, 422, response.text)
 
     async def test_an_unknown_key_is_ignored_rather_than_breaking_the_image(self):

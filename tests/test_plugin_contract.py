@@ -19,6 +19,7 @@ from pathlib import Path
 
 from pulsestats.Constants import MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
 from pulsestats.utils.common import is_identifier
+from tests.packs import plugin_packs
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTING = ROOT / "sourcemod" / "scripting"
@@ -37,14 +38,9 @@ LOCAL_INCLUDE_RE = re.compile(r'^#include\s+"([^"]+\.sp)"', re.M)
 # database. A plugin can be run with more than one, and then every one of them has to declare what it sends:
 # pulsestats_zombie is the zombie half of a ZE server (games/css_ze.json) as well as the whole of a plain
 # zombie one (games/css_zombie.json), and the first of the list is the plugin's own pack (#225).
-PACKS = {
-    "pulsestats_css.sp": ("css_default.json",),
-    "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
-    # the forked plugins (sourcemod/scripting/FORKS.md): the Zombie Escape half comes from them
-    "BossHP.sp": ("css_ze.json",),
-    "TopDefenders.sp": ("css_ze.json",),
-    "TopInfectors.sp": ("css_ze.json",),
-}
+# Each pack says it (#146): `tests.plugins` are the plugins it is the schema of, `tests.shared_plugins` the ones
+# it serves too - so a new pack brings its plugin into these tests without an edit here.
+PACKS = plugin_packs()
 # The plugins that are a game's whole event stream: they announce the map, push the game's own scoreboard and
 # add up the hits. pulsestats_ze is an ADD-ON next to pulsestats_zombie - the Zombie Escape half and nothing
 # else - so none of that is true of it, and the tests below that are about a whole stream say so.
@@ -278,9 +274,26 @@ class GamePluginTests(unittest.TestCase):
 
     def test_every_game_plugin_has_its_packs(self):
         for plugin in PLUGINS:
+            self.assertTrue(plugin.pack_paths, f"{plugin.name}: no pack names it in tests.plugins")
             for path in plugin.pack_paths:
                 with self.subTest(plugin=plugin.name, pack=path.name):
                     self.assertTrue(path.is_file(), path)
+
+    def test_the_plugins_a_pack_names_exist(self):
+        """A pack's tests.plugins is read to find the plugins: one that names a file nobody has is a typo (#146)."""
+        for plugin, packs in PACKS.items():
+            with self.subTest(plugin=plugin, packs=packs):
+                self.assertTrue((SCRIPTING / plugin).is_file(), f"{packs} name {plugin}, which is not a plugin")
+
+    def test_the_packs_say_which_plugins_are_theirs(self):
+        """What PACKS was by hand before #146, read from the packs now: each plugin's own pack comes first."""
+        self.assertEqual(PACKS, {
+            "BossHP.sp": ("css_ze.json",),
+            "TopDefenders.sp": ("css_ze.json",),
+            "TopInfectors.sp": ("css_ze.json",),
+            "pulsestats_css.sp": ("css_default.json",),
+            "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
+        })
 
     def test_the_fallback_schema_is_valid(self):
         for plugin in PLUGINS:

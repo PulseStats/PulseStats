@@ -22,6 +22,7 @@ from pulsestats.api.web.security import hash_password, needs_rehash, verify_pass
 from pulsestats.core.Config import Config
 from pulsestats.utils.common import utcnow
 from tests.MemoryWebRepository import MemoryWebRepository
+from tests.packs import load_pack
 from tests.WebClient import WebClient
 from tests.test_integration import A, B, C, IntegrationBase, death
 from tests.test_periods_awards import PERIOD_EVENTS, PeriodBase, period_type
@@ -3681,8 +3682,10 @@ class ApplyPackTests(WebBase):
         self.assertEqual(body["errors"], [])
         self.assertTrue(body["counts"]["server_config"])
         game_id = self.server.game.id
-        self.assertEqual(self.repo.game_config_defaults[game_id]["SkillMode"], 4)
-        self.assertEqual(self.server.config.get("SkillMode"), 4)
+        # whatever the pack ships (ab172cb moved it from 4 to 0): the point is that it arrives, not its value
+        shipped = load_pack("css_default.json")["server_config"]["SkillMode"]
+        self.assertEqual(self.repo.game_config_defaults[game_id]["SkillMode"], shipped)
+        self.assertEqual(self.server.config.get("SkillMode"), shipped)
         self.assertEqual(self.server.config.to_context()["ChatTag"], "{green}[PulseStats]{default}")
         # stored for the game, not as an override of this server
         self.assertEqual(self.repo.server_config[self.server.id], {})

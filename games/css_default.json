@@ -5266,4 +5266,232 @@
             }
         }
     ]
+,
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_css.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a headshot with an AK-47 in a round the CTs win",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "ct",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "t",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "headshot": true,
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "de_dust2",
+                            "team": "ct",
+                            "winner": "ct"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "headshots",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_ak47",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "headshots_ak47",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1000
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "ct"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "less_than": 1000
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "ak47",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "de_dust2",
+                        "stat": "rounds",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "de_dust2",
+                        "stat": "ct_wins",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "ct",
+                        "stat": "round_wins",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "de_dust2"
+                    }
+                ]
+            },
+            {
+                "name": "below MinPlayers the kill counts nothing, the teams and the map still follow the game",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "MinPlayers": 3
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "ct",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "t",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "headshot": true,
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "de_dust2",
+                            "team": "ct",
+                            "winner": "ct"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "ct"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "de_dust2"
+                    }
+                ]
+            }
+        ]
+    }
 }
