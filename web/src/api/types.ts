@@ -449,6 +449,9 @@ export interface PlayerProfile {
   name: string;
   steam_ids?: SteamIds | null;
   first_joined: string | null;
+  /** The how-manieth player of the server they are, by order of arrival (#302), and of how many. */
+  player_number?: number;
+  players_total?: number;
   last_seen: string | null;
   hide_rank: boolean;
   hide_profile: boolean;
