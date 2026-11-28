@@ -3254,4 +3254,350 @@
             }
         }
     ]
+,
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "BossHP.sp",
+            "TopDefenders.sp",
+            "TopInfectors.sp"
+        ],
+        "shared_plugins": [
+            "pulsestats_zombie.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "the zombie half: an infection, 1200 damage on a zombie and the kill that ends it",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carl"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$C",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_hurt",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90",
+                            "hitgroup": "1",
+                            "damage": 1200,
+                            "hits": 12
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$C",
+                            "mother": false
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "infections",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1002,
+                        "_comment": "css_zombie.infect_skill_points"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "damage_total",
+                        "equals": 1200
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "damage_weapon_p90",
+                        "equals": 1200
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "head_hits",
+                        "equals": 12
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "hitgroup",
+                        "target_name": "1",
+                        "stat": "hits_count",
+                        "equals": 12
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "equals": 1006
+                    }
+                ]
+            },
+            {
+                "name": "a boss fight the humans win, its top hitter and the round's top defender",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carl"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "zombies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$C",
+                            "team": "humans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "ze_test"
+                        }
+                    },
+                    {
+                        "event": "player_hurt",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90",
+                            "hitgroup": "1",
+                            "damage": 1200,
+                            "hits": 12
+                        }
+                    },
+                    {
+                        "event": "player_infect",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$C",
+                            "mother": false
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "boss_start",
+                        "data": {
+                            "boss": "lasermachine",
+                            "map": "ze_test",
+                            "humans_count": 2,
+                            "zombies_count": 1,
+                            "max_health": 5000
+                        }
+                    },
+                    {
+                        "event": "boss_damage",
+                        "data": {
+                            "attacker": "$B",
+                            "boss": "lasermachine",
+                            "map": "ze_test",
+                            "team": "humans",
+                            "damage": 3000,
+                            "hits": 40
+                        }
+                    },
+                    {
+                        "event": "boss_dead",
+                        "data": {
+                            "boss": "lasermachine",
+                            "map": "ze_test",
+                            "team": "humans",
+                            "humans_count": 2,
+                            "zombies_count": 1
+                        }
+                    },
+                    {
+                        "event": "boss_fight_end",
+                        "data": {
+                            "attacker": "$B",
+                            "boss": "lasermachine",
+                            "map": "ze_test",
+                            "humans_count": 2,
+                            "zombies_count": 1,
+                            "rank": 1,
+                            "hits": 40
+                        }
+                    },
+                    {
+                        "event": "round_top_defender",
+                        "data": {
+                            "player": "$B",
+                            "team": "humans",
+                            "map": "ze_test",
+                            "rank": 1,
+                            "damage": 4200,
+                            "kills": 1
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "boss_damage",
+                        "equals": 3000
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "boss_hits",
+                        "equals": 40
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "bosses_fights_count",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "boss_top_hits",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "top_defender_rounds",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "top_defender_podiums",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "greater_than": 1006
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "skill",
+                        "greater_than": 1000,
+                        "_comment": "a human alive when the boss dies is rewarded too"
+                    },
+                    {
+                        "entity_type": "boss",
+                        "target_name": "lasermachine",
+                        "stat": "fights_started",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "boss",
+                        "target_name": "lasermachine",
+                        "stat": "damage_taken",
+                        "equals": 3000
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "humans",
+                        "stat": "bosses_killed",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "ze_test",
+                        "stat": "bosses_killed",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
 }
