@@ -1104,8 +1104,9 @@ class MemoryWebRepository:
 
     def list_events(self, server_id: int, event_type_id: int | None = None, entity_id: int | None = None,
                     limit: int = 50, offset: int = 0, since: Any = None,
-                    until: Any = None) -> tuple[list[dict], int]:
+                    until: Any = None, event_type_ids: Any = None) -> tuple[list[dict], int]:
         rows = []
+        wanted_types = {int(one) for one in event_type_ids} if event_type_ids is not None else None
         involved = ({event_id for event_id, _role, eid in self.repository.participants if eid == int(entity_id)}
                     if entity_id is not None else None)
         for index, event in enumerate(reversed(self.repository.events), start=1):
@@ -1114,6 +1115,8 @@ class MemoryWebRepository:
             if event_type_id is not None and event["event_type_id"] != int(event_type_id):
                 continue
             if involved is not None and event.get("id") not in involved:
+                continue
+            if wanted_types is not None and event["event_type_id"] not in wanted_types:
                 continue
             occurred = event.get("occurred_at")
             if since is not None and occurred is not None and occurred < since:

@@ -11,6 +11,8 @@ Events every server has by default, fired by the DAEMON (not pushed by the plugi
     period_end         {"srv": <role>, period_*, period_ended_at ...}  a period closed, its awards written
     award_given        {"srv": <role>, "player": <role>, award_*, period_*}  one rank of an award of a closed period
 
+`player_alive` is `dont_save` (#265): its rules run, its rows are never written to the event log.
+
 They exist so stats can react to them like to any other event, for example (see games/css.json):
 
     "connections": "events": {"player_connect":    {"increment": 1}}
@@ -108,6 +110,10 @@ BUILTIN_EVENTS: list[dict] = [
         "description": "Fired by the daemon when a player starts or stops being alive, from what the plugin "
                        "pushes (`player_spawn` / `player_death`). Most rules want `player.is_alive` on a role "
                        "instead; this is for a pack that counts spawns or deaths of its own.",
+        # processed like any event, never kept in the log (#265): a spawn and a death per life, about half of
+        # what a deathmatch server still stored, and nothing reads the rows back. A pack's rules still see it.
+        # Only a server creating it gets this; migrations/017 sets it on the ones that already have it.
+        "dont_save": True,
     },
     {
         "event_name": "player_changename",

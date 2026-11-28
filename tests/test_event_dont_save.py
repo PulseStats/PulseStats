@@ -143,3 +143,66 @@ class DefinitionTests(unittest.TestCase):
             self.assertIn("chat_message", flagged, name)
             self.assertIn("player_hurt", flagged, name)
             self.assertNotIn("player_death", flagged, name)
+
+
+class StorageTests(IntegrationBase):
+    """#265: what is processed and never stored, and what is stored once instead of twice."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.c = await self.client()
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.connect_player(B, "Bob", userid=12)
+
+    participants_of = DontSaveTests.participants_of
+
+    async def push_alive(self, alive, unique_id=A):
+        return await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "alive", "player": {"unique_id": unique_id, "alive": alive}}})
+
+    async def test_player_alive_is_processed_and_never_stored(self):
+        manager = self.server.event_manager
+        self.assertTrue(manager.get_event_by_name("player_alive").dont_save)
+        fired = []
+        original = manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append(name)
+            return await original(name, data, **kwargs)
+
+        manager.fire_builtin = spy
+        await self.push_alive(True)
+        await self.push_alive(False)
+        await self.server.flush()
+        self.assertEqual(fired.count("player_alive"), 2)                 # it still fires, its rules still run
+        self.assertEqual(self.logged(self.repo.events, "player_alive"), [])
+        self.assertEqual(self.participants_of("player_alive"), [])
+
+    async def test_a_server_role_is_not_written_as_a_participant(self):
+        map_start = self.server.event_manager.get_event_by_name("map_start")
+        server_roles = [key for key, role in map_start.roles.items() if role.entity_type.code == "server"]
+        self.assertTrue(server_roles, "the pack's map_start has a server role")
+        await self.c.push_events({"name": "map_start", "seq": 1, "data": {"map": "de_dust2"}})
+        await self.c.push_events(death(2, A, B))
+        await self.server.flush()
+        self.assertEqual(len(self.logged(self.repo.events, "map_start")), 1)   # the event itself is kept
+        roles = {row[1] for row in self.participants_of("map_start")}
+        self.assertFalse(roles & set(server_roles), roles)
+        # a player role is still written
+        self.assertEqual({row[1] for row in self.participants_of("player_death")}, {"attacker", "victim", "weapon"})
+
+    async def test_the_log_still_shows_the_server_role(self):
+        from pulsestats.api.web.routes.events import server_role_event_ids, with_server_roles
+        map_start = self.server.event_manager.get_event_by_name("map_start")
+        key = next(key for key, role in map_start.roles.items() if role.entity_type.code == "server")
+        rows = with_server_roles(self.server, [{"event_type_id": map_start.id, "participants": {}}])
+        self.assertEqual(rows[0]["participants"][key]["target_name"], self.server.entity.target_name)
+        # a stored one (a row from before #265) is left as it is
+        stored = {"entity_id": 1, "target_name": "old", "name": "old"}
+        rows = with_server_roles(self.server, [{"event_type_id": map_start.id, "participants": {key: stored}}])
+        self.assertIs(rows[0]["participants"][key], stored)
+        # and the server's own entity takes part in the types with a server role, not in a player's connection
+        ids = server_role_event_ids(self.server)
+        self.assertIn(map_start.id, ids)
+        self.assertNotIn(self.server.event_manager.get_event_by_name("player_connect").id, ids)
+
