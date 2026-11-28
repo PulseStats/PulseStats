@@ -1025,6 +1025,19 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
 
+    async def test_every_session_of_a_player_a_page_at_a_time(self):
+        """#299: GET .../players/<target>/sessions pages through all of them."""
+        admin = await self.as_admin()
+        player_type = self.server.entity_manager.player_entity_type
+        player = await self.server.entity_manager.get_or_create_entity(player_type, "76561198000000077")
+        await self.server.flush()
+        response = await admin.get("/api/servers/test1/players/76561198000000077/sessions", limit=2)
+        self.assertEqual(response.status, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["total"], self.web_repo.count_player_sessions(player.id))
+        self.assertLessEqual(len(body["items"]), 2)
+        self.assertEqual((await admin.get("/api/servers/test1/players/nobody/sessions")).status, 404)
+
     async def test_the_players_with_or_without_the_bots(self):
         """#300: ?bots=without / only."""
         admin = await self.as_admin()

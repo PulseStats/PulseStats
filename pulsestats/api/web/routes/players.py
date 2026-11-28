@@ -320,6 +320,41 @@ async def _player_entity(context: WebContext, repository: WebRepository, player_
     return detached, stat_rows, info_rows
 
 
+@router.get("/{server_ref}/players/{target_name}/sessions")
+async def list_player_sessions(
+    target_name: str,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """Every session of a player, newest first, a page at a time (#299): the profile only carries the last few."""
+    player_type = server.entity_manager.player_entity_type
+    row = await context.run(repository.get_entity_row, player_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No player '{target_name}' on {server.short_name}")
+    profile = await context.run(repository.get_player, int(row["id"]))
+    if profile and profile["hide_profile"] and not _sensitive(viewer):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+    live = server.player_manager.sessions.get(target_name)
+    live_seconds = live.totals(time.monotonic()) if live is not None else None
+    rows = await context.run(repository.player_sessions, int(row["id"]), paging.limit, paging.offset)
+    total = await context.run(repository.count_player_sessions, int(row["id"]))
+    items = [
+        {
+            "connected_at": ser.iso(session["connected_at"]),
+            "disconnected_at": ser.iso(session["disconnected_at"]),
+            "state": session["state"],
+            # the open one has no stored seconds until it ends: the daemon's live count, as on the profile
+            "seconds": (live_seconds if session["disconnected_at"] is None and live_seconds is not None
+                        else session["session_seconds"]),
+        }
+        for session in rows
+    ]
+    return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset}
+
+
 @router.get("/{server_ref}/players/{target_name}")
 async def get_player(
     target_name: str,

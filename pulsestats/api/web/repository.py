@@ -849,15 +849,20 @@ class WebRepository:
             (entity_id,),
         )
 
-    def player_sessions(self, player_id: int, limit: int = 20) -> list[dict[str, Any]]:
+    def player_sessions(self, player_id: int, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT id, server_id, connected_at, disconnected_at, last_seen, state, session_seconds "
-            "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s",
-            (player_id, int(limit)),
+            "FROM pulsestats_player_sessions WHERE player_id = %s ORDER BY connected_at DESC LIMIT %s OFFSET %s",
+            (player_id, int(limit), int(offset)),
         )
         for row in rows:
             row["session_seconds"] = json_loads_maybe(row["session_seconds"], {})
         return rows
+
+    def count_player_sessions(self, player_id: int) -> int:
+        row = self.db.fetch_one("SELECT COUNT(*) AS n FROM pulsestats_player_sessions WHERE player_id = %s",
+                                (int(player_id),))
+        return int(row["n"]) if row else 0
 
     def player_changes(self, player_id: int, key: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         condition = "player_id = %s"
