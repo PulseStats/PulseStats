@@ -8,7 +8,7 @@
  * two things it refuses to offer are renaming a key and deleting a stat without saying what that destroys — both
  * because the stored values are found by the key and nothing else.
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -104,6 +104,8 @@ const ENTITIES_SEARCH = {
   info: "",
   info_value: "",
   order: "desc",
+  /** "Go to message" (#272): the id of the row the whole listing is opened at. */
+  around: "",
 };
 
 const NO_FILTERS: Filters = {
@@ -160,6 +162,7 @@ export default function EntityTypePage() {
   const debounced = useDebounced(search);
   // the advanced search's "sent by" resolves a name on the server (#270): one request per pause, not per key
   const debouncedInfoValue = useDebounced(filters.infoValue);
+  const around = Number(url.around) > 0 ? url.around : "";
   const stat = params.get("stat") ?? "";
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
@@ -192,7 +195,9 @@ export default function EntityTypePage() {
     (definition) => definition.is_leaderboard && !definition.is_derived,
   );
   // a link to a search of the entities (#271) opens on the entities, where that search is
-  const linkedSearch = Boolean(url.q || url.min || url.max || url.since || url.before || url.info_value);
+  const linkedSearch = Boolean(
+    url.q || url.min || url.max || url.since || url.before || url.info_value || around,
+  );
   const tab: Tab = tabState ?? (type.data ? (canRank && !linkedSearch ? "ranking" : "entities") : "ranking");
 
   // only the definitions tab and the editors need it, and it is one request per server
@@ -231,8 +236,10 @@ export default function EntityTypePage() {
       // "only the ones this entity is attached to" — the messages one player sent
       info: filters.infoKey || undefined,
       info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
+      // "Go to message": the API picks the page that holds it, so no offset is sent with it
+      around: around || undefined,
       limit: 50,
-      offset,
+      offset: around ? undefined : offset,
     },
   );
 
@@ -248,6 +255,23 @@ export default function EntityTypePage() {
       ].filter(Boolean).length,
     [url, stat],
   );
+
+  /**
+   * "Go to message" (#272): a row found by a search, shown among its neighbours. The link drops the search and
+   * names the row (`?around=<id>`); the API answers with the page of the whole log that holds it, and that row
+   * is scrolled to and marked. Paging on from there leaves it, back to an ordinary listing.
+   */
+  const shownOffset = around && entities.data ? entities.data.offset : offset;
+  useEffect(() => {
+    if (!around || !entities.data) return;
+    document.getElementById(`entity-row-${around}`)?.scrollIntoView({ block: "center" });
+  }, [around, entities.data]);
+  function goToPage(next: number) {
+    if (around) setUrl({ around: "" });
+    setOffset(next);
+  }
+  // a log narrowed by a search or a filter: each row it found can be opened among what was said around it
+  const searchNarrowed = Boolean(debounced) || activeFilters > 0;
 
   function setStat(next: string, nextPlayersStat = "", nextByPlayersCount = false) {
     // one ranking at a time: the type's own stat, or (a country) one of its players' stats added up, or (a
@@ -749,12 +773,17 @@ export default function EntityTypePage() {
                     columns={[
                       { label: "When", sort: "created" },
                       ...infoColumns.map((column) => ({ label: column.display_name })),
+                      ...(searchNarrowed ? [{ label: "" }] : []),
                     ]}
                     sort={sortState}
                     empty={(entities.data?.items ?? []).length === 0}
                   >
                     {(entities.data?.items ?? []).map((row) => (
-                      <tr key={row.id}>
+                      <tr
+                        key={row.id}
+                        id={`entity-row-${row.id}`}
+                        className={around && String(row.id) === around ? "row-target" : undefined}
+                      >
                         <td className="muted nowrap" title={formatDate(row.created_at)}>
                           {formatAgo(row.created_at)}
                         </td>
@@ -778,6 +807,16 @@ export default function EntityTypePage() {
                             </td>
                           );
                         })}
+                        {searchNarrowed && (
+                          <td className="shrink nowrap">
+                            <Link
+                              to={`/servers/${serverRef}/types/${encodeURIComponent(code)}?around=${row.id}`}
+                              title="Open the whole log at this row, with what came before and after it"
+                            >
+                              Go to message
+                            </Link>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </Table>
@@ -918,8 +957,8 @@ export default function EntityTypePage() {
                 <Pager
                   total={entities.data?.total ?? 0}
                   limit={entities.data?.limit ?? 50}
-                  offset={offset}
-                  onChange={setOffset}
+                  offset={shownOffset}
+                  onChange={goToPage}
                 />
               </>
             )}
