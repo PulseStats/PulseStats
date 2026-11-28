@@ -1025,6 +1025,22 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(response.status, 400, response.text)
         self.assertEqual(self.server.config.get("MinPlayers"), 0)         # the first, valid key was not written
 
+    async def test_the_players_with_or_without_the_bots(self):
+        """#300: ?bots=without / only."""
+        admin = await self.as_admin()
+        player_type = self.server.entity_manager.player_entity_type
+        for name in ("BOT_Ann", "76561198000000099"):
+            await self.server.entity_manager.get_or_create_entity(player_type, name)
+        await self.server.flush()
+        names = {}
+        for bots in ("with", "without", "only"):
+            response = await admin.get("/api/servers/test1/players", bots=bots, sort="last_seen")
+            self.assertEqual(response.status, 200, response.text)
+            names[bots] = {row["target_name"] for row in response.json()["items"]}
+        self.assertTrue(all(name.upper().startswith("BOT") for name in names["only"]))
+        self.assertFalse(any(name.upper().startswith("BOT") for name in names["without"]))
+        self.assertEqual(names["only"] | names["without"], names["with"])
+
     async def test_a_config_formula_and_a_number_may_replace_each_other(self):
         """#294: a formula is the number it works out to, so the kind check lets one replace the other."""
         admin = await self.as_admin()

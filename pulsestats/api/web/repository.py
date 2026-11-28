@@ -706,7 +706,7 @@ class WebRepository:
                      seen_before: datetime | None = None, online: bool | None = None,
                      min_sessions: int | None = None, sort_stat_id: int | None = None,
                      sort_column: str | None = None, info_id: int | None = None,
-                     info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                     info_value: str | None = None, bots: bool | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -736,6 +736,10 @@ class WebRepository:
             negation = "" if online else "NOT "
             conditions.append(f"{negation}EXISTS(SELECT 1 FROM pulsestats_player_sessions s3 "
                               f"WHERE s3.player_id = e.id AND s3.disconnected_at IS NULL)")
+        if bots is not None:
+            # a bot's target name is "BOT..." (utils.common.is_bot_id), whatever its in-game name (#300)
+            conditions.append("e.target_name LIKE %s" if bots else "e.target_name NOT LIKE %s")
+            params.append("BOT%")
         if min_sessions:
             conditions.append("(SELECT COUNT(*) FROM pulsestats_player_sessions s4 WHERE s4.player_id = e.id) >= %s")
             params.append(int(min_sessions))
