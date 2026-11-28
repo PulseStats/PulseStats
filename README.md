@@ -258,6 +258,22 @@ of strings or lists at 10,000 characters or items, nested lists included), and `
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `'a' + 1`) skip that stat
 and are logged once.
 
+**A config value can be an expression too** (#294). With `"increment": "config.skill_config_for_boss"` and
+
+```json
+"server_config": {
+  "skill_config_for_boss": "10 if server.current_map.infos.level > 1 else 5"
+}
+```
+
+the rule gains 10 on a map above level 1 and 5 on the others: a string read under `config` is worked out again, in the
+context of the expression that read it (the rule's `event`, its roles, `server`, `variables`...), whenever it is
+valid expression syntax, more than a lone name or literal, and every name it reads is in that context. Everything
+else stays the text it is: `"skill"`, `"{green}[PulseStats]{default}"`, `"Top-Killer"`, `"5"`. A config formula may read
+another one (`"config.boss_points * 2"`), at most 8 deep and never itself; an error in one names its key. Only values
+read by an expression are worked out: the settings the daemon reads itself (`MinPlayers`, `IncludeBots*`...) keep
+their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other.
+
 **A division by zero is `0`**, for `/`, `//` and `%` alike. `stats.headshots / stats.kills` is the normal shape of a
 ratio and it divides by zero for every player who has not killed anybody yet; a pack would otherwise have to write
 `stats.headshots / stats.kills if stats.kills else 0` around every one of them. Only numbers divide: `'a' / 0` is still

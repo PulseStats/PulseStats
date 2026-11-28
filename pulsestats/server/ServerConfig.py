@@ -77,6 +77,13 @@ class ServerConfig:
         self._game_defaults[key] = value
         self._changed()
 
+    def is_setting(self, key: str) -> bool:
+        """
+        Whether `key` is one of the ServerConfig_Default.* settings, which the daemon reads itself (`get()`) rather
+        than through an expression: a config formula (#294) there would never be worked out.
+        """
+        return key in self._defaults or key == "IncludeBots"
+
     def source_of(self, key: str) -> str:
         """Where the effective value of `key` comes from: override, default, game or plugin (empty: nowhere)."""
         if key in self._overrides:

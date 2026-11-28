@@ -45,6 +45,7 @@ from pulsestats.api.web.schemas import (
 )
 from pulsestats.api.web.security import new_server_token
 from pulsestats.api.web.serializers import countdown_row, countdown_target, schedule_row
+from pulsestats.resolvers.Evaluator import config_formula_names
 from pulsestats.server.ServerConfig import ServerConfig
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -186,7 +187,7 @@ async def update_config(
         if not isinstance(value, (str, int, float, bool)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' must be a string, number or boolean")
         current = merged.get(key)
-        if current is not None and not _same_kind(current, value):
+        if current is not None and not _same_kind(current, value, formulas=not server.config.is_setting(key)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
 
@@ -212,8 +213,16 @@ def _kind(value: Any) -> str:
     return "number" if isinstance(value, (int, float)) else "string"
 
 
-def _same_kind(current: Any, value: Any) -> bool:
-    """A boolean stays a boolean ("false" as a string is truthy), a number a number; int and float mix freely."""
+def _same_kind(current: Any, value: Any, formulas: bool = True) -> bool:
+    """
+    A boolean stays a boolean ("false" as a string is truthy), a number a number; int and float mix freely.
+
+    A config formula (#294, `"10 if server.current_map.infos.level > 1 else 5"`) is the number or the boolean it
+    works out to, so either may replace the other - unless `formulas` is false: a setting the daemon reads itself
+    (`MinPlayers`...) is never evaluated, so it keeps its kind.
+    """
+    if formulas and any(isinstance(v, str) and config_formula_names(v) is not None for v in (current, value)):
+        return True
     return _kind(current) == _kind(value)
 
 
