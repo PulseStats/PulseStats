@@ -2993,6 +2993,23 @@ class InfoListingTests(WebBase):
             values = {info["info_key"]: info["value"] for info in row["infos"]}
             self.assertEqual(values["player"], A)
 
+    async def test_only_the_messages_of_a_player_found_by_name(self):
+        """#270: the advanced search's "sent by" takes the name somebody knows, not only the SteamID."""
+        payload = await self.listing(info="player", info_value="Alice")
+        self.assertEqual(payload["total"], 2)
+        for row in payload["items"]:
+            values = {info["info_key"]: info["value"] for info in row["infos"]}
+            self.assertEqual(values["player"], A)
+        # part of a name, any case, like ?search=
+        self.assertEqual((await self.listing(info="player", info_value="bo"))["total"], 1)
+
+    async def test_a_sender_nobody_is_called_matches_nothing(self):
+        self.assertEqual((await self.listing(info="player", info_value="Nobody"))["total"], 0)
+
+    async def test_a_steamid_is_still_matched_exactly(self):
+        payload = await self.listing(info="player", info_value=B)
+        self.assertEqual(payload["total"], 1)
+
     async def test_an_info_value_without_an_info_is_a_400(self):
         admin = await self.as_admin()
         response = await admin.get("/api/servers/test1/entity-types/chat/entities", info_value=A)

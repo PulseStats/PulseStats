@@ -121,6 +121,8 @@ export default function EntityTypePage() {
   // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
   const [definitionSearch, setDefinitionSearch] = useState("");
   const debounced = useDebounced(search);
+  // the advanced search's "sent by" resolves a name on the server (#270): one request per pause, not per key
+  const debouncedInfoValue = useDebounced(filters.infoValue);
   const stat = params.get("stat") ?? "";
   // countries only: the player stat the listing is ranked by, all of a country's players together (#162)
   const playersStat = params.get("players_stat") ?? "";
@@ -186,7 +188,7 @@ export default function EntityTypePage() {
       created_before: asMoment(filters.createdBefore),
       // "only the ones this entity is attached to" — the messages one player sent
       info: filters.infoKey || undefined,
-      info_value: filters.infoKey ? filters.infoValue || undefined : undefined,
+      info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
       limit: 50,
       offset,
     },
@@ -527,14 +529,15 @@ export default function EntityTypePage() {
               <Field
                 label={`Only where ${filterInfo.display_name.toLowerCase()} is`}
                 hint={
+                  // a name is resolved by the API, the way the search box resolves senders (#270)
                   filterInfo.entity_type === "player"
-                    ? "A SteamID. Open a player and copy it from their profile, or follow the link in a row."
-                    : `The ${filterInfo.entity_type} it points at, by target name.`
+                    ? "A player's name (or part of it), or their SteamID."
+                    : `The ${filterInfo.entity_type} it points at, by name or target name.`
                 }
               >
                 <input
-                  className="input mono"
-                  placeholder="76561198000000001"
+                  className="input"
+                  placeholder={filterInfo.entity_type === "player" ? "Name or SteamID" : "Name or target name"}
                   value={filters.infoValue}
                   onChange={(event) => {
                     setFilters({ ...filters, infoKey: filterInfo.info_key, infoValue: event.target.value });
