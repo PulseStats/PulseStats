@@ -54,6 +54,15 @@
             }
         },
         {
+            "code": "clan",
+            "display_name": "Clans",
+            "_comment": "a player's Steam group, the one they wear the tag of (cl_clanid); named by the group's SteamID64 (#304)",
+            "data": {
+                "type_image": "/api/images/types/clan.svg",
+                "auto_create": true
+            }
+        },
+        {
             "code": "chat",
             "display_name": "Chat messages",
             "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
@@ -133,6 +142,14 @@
             "default_value": ""
         },
         {
+            "entity_type": "player",
+            "info_key": "clan",
+            "display_name": "Clan",
+            "description": "The Steam group the player wears the tag of",
+            "value_type": "entity_clan",
+            "default_value": ""
+        },
+        {
             "entity_type": "weapon",
             "info_key": "slot",
             "display_name": "Slot",
@@ -209,6 +226,22 @@
             "info_key": "name",
             "display_name": "Country Name",
             "description": "The display name of the country",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "name",
+            "display_name": "Clan Name",
+            "description": "The name of the clan's Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "url",
+            "display_name": "Steam group",
+            "description": "The link to the clan's Steam group",
             "value_type": "string",
             "default_value": ""
         },

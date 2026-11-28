@@ -115,7 +115,11 @@ function Gain({ value }: { value: unknown }) {
   );
 }
 
-export default function PlayersPage({ country, heading }: { country?: string; heading?: ReactNode } = {}) {
+export default function PlayersPage({
+  country,
+  clan,
+  heading,
+}: { country?: string; clan?: string; heading?: ReactNode } = {}) {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
   // the whole search is in the URL, so a link carries it (#271)
@@ -160,6 +164,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
   const daily = useApi<DailyRanking>(day ? serverPath(serverRef, "/players/daily") : null, {
     day,
     country: country || undefined,
+    clan: clan || undefined,
     search: debounced || undefined,
     stat: statKey || undefined,
     limit: 50,
@@ -169,6 +174,7 @@ export default function PlayersPage({ country, heading }: { country?: string; he
 
   const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
     country: country || undefined,
+    clan: clan || undefined,
     search: debounced || undefined,
     sort,
     stat: sort === "stat" ? statKey || undefined : undefined,

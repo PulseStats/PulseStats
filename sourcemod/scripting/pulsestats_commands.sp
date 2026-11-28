@@ -10,6 +10,8 @@
  *   sm_awards [player]                 the awards they have won, newest first, in a menu
  *   sm_session [player]                what they have done since they connected, and the places they moved
  *   sm_periods                         the periods running now, and what each would give out if it ended here
+ *   sm_clan [player]                   their clan (Steam group): its members, what they did together, its place
+ *   sm_clans                           the best clans, by what their members did together in the main stat
  *   sm_ps_settings                     manage your public rank and profile visibility
  *
  * The first five read all-time totals. The last three are the three things the daemon knew and never told
@@ -44,7 +46,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.5",
+	version     = "1.0.6",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -74,6 +76,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_awards", Command_Awards, "sm_awards [player] - the awards they have won");
 	RegConsoleCmd("sm_session", Command_Session, "sm_session [player] - what they have done since they connected");
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
+	RegConsoleCmd("sm_clan", Command_Clan, "sm_clan [player] - their clan, its members and its place (yours by default)");
+	RegConsoleCmd("sm_clans", Command_Clans, "sm_clans - the best clans");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
 	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
 	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
@@ -83,6 +87,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
 	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
 	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
+	RegConsoleCmd("sm_psclan", Command_Clan, "sm_psclan [player] - sm_clan");
+	RegConsoleCmd("sm_psclans", Command_Clans, "sm_psclans - sm_clans");
 }
 
 public void OnClientDisconnect(int client)
@@ -183,6 +189,38 @@ public Action Command_Session(int client, int args)
 	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_session <player>"))
 		return Plugin_Handled;
 	RequestSession(client, id, name);
+	return Plugin_Handled;
+}
+
+/** sm_clan [player]: get group {"entity_type": "clan", "player": id}, answered in chat like a rank (#304). */
+public Action Command_Clan(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_clan <player>"))
+		return Plugin_Handled;
+	if (!CanRun(client))
+		return Plugin_Handled;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "group");
+	get.SetString("entity_type", "clan");
+	get.SetString("player", id);
+	DataPack pack = NewReply(client);
+	pack.WriteString(name);
+	Send(client, get, OnClan, pack);
+	return Plugin_Handled;
+}
+
+/** sm_clans: get groups, which answers in the shape of a leaderboard - so it is one, entries open the clan. */
+public Action Command_Clans(int client, int args)
+{
+	if (!CanRun(client))
+		return Plugin_Handled;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "groups");
+	get.SetString("entity_type", "clan");
+	get.SetInt("limit", g_cvTopCount.IntValue);
+	Send(client, get, OnLeaderboard, NewReply(client));
 	return Plugin_Handled;
 }
 
@@ -621,6 +659,49 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 			Reply(client, "%s keeps their rank private. %s: %s", name, stat, value);
 		else
 			Reply(client, "%s is not ranked yet. %s: %s", name, stat, value);
+	}
+	if (reply != null)
+		json_cleanup_and_delete(reply);
+	SetCmdReplySource(previous);
+}
+
+/** A clan is a few facts, so it goes in the chat: its members, what they did together, and its place. */
+public void OnClan(int request_id, bool success, const char[] response, any data)
+{
+	DataPack pack = view_as<DataPack>(data);
+	ReplySource source;
+	int client = ReadReplyTarget(pack, source);
+	char player[MAX_NAME_LENGTH];
+	pack.ReadString(player, sizeof(player));
+	delete pack;
+	if (client == -1)
+		return;
+
+	ReplySource previous = SetCmdReplySource(source);
+	JSON_Object reply = json_decode(response);
+	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	if (result == null)
+		ReplyError(client, reply);
+	else
+	{
+		char name[MAX_NAME_LENGTH];
+		char stat[128];
+		char value[64];
+		char url[192];
+		GetJsonString(result, "name", name, sizeof(name));
+		GetJsonString(result, "display_name", stat, sizeof(stat));
+		int members = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
+		int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
+		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+		if (result.GetType("stat_key") == JSON_Type_String)
+		{
+			FormatValue(result, "value", value, sizeof(value));
+			Reply(client, "%s (clan of %s): %d member(s), %s together: %s - #%d of %d clans", name, player, members, stat, value, position, total);
+		}
+		else
+			Reply(client, "%s (clan of %s): %d member(s) - #%d of %d clans", name, player, members, position, total);
+		if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
+			Reply(client, "%s", url);
 	}
 	if (reply != null)
 		json_cleanup_and_delete(reply);

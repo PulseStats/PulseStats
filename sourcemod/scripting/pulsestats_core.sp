@@ -16,7 +16,7 @@
  *
  * What the core does for every game:
  *   - authenticates, sends a ping every `heartbeat` seconds, reconnects after sm_pulsestats_reconnect_delay seconds;
- *   - pushes player connect / disconnect / state (active, afk, spec) and max_players (the map is a game plugin's
+ *   - pushes player connect / disconnect / state (active, afk, spec), their clan (cl_clanid) and max_players (the map is a game plugin's
  *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc). A session begins at the game's
  *     own `player_connect` and ends at its `player_disconnect`, so it covers the whole time somebody was on the
  *     server, the map download and the load included;
@@ -51,6 +51,7 @@
 #define PS_EVENTS_PER_PUSH    500         // the daemon accepts up to 1000 events in one push
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
+#define PS_CLAN_SIZE          16          // cl_clanid: a Steam group's 32-bit account id, as text
 #define PS_AUTH_RETRY_DELAY   60.0        // a refused token: retry slowly (the daemon blocks an IP after 5 failures/minute)
 
 enum struct QueuedEvent
@@ -71,6 +72,7 @@ enum struct ClientInfo
 	int userid;                           // the userid the session was announced with: player_disconnect's key
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
+	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
 	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
 	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
 	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
@@ -86,7 +88,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.4",
+	version     = "1.0.5",
 	url         = "https://github.com/Dolly132/PulseStats"
 };
 
@@ -1386,6 +1388,24 @@ void AnnounceClient(int client)
 		PushPlayerConnect(client);
 }
 
+/**
+ * A client changed a userinfo cvar. The one PulseStats reads is cl_clanid (#304): somebody who picks another
+ * Steam group's tag in the game's options is in that clan from now on, without reconnecting.
+ */
+public void OnClientSettingsChanged(int client)
+{
+	if (!g_bReady || !g_Clients[client].announced || !IsClientConnected(client) || IsFakeClient(client))
+		return;
+	char clanId[PS_CLAN_SIZE];
+	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)) || StrEqual(clanId, g_Clients[client].clanId))
+		return;
+	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	JSON_Object player = new JSON_Object();
+	player.SetString("unique_id", g_Clients[client].id);
+	player.SetString("clan_id", clanId);
+	PushPlayer("clan", player);
+}
+
 /** Tell the daemon the session is over (once), then forget the client. */
 void CloseClientSession(int client)
 {
@@ -1406,6 +1426,7 @@ void ForgetClient(int client)
 	g_Clients[client].id[0] = '\0';
 	g_Clients[client].userid = 0;
 	g_Clients[client].name[0] = '\0';
+	g_Clients[client].clanId[0] = '\0';
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
 	// previous occupant's last input and is AFK from the moment they arrive
@@ -1542,6 +1563,13 @@ void PushPlayerConnect(int client)
 	char ip[64];
 	if (!IsFakeClient(client) && GetClientIP(client, ip, sizeof(ip)))
 		player.SetString("ip", ip);
+	// their clan (#304): cl_clanid is a userinfo cvar, so the server has it without asking the client
+	char clanId[PS_CLAN_SIZE];
+	if (!IsFakeClient(client) && GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
+	{
+		player.SetString("clan_id", clanId);
+		strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	}
 	if (g_Clients[client].counted)
 		player.SetBool("resumed", true);
 	PushPlayer("connect", player);

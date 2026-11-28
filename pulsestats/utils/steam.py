@@ -196,3 +196,113 @@ class SteamAvatars:
                                 "Steam.WebAPIKey setting.", error.code)
         else:
             self.logger.warning("Steam avatars: %s (further failures are logged at debug level)", error)
+
+
+# ======================================================================================
+# Steam groups: what a clan is called, where it lives, and its picture (#304)
+# ======================================================================================
+GROUP_URL = "https://steamcommunity.com/gid/{gid}/memberslistxml/?xml=1"
+GROUP_PAGE = "https://steamcommunity.com/gid/{gid}"
+
+
+class SteamGroups:
+    """
+    A Steam group's SteamID64 -> {"name", "url", "avatar", "members"}: cached, one lookup at a time per group,
+    and never fatal - the same rules as the avatars above.
+
+    A group's public page answers without a Web API key, so a clan always gets its name and its link; its
+    picture is only taken when the installation has a key (`Steam.WebAPIKey`), the setting that already says
+    "this daemon may put Steam's pictures on the website" (PlayerManager.apply_clan_details).
+    """
+
+    def __init__(self, timeout: float = 5.0, cache_seconds: float = 6 * 3600.0):
+        self.logger = logging.getLogger(self.__class__.__name__)
+        self.timeout = max(1.0, float(timeout))
+        self.cache_seconds = max(0.0, float(cache_seconds))
+        self._cache: dict[str, tuple[float, dict[str, str] | None]] = {}
+        self._running: dict[str, asyncio.Task] = {}
+        self._complained = False
+
+    async def details(self, gid: str) -> dict[str, str] | None:
+        """The group's details, or None: not a group id, unknown to Steam, Steam unreachable."""
+        gid = str(gid)
+        if not gid.isdigit():
+            return None
+        cached = self._cache.get(gid)
+        if cached is not None and (not self.cache_seconds or time.monotonic() - cached[0] < self.cache_seconds):
+            return cached[1]
+        task = self._running.get(gid)
+        if task is None:
+            task = self._running[gid] = asyncio.create_task(self._lookup(gid), name=f"steam-group-{gid}")
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if task.done():
+                self._running.pop(gid, None)
+
+    async def _lookup(self, gid: str) -> dict[str, str] | None:
+        try:
+            found = await asyncio.to_thread(self._fetch, gid)
+        except Exception as error:
+            self._complain(error)
+            found = None
+        self._cache[gid] = (time.monotonic(), found)
+        return found
+
+    def _fetch(self, gid: str) -> dict[str, str] | None:
+        """One request for the group's members list (its first page is enough: the details head it)."""
+        import xml.etree.ElementTree as ElementTree
+
+        request = urllib.request.Request(GROUP_URL.format(gid=gid), headers={"User-Agent": "PulseStats"})
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:   # noqa: S310 - a fixed https URL
+            body = response.read(256 * 1024)
+        root = ElementTree.fromstring(body)       # Steam's own XML; no DTD, nothing external is resolved
+        details = root.find("groupDetails")
+        if details is None:
+            return None
+
+        def text(node, key: str) -> str:
+            found = node.find(key) if node is not None else None
+            return (found.text or "").strip() if found is not None and found.text else ""
+
+        name = text(details, "groupName")
+        if not name:
+            return None
+        custom = text(details, "groupURL")
+        avatar = text(details, "avatarFull") or text(details, "avatarMedium")
+        return {
+            "name": name[:128],
+            "url": f"https://steamcommunity.com/groups/{urllib.parse.quote(custom)}" if custom
+                   else GROUP_PAGE.format(gid=gid),
+            "avatar": avatar if avatar.startswith("http") else "",
+            "members": text(details, "memberCount") or text(root, "memberCount"),
+        }
+
+    def _complain(self, error: Exception) -> None:
+        if self._complained:
+            self.logger.debug("Steam groups: %s", error)
+            return
+        self._complained = True
+        self.logger.warning("Steam groups: %s (further failures are logged at debug level)", error)
+
+
+def clan_gid(clan_id: object) -> str | None:
+    """
+    A player's `cl_clanid` as the group's SteamID64, or None for "no clan".
+
+    The game sends the group's 32-bit account id; 0, an empty value or anything that is not a number is no
+    clan. A value that already is a SteamID64 of a group is taken as it is.
+    """
+    from pulsestats.Constants import STEAM_GROUP_ID64_BASE
+
+    raw = str(clan_id if clan_id is not None else "").strip()
+    if not raw.isdigit():
+        return None
+    value = int(raw)
+    if value <= 0:
+        return None
+    if value >= STEAM_GROUP_ID64_BASE:
+        return str(value)
+    if value >= 1 << 32:
+        return None
+    return str(STEAM_GROUP_ID64_BASE + value)
