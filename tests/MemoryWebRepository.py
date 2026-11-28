@@ -602,10 +602,14 @@ class MemoryWebRepository:
                 "first_joined": profile.get("first_joined"), "last_seen": profile.get("last_seen"),
                 "hide_rank": profile.get("hide_rank", False), "hide_profile": profile.get("hide_profile", False)}
 
-    def player_sessions(self, player_id: int, limit: int = 20) -> list[dict]:
+    def player_sessions(self, player_id: int, limit: int = 20, offset: int = 0) -> list[dict]:
         rows = [dict(session, session_seconds=session.get("session_seconds") or {})
                 for session in self.repository.sessions.values() if session["player_id"] == int(player_id)]
-        return rows[:limit]
+        rows.sort(key=lambda session: session["connected_at"], reverse=True)
+        return rows[offset:offset + limit]
+
+    def count_player_sessions(self, player_id: int) -> int:
+        return sum(1 for session in self.repository.sessions.values() if session["player_id"] == int(player_id))
 
     def player_changes(self, player_id: int, key: str | None = None, limit: int = 50) -> list[dict]:
         return [{"changed_key": changed_key, "changed_value": value, "first_seen": utcnow(),

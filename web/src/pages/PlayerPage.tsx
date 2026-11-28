@@ -40,6 +40,7 @@ import {
   CopyValue,
   Empty,
   ErrorBox,
+  Pager,
   LiveDuration,
   OnlineDot,
   Spinner,
@@ -414,34 +415,7 @@ export default function PlayerPage() {
         <DailyStats serverRef={serverRef} code="player" targetName={targetName} active />
       )}
 
-      {tab === "sessions" && (
-        <Card title="Sessions" bodyClassName="flush">
-          <Table
-            align={[undefined, undefined, "right", "right"]}
-            head={["Connected", "Disconnected", "Duration", "Active", "State"]}
-            empty={(data.sessions ?? []).length === 0}
-          >
-            {(data.sessions ?? []).map((session, index) => (
-              <tr key={index}>
-                <td className="muted">{formatDate(session.connected_at)}</td>
-                <td className="muted">
-                  {session.disconnected_at === null ? <Badge tone="online">open</Badge> : formatDate(session.disconnected_at)}
-                </td>
-                <td className="numeric">
-                  <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
-                </td>
-                <td className="numeric">
-                  <LiveDuration
-                    seconds={session.seconds?.active}
-                    live={session.disconnected_at === null && session.state === "active"}
-                  />
-                </td>
-                <td className="muted">{session.state}</td>
-              </tr>
-            ))}
-          </Table>
-        </Card>
-      )}
+      {tab === "sessions" && <AllSessions serverRef={serverRef} targetName={targetName} />}
 
       {tab === "awards" && (
         <Card
@@ -657,5 +631,57 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
       <span className="profile-fact-label">{label}</span>
       <span className="profile-fact-value">{value}</span>
     </div>
+  );
+}
+
+type SessionRow = NonNullable<EntityDetail["sessions"]>[number];
+
+/** Every session of the player, newest first, 50 a page (#299): the profile itself only carries the last 25. */
+function AllSessions({ serverRef, targetName }: { serverRef: string; targetName: string }) {
+  const [offset, setOffset] = useState(0);
+  const page = useApi<{ items: SessionRow[]; total: number; limit: number; offset: number }>(
+    serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/sessions`),
+    { limit: 50, offset },
+  );
+  const rows = page.data?.items ?? [];
+  return (
+    <Card
+      title={`Sessions (${(page.data?.total ?? 0).toLocaleString()})`}
+      bodyClassName="flush"
+    >
+      {page.error ? (
+        <ErrorBox error={page.error} onRetry={page.reload} />
+      ) : !page.data ? (
+        <Spinner />
+      ) : (
+        <>
+          <Table
+            align={[undefined, undefined, "right", "right"]}
+            head={["Connected", "Disconnected", "Duration", "Active", "State"]}
+            empty={rows.length === 0}
+          >
+            {rows.map((session, index) => (
+              <tr key={`${session.connected_at}-${index}`}>
+                <td className="muted">{formatDate(session.connected_at)}</td>
+                <td className="muted">
+                  {session.disconnected_at === null ? <Badge tone="online">open</Badge> : formatDate(session.disconnected_at)}
+                </td>
+                <td className="numeric">
+                  <LiveDuration seconds={session.seconds?.total} live={session.disconnected_at === null} />
+                </td>
+                <td className="numeric">
+                  <LiveDuration
+                    seconds={session.seconds?.active}
+                    live={session.disconnected_at === null && session.state === "active"}
+                  />
+                </td>
+                <td className="muted">{session.state}</td>
+              </tr>
+            ))}
+          </Table>
+          <Pager total={page.data.total} limit={page.data.limit} offset={offset} onChange={setOffset} />
+        </>
+      )}
+    </Card>
   );
 }
