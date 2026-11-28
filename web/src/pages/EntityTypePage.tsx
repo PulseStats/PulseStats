@@ -145,7 +145,9 @@ export default function EntityTypePage() {
   const [tabState, setTab] = useState<Tab | null>(null);
   const [offset, setOffset] = useState(0);
   const search = url.q;
-  const setSearch = (value: string) => setUrl({ q: value });
+  // a new search leaves "Go to message" (#297): the API refuses ?around= with any narrowing, so keeping it in the
+  // URL broke every search after one until the page was opened again
+  const setSearch = (value: string) => setUrl({ q: value, around: "" });
   const filters: Filters = {
     minValue: url.min,
     maxValue: url.max,
@@ -168,6 +170,7 @@ export default function EntityTypePage() {
       period_kind: next.periodKind,
       period: next.period,
       order: next.order,
+      around: "",
     });
   // the definitions tab has its own search: a type with thirty stats is a page nobody reads top to bottom
   const definitionSearch = url.find;
