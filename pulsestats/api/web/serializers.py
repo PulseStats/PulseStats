@@ -713,6 +713,8 @@ def info_definition(definition: EntityInfoDefinition) -> dict[str, Any]:
         "default": definition.default_value,
         "is_hidden": definition.is_hidden,
         "scoreboard": definition.scoreboard,
+        # true or a column number when the type's listing and leaderboard show it (value_config.ranking), else null
+        "ranking": definition.ranking,
         "value_config": definition.value_config,
     }
 
@@ -1066,6 +1068,31 @@ def listed_info_definitions(entity_type: EntityType, include_hidden: bool = Fals
              if include_hidden or not definition.is_hidden]
     shown.sort(key=lambda definition: 0 if definition.value_entity_type_code else 1)
     return shown[:limit]
+
+
+def ranking_info_definitions(entity_type: EntityType, include_hidden: bool = False) -> list[EntityInfoDefinition]:
+    """
+    The infos a pack put in this type's ranking with `value_config.ranking` (#274): a map's `level` beside its
+    rounds played, on the leaderboard and on the listing alike.
+
+    Numbered ones first, at their place, then the `true` ones; a tie keeps the pack's order. Hidden ones only for
+    a viewer allowed to see them. Empty when nothing is flagged.
+    """
+    flagged = [definition for definition in entity_type.infos.values()
+               if definition.ranking is not None and (include_hidden or not definition.is_hidden)]
+    return sorted(flagged, key=lambda d: (d.ranking is True, 0 if d.ranking is True else d.ranking))
+
+
+def shown_info_definitions(entity_type: EntityType, include_hidden: bool = False) -> list[EntityInfoDefinition]:
+    """
+    The info columns of a listing: exactly the flagged ones once any info of the type has `value_config.ranking`
+    (#274), and otherwise the first ones of listed_info_definitions, which is what every listing showed before a
+    pack could choose. A flag that only a hidden info carries still counts as a choice: the public sees no info
+    column rather than a different set than the pack picked.
+    """
+    if any(definition.ranking is not None for definition in entity_type.infos.values()):
+        return ranking_info_definitions(entity_type, include_hidden)
+    return listed_info_definitions(entity_type, include_hidden)
 
 
 def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, Any]]:

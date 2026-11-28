@@ -225,6 +225,23 @@ def is_identifier(value: Any) -> bool:
     return isinstance(value, str) and IDENTIFIER_RE.fullmatch(value) is not None
 
 
+def parse_column_flag(raw: Any, key: str, flag: str) -> bool | int | None:
+    """
+    A `value_config` flag that makes a value a column of some table: `true`, or a column number from 1.
+
+    `true` shows it, a number from 1 shows it at that place (1 is the first column), and `false` or nothing
+    leaves it out - None here. `scoreboard` (the online scoreboard) and `ranking` (an info's place in its type's
+    listing and leaderboard, #274) are both read with it.
+    """
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return True
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+        return raw
+    raise ValueError(f"'{flag}' of '{key}' must be true, false or a column number from 1")
+
+
 def parse_scoreboard(raw: Any, key: str) -> bool | int | None:
     """
     `value_config.scoreboard` of a stat or an info: whether the website's online scoreboard shows it as a column.

@@ -208,7 +208,9 @@ export default function EntityTypePage() {
     tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
   );
 
-  const ranking = useApi<Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; trend?: TrendMeta }>(
+  const ranking = useApi<
+    Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }
+  >(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, limit: 50, offset },
   );
@@ -698,12 +700,15 @@ export default function EntityTypePage() {
                     undefined,
                     "right",
                     ...(ranking.data?.stats ?? []).map(() => "right" as const),
+                    ...(ranking.data?.infos ?? []).map(() => undefined),
                   ]}
                   head={[
                     "#",
                     detail.display_name,
                     ranking.data?.stat.display_name ?? "Value",
                     ...(ranking.data?.stats ?? []).map((column) => column.display_name),
+                    // the infos the pack put in the ranking (#274): a map's level beside its rounds played
+                    ...(ranking.data?.infos ?? []).map((column) => column.display_name),
                     "Last seen",
                   ]}
                   empty={(ranking.data?.items ?? []).length === 0}
@@ -737,6 +742,24 @@ export default function EntityTypePage() {
                         return (
                           <td key={column.stat_key} className="numeric">
                             {value ? <StatCell stat={value} trend={ranking.data?.trend} /> : "—"}
+                          </td>
+                        );
+                      })}
+                      {(ranking.data?.infos ?? []).map((column) => {
+                        const info = (row.infos ?? []).find((one) => one.info_key === column.info_key);
+                        const href = infoHref(column, info?.value);
+                        const blank = info?.value === null || info?.value === undefined || info.value === "";
+                        return (
+                          <td key={`info-${column.info_key}`} className="muted wrap">
+                            {blank ? (
+                              "—"
+                            ) : href ? (
+                              <Link to={href} title={String(info!.value)}>
+                                {info!.display ?? formatTypedValue(info!.value, info!.type)}
+                              </Link>
+                            ) : (
+                              formatTypedValue(info!.value, info!.type)
+                            )}
                           </td>
                         );
                       })}
@@ -1104,6 +1127,9 @@ export default function EntityTypePage() {
                             {schemaEditor && definition.is_hidden && <Badge tone="warn">hidden</Badge>}
                             {schemaEditor && definition.scoreboard != null && (
                               <Badge>{scoreboardBadge(definition.scoreboard)}</Badge>
+                            )}
+                            {schemaEditor && definition.ranking != null && (
+                              <Badge>{typeof definition.ranking === "number" ? `ranking #${definition.ranking}` : "ranking"}</Badge>
                             )}
                           </>
                         }
