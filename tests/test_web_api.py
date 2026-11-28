@@ -2015,6 +2015,28 @@ class ChartsTests(WebBase):
         self.assertEqual(payload["total"], sum(point["players"] for point in payload["points"]))
         self.assertEqual(payload["hours"], 6)
 
+    async def test_the_players_who_just_joined_are_in_the_current_hour(self):
+        """#260: Alice and Bob joined in setUp, so the last bar is 2 and the total agrees with the tile."""
+        payload = (await self.web.get("/api/servers/test1/charts/new-players")).json()
+        self.assertEqual(payload["points"][-1]["players"], 2, payload["points"][-3:])
+        self.assertEqual(payload["total"], 2)
+        overview = (await self.web.get("/api/overview")).json()
+        self.assertEqual(overview["totals"]["new_players_24h"], payload["total"])
+
+    def test_an_hour_is_found_whatever_type_the_driver_answers(self):
+        """#260: a DATE_FORMAT string came back as bytes from MySQL and matched no hour: every bar read 0."""
+        from datetime import datetime
+
+        from pulsestats.api.web.routes.charts import hour_key, hourly_points
+        now = datetime(2026, 11, 28, 10, 53)
+        for value in (datetime(2026, 11, 28, 9, 0), "2026-11-28T09:00:00", "2026-11-28 09:00:00",
+                      b"2026-11-28T09:00:00", bytearray(b"2026-11-28 09:00:00")):
+            self.assertEqual(hour_key(value), "2026-11-28T09:00:00", value)
+            points = hourly_points([{"hour": value, "players": 3}], 3, now=now)
+            self.assertEqual([point["players"] for point in points], [0, 3, 0], value)
+        self.assertIsNone(hour_key(None))
+        self.assertIsNone(hour_key("junk"))
+
     async def test_a_players_history_is_what_the_periods_recorded(self):
         await self.play_a_map()
         payload = (await self.web.get(f"/api/servers/test1/charts/entities/player/{A}")).json()

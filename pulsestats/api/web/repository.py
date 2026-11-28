@@ -1845,9 +1845,14 @@ class WebRepository:
 
         Empty hours are not rows here - the caller fills the gaps, because a chart with holes in it lies about
         when nobody joined.
+
+        The hour is a DATETIME (the moment cut to the hour), not a DATE_FORMAT string (#260). The driver
+        hands back a string column whose result charset is `binary` as bytes, and `str(b"...")` never matched an
+        hour of the window, so every bar was 0 while the "new players today" tile, which only counts, was right.
         """
         return self.db.fetch_all(
-            "SELECT DATE_FORMAT(p.first_joined, '%%Y-%%m-%%dT%%H:00:00') AS hour, COUNT(*) AS players "
+            "SELECT TIMESTAMP(DATE(p.first_joined), MAKETIME(HOUR(p.first_joined), 0, 0)) AS hour, "
+            "COUNT(*) AS players "
             "FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
             "WHERE e.server_id = %s AND p.first_joined >= (UTC_TIMESTAMP() - INTERVAL %s HOUR) "
             "GROUP BY hour ORDER BY hour",

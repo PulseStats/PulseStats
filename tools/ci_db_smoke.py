@@ -26,6 +26,7 @@ from pulsestats.core.Config import Config                                     # 
 from pulsestats.core.DatabaseHandler import DatabaseHandler                   # noqa: E402
 from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # noqa: E402
 from pulsestats.api.web.repository import WebRepository                       # noqa: E402
+from pulsestats.api.web.routes.charts import hourly_points                     # noqa: E402
 from pulsestats.core.Repository import Repository                             # noqa: E402
 from pulsestats.utils.common import hash_token                                # noqa: E402
 from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
@@ -228,6 +229,12 @@ async def main() -> int:
     # the website's own award queries, which no unit test sends to a real server: the per-scope one carries a
     # correlated subquery, and "the last period of each map" is only right if MySQL agrees it is
     web = WebRepository(db)
+    # the new-players chart (#260): its hour buckets must be readable by the route, whatever type the driver
+    # answers them as, and add up to what the dashboard's tile counts
+    joined = hourly_points(web.new_players_per_hour(srv, 24), 24)
+    check("the new-players chart counts the players who joined today, like the tile",
+          sum(point["players"] for point in joined) == web.new_players_count([srv], 24) >= 1,
+          (web.new_players_per_hour(srv, 24), web.new_players_count([srv], 24)))
     recent = web.award_periods(srv, "map", 5)
     per_scope = web.award_periods(srv, "map", 5, latest_per_scope=True)
     check("the awards of each period, newest first",

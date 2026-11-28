@@ -93,14 +93,37 @@ def players_points(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]
     ]
 
 
+def hour_key(value: Any) -> str | None:
+    """
+    "YYYY-MM-DDTHH:00:00" for an hour bucket, whatever type the driver handed it back as (#260).
+
+    The query answers a DATETIME, but a string (" " or "T" between the date and the time) and bytes are read too:
+    a bucket nobody can match is a bar that silently reads 0.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%dT%H:00:00")
+    if isinstance(value, (bytes, bytearray)):
+        value = bytes(value).decode("ascii", "replace")
+    text = str(value).strip()
+    if len(text) < 13:
+        return None
+    return f"{text[:10]}T{text[11:13]}:00:00"
+
+
 def hourly_points(rows: list[dict[str, Any]], hours: int, now: datetime | None = None) -> list[dict[str, Any]]:
     """
     One point per hour over the window, oldest first, with the hours nobody joined present as zeroes.
 
     The buckets are the ones MySQL grouped by, so the gap filling only has to walk the same hours and look each
-    one up.
+    one up. A bucket may come back as a datetime, a string or bytes: hour_key reads them all the same way.
     """
-    counts = {str(row["hour"]): int(row["players"] or 0) for row in rows}
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = hour_key(row.get("hour"))
+        if key is not None:
+            counts[key] = counts.get(key, 0) + int(row.get("players") or 0)
     current = (now or utcnow()).replace(minute=0, second=0, microsecond=0)
     points = []
     for step in range(hours - 1, -1, -1):
