@@ -546,6 +546,11 @@ class MemoryWebRepository:
             rows.sort(key=ranked, reverse=descending)
             rows.sort(key=lambda r: (self.repository.stat_values.get((r["id"], int(sort_stat_id))) or {}).get(
                 sort_column) is None)
+        elif sort == "playtime":
+            def playtime(row: dict) -> int:
+                return sum(int((s.get("session_seconds") or {}).get("total") or 0)
+                           for s in self.repository.sessions.values() if s["player_id"] == row["id"])
+            rows.sort(key=playtime, reverse=descending)
         else:
             column = {"last_seen": "last_seen", "first_joined": "first_joined",
                       "name": "current_name"}.get(sort, "last_seen")

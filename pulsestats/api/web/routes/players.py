@@ -44,8 +44,22 @@ from pulsestats.utils.common import steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
 router = APIRouter(prefix="/api/servers", tags=["players"])
-# a player's activity (#296): on how many of the last this-many days they connected, as a percentage
+# a player's activity (#296): on how many of the last this-many days they connected (the bar's tooltip)
 ACTIVITY_DAYS = 14
+# and the bar itself (#315): 100% for anyone seen in the last ACTIVITY_GRACE_DAYS days, then this much less for
+# every further day away - three days away is 95%, a week 75%, three weeks and more 0%
+ACTIVITY_GRACE_DAYS = 2
+ACTIVITY_DECAY_PER_DAY = 5
+
+
+def activity_percent(last_seen: datetime | None, online: bool, now: datetime) -> int:
+    """How active a player is, from how long ago they were last here (#315)."""
+    if online:
+        return 100
+    if last_seen is None:
+        return 0
+    away = max(0, (now - last_seen).days)
+    return max(0, min(100, 100 - ACTIVITY_DECAY_PER_DAY * max(0, away - ACTIVITY_GRACE_DAYS)))
 
 
 def _sensitive(viewer: Viewer) -> bool:
@@ -55,7 +69,7 @@ def _sensitive(viewer: Viewer) -> bool:
 @router.get("/{server_ref}/players")
 async def list_players(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
-    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat)$"),
+    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat|playtime)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     stat: str | None = Query(None, description="Rank by this stat (with sort=stat); defaults to the main one"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
@@ -124,6 +138,8 @@ async def list_players(
     # sitting an online player is in right now (its seconds are only written on disconnect)
     activity = await context.run(repository.players_activity, [item["id"] for item in items], ACTIVITY_DAYS)
     now = time.monotonic()
+    last_seen = {int(row["id"]): row.get("last_seen") for row in rows}
+    today = utcnow()
     for item in items:
         found = activity.get(item["id"]) or {}
         live = server.player_manager.sessions.get(item["target_name"])
@@ -131,7 +147,7 @@ async def list_players(
         item["playtime"] = int(found.get("playtime") or 0) + current
         active_days = int(found.get("active_days") or 0)
         item["active_days"] = active_days
-        item["activity"] = round(100 * min(active_days, ACTIVITY_DAYS) / ACTIVITY_DAYS)
+        item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"]), today)
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)

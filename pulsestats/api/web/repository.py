@@ -758,8 +758,11 @@ class WebRepository:
             join_params = [int(sort_stat_id)]
             order = f"sv.{sort_column} IS NULL, sv.{sort_column} {direction}"
         else:
-            column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name"}.get(
-                sort, "p.last_seen")
+            column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name",
+                      # every closed session's seconds (#315), what the Playtime column shows minus a live sitting
+                      "playtime": "(SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s5.session_seconds, "
+                                  "'$.total')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s5 "
+                                  "WHERE s5.player_id = e.id)"}.get(sort, "p.last_seen")
             order = f"{column} {direction}"
 
         total = self.db.fetch_one(
