@@ -18,7 +18,7 @@ import geoip2
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_TEAM_INFO
 from pulsestats.player.Player import Player
-from pulsestats.utils.common import is_bot_id, utcnow
+from pulsestats.utils.common import VersionedDict, is_bot_id, utcnow
 from pulsestats.utils.geoip import lookup_country
 
 if TYPE_CHECKING:
@@ -132,7 +132,10 @@ class PlayerManager:
     def __init__(self, server: Server):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.server = server
-        self.sessions: dict[str, PlayerSession] = {}
+        # versioned (#263): who is counted is asked twice per event (MinPlayers, then server.players), and the
+        # answer only changes when somebody connects or leaves, or when IncludeBotsPlayers is toggled
+        self.sessions: VersionedDict = VersionedDict()
+        self._counted: tuple[tuple[int, bool], list[PlayerSession]] | None = None
         self._by_userid: dict[int, str] = {}
         # avatar lookups in flight: a task nothing holds a reference to can be garbage collected mid-await
         self._avatar_tasks: set[asyncio.Task] = set()
@@ -151,13 +154,24 @@ class PlayerManager:
         a server one person is alone on - and `counted_players` below leaves those bots out of who is online for
         the same reason, so the number and the list always agree.
         """
-        return sum(1 for s in self.counted_players())
+        return len(self._counted_sessions())
 
     def counted_players(self) -> list[PlayerSession]:
         """The sessions `counted_count` counts, oldest connection first - who is on the server, in order."""
+        return list(self._counted_sessions())
+
+    def _counted_sessions(self) -> list[PlayerSession]:
+        """
+        The sorted list itself, rebuilt only when it can have changed (#263): a session added or removed (the
+        dict's version) or IncludeBotsPlayers flipped. Before, every event filtered and sorted every session twice.
+        Callers outside get a copy (counted_players), because this one is shared.
+        """
         include_bots = bool(self.server.config.get("IncludeBotsPlayers", False))
-        sessions = [s for s in self.sessions.values() if not s.is_bot or include_bots]
-        return sorted(sessions, key=lambda session: session.connected_at)
+        key = (self.sessions.version, include_bots)
+        if self._counted is None or self._counted[0] != key:
+            sessions = [s for s in self.sessions.values() if not s.is_bot or include_bots]
+            self._counted = (key, sorted(sessions, key=lambda session: session.connected_at))
+        return self._counted[1]
 
     def find(self, raw: Any) -> PlayerSession | None:
         """`raw` is a unique_id (str) or a userid (int), as events may send either."""

@@ -16,7 +16,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, ValueType
 from pulsestats.resolvers.Evaluator import Evaluator
