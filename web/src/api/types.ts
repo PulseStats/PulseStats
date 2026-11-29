@@ -157,6 +157,12 @@ export interface EntityTypeSummary {
   main_stat_display_name: string | null;
   /** The key somebody *chose* (`data.main_stat`), or null when the ranking is only a fallback. */
   main_stat_choice: string | null;
+  /**
+   * A country or a clan: the player stat it is ranked by, all of its players together - the server's own main
+   * player stat (#318). Null for any other type.
+   */
+  players_main_stat?: string | null;
+  players_main_stat_display_name?: string | null;
 }
 
 export interface EntityTypeDetail extends EntityTypeSummary {
