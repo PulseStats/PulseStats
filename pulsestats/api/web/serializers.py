@@ -686,6 +686,7 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
     """
     resolved = server.main_stat(entity_type) if server is not None else None
     main = resolved or next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
+    by_players = players_ranking_stat(entity_type, server)
     return {
         "id": entity_type.id,
         "code": entity_type.code,
@@ -724,7 +725,29 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "main_stat": main.stat_key if main else None,
         "main_stat_display_name": main.display_name if main else None,
         "main_stat_choice": entity_type.main_stat_key,
+        # A country or a clan has no stat of its own: it is ranked by what its players did together in the stat
+        # this server ranks players by (#318) - the default order of its listing. Null for every other type.
+        "players_main_stat": by_players.stat_key if by_players else None,
+        "players_main_stat_display_name": by_players.display_name if by_players else None,
     }
+
+
+def players_ranking_stat(entity_type: EntityType, server: Server | None) -> EntityStatDefinition | None:
+    """
+    The player stat a type of groups of players (a country, a clan: GROUP_INFOS) is ranked by when nobody chose
+    one: the server's own main player stat, added up over the group's people. It follows whatever the pack and
+    the server say players are ranked by (Server.main_stat), so nothing is set for it by hand. None when the type
+    is no group, the pack links no players to it, or that stat does not add up (a derived one, a string).
+    """
+    if server is None:
+        return None
+    player_type = server.entity_manager.player_entity_type
+    if group_info(player_type, entity_type.code) is None:
+        return None
+    main = server.main_stat(player_type)
+    if main is None or combined_aggregate(main) not in ("sum", "max"):
+        return None
+    return main
 
 
 def entity_type_detail(entity_type: EntityType, entities_count: int | None = None,

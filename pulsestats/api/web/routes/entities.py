@@ -286,9 +286,8 @@ async def list_entities(
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "Rank by ?by_players_count= alone, not with ?stat= or ?players_stat=")
     if not players_stat and not stat and not by_players_count and country_definition is not None:
-        main = server.main_stat(player_type)
-        if (main is not None and ser.combined_aggregate(main) in ("sum", "max")
-                and (not main.is_hidden or _hidden_allowed(viewer))):
+        main = ser.players_ranking_stat(entity_type, server)
+        if main is not None and (not main.is_hidden or _hidden_allowed(viewer)):
             players_stat = main.stat_key
     if players_stat:
         if country_definition is None:
