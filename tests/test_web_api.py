@@ -3803,6 +3803,14 @@ class ApplyPackTests(WebBase):
         self.assertEqual((await self.admin.post("/api/servers/test1/apply-pack",
                                                 {"pack": "schema.sql"})).status, 400)
 
+    async def test_the_bare_name_the_list_shows_is_the_same_pack(self):
+        """{"pack": "css_default"} - how a script names it - used to be a 400 (only css_default.json worked)."""
+        response = await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["errors"], [])
+        self.assertEqual((await self.admin.post("/api/servers/test1/apply-pack",
+                                                {"pack": "nothing"})).status, 404)
+
     async def test_a_pack_name_cannot_read_a_file_outside_games(self):
         response = await self.admin.post("/api/servers/test1/apply-pack",
                                          {"pack": "../tools/clone_defaults.json"})
