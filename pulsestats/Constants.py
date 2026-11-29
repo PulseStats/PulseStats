@@ -77,8 +77,9 @@ BUILTIN_INFOS: tuple[dict, ...] = (
      "description": "The name of the clan's Steam group", "value_type": "string", "default_value": ""},
     {"entity_type": "clan", "info_key": CLAN_URL_INFO, "display_name": "Group link",
      "description": "The link to the clan's Steam group", "value_type": "string", "default_value": ""},
+    # the one a ranking of clans shows beside the name (#352): the name and the link only repeat it
     {"entity_type": "clan", "info_key": CLAN_TAG_INFO, "display_name": "Tag",
-     "description": "The tag its members wear in game", "value_type": "string", "default_value": ""},
+     "description": "The tag its members wear in game", "value_config": {"type": "string", "initial": "", "ranking": 1}},
     {"entity_type": "clan", "info_key": CLAN_HEADLINE_INFO, "display_name": "Headline",
      "description": "The headline of the clan's Steam group", "value_type": "string", "default_value": ""},
     {"entity_type": "clan", "info_key": CLAN_MEMBERS_INFO, "display_name": "Members on Steam",

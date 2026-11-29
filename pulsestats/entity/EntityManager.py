@@ -193,8 +193,8 @@ class EntityManager:
             entity_type = self._types_by_code.get(spec["entity_type"])
             if entity_type is None or spec["info_key"] in entity_type.infos:
                 continue
-            target = spec["value_type"].removeprefix("entity_")
-            if spec["value_type"].startswith("entity_") and target not in self._types_by_code:
+            value_type = spec.get("value_type") or spec["value_config"]["type"]
+            if value_type.startswith("entity_") and value_type.removeprefix("entity_") not in self._types_by_code:
                 continue
             try:
                 await self.info_manager.manage_info_registry(dict(spec))
