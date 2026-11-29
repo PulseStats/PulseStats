@@ -19,6 +19,7 @@ from pulsestats.Constants import PLAYER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
+from pulsestats.entity.subtype import Subtype, parse_subtype
 from pulsestats.utils.common import VersionedDict, is_identifier
 
 
@@ -245,6 +246,23 @@ class EntityType:
             parse_favourites(data["favourites"])
         if "image_fit" in data and data["image_fit"] not in IMAGE_FITS:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
+        if data.get("subtype") is not None:
+            parse_subtype(data["subtype"])
+
+    @property
+    def subtype(self) -> Subtype | None:
+        """
+        What this type is a part of, when its `data.subtype` says so (#319): a country of the players, a mode of
+        the maps. See entity/subtype.py. None when it is nobody's part, or when what is stored does not parse
+        (check_data refuses that on a write; an older row is read as no sub-type rather than an error).
+        """
+        config = self.data.get("subtype")
+        if config is None:
+            return None
+        try:
+            return parse_subtype(config)
+        except ValueError:
+            return None
 
     @property
     def image_fit(self) -> str:

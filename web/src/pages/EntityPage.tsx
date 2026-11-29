@@ -167,13 +167,13 @@ export default function EntityPage() {
   // A country's people ARE its content - nothing in a game increments a country's stat - so its page opens on
   // them rather than on an overview of the nothing it counts (#152).
   // A clan is the same: its members are what it has (#304).
-  const isCountry = code === "country" || code === "clan";
+  // Any group of another type's entities is (#319): the daemon says so with `group_of`, no code is compared.
+  const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
+  const { data, error, loading, reload } = useApi<EntityDetail>(path);
+  const isCountry = Boolean(data?.group_of);
   const tab = (params.get("tab") ?? (isCountry ? "players" : "overview")) as Tab;
   const setTab = (next: Tab) =>
     setParams(next === (isCountry ? "players" : "overview") ? {} : { tab: next }, { replace: true });
-
-  const path = serverPath(serverRef, `/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}`);
-  const { data, error, loading, reload } = useApi<EntityDetail>(path);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [infoEdits, setInfoEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -608,10 +608,19 @@ export default function EntityPage() {
               ))}
             </div>
           )}
-          {code === "clan" ? (
-            <PlayersPage clan={targetName} heading={null} />
+          {data.group_of === "player" ? (
+            <PlayersPage group={{ type: code, target: targetName }} heading={null} />
           ) : (
-            <PlayersPage country={targetName} heading={null} />
+            // a group of something else than players (#319): its members are that type's listing, narrowed
+            <p>
+              <Link
+                to={`/servers/${serverRef}/types/${encodeURIComponent(data.group_of ?? "")}?info=${encodeURIComponent(
+                  data.group_info_key ?? "",
+                )}&info_value=${encodeURIComponent(targetName)}`}
+              >
+                See its {data.players_count ?? 0} member(s)
+              </Link>
+            </p>
           )}
         </>
       )}

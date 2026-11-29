@@ -77,6 +77,14 @@ STEAM_GROUP_ID64_BASE: int = 103582791429521408
 #
 # Only a type being CREATED gets one. An existing one keeps whatever it has, which may be an admin's own
 # choice; migrations/010 gave the older ones theirs, once.
+# What the daemon's own group types are a part of (#319, entity/subtype.py): the default `data.subtype` of a
+# built-in type that has none yet. Only a default - a pack (games/css_default.json) declares the same, and its
+# own wins; nothing in the daemon reads "country" or "clan" to know whose people they are.
+BUILTIN_SUBTYPES: dict[str, dict[str, str]] = {
+    COUNTRY_ENTITY_TYPE: {"of": PLAYER_ENTITY_TYPE, "rule": "infos.country.target_name == entity.target_name"},
+    CLAN_ENTITY_TYPE: {"of": PLAYER_ENTITY_TYPE, "rule": "infos.clan.target_name == entity.target_name"},
+}
+
 BUILTIN_TYPE_IMAGES: dict[str, str] = {
     PLAYER_ENTITY_TYPE: "/api/images/types/player.svg",
     SERVER_ENTITY_TYPE: "/api/images/types/server.svg",

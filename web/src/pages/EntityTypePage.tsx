@@ -113,6 +113,8 @@ const ENTITIES_SEARCH = {
   order: "desc",
   /** "Go to message" (#272): the id of the row the whole listing is opened at. */
   around: "",
+  /** Only the entities of one filter sub-type of this type (#319): the Nemesis maps. */
+  subtype: "",
 };
 
 const NO_FILTERS: Filters = {
@@ -212,7 +214,7 @@ export default function EntityTypePage() {
   );
   // a link to a search of the entities (#271) opens on the entities, where that search is
   const linkedSearch = Boolean(
-    url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || around,
+    url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || url.subtype || around,
   );
   const tab: Tab = tabState ?? (type.data ? (canRank && !linkedSearch ? "ranking" : "entities") : "ranking");
 
@@ -258,6 +260,7 @@ export default function EntityTypePage() {
       info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
       // what was said during one period (#273): the API turns it into that period's window of time
       period: filters.period || undefined,
+      subtype: url.subtype || undefined,
       // "Go to message": the API picks the page that holds it, so no offset is sent with it
       around: around || undefined,
       limit: 50,
@@ -408,7 +411,8 @@ export default function EntityTypePage() {
   const detail = type.data;
   // the one built-in type whose content is its PEOPLE rather than its own stats: see the Players column
   // ...and a clan, whose members are what it has the same way (#304)
-  const isCountry = code === "country" || code === "clan";
+  // ...any type whose data.subtype groups another one's entities (#319), not a list of codes
+  const isCountry = Boolean(detail.subtype?.groups);
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
   const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);
@@ -542,6 +546,30 @@ export default function EntityTypePage() {
               <p className="muted flush">
                 Ranked by <strong>{detail.main_stat_display_name ?? detail.main_stat}</strong>
                 {detail.main_stat_choice ? "" : " (the default — nothing has been chosen)"}
+              </p>
+            )}
+            {/* what it is a part of (#319): a group of another type's entities, or one filter of them */}
+            {detail.subtype && (
+              <p className="muted flush">
+                {detail.subtype.groups ? "Each one is a group of " : "A part of "}
+                <Link
+                  to={
+                    detail.subtype.groups
+                      ? `/servers/${serverRef}/types/${encodeURIComponent(detail.subtype.of)}`
+                      : `/servers/${serverRef}/types/${encodeURIComponent(detail.subtype.of)}?subtype=${encodeURIComponent(detail.code)}`
+                  }
+                >
+                  {detail.subtype.of}
+                </Link>{" "}
+                · <code>{detail.subtype.rule}</code>
+              </p>
+            )}
+            {url.subtype && (
+              <p className="muted flush">
+                Only the <code>{url.subtype}</code> ones ·{" "}
+                <button type="button" className="button ghost small" onClick={() => setUrl({ subtype: "" })}>
+                  Show all
+                </button>
               </p>
             )}
           </div>

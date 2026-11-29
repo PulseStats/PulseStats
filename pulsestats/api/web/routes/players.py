@@ -62,26 +62,31 @@ def activity_percent(last_seen: datetime | None, online: bool, now: datetime) ->
     return max(0, min(100, 100 - ACTIVITY_DECAY_PER_DAY * max(0, away - ACTIVITY_GRACE_DAYS)))
 
 
-def _group_filter(player_type: Any, country: str | None, clan: str | None) -> tuple[int | None, str | None]:
+def _group_filter(server: Any, country: str | None, clan: str | None, group_type: str | None = None,
+                  group: str | None = None) -> tuple[int | None, str | None]:
     """
-    The info filter of `?country=` or `?clan=` (#304): the player info that links a player to it, and the
-    value it has to hold. A country's page and a clan's page are both this listing with that one filter.
+    The info filter of `?group_type=&group=` (#319): the player info a group's rule reads, and the value it has
+    to hold. Any grouping sub-type of the players is one - a country and a clan by default, whatever a pack adds
+    - and `?country=` / `?clan=` are the short forms of those two (#152, #304). A group's page is this listing
+    with that one filter.
     """
-    if country is not None and clan is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?country= or by ?clan=, not both")
-    if country is not None:
-        definition = ser.country_info(player_type)
-        if definition is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "This server's players have no country: its pack declares no `entity_country` info")
-        return definition.id, country
-    if clan is not None:
-        definition = ser.clan_info(player_type)
-        if definition is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                "This server's players have no clan: its pack declares no `entity_clan` info")
-        return definition.id, clan
-    return None, None
+    asked = [(code, value) for code, value in (("country", country), ("clan", clan), (group_type, group))
+             if value is not None]
+    if group_type is not None and group is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "?group_type= needs ?group= to say which one")
+    if not asked:
+        return None, None
+    if len(asked) > 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by one group at a time")
+    code, value = asked[0]
+    em = server.entity_manager
+    group_entity_type = em.get_entity_type_by_code(code or "")
+    link = ser.group_link(em, group_entity_type) if group_entity_type is not None else None
+    if link is None or link[0] is not em.player_entity_type:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"This server's players have no '{code}': no such type is a group of players "
+                            f"(its data.subtype rule, #319)")
+    return link[1].id, value
 
 
 def _sensitive(viewer: Viewer) -> bool:
@@ -105,6 +110,10 @@ async def list_players(
                       description="with: everybody; without: no bots; only: only the bots (#300)"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
+    group_type: str | None = Query(None, max_length=64,
+                                   description="Only the members of one group of players (#319): its type, any "
+                                               "type whose data.subtype groups players (with ?group=)"),
+    group: str | None = Query(None, max_length=128, description="The group's target name (with ?group_type=)"),
     clan: str | None = Query(None, max_length=128,
                              description="Only the members of this clan (its Steam group's SteamID64, #304)"),
     context: WebContext = Depends(get_context),
@@ -132,7 +141,7 @@ async def list_players(
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     definitions = ser.main_stat_definitions(player_type, server, include_hidden)
 
-    group_id, group_value = _group_filter(player_type, country, clan)
+    group_id, group_value = _group_filter(server, country, clan, group_type, group)
 
     ranked = None
     if sort == "stat":
@@ -248,6 +257,10 @@ async def daily_ranking(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
     country: str | None = Query(None, max_length=128,
                                 description="Only the players of this country (its ISO code, as GeoIP writes it)"),
+    group_type: str | None = Query(None, max_length=64,
+                                   description="Only the members of one group of players (#319): its type, any "
+                                               "type whose data.subtype groups players (with ?group=)"),
+    group: str | None = Query(None, max_length=128, description="The group's target name (with ?group_type=)"),
     clan: str | None = Query(None, max_length=128,
                              description="Only the members of this clan (its Steam group's SteamID64, #304)"),
     context: WebContext = Depends(get_context),
@@ -284,7 +297,7 @@ async def daily_ranking(
     daily = ser.daily_kind(server)
     empty = {**ser.page([], 0, paging.limit, paging.offset), "daily_kind": daily, "day": None, "days": [],
              "ranked_by": None, "stat": None, "stats": [], "country": country, "clan": clan}
-    group_id, group_value = _group_filter(player_type, country, clan)
+    group_id, group_value = _group_filter(server, country, clan, group_type, group)
     if daily is None:
         return empty
 
