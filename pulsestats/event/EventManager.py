@@ -12,7 +12,7 @@ import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
@@ -67,6 +67,98 @@ class _RuleNotifications:
 # server can be processed concurrently - a push, a schedule, a period timer are separate tasks, and each task has
 # its own value here - and a built-in event fired from inside another one sets and restores its own.
 _RULE_NOTIFICATIONS: ContextVar[_RuleNotifications | None] = ContextVar("rule_notifications", default=None)
+
+
+class ChangeVariables(Mapping[str, Any]):
+    """
+    The change variables of a notification template, `variables.<role>_<stat>_change` / `_delta` / `_old` /
+    `_new`, worked out when a template reads one.
+
+    They used to be built up front: four keys for every stat of every role of the event, and a read of the current
+    value of each stat that did not change - a derived one is its formula. A death has five roles and a player
+    fifty stats, and its messages read two or three of those keys, so it was most of what rendering a kill's
+    messages cost (the GunGame report, 28/11). Each one is computed once and kept; iterating still gives them all.
+
+    A role is matched longest name first, so `attacker_team_x` is the `x` of a role `attacker_team` when the event
+    has one. `with_role("this", entity)` is the same variables plus the `this_*` of one changed entity.
+    """
+
+    SUFFIXES = ("_change", "_delta", "_old", "_new")
+
+    def __init__(self, stat_manager: Any, roles: Mapping[str, Entity], changes: list[StatChange],
+                 config_context: Mapping[str, Any], parent: ChangeVariables | None = None):
+        self._stat_manager = stat_manager
+        self._roles = dict(roles)
+        self._by_length = sorted(self._roles.items(), key=lambda item: -len(item[0]))
+        self._changes = changes
+        self._config = config_context
+        self._parent = parent
+        # (entity id, stat key) -> (first old, last new), shared with the parent; and the keys worked out here
+        self._moved: dict[tuple[int, str], tuple[Any, Any]] | None = parent._moved if parent is not None else None
+        self._cache: dict[str, Any] = {}
+
+    def with_role(self, prefix: str, entity: Entity) -> ChangeVariables:
+        """The ones of `entity` under `prefix`, before these variables (which it falls back to)."""
+        self._ensure_moved()
+        return ChangeVariables(self._stat_manager, {prefix: entity}, self._changes, self._config, parent=self)
+
+    def _ensure_moved(self) -> None:
+        if self._moved is None:
+            moved: dict[tuple[int, str], tuple[Any, Any]] = {}
+            for change in self._changes:
+                key = (id(change.entity), change.stat_key)
+                old_value = moved[key][0] if key in moved else change.old_value
+                moved[key] = (old_value, change.new_value)
+            self._moved = moved
+
+    def _compute(self, prefix: str, entity: Entity, stat_key: str) -> dict[str, Any]:
+        self._ensure_moved()
+        values = self._moved.get((id(entity), stat_key))
+        if values is not None:
+            initial = entity.type.stats[stat_key].initial_value
+            old_value = initial if values[0] is None else values[0]
+            new_value = initial if values[1] is None else values[1]
+        else:
+            old_value = new_value = self._stat_manager.read_value(entity, stat_key, self._config)
+        numeric = (isinstance(old_value, (int, float)) and isinstance(new_value, (int, float))
+                   and not isinstance(old_value, bool) and not isinstance(new_value, bool))
+        change = new_value - old_value if numeric else 0
+        key = f"{prefix}_{stat_key}"
+        found = {f"{key}_change": change, f"{key}_delta": abs(change), f"{key}_old": old_value,
+                 f"{key}_new": new_value}
+        self._cache.update(found)
+        return found
+
+    def __getitem__(self, key: str) -> Any:
+        if key in self._cache:
+            return self._cache[key]
+        if isinstance(key, str):
+            for prefix, entity in self._by_length:
+                if not key.startswith(prefix) or key[len(prefix):len(prefix) + 1] != "_":
+                    continue
+                rest = key[len(prefix) + 1:]
+                for suffix in self.SUFFIXES:
+                    if rest.endswith(suffix) and rest[:-len(suffix)] in entity.type.stats:
+                        return self._compute(prefix, entity, rest[:-len(suffix)])[key]
+        if self._parent is not None:
+            return self._parent[key]
+        raise KeyError(key)
+
+    def _own_keys(self) -> Iterator[str]:
+        for prefix, entity in self._roles.items():
+            for stat_key in entity.type.stats:
+                for suffix in self.SUFFIXES:
+                    yield f"{prefix}_{stat_key}{suffix}"
+
+    def __iter__(self) -> Iterator[str]:
+        own = list(self._own_keys())
+        yield from own
+        if self._parent is not None:
+            seen = set(own)
+            yield from (key for key in self._parent if key not in seen)
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 class EventManager:
@@ -205,28 +297,9 @@ class EventManager:
     def _change_variables(
         self, prefix: str, entity: Entity, changes: list[StatChange], config_context: Mapping[str, Any]
     ) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-        changes_by_stat: dict[str, tuple[Any, Any]] = {}
-        for change in changes:
-            if change.entity is entity:
-                old_value, _ = changes_by_stat.get(change.stat_key, (change.old_value, change.new_value))
-                changes_by_stat[change.stat_key] = (old_value, change.new_value)
-        for stat_key in entity.type.stats:
-            values = changes_by_stat.get(stat_key)
-            if values is not None:
-                definition = entity.type.stats[stat_key]
-                old_value = definition.initial_value if values[0] is None else values[0]
-                new_value = definition.initial_value if values[1] is None else values[1]
-            else:
-                old_value = new_value = self.server.entity_manager.stat_manager.read_value(
-                    entity, stat_key, config_context)
-            key = f"{prefix}_{stat_key}"
-            numeric = (isinstance(old_value, (int, float)) and isinstance(new_value, (int, float))
-                    and not isinstance(old_value, bool) and not isinstance(new_value, bool))
-            out[f"{key}_change"] = new_value - old_value if numeric else 0
-            out[f"{key}_delta"] = abs(out[f"{key}_change"])
-            out[f"{key}_old"], out[f"{key}_new"] = old_value, new_value
-        return out
+        """Every change variable of one entity at once (see ChangeVariables, which renders read lazily)."""
+        return dict(ChangeVariables(self.server.entity_manager.stat_manager, {prefix: entity}, changes,
+                                    config_context))
 
     async def render_notifications(
         self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]
@@ -260,9 +333,8 @@ class EventManager:
             return []
 
         config_context = self.server.config.to_context()
-        variables: dict[str, Any] = {}
-        for role_key, entity in participants.items():
-            variables.update(self._change_variables(role_key, entity, changes, config_context))
+        # worked out when a template reads one, not every stat of every role up front (the GunGame report, 28/11)
+        variables = ChangeVariables(self.server.entity_manager.stat_manager, participants, changes, config_context)
 
         context: dict[str, Any] = {
             "event": {"name": event_name, **payload},
@@ -287,9 +359,9 @@ class EventManager:
                     )
             context[role_key] = role_context
 
-        this_cache: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+        this_cache: dict[int, tuple[dict[str, Any], ChangeVariables]] = {}
 
-        def this_data(entity: Entity) -> tuple[dict[str, Any], dict[str, Any]]:
+        def this_data(entity: Entity) -> tuple[dict[str, Any], ChangeVariables]:
             cached = this_cache.get(id(entity))
             if cached is None:
                 this_context = entity.to_context()
@@ -297,7 +369,7 @@ class EventManager:
                     if definition.is_derived:
                         this_context["stats"][stat_key] = self.server.entity_manager.stat_manager.read_value(
                             entity, stat_key, config_context)
-                cached = (this_context, self._change_variables("this", entity, changes, config_context))
+                cached = (this_context, variables.with_role("this", entity))
                 this_cache[id(entity)] = cached
             return cached
 
@@ -307,7 +379,7 @@ class EventManager:
             if not change.notification:
                 continue    # `this` costs a read of every stat of the entity: only for the changes that notify
             this_context, this_variables = this_data(change.entity)
-            change_context = {**context, "this": this_context, "variables": {**variables, **this_variables}}
+            change_context = {**context, "this": this_context, "variables": this_variables}
             for recipient, template in change.notification.items():
                 if recipient == "this":
                     if not change.entity.type.is_player:
