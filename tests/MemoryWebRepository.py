@@ -755,6 +755,30 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: row["id"])
         return rows[-int(limit):]
 
+    def players_tracked(self, server_ids) -> int:
+        return len(self.repository.players) if list(server_ids) else 0
+
+    def activity_since(self, server_ids, hours: int = 24) -> dict[str, int]:
+        if not list(server_ids):
+            return {"sessions": 0, "players": 0, "playtime": 0}
+        since = utcnow() - timedelta(hours=int(hours))
+        found = [s for s in self.repository.sessions.values()
+                 if (s.get("connected_at") and s["connected_at"] >= since) or s.get("disconnected_at") is None
+                 or s["disconnected_at"] >= since]
+        return {"sessions": len(found), "players": len({s["player_id"] for s in found}),
+                "playtime": sum(int((s.get("session_seconds") or {}).get("total") or 0) for s in found)}
+
+    def stat_changes_since(self, server_id: int, kind: str, stat_ids, hours: int = 24) -> dict[int, float]:
+        since = utcnow() - timedelta(hours=int(hours))
+        wanted = {int(one) for one in stat_ids}
+        periods = {pid for pid, p in self.repository.periods.items()
+                   if p["kind"] == kind and (p["ended_at"] is None or p["ended_at"] >= since)}
+        totals: dict[int, float] = {}
+        for (period_id, _entity, stat_id), value in self.repository.period_stats.items():
+            if period_id in periods and stat_id in wanted:
+                totals[stat_id] = totals.get(stat_id, 0.0) + float(value)
+        return totals
+
     def new_players_count(self, server_ids, hours: int = 24) -> int:
         # like new_players_per_hour here: the in-memory repository keeps one server's worth of rows, so there
         # is nothing to filter by server_id

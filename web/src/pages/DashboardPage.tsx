@@ -30,6 +30,8 @@ import {
   Thumb,
   Tile,
   formatDate,
+  formatDuration,
+  formatTypedValue,
 } from "../components/ui";
 
 export default function DashboardPage() {
@@ -47,6 +49,9 @@ export default function DashboardPage() {
   if (!data) return <Empty />;
 
   const totals = data.totals ?? {};
+  const highlights = totals.highlights_24h ?? [];
+  const games = totals.games ?? data.games.length;
+  const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
   return (
     <>
@@ -76,6 +81,14 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* everything there is to say about the games and the servers, in one line and a row of tiles (#341) */}
+      {totals.players_tracked !== undefined && (
+        <p className="muted">
+          Tracking <strong>{plural(totals.players_tracked, "player")}</strong> in {plural(games, "game")} on{" "}
+          {plural(totals.servers ?? 0, "server")}.
+        </p>
+      )}
+
       <div className="stats-row">
         <Stat label="Players online" value={(totals.players_online ?? 0).toLocaleString()} />
         <Stat label="Servers online" value={`${totals.servers_online ?? 0} / ${totals.servers ?? 0}`} />
@@ -84,6 +97,25 @@ export default function DashboardPage() {
           value={(totals.new_players_24h ?? 0).toLocaleString()}
           hint="first seen in the last 24 hours"
         />
+        {totals.active_players_24h !== undefined && (
+          <Stat
+            label="Players today"
+            value={totals.active_players_24h.toLocaleString()}
+            hint={`in ${plural(totals.sessions_24h ?? 0, "session")}, the last 24 hours`}
+          />
+        )}
+        {totals.playtime_24h !== undefined && (
+          <Stat label="Played today" value={formatDuration(totals.playtime_24h)} hint="all of them, the last 24 hours" />
+        )}
+        {/* what the pack puts here (data.dashboard): "Recorded N headshots in the last 24 hours" */}
+        {highlights.map((highlight) => (
+          <Stat
+            key={highlight.stat_key}
+            label={highlight.display_name}
+            value={formatTypedValue(highlight.value, highlight.type)}
+            hint="recorded in the last 24 hours"
+          />
+        ))}
         {/* How big the daemon's entity cache is answers nothing a visitor came here for, so the API
             only sends it to an operator and the tile is simply not there for anybody else (#224). */}
         {totals.entities_cached !== undefined && (
