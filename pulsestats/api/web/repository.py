@@ -25,6 +25,20 @@ from pulsestats.utils.common import json_loads_maybe, utcnow
 
 # Columns of a stat value, by ValueType.column; a caller may only ask to sort by one of these.
 _VALUE_COLUMNS = ("value_int", "value_real", "value_text")
+_FILTER_OPS = ("==", "!=", ">", ">=", "<", "<=")
+
+
+def _stat_filter_clause(stat_filter: tuple[int, str, str, Any]) -> tuple[str, list[Any]]:
+    """
+    `(stat_id, column, op, value)` as a condition on `e`: its stored value of the stat compares to `value` (a
+    sub-type by a stat, #329). An entity with no row for the stat has no value to compare, so it is not held.
+    """
+    stat_id, column, op, value = stat_filter
+    if column not in _VALUE_COLUMNS or op not in _FILTER_OPS:
+        raise ValueError(f"Cannot filter by {column!r} {op!r}")
+    sql_op = {"==": "=", "!=": "<>"}.get(op, op)
+    return (f"EXISTS (SELECT 1 FROM pulsestats_stat_values fv WHERE fv.entity_id = e.id AND fv.stat_id = %s "
+            f"AND fv.{column} {sql_op} %s)", [int(stat_id), value])
 
 # Columns of pulsestats_web_users a route may write (the password has its own method).
 _USER_COLUMNS = {"username", "display_name", "email", "role_id", "steam_id", "is_active"}
@@ -363,6 +377,7 @@ class WebRepository:
                       holders_sort: tuple[int, str, Any, str] | None = None,
                       text: str | None = None, text_info_ids: Collection[int] = (),
                       text_match: str = "contains",
+                      stat_filter: tuple[int, str, str, Any] | None = None,
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the entities of a type, newest first by default, or ordered by one stat when `sort_stat_id` is
@@ -459,6 +474,10 @@ class WebRepository:
         if created_before is not None:
             conditions.append("e.created_at <= %s")
             where_params.append(created_before)
+        if stat_filter is not None:
+            clause, clause_params = _stat_filter_clause(stat_filter)
+            conditions.append(clause)
+            where_params += clause_params
 
         # the sort join's placeholder comes before the WHERE ones in the statement, so it comes first in the params.
         # Without a stat the order is the id, which is insertion order: `descending` then means newest first,
@@ -670,10 +689,12 @@ class WebRepository:
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
-                    info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                    info_value: str | None = None,
+                    stat_filter: tuple[int, str, str, Any] | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
-        the ranking of a filter sub-type (#331), the Nemesis maps among the maps.
+        the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
+        whose stat compares to a value (#329): the maps played 50 times.
         """
         if column not in _VALUE_COLUMNS:
             raise ValueError(f"Cannot rank by {column!r}")
@@ -683,6 +704,10 @@ class WebRepository:
             visibility += (" AND EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
                            "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s) ")
             params = (stat_id, int(info_id), info_value)
+        if stat_filter is not None:
+            clause, clause_params = _stat_filter_clause(stat_filter)
+            visibility += f" AND {clause} "
+            params = (*params, *clause_params)
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "

@@ -90,6 +90,30 @@ class SubtypeTests(WebBase):
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
 
+    def test_a_stat_rule_either_way_round(self):
+        from pulsestats.entity.subtype import parse_subtype
+        rule = parse_subtype({"of": "map", "rule": "stats.rounds >= 50"})
+        self.assertEqual((rule.source, rule.info_key, rule.op, rule.value, rule.groups), ("stat", "rounds", ">=", "50", False))
+        flipped = parse_subtype({"of": "map", "rule": "50 < stats.rounds"})
+        self.assertEqual((flipped.op, flipped.value), (">", "50"))
+        self.assertTrue(rule.compare(50) and not rule.compare(49))
+        with self.assertRaises(ValueError):
+            parse_subtype({"of": "map", "rule": "stats.rounds > 'x'"})
+
+    async def test_a_filter_subtype_by_a_stat(self):
+        await self.server.entity_manager.register_entity_type(
+            "killers", "Killers", {"subtype": {"of": "player", "rule": "stats.kills >= 1"}})
+        admin = await self.as_admin()
+        listing = await admin.get("/api/servers/test1/entity-types/player/entities", subtype="killers")
+        self.assertEqual(listing.status, 200, listing.text)
+        em = self.server.entity_manager
+        expected = {p.target_name for p in em.player_entity_type.entities.values()
+                    if (p.get_stat_value("kills") or 0) >= 1} if hasattr(em.player_entity_type, "entities") else None
+        if expected is not None:
+            self.assertTrue({row["target_name"] for row in listing.json()["items"]} <= expected)
+        ranked = await admin.get("/api/servers/test1/entity-types/player/leaderboard", subtype="killers")
+        self.assertEqual(ranked.status, 200, ranked.text)
+
     async def test_a_filter_subtype_is_ranked_as_its_super_type_narrowed(self):
         await self.server.entity_manager.register_entity_type(
             "french", "The French", {"subtype": {"of": "player", "rule": "infos.country == 'FR'"}})

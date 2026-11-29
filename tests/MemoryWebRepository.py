@@ -224,7 +224,7 @@ class MemoryWebRepository:
                       search_info_targets: Any = None,
                       holders_info_id: int | None = None,
                       holders_sort: Any = None, text: str | None = None, text_info_ids: Collection[int] = (),
-                      text_match: str = "contains") -> tuple[list[dict], int]:
+                      text_match: str = "contains", stat_filter: Any = None) -> tuple[list[dict], int]:
         rows = []
         wanted_search_infos = {int(one) for one in search_info_ids}
         wanted_text_infos = {int(one) for one in text_info_ids}
@@ -248,6 +248,8 @@ class MemoryWebRepository:
                         matched = True
                 if not matched:
                     continue
+            if stat_filter is not None and not self._stat_held(entity_id, stat_filter):
+                continue
             if info_id is not None and info_value is not None:
                 # like the SQL: one value, or any of several (the players a name resolved to, #270)
                 wanted = {info_value} if isinstance(info_value, str) else {str(one) for one in info_value}
@@ -405,13 +407,15 @@ class MemoryWebRepository:
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
-                    info_value: str | None = None) -> tuple[list[dict], int]:
+                    info_value: str | None = None, stat_filter: Any = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
             if sid != int(stat_id) or row.get(column) is None:
                 continue
             if info_id is not None and self.repository.info_values.get((entity_id, int(info_id))) != info_value:
+                continue
+            if stat_filter is not None and not self._stat_held(entity_id, stat_filter):
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
@@ -633,6 +637,15 @@ class MemoryWebRepository:
             for key, value in (session.get("session_seconds") or {}).items():
                 totals[key] = totals.get(key, 0) + int(value)
         return totals
+
+    def _stat_held(self, entity_id: int, stat_filter: Any) -> bool:
+        """Like the SQL's _stat_filter_clause: the entity's stored value of the stat compares to the value."""
+        stat_id, column, op, value = stat_filter
+        held = (self.repository.stat_values.get((entity_id, int(stat_id))) or {}).get(column)
+        if held is None:
+            return False
+        return {"==": held == value, "!=": held != value, ">": held > value, ">=": held >= value,
+                "<": held < value, "<=": held <= value}[op]
 
     def holders_playtime(self, info_id: int, value: str) -> int:
         holders = {eid for (eid, iid), held in self.repository.info_values.items()

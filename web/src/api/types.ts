@@ -178,6 +178,9 @@ export interface Subtype {
   info_key: string;
   value: string | null;
   groups: boolean;
+  /** "stat" when a stat of the members decides it (#329): `info_key` is then the stat, compared by `op`. */
+  source?: "info" | "stat";
+  op?: string;
 }
 
 export interface EntityTypeDetail extends EntityTypeSummary {

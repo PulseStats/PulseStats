@@ -131,14 +131,25 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
         payload["players_playtime"] = playtime
 
 
-def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[int, str]:
-    """(the info id, the value it must hold) of `subtype`, a filter sub-type of `code` (#319): the Nemesis maps."""
+def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[tuple[int, str] | None,
+                                                                   tuple[int, str, str, Any] | None]:
+    """
+    How `subtype`, a filter sub-type of `code` (#319), narrows a listing: (the info id, the value it must hold) -
+    the Nemesis maps - or (#329) (the stat id, its column, the operator, the value) - the maps played 50 times.
+    """
     part = server.entity_manager.get_entity_type_by_code(subtype)
     rule = part.subtype if part is not None else None
     link = server.entity_manager.subtype_link(part) if rule is not None else None
     if rule is None or rule.groups or rule.of != code or link is None or rule.value is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{subtype}' is not a sub-type of '{code}'")
-    return link[1].id, rule.value
+    if rule.source == "stat":
+        column = link[1].stat_type.column
+        try:
+            value: Any = float(rule.value) if column != "value_text" else rule.value
+        except ValueError:
+            value = rule.value
+        return None, (link[1].id, column, rule.op, value)
+    return (link[1].id, rule.value), None
 
 
 @router.get("/{server_ref}/entity-types/{code}/entities")
@@ -262,11 +273,13 @@ async def list_entities(
                 if named:
                     info_values = named
     # "the Nemesis maps" (#319): a filter sub-type of this type is this listing, narrowed by the sub-type's rule
+    stat_filter = None
     if subtype:
         if info:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?subtype= or by ?info=, not both")
-        filter_info_id, value = _filter_subtype(server, code, subtype)
-        info_values = [value]
+        by_info, stat_filter = _filter_subtype(server, code, subtype)
+        if by_info is not None:
+            filter_info_id, info_values = by_info[0], [by_info[1]]
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
@@ -369,7 +382,7 @@ async def list_entities(
                                     order == "desc", paging.limit, offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
                                     filter_info_id, info_values, search_info_targets, holders_info_id,
-                                    holders_sort, text, text_infos, text_match)
+                                    holders_sort, text, text_infos, text_match, stat_filter=stat_filter)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -510,11 +523,10 @@ async def leaderboard(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    filter_info_id, filter_value = None, None
-    if subtype:
-        filter_info_id, filter_value = _filter_subtype(server, code, subtype)
+    by_info, by_stat = _filter_subtype(server, code, subtype) if subtype else (None, None)
     rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
-                                    paging.limit, paging.offset, hide_privately, filter_info_id, filter_value)
+                                    paging.limit, paging.offset, hide_privately,
+                                    by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat)
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))

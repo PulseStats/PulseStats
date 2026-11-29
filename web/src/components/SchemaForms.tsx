@@ -111,6 +111,9 @@ export function EntityTypeDialog({
   const [partInfo, setPartInfo] = useState(existing?.subtype?.info_key ?? "");
   const [partValue, setPartValue] = useState(existing?.subtype?.value ?? "");
   const [partGroups, setPartGroups] = useState(existing?.subtype ? existing.subtype.groups : true);
+  // ...or a stat of its members compared with a value (#329): the maps played 50 times
+  const [partSource, setPartSource] = useState<"info" | "stat">(existing?.subtype?.source === "stat" ? "stat" : "info");
+  const [partOp, setPartOp] = useState(existing?.subtype?.op ?? ">=");
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
 
@@ -130,7 +133,17 @@ export function EntityTypeDialog({
     partOf ? serverPath(serverRef, `/entity-types/${encodeURIComponent(partOf)}`) : null,
   );
   const superInfos = superDetail.data?.infos ?? [];
-  const subtype = partOf && partInfo ? { of: partOf, rule: subtypeRule(partInfo, partGroups, partValue) } : null;
+  const superStats = (superDetail.data?.stats ?? []).filter((stat) => !stat.is_derived);
+  const subtype =
+    partOf && partInfo
+      ? {
+          of: partOf,
+          rule:
+            partSource === "stat"
+              ? statSubtypeRule(partInfo, partOp, partValue)
+              : subtypeRule(partInfo, partGroups, partValue),
+        }
+      : null;
 
   const body = {
     code,
@@ -324,6 +337,77 @@ export function EntityTypeDialog({
               </select>
             </Field>
             {partOf && (
+              <Field label="Decided by" htmlFor="type-part-source">
+                <select
+                  id="type-part-source"
+                  className="input"
+                  value={partSource}
+                  onChange={(event) => {
+                    setPartSource(event.target.value as "info" | "stat");
+                    setPartInfo("");
+                  }}
+                >
+                  <option value="info">An info of the {partOf}: a country, a mode</option>
+                  <option value="stat">A stat of the {partOf}, compared with a number: the ones played 50 times</option>
+                </select>
+              </Field>
+            )}
+            {partOf && partSource === "stat" && (
+              <>
+                <div className="field-row">
+                  <Field
+                    label={`Which stat of the ${partOf}`}
+                    htmlFor="type-part-stat"
+                    hint={superStats.length === 0 && !superDetail.loading ? `'${partOf}' has no stored stat yet.` : undefined}
+                  >
+                    <select
+                      id="type-part-stat"
+                      className="input"
+                      required
+                      value={partInfo}
+                      onChange={(event) => setPartInfo(event.target.value)}
+                    >
+                      <option value="">Pick a stat</option>
+                      {superStats.map((stat) => (
+                        <option key={stat.stat_key} value={stat.stat_key}>
+                          {stat.display_name} ({stat.stat_key})
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Is" htmlFor="type-part-op">
+                    <select
+                      id="type-part-op"
+                      className="input"
+                      value={partOp}
+                      onChange={(event) => setPartOp(event.target.value)}
+                    >
+                      {[">=", ">", "<=", "<", "==", "!="].map((op) => (
+                        <option key={op} value={op}>
+                          {op}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="The value" htmlFor="type-part-stat-value" hint="A number; a text only with == or !=.">
+                    <input
+                      id="type-part-stat-value"
+                      className="input"
+                      required
+                      maxLength={128}
+                      value={partValue}
+                      onChange={(event) => setPartValue(event.target.value)}
+                    />
+                  </Field>
+                </div>
+                {subtype && (
+                  <p className="field-hint">
+                    Rule: <code>{subtype.rule}</code>
+                  </p>
+                )}
+              </>
+            )}
+            {partOf && partSource === "info" && (
               <>
                 <div className="field-row">
                   <Field
@@ -413,6 +497,14 @@ function subtypeRule(infoKey: string, groups: boolean, value: string): string {
   if (groups) return `infos.${infoKey}.target_name == entity.target_name`;
   const quote = value.includes("'") ? '"' : "'";
   return `infos.${infoKey} == ${quote}${value.trim()}${quote}`;
+}
+
+/** The rule of a sub-type by a stat (#329): `stats.rounds >= 50`; a text is quoted, and only == or != takes one. */
+function statSubtypeRule(statKey: string, op: string, value: string): string {
+  const trimmed = value.trim();
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return `stats.${statKey} ${op} ${trimmed}`;
+  const quote = trimmed.includes("'") ? '"' : "'";
+  return `stats.${statKey} ${op} ${quote}${trimmed}${quote}`;
 }
 
 /* ======================================================================================
