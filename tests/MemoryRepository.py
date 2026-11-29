@@ -371,7 +371,8 @@ class MemoryRepository:
                     continue   # INSERT IGNORE
                 event_id = len(self.events) + 1
                 self.events.append({"id": event_id, "server_id": event.server_id, "event_type_id": event.event_type_id,
-                                    "server_seq": event.seq, "event_data": event.data, "occurred_at": event.occurred_at})
+                                    "server_seq": event.seq, "event_data": event.data, "occurred_at": event.occurred_at,
+                                    "received_at": event.received_at})
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
             self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)

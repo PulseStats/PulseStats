@@ -589,8 +589,10 @@ class Repository:
                 # the whole batch forever ("poison row").
                 cur.execute(
                     "INSERT IGNORE INTO pulsestats_events "
-                    "(server_id, event_type_id, server_seq, event_data, occurred_at) VALUES (%s, %s, %s, %s, %s)",
-                    (event.server_id, event.event_type_id, event.seq, json.dumps(event.data), event.occurred_at),
+                    "(server_id, event_type_id, server_seq, event_data, occurred_at, received_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (event.server_id, event.event_type_id, event.seq, json.dumps(event.data), event.occurred_at,
+                     event.received_at),
                 )
                 if cur.rowcount and event.participants:
                     event_id = cur.lastrowid

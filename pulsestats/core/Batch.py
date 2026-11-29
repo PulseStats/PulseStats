@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from pulsestats.Constants import ValueType
+from pulsestats.utils.common import utcnow
 
 
 @dataclass
@@ -23,6 +24,10 @@ class BufferedEvent:
     data: dict[str, Any]
     occurred_at: datetime
     participants: dict[str, int] = field(default_factory=dict)
+    # when the daemon took it in (the event was processed then: its stats are live from that moment). It used to
+    # be the column's DEFAULT, i.e. when the flush INSERTed it - FlushIntervalSeconds later, so "occurred ->
+    # received" read ~3 s on a server where an event is counted within the plugin's 0.25 s send timer.
+    received_at: datetime = field(default_factory=utcnow)
 
 
 @dataclass
