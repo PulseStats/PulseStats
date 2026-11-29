@@ -4260,6 +4260,28 @@ th.center .th-sort {
   gap: var(--space-1);
 }
 
+/* the packs listing (#332): the name column wraps its description instead of widening the table, the parts take
+   the room that is left, and the actions stay one line at the end */
+td.pack-name {
+  max-width: 24rem;
+  min-width: 12rem;
+}
+
+.pack-description {
+  font-size: var(--fs-xs);
+  margin-top: var(--space-1);
+}
+
+td.pack-holds {
+  min-width: 14rem;
+}
+
+.pack-broken {
+  font-size: var(--fs-xs);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+}
+
 .pack-errors {
   margin: var(--space-2) 0 0;
   max-height: 12rem;
