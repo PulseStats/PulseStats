@@ -599,6 +599,22 @@ class PlayerManager:
         task.add_done_callback(self._avatar_tasks.discard)
         return changed
 
+    def refresh_clans(self) -> int:
+        """
+        Look every clan this server knows up on Steam again, in the background (one task per clan, which
+        SteamGroups caches and never runs twice at once): the daemon's start, so a clan gets the infos a newer
+        version keeps - its tag - without waiting for one of its members to connect. Returns how many.
+        """
+        clan_type = self.server.entity_manager.get_entity_type_by_code(CLAN_ENTITY_TYPE)
+        if clan_type is None:
+            return 0
+        clans = [clan for clan in clan_type.entities.values() if str(clan.target_name).isdigit()]
+        for clan in clans:
+            task = asyncio.create_task(self.apply_clan_details(clan), name=f"steam-group-{clan.target_name}")
+            self._avatar_tasks.add(task)
+            task.add_done_callback(self._avatar_tasks.discard)
+        return len(clans)
+
     async def apply_clan_details(self, clan: Any) -> None:
         """
         A clan's name and link from its Steam group, and its picture when this installation has a Web API key

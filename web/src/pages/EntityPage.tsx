@@ -349,7 +349,11 @@ export default function EntityPage() {
         <div className="profile-head">
           <Thumb src={data.image} name={data.name} size="lg" rounded={isPlayerLike} fit={data.image_fit} />
           <div style={{ minWidth: 0 }}>
-            <h1 className="truncate">{data.name}</h1>
+            <h1 className="truncate">
+              {data.name}
+              {/* a clan's tag, what its members wear in game (ΣỚĐ |) beside its Steam group's name */}
+              {isCountry && infoText("tag") && <span className="clan-tag">{infoText("tag")}</span>}
+            </h1>
             <p className="muted">
               <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
               <code>{data.target_name}</code>
