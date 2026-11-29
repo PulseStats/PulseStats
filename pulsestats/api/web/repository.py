@@ -1917,6 +1917,52 @@ class WebRepository:
             row["data"] = json_loads_maybe(row["data"], {})
         return list(reversed(rows))
 
+    def players_tracked(self, server_ids: Sequence[int]) -> int:
+        """How many players these servers have ever seen (#341): the dashboard's "tracking N players"."""
+        ids = [int(server_id) for server_id in server_ids]
+        if not ids:
+            return 0
+        row = self.db.fetch_one(
+            f"SELECT COUNT(*) AS total FROM pulsestats_players p JOIN pulsestats_entities e ON e.id = p.entity_id "
+            f"WHERE e.server_id IN ({_placeholders(ids)})", ids)
+        return int(row["total"] or 0) if row else 0
+
+    def activity_since(self, server_ids: Sequence[int], hours: int = 24) -> dict[str, int]:
+        """
+        The sessions of the last `hours` hours on these servers (#341): how many, by how many players, and the
+        seconds of the closed ones (an open session's are written when it ends).
+        """
+        ids = [int(server_id) for server_id in server_ids]
+        if not ids:
+            return {"sessions": 0, "players": 0, "playtime": 0}
+        since = utcnow() - timedelta(hours=int(hours))
+        row = self.db.fetch_one(
+            "SELECT COUNT(*) AS sessions, COUNT(DISTINCT player_id) AS players, "
+            "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0)) AS playtime "
+            f"FROM pulsestats_player_sessions WHERE server_id IN ({_placeholders(ids)}) "
+            "AND (connected_at >= %s OR disconnected_at IS NULL OR disconnected_at >= %s)",
+            (*ids, since, since))
+        row = row or {}
+        return {key: int(row.get(key) or 0) for key in ("sessions", "players", "playtime")}
+
+    def stat_changes_since(self, server_id: int, kind: str, stat_ids: Collection[int],
+                           hours: int = 24) -> dict[int, float]:
+        """
+        stat_id -> what every entity gained in it over the periods of `kind` that were open during the last
+        `hours` hours (#341): the dashboard's "N headshots in the last 24 hours". One kind, so nothing is
+        counted twice by periods nested in one another.
+        """
+        if not stat_ids:
+            return {}
+        since = utcnow() - timedelta(hours=int(hours))
+        rows = self.db.fetch_all(
+            "SELECT ps.stat_id, SUM(ps.value) AS total FROM pulsestats_period_stats ps "
+            "JOIN pulsestats_periods pr ON pr.id = ps.period_id "
+            f"WHERE pr.server_id = %s AND pr.kind = %s AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+            "AND (pr.ended_at IS NULL OR pr.ended_at >= %s) GROUP BY ps.stat_id",
+            (int(server_id), kind, *(int(one) for one in stat_ids), since))
+        return {int(row["stat_id"]): float(row["total"] or 0) for row in rows}
+
     def new_players_count(self, server_ids: Sequence[int], hours: int = 24) -> int:
         """
         How many players joined any of these servers for the first time over the last `hours` hours.
