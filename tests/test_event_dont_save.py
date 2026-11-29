@@ -52,9 +52,13 @@ class DontSaveTests(IntegrationBase):
     # ------------------------------------------------------------------------------------------
     async def test_the_pack_ships_it_on_its_noisy_events_and_not_on_the_others(self):
         manager = self.server.event_manager
-        for name in ("chat_message", "player_hurt", "weapon_fire", "player_score", "team_score"):
+        # ...and the events derived from a death (the GunGame report, 28/11): a headshot is the death's own flag
+        # and a streak is the deaths in a row, so their rows were the same kill a second time
+        derived = ["headshot", *(f"kill_streak_{n}" for n in range(2, 13))]
+        for name in ("chat_message", "player_hurt", "weapon_fire", "player_score", "team_score", *derived):
             self.assertTrue(manager.get_event_by_name(name).dont_save, name)
-        for name in ("player_death", "round_end", "map_start"):
+        # domination and revenge are rare and say something no stored row does: they stay in the log
+        for name in ("player_death", "round_end", "map_start", "domination", "revenge"):
             self.assertFalse(manager.get_event_by_name(name).dont_save, name)
 
     async def test_a_flagged_event_counts_everything_but_writes_no_row(self):
