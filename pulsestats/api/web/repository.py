@@ -669,16 +669,26 @@ class WebRepository:
         return int(row["above"]) + 1 if row else None
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
-                    exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
+                    exclude_hidden_players: bool = True, info_id: int | None = None,
+                    info_value: str | None = None) -> tuple[list[dict[str, Any]], int]:
+        """
+        The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
+        the ranking of a filter sub-type (#331), the Nemesis maps among the maps.
+        """
         if column not in _VALUE_COLUMNS:
             raise ValueError(f"Cannot rank by {column!r}")
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        params: tuple[Any, ...] = (stat_id,)
+        if info_id is not None:
+            visibility += (" AND EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                           "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s) ")
+            params = (stat_id, int(info_id), info_value)
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}",
-            (stat_id,),
+            params,
         )
         rows = self.db.fetch_all(
             f"SELECT e.id, e.target_name, e.data, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
@@ -687,7 +697,7 @@ class WebRepository:
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
             f"ORDER BY v.{column} DESC, e.id LIMIT %s OFFSET %s",
-            (stat_id, int(limit), int(offset)),
+            (*params, int(limit), int(offset)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})

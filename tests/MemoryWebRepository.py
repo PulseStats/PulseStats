@@ -404,11 +404,14 @@ class MemoryWebRepository:
         return above + 1
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
-                    exclude_hidden_players: bool = True) -> tuple[list[dict], int]:
+                    exclude_hidden_players: bool = True, info_id: int | None = None,
+                    info_value: str | None = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
             if sid != int(stat_id) or row.get(column) is None:
+                continue
+            if info_id is not None and self.repository.info_values.get((entity_id, int(info_id))) != info_value:
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):

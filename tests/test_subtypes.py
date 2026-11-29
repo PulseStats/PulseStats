@@ -90,6 +90,18 @@ class SubtypeTests(WebBase):
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
 
+    async def test_a_filter_subtype_is_ranked_as_its_super_type_narrowed(self):
+        await self.server.entity_manager.register_entity_type(
+            "french", "The French", {"subtype": {"of": "player", "rule": "infos.country == 'FR'"}})
+        admin = await self.as_admin()
+        everyone = (await admin.get("/api/servers/test1/entity-types/player/leaderboard")).json()
+        ranked = (await admin.get("/api/servers/test1/entity-types/player/leaderboard", subtype="french")).json()
+        self.assertTrue({row["target_name"] for row in ranked["items"]} <= {A, B}, ranked)
+        self.assertEqual({row["target_name"] for row in ranked["items"]},
+                         {row["target_name"] for row in everyone["items"]} - {C})
+        wrong = await admin.get("/api/servers/test1/entity-types/map/leaderboard", subtype="french")
+        self.assertEqual(wrong.status, 400, wrong.text)
+
     async def test_the_panel_sets_and_clears_it_with_a_named_field(self):
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/entity-types",

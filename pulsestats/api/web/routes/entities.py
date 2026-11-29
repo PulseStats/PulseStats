@@ -116,6 +116,16 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     payload["players_stats"] = ser.combined_stats(player_type, definitions, players, totals.get(code, {}), inputs)
 
 
+def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[int, str]:
+    """(the info id, the value it must hold) of `subtype`, a filter sub-type of `code` (#319): the Nemesis maps."""
+    part = server.entity_manager.get_entity_type_by_code(subtype)
+    rule = part.subtype if part is not None else None
+    link = server.entity_manager.subtype_link(part) if rule is not None else None
+    if rule is None or rule.groups or rule.of != code or link is None or rule.value is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{subtype}' is not a sub-type of '{code}'")
+    return link[1].id, rule.value
+
+
 @router.get("/{server_ref}/entity-types/{code}/entities")
 async def list_entities(
     code: str,
@@ -240,12 +250,8 @@ async def list_entities(
     if subtype:
         if info:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?subtype= or by ?info=, not both")
-        part = server.entity_manager.get_entity_type_by_code(subtype)
-        rule = part.subtype if part is not None else None
-        link = server.entity_manager.subtype_link(part) if rule is not None else None
-        if rule is None or rule.groups or rule.of != code or link is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{subtype}' is not a sub-type of '{code}'")
-        filter_info_id, info_values = link[1].id, [rule.value]
+        filter_info_id, value = _filter_subtype(server, code, subtype)
+        info_values = [value]
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
@@ -458,6 +464,9 @@ async def create_entity(
 async def leaderboard(
     code: str,
     stat: str | None = Query(None, description="Defaults to the type's main stat (the server's main_player_stat)"),
+    subtype: str | None = Query(None, max_length=64,
+                                description="Only the entities of this filter sub-type of the type (#331): the "
+                                            "ranking of the maps a 'nemesis_map' type's rule holds"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -486,8 +495,11 @@ async def leaderboard(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    filter_info_id, filter_value = None, None
+    if subtype:
+        filter_info_id, filter_value = _filter_subtype(server, code, subtype)
     rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
-                                    paging.limit, paging.offset, hide_privately)
+                                    paging.limit, paging.offset, hide_privately, filter_info_id, filter_value)
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
