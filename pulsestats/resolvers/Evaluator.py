@@ -399,7 +399,7 @@ class Evaluator:
         in the server config gives 10 or 5, worked out in the rule's own context, so a per-server value can depend
         on the map, the event or the players like the rule itself can. A config formula may read another one.
         """
-        key = _config_key(node)
+        key = _node_config_key(node)
         if key is None:
             return value
         names = config_formula_names(value)
@@ -442,6 +442,25 @@ class Evaluator:
         if op_type is ast.Mod and isinstance(left, str):
             # '%0*d' % (10**9, 1) is a 1 GB string; text is built with + and str()
             raise EvaluationError("% is the modulo of numbers, string formatting is not supported")
+
+
+_NOT_CONFIG = ""          # what a node that is no `config` read remembers: no config key is the empty string
+
+
+def _node_config_key(node: ast.expr) -> str | None:
+    """
+    _config_key, worked out once per node and kept on it.
+
+    Every string read through `.x` or `[...]` comes here - `event.weapon`, `attacker.infos.team` - not only the
+    config, and walking the chain back to its root on each of them was ~2 % of the daemon's own time after #294
+    (the GunGame report, 28/11). A parsed expression's nodes live as long as `_parse`'s cache keeps them and
+    never change, so the answer for a node is the same on every evaluation.
+    """
+    cached = getattr(node, "_ps_config_key", None)
+    if cached is None:
+        cached = _config_key(node) or _NOT_CONFIG
+        node._ps_config_key = cached            # type: ignore[union-attr]
+    return cached or None
 
 
 def _config_key(node: ast.expr) -> str | None:
