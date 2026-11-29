@@ -34,6 +34,7 @@ import {
   IconPeriods,
   IconPlayers,
   IconRoles,
+  IconChevronDown,
   IconCountdown,
   IconSchedules,
   IconServer,
@@ -62,7 +63,15 @@ interface NavItem {
   /** `end` on a route that is also the prefix of its children (a server's overview). */
   end?: boolean;
   /** A nested list under this item: the server's entity types under "Entity types". */
-  children?: { to: string; label: string; image?: string | null }[];
+  children?: NavChild[];
+}
+
+/** An entry under a nav item; the sub-types of a type (#328) are entries under it in their turn, behind a toggle. */
+interface NavChild {
+  to: string;
+  label: string;
+  image?: string | null;
+  children?: NavChild[];
 }
 
 /** `/login?next=<here>`, so signing in comes back to the page that needed it. */
@@ -146,15 +155,31 @@ export default function Layout() {
   const schemaEditor = can("definitions.manage");
   // `server` is never here (one entity, the one you are looking at) and `player` only for a schema
   // editor, who needs it to define their stats: see isBrowsableType
-  const typeItems = (types.data?.items ?? []).filter((type) => isBrowsableType(type, schemaEditor));
+  const allTypes = types.data?.items ?? [];
+  const typeItems = allTypes.filter((type) => isBrowsableType(type, schemaEditor));
+  // A sub-type (#319) is listed under what it is a part of, the way the types are under "Entity types" (#328):
+  // the countries and the clans under Players, the Nemesis maps under Maps. One whose super type is not listed
+  // here stays at the top, so it is never lost.
+  const playerType = allTypes.find((type) => type.is_player)?.code;
+  const typeChild = (type: EntityTypeSummary): NavChild => ({
+    to: `/servers/${current}/types/${type.code}`,
+    label: type.display_name,
+    image: type.type_image,
+    children: typeItems.filter((part) => part.subtype?.of === type.code).map(typeChild),
+  });
+  const playerParts = typeItems.filter((type) => playerType && type.subtype?.of === playerType && !type.is_player);
+  const listedCodes = new Set(typeItems.map((type) => type.code));
+  const topTypes = typeItems.filter(
+    (type) => !playerParts.includes(type) && !(type.subtype && listedCodes.has(type.subtype.of)),
+  );
 
   const serverItems: NavItem[] = current
     ? [
         { to: `/servers/${current}`, label: "Overview", icon: <IconServer />, permission: "servers.view", end: true },
-        { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view" },
+        { to: `/servers/${current}/players`, label: "Players", icon: <IconPlayers />, permission: "players.view",
+          children: playerParts.map(typeChild) },
         { to: `/servers/${current}/types`, label: "Entity types", icon: <IconTypes />, permission: "definitions.view",
-          end: true, children: typeItems.map((type) => ({ to: `/servers/${current}/types/${type.code}`,
-                                                          label: type.display_name, image: type.type_image })) },
+          end: true, children: topTypes.map(typeChild) },
         { to: `/servers/${current}/periods`, label: "Periods", icon: <IconPeriods />, permission: "periods.view" },
         { to: `/servers/${current}/awards`, label: "Awards", icon: <IconAwards />, permission: "periods.view" },
         { to: `/servers/${current}/events`, label: "Events", icon: <IconEvents />,
@@ -285,10 +310,7 @@ export default function Layout() {
                   {item.children && item.children.length > 0 && (
                     <div className="nav-children">
                       {item.children.map((child) => (
-                        <NavLink key={child.to} to={child.to} className="nav-item nav-child">
-                          <Thumb src={child.image} name={child.label} size="xs" />
-                          <span className="truncate">{child.label}</span>
-                        </NavLink>
+                        <NavChildItem key={child.to} child={child} />
                       ))}
                     </div>
                   )}
@@ -415,5 +437,55 @@ export function ServerHeader({ server, children }: { server: ServerSummary; chil
         </div>
       </div>
     </Banner>
+  );
+}
+
+
+/**
+ * One entry under a nav item, and its own entries behind a toggle (#328): the sub-types of a type. The toggle
+ * starts open when the page being looked at is one of them, so where you are is never hidden.
+ */
+function NavChildItem({ child }: { child: NavChild }) {
+  const location = useLocation();
+  const parts = child.children ?? [];
+  const inside = parts.some((part) => location.pathname === part.to || location.pathname.startsWith(`${part.to}/`));
+  const [open, setOpen] = useState(inside);
+  useEffect(() => {
+    if (inside) setOpen(true);
+  }, [inside]);
+  if (parts.length === 0) {
+    return (
+      <NavLink to={child.to} className="nav-item nav-child">
+        <Thumb src={child.image} name={child.label} size="xs" />
+        <span className="truncate">{child.label}</span>
+      </NavLink>
+    );
+  }
+  return (
+    <div className="nav-group">
+      <div className="nav-child-row">
+        <NavLink to={child.to} className="nav-item nav-child">
+          <Thumb src={child.image} name={child.label} size="xs" />
+          <span className="truncate">{child.label}</span>
+        </NavLink>
+        <button
+          type="button"
+          className={`nav-toggle${open ? " open" : ""}`}
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} the sub-types of ${child.label}`}
+          title={`${parts.length} sub-type${parts.length === 1 ? "" : "s"}`}
+          onClick={() => setOpen(!open)}
+        >
+          <IconChevronDown />
+        </button>
+      </div>
+      {open && (
+        <div className="nav-children">
+          {parts.map((part) => (
+            <NavChildItem key={part.to} child={part} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
