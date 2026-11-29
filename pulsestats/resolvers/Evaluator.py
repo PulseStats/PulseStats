@@ -16,7 +16,7 @@ import ast
 import math
 import operator
 from functools import lru_cache
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pulsestats.Constants import format_duration, parse_duration_value, parse_time_value
@@ -267,128 +267,18 @@ class Evaluator:
     # ----------------------------------------------------------------------------------
     @staticmethod
     def _eval_node(node: ast.expr, context: Mapping[str, Any]) -> Any:
-        # ---- literals ---------------------------------------------------------------
-        if isinstance(node, ast.Constant):
-            if not isinstance(node.value, (int, float, str, bool, type(None))):
-                raise EvaluationError("Unsupported literal")
-            return node.value
+        """
+        The value of one parsed node: its compiled form (_compiled), called with `context`.
 
-        # ---- variables: `attacker` ---------------------------------------------------
-        if isinstance(node, ast.Name):
-            if node.id.startswith("_"):
-                raise EvaluationError(f"Names starting with '_' are not allowed: {node.id}")
-            if node.id in context:
-                return context[node.id]
-            if node.id in Evaluator.NAME_CONSTANTS:
-                return Evaluator.NAME_CONSTANTS[node.id]
-            raise EvaluationError(f"Undefined variable key: {node.id}")
-
-        if isinstance(node, ast.Attribute):
-            if node.attr.startswith("_"):
-                raise EvaluationError(f"Attributes starting with '_' are not allowed: {node.attr}")
-            base = Evaluator._eval_node(node.value, context)
-            if isinstance(base, Mapping):
-                if node.attr in base:
-                    value = base[node.attr]
-                    return Evaluator._config_value(node, value, context) if isinstance(value, str) else value
-                raise EvaluationError(f"Key '{node.attr}' not found")
-            raise EvaluationError(f"Cannot read '.{node.attr}' of a {type(base).__name__}")
-
-        # ---- subscript: `event.weapons[0]`, `config["x"]` ----------------------------
-        if isinstance(node, ast.Subscript):
-            base = Evaluator._eval_node(node.value, context)
-            index = Evaluator._eval_node(node.slice, context)
-            if isinstance(base, Mapping):
-                if index in base:
-                    value = base[index]
-                    return Evaluator._config_value(node, value, context) if isinstance(value, str) else value
-                raise EvaluationError(f"Key {index!r} not found")
-            if isinstance(base, (list, tuple, str)) and isinstance(index, int) and not isinstance(index, bool):
-                return base[index]
-            raise EvaluationError("Unsupported subscript")
-
-        # ---- unary: -x, not y ---------------------------------------------------------
-        if isinstance(node, ast.UnaryOp):
-            op_type = type(node.op)
-            if op_type not in Evaluator.UNARY_OPS:
-                raise EvaluationError(f"Unsupported unary operator: {op_type.__name__}")
-            return Evaluator.UNARY_OPS[op_type](Evaluator._eval_node(node.operand, context))
-
-        # ---- binary: + - * / // % ** & | ------------------------------------------------
-        if isinstance(node, ast.BinOp):
-            op_type = type(node.op)
-            if op_type not in Evaluator.BIN_OPS:
-                raise EvaluationError(f"Unsupported binary operator: {op_type.__name__}")
-            left = Evaluator._eval_node(node.left, context)
-            right = Evaluator._eval_node(node.right, context)
-            Evaluator._guard_binop(op_type, left, right)
-            return Evaluator.BIN_OPS[op_type](left, right)
-
-        # ---- boolean: and / or (short-circuit like python) -----------------------------
-        if isinstance(node, ast.BoolOp):
-            if isinstance(node.op, ast.And):
-                last: Any = True
-                for value in node.values:
-                    last = Evaluator._eval_node(value, context)
-                    if not last:
-                        return last
-                return last
-            # Or, the only other BoolOp
-            last = False
-            for value in node.values:
-                last = Evaluator._eval_node(value, context)
-                if last:
-                    return last
-            return last
-
-        # ---- comparisons (chained: 1 < x <= 10) -----------------------------------------
-        if isinstance(node, ast.Compare):
-            left = Evaluator._eval_node(node.left, context)
-            for op, comparator in zip(node.ops, node.comparators, strict=True):
-                op_type = type(op)
-                if op_type not in Evaluator.COMP_OPS:
-                    raise EvaluationError(f"Unsupported comparison operator: {op_type.__name__}")
-                right = Evaluator._eval_node(comparator, context)
-                if not Evaluator.COMP_OPS[op_type](left, right):
-                    return False
-                left = right
-            return True
-
-        # ---- ternary: `2 if event.headshot else 1` -----------------------------------
-        if isinstance(node, ast.IfExp):
-            if Evaluator._eval_node(node.test, context):
-                return Evaluator._eval_node(node.body, context)
-            return Evaluator._eval_node(node.orelse, context)
-
-        # ---- whitelisted function calls: min(a, b), floor(x / 10) -------------------
-        # ...and the namespace functions, which come from the context rather than from this class: see
-        # NAMESPACE_FUNCTIONS. A context that does not carry one cannot call it, which is what keeps a formula
-        # or a notification template from having side effects.
-        if isinstance(node, ast.Call):
-            named = isinstance(node.func, ast.Name) and node.func.id in Evaluator.FUNCTIONS
-            namespaced = Evaluator.namespace_call(node.func)
-            if node.keywords or not (named or namespaced is not None):
-                raise EvaluationError(f"Only these functions can be called: {Evaluator.callable_names()}")
-            args = [Evaluator._eval_node(arg, context) for arg in node.args]
-            if named:
-                return Evaluator.FUNCTIONS[node.func.id](*args)        # type: ignore[union-attr]
-            namespace, function = namespaced                           # type: ignore[misc]
-            bound = context.get(namespace)
-            bound = bound.get(function) if isinstance(bound, Mapping) else None
-            if not callable(bound):
-                raise EvaluationError(
-                    f"'{namespace}.{function}' cannot be called here: it changes the server, so only a stat "
-                    f"or info rule of an event may call it"
-                )
-            return bound(*args)
-
-        # ---- list / tuple literals so `x in ("a", "b")` works --------------------------
-        if isinstance(node, ast.List):
-            return [Evaluator._eval_node(e, context) for e in node.elts]
-        if isinstance(node, ast.Tuple):
-            return tuple(Evaluator._eval_node(e, context) for e in node.elts)
-
-        raise EvaluationError(f"Unsupported expression node: {type(node).__name__}")
+        A node is compiled once into nested closures and the closure is kept on it, so an expression is no longer
+        walked node by node, type check by type check, on every evaluation. The checks and the errors are the
+        ones the walk made, in the same order: they are raised when the node is evaluated, not when it is
+        compiled, so an unsupported branch that is never reached still costs nothing (the GunGame report, 28/11).
+        """
+        compiled = node.__dict__.get("_ps_fn")
+        if compiled is None:
+            compiled = _compile(node)
+        return compiled(context)
 
     @staticmethod
     def _config_value(node: ast.Attribute | ast.Subscript, value: str, context: Mapping[str, Any]) -> Any:
@@ -499,3 +389,205 @@ def config_formula_names(text: str) -> frozenset[str] | None:
         return None
     called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     return frozenset(node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and id(node) not in called)
+
+
+# --------------------------------------------------------------------------------------
+# The compiled form of a node (Evaluator._eval_node)
+# --------------------------------------------------------------------------------------
+def _raiser(message: str) -> Callable[[Mapping[str, Any]], Any]:
+    def fail(_context: Mapping[str, Any]) -> Any:
+        raise EvaluationError(message)
+    return fail
+
+
+def _is_mapping(value: Any) -> bool:
+    """isinstance(value, Mapping), with the plain dict every context is made of answered without the ABC check."""
+    return type(value) is dict or isinstance(value, Mapping)
+
+
+def _compile(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:
+    """The closure that evaluates `node`, kept on it (see Evaluator._eval_node)."""
+    compiled = _build(node)
+    node._ps_fn = compiled                  # type: ignore[attr-defined]
+    return compiled
+
+
+def _child(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:
+    compiled = node.__dict__.get("_ps_fn")
+    return compiled if compiled is not None else _compile(node)
+
+
+def _build(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:  # noqa: C901 - one branch per node type
+    # ---- literals ---------------------------------------------------------------
+    if isinstance(node, ast.Constant):
+        if not isinstance(node.value, (int, float, str, bool, type(None))):
+            return _raiser("Unsupported literal")
+        constant = node.value
+        return lambda _context: constant
+
+    # ---- variables: `attacker` ---------------------------------------------------
+    if isinstance(node, ast.Name):
+        name = node.id
+        if name.startswith("_"):
+            return _raiser(f"Names starting with '_' are not allowed: {name}")
+
+        def variable(context: Mapping[str, Any]) -> Any:
+            if name in context:
+                return context[name]
+            if name in Evaluator.NAME_CONSTANTS:
+                return Evaluator.NAME_CONSTANTS[name]
+            raise EvaluationError(f"Undefined variable key: {name}")
+        return variable
+
+    if isinstance(node, ast.Attribute):
+        attr = node.attr
+        if attr.startswith("_"):
+            return _raiser(f"Attributes starting with '_' are not allowed: {attr}")
+        base_of = _child(node.value)
+        is_config = _node_config_key(node) is not None
+
+        def attribute(context: Mapping[str, Any]) -> Any:
+            base = base_of(context)
+            if _is_mapping(base):
+                if attr in base:
+                    value = base[attr]
+                    if is_config and isinstance(value, str):
+                        return Evaluator._config_value(node, value, context)
+                    return value
+                raise EvaluationError(f"Key '{attr}' not found")
+            raise EvaluationError(f"Cannot read '.{attr}' of a {type(base).__name__}")
+        return attribute
+
+    # ---- subscript: `event.weapons[0]`, `config["x"]` ----------------------------
+    if isinstance(node, ast.Subscript):
+        base_of, index_of = _child(node.value), _child(node.slice)
+        is_config = _node_config_key(node) is not None
+
+        def subscript(context: Mapping[str, Any]) -> Any:
+            base = base_of(context)
+            index = index_of(context)
+            if _is_mapping(base):
+                if index in base:
+                    value = base[index]
+                    if is_config and isinstance(value, str):
+                        return Evaluator._config_value(node, value, context)
+                    return value
+                raise EvaluationError(f"Key {index!r} not found")
+            if isinstance(base, (list, tuple, str)) and isinstance(index, int) and not isinstance(index, bool):
+                return base[index]
+            raise EvaluationError("Unsupported subscript")
+        return subscript
+
+    # ---- unary: -x, not y ---------------------------------------------------------
+    if isinstance(node, ast.UnaryOp):
+        op_type = type(node.op)
+        if op_type not in Evaluator.UNARY_OPS:
+            return _raiser(f"Unsupported unary operator: {op_type.__name__}")
+        unary, operand_of = Evaluator.UNARY_OPS[op_type], _child(node.operand)
+        return lambda context: unary(operand_of(context))
+
+    # ---- binary: + - * / // % ** & | ------------------------------------------------
+    if isinstance(node, ast.BinOp):
+        op_type = type(node.op)
+        if op_type not in Evaluator.BIN_OPS:
+            return _raiser(f"Unsupported binary operator: {op_type.__name__}")
+        binary, left_of, right_of = Evaluator.BIN_OPS[op_type], _child(node.left), _child(node.right)
+        guard = Evaluator._guard_binop
+
+        def binop(context: Mapping[str, Any]) -> Any:
+            left = left_of(context)
+            right = right_of(context)
+            guard(op_type, left, right)
+            return binary(left, right)
+        return binop
+
+    # ---- boolean: and / or (short-circuit like python) -----------------------------
+    if isinstance(node, ast.BoolOp):
+        operands = [_child(value) for value in node.values]
+        if isinstance(node.op, ast.And):
+            def conjunction(context: Mapping[str, Any]) -> Any:
+                last: Any = True
+                for operand in operands:
+                    last = operand(context)
+                    if not last:
+                        return last
+                return last
+            return conjunction
+
+        def disjunction(context: Mapping[str, Any]) -> Any:     # Or, the only other BoolOp
+            last: Any = False
+            for operand in operands:
+                last = operand(context)
+                if last:
+                    return last
+            return last
+        return disjunction
+
+    # ---- comparisons (chained: 1 < x <= 10) -----------------------------------------
+    if isinstance(node, ast.Compare):
+        left_of = _child(node.left)
+        steps = [(Evaluator.COMP_OPS.get(type(op)), type(op).__name__, _child(comparator))
+                 for op, comparator in zip(node.ops, node.comparators, strict=True)]
+        if len(steps) == 1:
+            compare, op_name, right_of = steps[0]
+
+            def comparison(context: Mapping[str, Any]) -> Any:
+                left = left_of(context)
+                if compare is None:
+                    raise EvaluationError(f"Unsupported comparison operator: {op_name}")
+                return True if compare(left, right_of(context)) else False
+            return comparison
+
+        def chained(context: Mapping[str, Any]) -> Any:
+            left = left_of(context)
+            for compare, op_name, right_of in steps:
+                if compare is None:
+                    raise EvaluationError(f"Unsupported comparison operator: {op_name}")
+                right = right_of(context)
+                if not compare(left, right):
+                    return False
+                left = right
+            return True
+        return chained
+
+    # ---- ternary: `2 if event.headshot else 1` -----------------------------------
+    if isinstance(node, ast.IfExp):
+        test_of, body_of, orelse_of = _child(node.test), _child(node.body), _child(node.orelse)
+        return lambda context: body_of(context) if test_of(context) else orelse_of(context)
+
+    # ---- whitelisted function calls: min(a, b), floor(x / 10) -------------------
+    # ...and the namespace functions, which come from the context rather than from this class: see
+    # NAMESPACE_FUNCTIONS. A context that does not carry one cannot call it, which is what keeps a formula
+    # or a notification template from having side effects.
+    if isinstance(node, ast.Call):
+        named = isinstance(node.func, ast.Name) and node.func.id in Evaluator.FUNCTIONS
+        namespaced = Evaluator.namespace_call(node.func)
+        if node.keywords or not (named or namespaced is not None):
+            return _raiser(f"Only these functions can be called: {Evaluator.callable_names()}")
+        arguments = [_child(arg) for arg in node.args]
+        if named:
+            function_name = node.func.id                               # type: ignore[union-attr]
+            return lambda context: Evaluator.FUNCTIONS[function_name](*[arg(context) for arg in arguments])
+        namespace, function = namespaced                               # type: ignore[misc]
+
+        def namespace_call(context: Mapping[str, Any]) -> Any:
+            args = [arg(context) for arg in arguments]
+            bound = context.get(namespace)
+            bound = bound.get(function) if isinstance(bound, Mapping) else None
+            if not callable(bound):
+                raise EvaluationError(
+                    f"'{namespace}.{function}' cannot be called here: it changes the server, so only a stat "
+                    f"or info rule of an event may call it"
+                )
+            return bound(*args)
+        return namespace_call
+
+    # ---- list / tuple literals so `x in ("a", "b")` works --------------------------
+    if isinstance(node, ast.List):
+        elements = [_child(element) for element in node.elts]
+        return lambda context: [element(context) for element in elements]
+    if isinstance(node, ast.Tuple):
+        elements = [_child(element) for element in node.elts]
+        return lambda context: tuple(element(context) for element in elements)
+
+    return _raiser(f"Unsupported expression node: {type(node).__name__}")
