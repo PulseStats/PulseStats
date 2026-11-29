@@ -70,15 +70,18 @@ def _require(viewer: Viewer, permission: str) -> None:
 
 def _players_link(server: Any, entity_type: Any) -> Any:
     """
-    The player info that makes players the people of this type's entities - their `country` - or None.
-
-    Only the country type has one, on purpose (#152): it is a built-in type, so what its entities are is not a
-    pack's decision. None too when the pack declares no country info, and then a country has no people.
+    The info of the members that makes them the people of this type's entities - a player's `country` - or
+    None. A type says it is a group of another one's entities with its `data.subtype` rule (#319): the country
+    and clan types do by default, and a pack can make any other the same way. None too when the rule names an
+    info the members do not have, and then a group has no people.
     """
-    # a clan's people are its members the same way (#304)
-    if entity_type.code not in ser.GROUP_INFOS:
-        return None
-    return ser.group_info(server.entity_manager.player_entity_type, entity_type.code)
+    return ser.group_info(server.entity_manager, entity_type)
+
+
+def _members_type(server: Any, entity_type: Any) -> Any:
+    """The type a group's members are of (a country's: the players), when it is a group (#319)."""
+    link = ser.group_link(server.entity_manager, entity_type)
+    return link[0] if link is not None else server.entity_manager.player_entity_type
 
 
 async def _attach_players(context: WebContext, repository: WebRepository, server: Any,
@@ -102,7 +105,10 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     players = int(counts.get(code, 0))
     payload["players_count"] = players
 
-    player_type = server.entity_manager.player_entity_type
+    player_type = _members_type(server, entity_type)
+    # what the members are, so the page can list them: the players page for players, else their type's listing
+    payload["group_of"] = player_type.code
+    payload["group_info_key"] = definition.info_key
     definitions = [stat for stat in player_type.stats.values()
                    if (include_hidden or not stat.is_hidden) and ser.combined_aggregate(stat) is not None]
     inputs = ser.combined_inputs(player_type, definitions)
@@ -139,6 +145,9 @@ async def list_entities(
                                                        "together in this player stat"),
     by_players_count: bool = Query(False, description="Countries only: rank them by how many players are from "
                                                       "each (#269), the way any stat ranks them"),
+    subtype: str | None = Query(None, max_length=64,
+                                description="Only the entities of this filter sub-type of the type (#319): the "
+                                            "maps a 'nemesis_map' type's rule (infos.type == 'Nemesis') holds"),
     period: int | None = Query(None, ge=1, description="Only the entities created while this period was open (#273): "
                                                     "the chat of one map, one day, one week. Its id, as "
                                                     "GET .../periods answers it; an open period runs until now"),
@@ -227,6 +236,16 @@ async def list_entities(
                 named = await context.run(repository.entity_ids_named, target_type.id, needle)
                 if named:
                     info_values = named
+    # "the Nemesis maps" (#319): a filter sub-type of this type is this listing, narrowed by the sub-type's rule
+    if subtype:
+        if info:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?subtype= or by ?info=, not both")
+        part = server.entity_manager.get_entity_type_by_code(subtype)
+        rule = part.subtype if part is not None else None
+        link = server.entity_manager.subtype_link(part) if rule is not None else None
+        if rule is None or rule.groups or rule.of != code or link is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{subtype}' is not a sub-type of '{code}'")
+        filter_info_id, info_values = link[1].id, [rule.value]
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
     searchable_infos = [definition.id for definition in info_definitions
                         if definition.value_type in (ValueType.STRING, ValueType.ENTITY)]
@@ -269,7 +288,7 @@ async def list_entities(
     # purpose - it is a built-in type, so what its entities are is not a pack's decision.
     country_definition = _players_link(server, entity_type)
     holders_info_id = country_definition.id if country_definition is not None else None
-    player_type = server.entity_manager.player_entity_type
+    player_type = _members_type(server, entity_type)
     holders_sort, ranked_by_players = None, None
     # A country with nothing chosen used to be ranked by how many players are from it, which on a server where
     # most countries have one or two players is the tie-breaker's order - the entity id, so first seen (#208).
@@ -281,7 +300,7 @@ async def list_entities(
         if country_definition is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "by_players_count ranks countries by their players: this is not a country, or "
-                                "the pack declares no `entity_country` info on players")
+                                "its sub-type rule links it to no members (#319)")
         if stat or players_stat:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "Rank by ?by_players_count= alone, not with ?stat= or ?players_stat=")
@@ -293,7 +312,7 @@ async def list_entities(
         if country_definition is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "players_stat ranks countries by their players: this is not a country, or the "
-                                "pack declares no `entity_country` info on players")
+                                "sub-type rule links it to no members (#319)")
         if stat:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Rank by ?stat= or by ?players_stat=, not both")
         ranked_by_players = player_type.stats.get(players_stat)
@@ -314,7 +333,8 @@ async def list_entities(
         narrowed = [name for name, value in (("search", search), ("text", text), ("info", info), ("stat", stat),
                                              ("players_stat", players_stat), ("min_value", min_value),
                                              ("max_value", max_value), ("created_since", created_since),
-                                             ("created_before", created_before), ("period", period))
+                                             ("created_before", created_before), ("period", period),
+                                             ("subtype", subtype))
                     if value not in (None, "")]
         if narrowed or by_players_count:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,

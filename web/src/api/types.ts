@@ -163,6 +163,21 @@ export interface EntityTypeSummary {
    */
   players_main_stat?: string | null;
   players_main_stat_display_name?: string | null;
+  /** What this type is a part of, by its `data.subtype` rule (#319), or null. */
+  subtype?: Subtype | null;
+}
+
+/**
+ * A type that is a part of another one (#319). `groups`: each of its entities is a group of the other type's
+ * entities (a country of players), the ones whose `info_key` holds its target name. Otherwise it is one filter of
+ * them: the ones whose `info_key` holds `value` (the Nemesis maps).
+ */
+export interface Subtype {
+  of: string;
+  rule: string;
+  info_key: string;
+  value: string | null;
+  groups: boolean;
 }
 
 export interface EntityTypeDetail extends EntityTypeSummary {
@@ -307,6 +322,9 @@ export interface FavouriteDetail extends Favourite {
 }
 
 export interface EntityDetail {
+  /** A group (#319): the type its members are of, and their info that names it. */
+  group_of?: string;
+  group_info_key?: string;
   id: number;
   type: string;
   type_display_name: string;

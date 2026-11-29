@@ -116,10 +116,9 @@ function Gain({ value }: { value: unknown }) {
 }
 
 export default function PlayersPage({
-  country,
-  clan,
+  group,
   heading,
-}: { country?: string; clan?: string; heading?: ReactNode } = {}) {
+}: { group?: { type: string; target: string }; heading?: ReactNode } = {}) {
   const { serverRef = "" } = useParams();
   const { can } = useAuth();
   // the whole search is in the URL, so a link carries it (#271)
@@ -158,13 +157,14 @@ export default function PlayersPage({
   // the days there is something to rank, for the picker: the same endpoint, asked for a single row
   const calendar = useApi<DailyRanking>(serverPath(serverRef, "/players/daily"), { limit: 1 });
   const days = calendar.data?.days ?? [];
-  // `country` turns this page into a country's own: the same columns, trends, privacy and ranking, narrowed
+  // `group` turns this page into a country's (or a clan's) own: the same columns, trends, privacy and ranking, narrowed
   // to its people. A country has no stat of its own, so its people ARE its content (#152). It narrows the day
   // as well as the all-time listing - a country's "Today" is its own people's today (#231).
   const daily = useApi<DailyRanking>(day ? serverPath(serverRef, "/players/daily") : null, {
     day,
-    country: country || undefined,
-    clan: clan || undefined,
+    // a group's own page (#319): a country's, a clan's, any type whose rule groups players
+    group_type: group?.type,
+    group: group?.target,
     search: debounced || undefined,
     stat: statKey || undefined,
     limit: 50,
@@ -173,8 +173,9 @@ export default function PlayersPage({
 
 
   const { data, error, loading, reload } = useApi<PlayersPayload>(day ? null : serverPath(serverRef, "/players"), {
-    country: country || undefined,
-    clan: clan || undefined,
+    // a group's own page (#319): a country's, a clan's, any type whose rule groups players
+    group_type: group?.type,
+    group: group?.target,
     search: debounced || undefined,
     sort,
     stat: sort === "stat" ? statKey || undefined : undefined,

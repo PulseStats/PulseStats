@@ -1,0 +1,95 @@
+"""
+Sub-types (#319): a type that is a part of another one, by a rule over the other one's infos.
+
+The country and the clan were known to the daemon by name. Now a type says what it is a part of in its
+`data.subtype`, and the members, their stats together, the ranking and `get groups` read that rule - so a pack
+can make a type of its own the same way, and a constant rule makes one filter of a type (the Nemesis maps).
+"""
+import unittest
+
+from pulsestats.entity.subtype import parse_subtype
+from tests import test_country_players
+from tests.test_integration import A, B, C
+from tests.test_web_api import WebBase
+
+SAME_COUNTRY = {"of": "player", "rule": "infos.country.target_name == entity.target_name"}
+
+
+class ParseTests(unittest.TestCase):
+    def test_a_grouping_rule(self):
+        rule = parse_subtype(SAME_COUNTRY)
+        self.assertEqual((rule.of, rule.info_key, rule.value, rule.groups), ("player", "country", None, True))
+
+    def test_a_filter_rule_either_way_round(self):
+        for text in ("infos.type == 'Nemesis'", '"Nemesis" == infos.type', "infos.type.target_name=='Nemesis'"):
+            rule = parse_subtype({"of": "map", "rule": text})
+            self.assertEqual((rule.info_key, rule.value, rule.groups), ("type", "Nemesis", False), text)
+
+    def test_what_the_database_cannot_answer_is_refused(self):
+        for bad in ({"of": "map", "rule": "infos.rounds > 3"}, {"of": "map", "rule": "infos.type == ''"},
+                    {"of": "", "rule": "infos.type == 'A'"}, {"rule": "infos.type == 'A'"}, "player"):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_subtype(bad)
+
+
+class SubtypeTests(WebBase):
+    """Alice and Bob from FR, Carol from DE (the CountryPlayerTests fixture)."""
+
+    place = test_country_players.CountryPlayerTests.place
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game_client = await self.client()
+        for steamid, name, userid, country in ((A, "Alice", 1, "FR"), (B, "Bob", 2, "FR"), (C, "Carol", 3, "DE")):
+            await self.game_client.connect_player(steamid, name, userid)
+            await self.place(steamid, country)
+        await self.server.flush()
+
+    async def test_the_built_in_groups_say_so(self):
+        em = self.server.entity_manager
+        self.assertEqual(em.get_entity_type_by_code("country").subtype.info_key, "country")
+        self.assertEqual({t.code for t in em.group_types(em.player_entity_type)} & {"country", "clan"},
+                         {"country", "clan"})
+
+    async def test_a_pack_keeps_the_subtype_when_it_names_none(self):
+        em = self.server.entity_manager
+        await em.manage_entity_type_registry({"code": "country", "display_name": "Countries",
+                                              "data": {"auto_create": True}})
+        self.assertIsNotNone(em.get_entity_type_by_code("country").subtype)
+
+    async def test_a_bad_rule_is_refused(self):
+        with self.assertRaises(ValueError):
+            await self.server.entity_manager.register_entity_type(
+                "mode", "Modes", {"subtype": {"of": "map", "rule": "infos.type != 'Normal'"}})
+
+    async def test_a_type_of_its_own_groups_players_the_same_way(self):
+        await self.server.entity_manager.register_entity_type("region", "Regions", {"subtype": SAME_COUNTRY})
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types/region/entities", {"target_name": "FR"})
+        self.assertEqual(created.status, 201, created.text)
+
+        members = (await self.web.get("/api/servers/test1/players", group_type="region", group="FR")).json()
+        self.assertEqual({row["target_name"] for row in members["items"]}, {A, B})
+        region = (await self.web.get("/api/servers/test1/entities/region/FR")).json()
+        self.assertEqual((region["group_of"], region["players_count"]), ("player", 2))
+        listing = (await self.web.get("/api/servers/test1/entity-types/region/entities")).json()
+        self.assertEqual(listing["items"][0]["players_count"], 2)
+
+        reply = await self.game_client.request({"method": "get", "get": {"type": "groups", "entity_type": "region"}})
+        self.assertTrue(reply["success"], reply)
+
+    async def test_a_filter_subtype_is_its_super_type_narrowed(self):
+        await self.server.entity_manager.register_entity_type(
+            "french", "The French", {"subtype": {"of": "player", "rule": "infos.country == 'FR'"}})
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/servers/test1/entity-types/player/entities", subtype="french")).json()
+        self.assertEqual({row["target_name"] for row in payload["items"]}, {A, B})
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(C)
+        self.assertEqual(self.server.entity_manager.subtypes_of(player), [])
+        summary = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
+        french = next(row for row in summary if row["code"] == "french")
+        self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
+
+    async def test_a_group_type_that_is_no_group_of_players_is_a_400(self):
+        reply = await self.web.get("/api/servers/test1/players", group_type="weapon", group="ak47")
+        self.assertEqual(reply.status, 400)

@@ -429,7 +429,6 @@ class GetRequest(Request):
     """
 
     # the built-in types whose people are players, and the player info that says which one a player is in (#304)
-    GROUP_INFOS = {"clan": "clan", "country": "country"}
 
     async def run(self) -> Response | None:
         get_data = self.section("get")
@@ -890,14 +889,12 @@ class GetRequest(Request):
         """(group type, the player info linking to it, the main stat or None, every group best first)."""
         em = self.server.entity_manager
         code = get.get("entity_type", "clan")
-        info_key = self.GROUP_INFOS.get(code) if isinstance(code, str) else None
-        group_type = em.get_entity_type(code=code) if info_key else None
+        # any type whose data.subtype groups another one's entities (#319): a clan, a country, a pack's own
+        groups = {entity_type.code: entity_type for entity_type in em.group_types()}
+        group_type = groups.get(code) if isinstance(code, str) else None
         if group_type is None:
-            raise RequestError("'entity_type' must be one of: " + ", ".join(self.GROUP_INFOS))
-        player_type = em.player_entity_type
-        link = player_type.infos.get(info_key)
-        if link is None:
-            raise RequestError(f"This server's players have no '{info_key}' info")
+            raise RequestError("'entity_type' must be one of: " + ", ".join(sorted(groups)))
+        player_type, link = em.subtype_link(group_type)
         main = self.server.main_stat(player_type)
         aggregate = None
         if main is not None and not main.is_derived:
@@ -934,7 +931,7 @@ class GetRequest(Request):
         player_id = get.get("player")
         if target is None and isinstance(player_id, str) and player_id.strip():
             player = await self.server.entity_manager.get_or_create_entity(
-                self.server.entity_manager.player_entity_type, player_id.strip(), create=False)
+                self.server.entity_manager.subtype_link(group_type)[0], player_id.strip(), create=False)
             if player is None:
                 raise RequestError("Unknown player")
             target = player.get_info_value(link.info_key)
