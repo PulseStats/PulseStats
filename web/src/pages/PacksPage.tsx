@@ -103,12 +103,12 @@ export default function PacksPage() {
           <Table head={["Pack", "Built on", "Holds", ""]} empty={items.length === 0}>
             {items.map((pack) => (
               <tr key={pack.pack}>
-                <td>
+                <td className="wrap pack-name">
                   <strong>{pack.display_name || pack.pack}</strong>
                   <div className="muted">
                     <code>{pack.pack}</code>
                   </div>
-                  {pack.description && <div className="muted wrap">{pack.description}</div>}
+                  {pack.description && <div className="muted pack-description">{pack.description}</div>}
                 </td>
                 <td>
                   {pack.extends ? <code>{pack.extends}</code> : <span className="muted">—</span>}
@@ -118,9 +118,9 @@ export default function PacksPage() {
                     </div>
                   )}
                 </td>
-                <td className="wrap">
+                <td className="wrap pack-holds">
                   {pack.error ? (
-                    <Badge tone="warn">broken: {pack.error}</Badge>
+                    <div className="notice warn pack-broken">broken: {pack.error}</div>
                   ) : (
                     <div className="row pack-parts">
                       {PACK_PARTS.map(([key, label]) =>
@@ -133,8 +133,8 @@ export default function PacksPage() {
                     </div>
                   )}
                 </td>
-                <td>
-                  <div className="row">
+                <td className="shrink">
+                  <div className="row nowrap end">
                     <button
                       type="button"
                       className="button ghost small"
