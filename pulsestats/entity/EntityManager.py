@@ -181,6 +181,29 @@ class EntityManager:
     # ----------------------------------------------------------------------------------
     # Sub-types (#319, entity/subtype.py)
     # ----------------------------------------------------------------------------------
+    async def ensure_builtin_infos(self) -> int:
+        """
+        Add the infos clans need (Constants.BUILTIN_INFOS) to the types that lack them, and nothing else: a pack's
+        own definition of one is kept as it is. Returns how many were added.
+        """
+        from pulsestats.Constants import BUILTIN_INFOS
+
+        added = 0
+        for spec in BUILTIN_INFOS:
+            entity_type = self._types_by_code.get(spec["entity_type"])
+            if entity_type is None or spec["info_key"] in entity_type.infos:
+                continue
+            target = spec["value_type"].removeprefix("entity_")
+            if spec["value_type"].startswith("entity_") and target not in self._types_by_code:
+                continue
+            try:
+                await self.info_manager.manage_info_registry(dict(spec))
+                added += 1
+            except ValueError as error:
+                self.logger.warning("Could not add the built-in info %s.%s: %s", spec["entity_type"],
+                                    spec["info_key"], error)
+        return added
+
     def subtype_link(self, entity_type: EntityType) -> tuple[EntityType, Any] | None:
         """
         (the super type, the info of its members the rule reads) for a sub-type whose both ends exist: a

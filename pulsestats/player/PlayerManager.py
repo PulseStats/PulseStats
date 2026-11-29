@@ -18,7 +18,10 @@ import geoip2
 
 from pulsestats.Constants import (
     CLAN_ENTITY_TYPE,
+    CLAN_HEADLINE_INFO,
+    CLAN_MEMBERS_INFO,
     CLAN_NAME_INFO,
+    CLAN_TAG_INFO,
     CLAN_URL_INFO,
     COUNTRY_ENTITY_TYPE,
     PLAYER_CLAN_INFO,
@@ -565,6 +568,11 @@ class PlayerManager:
         from pulsestats.utils.steam import clan_gid
 
         definition = player.type.infos.get(PLAYER_CLAN_INFO)
+        if definition is None and clan_gid(clan_id) is not None:
+            # a schema made before clans has the clan type and nothing pointing at it: add what clans need, once
+            if await self.server.entity_manager.ensure_builtin_infos():
+                self.logger.info("[%s] added the infos clans need to this server's schema", self.server.short_name)
+            definition = player.type.infos.get(PLAYER_CLAN_INFO)
         if definition is None:
             return False
         gid = clan_gid(clan_id)
@@ -607,9 +615,14 @@ class PlayerManager:
         if not details:
             return
         periods = self.server.period_manager
-        for key, value in ((CLAN_NAME_INFO, details.get("name")), (CLAN_URL_INFO, details.get("url"))):
+        members = details.get("members")
+        for key, value in ((CLAN_NAME_INFO, details.get("name")), (CLAN_URL_INFO, details.get("url")),
+                           (CLAN_TAG_INFO, details.get("tag")), (CLAN_HEADLINE_INFO, details.get("headline")),
+                           (CLAN_MEMBERS_INFO, int(members) if str(members or "").isdigit() else None)):
+            if key not in clan.type.infos:
+                continue
             old = clan.get_info_value(key)
-            if value and old != value and clan.set_info_value(key, value):
+            if value not in (None, "") and old != value and clan.set_info_value(key, value):
                 periods.count_info_change(clan, key, old, value)
 
         data = dict(clan.data or {})

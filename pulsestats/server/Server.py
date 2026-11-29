@@ -198,6 +198,8 @@ class Server:
                     label = (item.get("code") or item.get("stat_key") or item.get("info_key")
                              or item.get("event_name")) if isinstance(item, dict) else "?"
                     errors.append(f"{key}[{label}]: {e}")
+        # what clans need, when this pack did not define it (Constants.BUILTIN_INFOS)
+        await em.ensure_builtin_infos()
         return counts, errors
 
     # ----------------------------------------------------------------------------------

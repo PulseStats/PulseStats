@@ -250,6 +250,30 @@
             "default_value": ""
         },
         {
+            "entity_type": "clan",
+            "info_key": "tag",
+            "display_name": "Tag",
+            "description": "The tag the clan's members wear in game, from its Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "headline",
+            "display_name": "Headline",
+            "description": "The headline of the clan's Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "members",
+            "display_name": "Members on Steam",
+            "description": "How many members the clan's Steam group has",
+            "value_type": "int",
+            "default_value": 0
+        },
+        {
             "entity_type": "chat",
             "info_key": "text",
             "display_name": "Message",
