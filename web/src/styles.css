@@ -1163,6 +1163,35 @@ td.shrink {
   padding: var(--space-3) var(--space-4);
 }
 
+/* a country's or a clan's About card: every info it holds, as label / value pairs that wrap into columns */
+.about-list {
+  display: grid;
+  gap: var(--space-3) var(--space-5, 1.5rem);
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  margin: 0;
+}
+
+.about-list dt {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.about-list dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* the heading over a second row of tiles: the averages under the totals */
+.section-title {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  margin: var(--space-3) 0 var(--space-2);
+}
+
 /* "Page [ 3 ] of 12 · Go to page" (#348) */
 .pager-go {
   gap: var(--space-1);
