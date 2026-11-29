@@ -420,7 +420,11 @@ class GamePluginTests(unittest.TestCase):
         infection_sender = plugin.code["ZR_OnClientInfected"][1]
         self.assertIn("#include <multicolors>", source)
         self.assertIn("ZR_IsClientZombie(attacker)", death_body)
-        self.assertIn("ZR_IsClientZombie(victim)", death_body)
+        # ZR answers only for a living client (#359): the attacker is asked once it is known to be alive and not
+        # the victim (a slay), and the victim - dead, at player_death - by its team
+        self.assertIn("IsPlayerAlive(attacker)", death_body)
+        self.assertIn("GetClientTeam(victim)", death_body)
+        self.assertNotIn("ZR_IsClientZombie(victim)", death_body)
         self.assertIn("PulseStats_ShowConfiguredEvent", report_body)
         self.assertIn("PulseStats_ShowConfiguredEvent", infection_body)
         self.assertIn("PulseStats_ShowInfectionChanges", infection_sender)
