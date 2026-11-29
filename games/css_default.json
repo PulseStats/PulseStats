@@ -254,8 +254,8 @@
             "info_key": "tag",
             "display_name": "Tag",
             "description": "The tag the clan's members wear in game, from its Steam group",
-            "value_type": "string",
-            "default_value": ""
+            "_comment": "ranking 1 (#352): the clans' ranking and listing show the tag beside the name, and not the name and link again",
+            "value_config": {"type": "string", "initial": "", "ranking": 1}
         },
         {
             "entity_type": "clan",

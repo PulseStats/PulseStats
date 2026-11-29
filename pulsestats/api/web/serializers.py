@@ -1164,7 +1164,17 @@ def shown_info_definitions(entity_type: EntityType, include_hidden: bool = False
     """
     if any(definition.ranking is not None for definition in entity_type.infos.values()):
         return ranking_info_definitions(entity_type, include_hidden)
-    return listed_info_definitions(entity_type, include_hidden)
+    repeated = _REPEATED_INFOS.get(entity_type.code, frozenset())
+    return [definition for definition in listed_info_definitions(entity_type, include_hidden, limit=6 + len(repeated))
+            if definition.info_key not in repeated][:6]
+
+
+# What the daemon writes into a built-in group's own name (#352): a clan's Steam group name is its name, and its
+# link is on its page - as listing columns they only repeated the row. A pack that flags them still gets them.
+_REPEATED_INFOS: dict[str, frozenset[str]] = {
+    "clan": frozenset({"name", "url"}),
+    "country": frozenset({"name"}),
+}
 
 
 def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, Any]]:
