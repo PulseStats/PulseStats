@@ -87,9 +87,14 @@ function orderedCombined(stats: CombinedStat[]): CombinedStat[] {
   return [...stats.filter(headline), ...stats.filter((stat) => !headline(stat))];
 }
 
-/** The tiles of a country's head: its players' main stats, as a profile's head shows one player's. */
-function headlineCombined(stats: CombinedStat[]): CombinedStat[] {
-  return orderedCombined(stats).slice(0, 4);
+/**
+ * The tiles of a country's head: its players' main stats, as their own ranking list shows them (#330) - the
+ * daemon says which, in `main` - added up. An older daemon that does not say falls back to the first four.
+ */
+function headlineCombined(stats: CombinedStat[], main?: string[]): CombinedStat[] {
+  if (!main) return orderedCombined(stats).slice(0, 4);
+  const byKey = new Map(stats.map((stat) => [stat.stat_key, stat]));
+  return main.map((key) => byKey.get(key)).filter((stat): stat is CombinedStat => stat !== undefined);
 }
 
 function combinedHint(stat: CombinedStat): string {
@@ -598,7 +603,14 @@ export default function EntityPage() {
           {(data.players_stats ?? []).length > 0 && (
             <div className="stats-row">
               <Stat label="Players" value={formatValue(data.players_count ?? 0)} />
-              {headlineCombined(data.players_stats ?? []).map((stat) => (
+              {data.players_playtime != null && (
+                <Stat
+                  label="Playtime"
+                  value={formatTypedValue(data.players_playtime, "duration")}
+                  hint="all of its players together"
+                />
+              )}
+              {headlineCombined(data.players_stats ?? [], data.players_main).map((stat) => (
                 <Stat
                   key={stat.stat_key}
                   label={stat.display_name}
