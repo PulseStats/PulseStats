@@ -1163,6 +1163,17 @@ td.shrink {
   padding: var(--space-3) var(--space-4);
 }
 
+/* "Page [ 3 ] of 12 · Go to page" (#348) */
+.pager-go {
+  gap: var(--space-1);
+}
+
+.input.pager-input {
+  padding-block: 0.2rem;
+  text-align: center;
+  width: 4.5rem;
+}
+
 /* ---- controls ----------------------------------------------------------------------- */
 .row {
   align-items: center;

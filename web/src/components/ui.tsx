@@ -631,37 +631,97 @@ export function Pager({
   offset: number;
   onChange: (offset: number) => void;
 }) {
-  if (total <= limit) return null;
+  // every list says how many rows and results it holds (#348), one page or many; an empty one says it itself
+  if (total <= 0) return null;
   const page = Math.floor(offset / limit) + 1;
   const pages = Math.max(1, Math.ceil(total / limit));
+  const shown = Math.min(offset + limit, total) - offset;
+  const results = `${total.toLocaleString()} result${total === 1 ? "" : "s"}`;
   return (
     <div className="pager">
       <span>
-        {(offset + 1).toLocaleString()}–{Math.min(offset + limit, total).toLocaleString()} of{" "}
-        {total.toLocaleString()}
+        {pages > 1 ? (
+          <>
+            Rows {(offset + 1).toLocaleString()}–{Math.min(offset + limit, total).toLocaleString()} of {results}
+          </>
+        ) : (
+          <>
+            {shown.toLocaleString()} row{shown === 1 ? "" : "s"} · {results}
+          </>
+        )}
       </span>
-      <div className="row">
-        <span className="muted">
-          Page {page} of {pages}
-        </span>
-        <button
-          type="button"
-          className="button ghost small"
-          disabled={offset <= 0}
-          onClick={() => onChange(Math.max(0, offset - limit))}
-        >
-          ← Previous
-        </button>
-        <button
-          type="button"
-          className="button ghost small"
-          disabled={offset + limit >= total}
-          onClick={() => onChange(offset + limit)}
-        >
-          Next →
-        </button>
-      </div>
+      {pages > 1 && (
+        <div className="row">
+          <button
+            type="button"
+            className="button ghost small"
+            disabled={offset <= 0}
+            onClick={() => onChange(0)}
+            title="The first page"
+          >
+            «
+          </button>
+          <button
+            type="button"
+            className="button ghost small"
+            disabled={offset <= 0}
+            onClick={() => onChange(Math.max(0, offset - limit))}
+          >
+            ← Previous
+          </button>
+          <GoToPage page={page} pages={pages} onGo={(next) => onChange((next - 1) * limit)} />
+          <button
+            type="button"
+            className="button ghost small"
+            disabled={offset + limit >= total}
+            onClick={() => onChange(offset + limit)}
+          >
+            Next →
+          </button>
+          <button
+            type="button"
+            className="button ghost small"
+            disabled={offset + limit >= total}
+            onClick={() => onChange((pages - 1) * limit)}
+            title="The last page"
+          >
+            »
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** "Page [ 3 ] of 12 · Go" (#348): straight to a page of a long list, instead of Next twelve times. */
+function GoToPage({ page, pages, onGo }: { page: number; pages: number; onGo: (page: number) => void }) {
+  const [draft, setDraft] = useState(String(page));
+  useEffect(() => setDraft(String(page)), [page]);
+  const wanted = Math.trunc(Number(draft));
+  const valid = Number.isFinite(wanted) && wanted >= 1 && wanted <= pages && wanted !== page;
+  return (
+    <form
+      className="row nowrap pager-go"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onGo(wanted);
+      }}
+    >
+      <span className="muted">Page</span>
+      <input
+        className="input pager-input"
+        type="number"
+        min={1}
+        max={pages}
+        value={draft}
+        aria-label={`Page, 1 to ${pages}`}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <span className="muted">of {pages.toLocaleString()}</span>
+      <button type="submit" className="button ghost small" disabled={!valid}>
+        Go to page
+      </button>
+    </form>
   );
 }
 
