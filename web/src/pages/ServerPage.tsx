@@ -108,6 +108,14 @@ export default function ServerPage() {
   );
   const perDay = joinSpan !== "24h";
   const joinSpanLabel = joinSpan === "24h" ? "24 hours" : joinSpan === "92" ? "3 months" : joinSpan + " days";
+  // "View history" (#340): who those new players are - the players page, narrowed to the ones who first joined
+  // in the same window, newest first. The field is a local datetime, the way the advanced search writes it.
+  const joinedSince = (() => {
+    const since = new Date(Date.now() - (joinSpan === "24h" ? 24 : Number(joinSpan) * 24) * 3600 * 1000);
+    since.setMinutes(since.getMinutes() - since.getTimezoneOffset());
+    return since.toISOString().slice(0, 16);
+  })();
+  const joinsHistory = `/servers/${serverRef}/players?sort=first_joined&joined_since=${encodeURIComponent(joinedSince)}`;
 
   // only the ones an operator both kept and chose to show. It polls because a clock the page never refreshes
   // drifts by however long the tab was open, and because a schedule that just ran moves its countdown.
@@ -394,6 +402,9 @@ export default function ServerPage() {
             action={
               <div className="row">
                 <span className="muted">{(joins.data?.total ?? 0).toLocaleString()} in total</span>
+                <Link to={joinsHistory} className="button ghost small">
+                  View history
+                </Link>
                 <select
                   className="input input-filter"
                   aria-label="Over how long"
