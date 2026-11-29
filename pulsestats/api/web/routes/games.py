@@ -10,6 +10,8 @@ the "pick a server" step and show the server itself, which is what a community w
 """
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from pulsestats.api.web import permissions as perms
@@ -51,6 +53,43 @@ async def get_game(
     return ser.game(game, include_hidden)
 
 
+async def _highlights(context: WebContext, repository: WebRepository, servers: list[Any],
+                      include_hidden: bool) -> list[dict[str, Any]]:
+    """
+    The stats a pack puts on the dashboard (#341), added up over every server for the last 24 hours: the player
+    type's `data.dashboard`, a list of stat keys (`["kills", "headshots"]`). What was gained is read from one
+    period kind per server - its narrowest, so a map inside a day is not counted twice - over the periods that
+    were open during the last day. A server whose pack names none, or that has no period, adds nothing.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for server in servers:
+        player_type = server.entity_manager.player_entity_type
+        keys = player_type.data.get("dashboard") if isinstance(player_type.data, dict) else None
+        if not isinstance(keys, list) or not keys:
+            continue
+        kinds = [period_type for period_type in server.period_manager.types.values()
+                 if period_type.is_active]
+        if not kinds:
+            continue
+        kind = min(kinds, key=lambda period_type: (period_type.level is None, period_type.level or 0)).kind
+        definitions = [player_type.stats[key] for key in keys
+                       if isinstance(key, str) and key in player_type.stats and not player_type.stats[key].is_derived
+                       and (include_hidden or not player_type.stats[key].is_hidden)]
+        if not definitions:
+            continue
+        totals = await context.run(repository.stat_changes_since, server.id, kind,
+                                   [definition.id for definition in definitions], 24)
+        for definition in definitions:
+            entry = found.setdefault(definition.stat_key, {"stat_key": definition.stat_key,
+                                                           "display_name": definition.display_name,
+                                                           "type": definition.stat_type.value, "value": 0})
+            entry["value"] += totals.get(definition.id, 0)
+    for entry in found.values():
+        if float(entry["value"]).is_integer():
+            entry["value"] = int(entry["value"])
+    return list(found.values())
+
+
 @router.get("/overview")
 async def overview(
     context: WebContext = Depends(get_context),
@@ -72,6 +111,8 @@ async def overview(
     operator = viewer.can(perms.PERM_SETTINGS_VIEW)
     games = [ser.game(game, include_hidden, with_servers=False) for game in context.games(include_hidden)]
     servers = [ser.server_summary(server) for server in context.servers(include_hidden)]
+    server_ids = [server["id"] for server in servers]
+    activity = await context.run(repository.activity_since, server_ids, 24)
     return {
         "games": games,
         "servers": servers,
@@ -82,8 +123,13 @@ async def overview(
             "players_online": sum(server["players_online"] for server in servers),
             # counted here and not from the new-players chart: the tile is part of the overview, and the chart
             # is only fetched when the site enables charts and the viewer may see them
-            "new_players_24h": await context.run(
-                repository.new_players_count, [server["id"] for server in servers], 24),
+            "new_players_24h": await context.run(repository.new_players_count, server_ids, 24),
+            # what the servers have been doing (#341): everybody they track, and the last day's play
+            "players_tracked": await context.run(repository.players_tracked, server_ids),
+            "sessions_24h": activity["sessions"],
+            "active_players_24h": activity["players"],
+            "playtime_24h": activity["playtime"],
+            "highlights_24h": await _highlights(context, repository, context.servers(include_hidden), include_hidden),
             **({"entities_cached": sum(s.entity_manager.cached_entity_count for s in context.servers(True))}
                if operator else {}),
         },

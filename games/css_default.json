@@ -8,6 +8,8 @@
             "data": {
                 "type_image": "/api/images/types/player.svg",
                 "auto_create": true,
+                "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
+                "dashboard": ["kills", "headshots"],
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
                     "weapon": {"group": "weapon", "display_name": "Favourite weapon"},

@@ -244,6 +244,10 @@ class EntityType:
                 raise ValueError('data.breakdown must be {"period": "<period kind>"}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
+        # the stats a pack puts on the dashboard, what was gained in each over the last day (#341)
+        if "dashboard" in data and (not isinstance(data["dashboard"], list) or len(data["dashboard"]) > 8
+                                    or not all(isinstance(key, str) and is_identifier(key) for key in data["dashboard"])):
+            raise ValueError('data.dashboard must be a list of at most 8 stat keys: ["kills", "headshots"]')
         if "image_fit" in data and data["image_fit"] not in IMAGE_FITS:
             raise ValueError(f"data.image_fit must be one of {', '.join(IMAGE_FITS)}")
         if data.get("subtype") is not None:

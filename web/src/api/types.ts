@@ -1370,10 +1370,19 @@ export interface Page<T> {
   has_more: boolean;
 }
 
+/** One stat a pack puts on the dashboard (#341, the player type's data.dashboard): gained in the last 24 hours. */
+export interface DashboardHighlight {
+  stat_key: string;
+  display_name: string;
+  type: string;
+  value: number;
+}
+
 export interface Overview {
   games: Game[];
   servers: ServerSummary[];
-  totals: Record<string, number>;
+  /** Numbers, and (#341) the stats a pack puts on the dashboard, gained over the last day on every server. */
+  totals: Record<string, number> & { highlights_24h?: DashboardHighlight[] };
   daemon: Record<string, unknown>;
 }
 
