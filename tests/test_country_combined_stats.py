@@ -108,6 +108,16 @@ class CountryCombinedStatsTests(WebBase):
         self.assertEqual(self.combined(rows["FR"]["players_stats"], "deaths")["value"],
                          self.together("deaths", A, B))
 
+    async def test_the_type_says_what_its_number_one_is_ranked_by(self):
+        """The overview's "best of" card (#318): a country's #1 is by the players' main stat added up."""
+        types = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
+        by_code = {row["code"]: row for row in types}
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        self.assertEqual(by_code["country"]["players_main_stat"], main.stat_key)
+        self.assertIsNone(by_code["player"]["players_main_stat"])
+        payload = (await self.web.get(COUNTRIES, limit=1)).json()
+        self.assertEqual(payload["players_sorted_by"], main.stat_key)
+
     async def test_a_head_count_is_still_the_order_when_asked_for(self):
         """The old default is a column and a sort like any other - the page did not lose it, it stopped being it."""
         payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()
