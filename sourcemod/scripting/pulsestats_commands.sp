@@ -875,17 +875,18 @@ public void OnPlayerSettingsUpdated(int request_id, bool success, const char[] r
 void ShowPrivacyMenu(int client, bool hideRank, bool hideProfile)
 {
 	Menu menu = new Menu(MenuHandler_Privacy);
-	menu.SetTitle("PULSESTATS | PRIVACY\nChoose what others can see");
+	MenuTitle(menu, "Privacy", "Choose what others can see");
 	char info[16];
 	char item[PS_MENU_ITEM_LENGTH];
 	FormatEx(info, sizeof(info), "%d\t%d", !hideRank, hideProfile);
-	FormatEx(item, sizeof(item), "Hide my leaderboard rank: %s", hideRank ? "ON" : "OFF");
+	FormatEx(item, sizeof(item), "My leaderboard rank:  %s", hideRank ? "[Hidden]" : "[Shown]");
 	menu.AddItem(info, item);
 	FormatEx(info, sizeof(info), "%d\t%d", hideRank, !hideProfile);
-	FormatEx(item, sizeof(item), "Hide my profile details: %s", hideProfile ? "ON" : "OFF");
+	FormatEx(item, sizeof(item), "My profile details:  %s", hideProfile ? "[Hidden]" : "[Shown]");
 	menu.AddItem(info, item);
-	menu.AddItem("", "You can always view your own stats.", ITEMDRAW_DISABLED);
-	menu.AddItem("", "Admins can view hidden profiles.", ITEMDRAW_DISABLED);
+	MenuSpacer(menu);
+	MenuLine(menu, "You can always see your own stats.");
+	MenuLine(menu, "Admins can see hidden profiles.");
 	if (!menu.Display(client, MENU_TIME_FOREVER))
 		delete menu;
 }
@@ -899,7 +900,7 @@ void ShowPrivacyMenu(int client, bool hideRank, bool hideProfile)
 void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
-	menu.SetTitle("PULSESTATS | AWARDS\n%s", title);
+	MenuTitle(menu, "Awards", title);
 	char line[PS_MENU_ITEM_LENGTH];
 	int shown = 0;
 	for (int i = 0; rows != null && i < rows.Length; i++)
@@ -908,15 +909,15 @@ void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
 		if (row == null)
 			continue;
 		AwardLine(row, line, sizeof(line));
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		MenuLine(menu, line);
 		shown++;
 	}
 	if (shown == 0)
-		menu.AddItem("", "No award yet.", ITEMDRAW_DISABLED);
+		MenuLine(menu, "No award yet.");
 	else if (total > shown)
 	{
-		FormatEx(line, sizeof(line), "... and %d more", total - shown);
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		FormatEx(line, sizeof(line), "...and %d more", total - shown);
+		MenuLine(menu, line);
 	}
 	DisplayReadOnlyMenu(client, menu);
 }
@@ -939,9 +940,9 @@ void AwardLine(JSON_Object row, char[] buffer, int maxlen)
 		Format(award, sizeof(award), "%s (%s)", award, place);
 	}
 	if (scope[0] != '\0')
-		FormatEx(buffer, maxlen, "%s  |  %s  |  %s", award, scope, value);
+		FormatEx(buffer, maxlen, "• %s — %s  (%s)", award, value, scope);
 	else
-		FormatEx(buffer, maxlen, "%s  |  %s", award, value);
+		FormatEx(buffer, maxlen, "• %s — %s", award, value);
 }
 
 /**
@@ -960,24 +961,21 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 		scope[0] = '\0';
 
 	Menu menu = new Menu(MenuHandler_Period);
-	if (scope[0] != '\0')
-		menu.SetTitle("PULSESTATS | %s\n%s", kind, scope);
-	else
-		menu.SetTitle("PULSESTATS | %s", kind);
+	MenuTitle(menu, kind, scope);
 
 	char line[PS_MENU_ITEM_LENGTH];
-	FormatEx(line, sizeof(line), "Running for %d minute(s), %d player(s)",
+	FormatEx(line, sizeof(line), "Running for %d min · %d player(s)",
 		result.GetInt("seconds") / 60, result.GetInt("players"));
-	menu.AddItem("", line, ITEMDRAW_DISABLED);
+	MenuLine(menu, line);
 
 	JSON_Array gained = view_as<JSON_Array>(result.GetObject("gained"));
 	if (gained != null && gained.Length > 0)
 	{
 		if (title[0] != '\0')
-			FormatEx(line, sizeof(line), "GAINED | %s", title);
+			FormatEx(line, sizeof(line), "Gained by %s", title);
 		else
-			strcopy(line, sizeof(line), "GAINED | This period");
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+			strcopy(line, sizeof(line), "Gained this period");
+		MenuSection(menu, line);
 		char stat[128];
 		char value[64];
 		for (int i = 0; i < gained.Length; i++)
@@ -987,17 +985,17 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 				continue;
 			GetJsonString(entry, "display_name", stat, sizeof(stat));
 			FormatValue(entry, "value", value, sizeof(value));
-			FormatEx(line, sizeof(line), "%s  |  %s", stat, value);
-			menu.AddItem("", line, ITEMDRAW_DISABLED);
+			FormatEx(line, sizeof(line), "• %s: %s", stat, value);
+			MenuLine(menu, line);
 		}
 	}
 	else if (title[0] != '\0')
-		menu.AddItem("", "Nothing gained in this period yet.", ITEMDRAW_DISABLED);
+		MenuLine(menu, "Nothing gained in this period yet.");
 
 	JSON_Array awards = view_as<JSON_Array>(result.GetObject("awards"));
 	if (awards != null && awards.Length > 0)
 	{
-		menu.AddItem("", "WOULD WIN | If it ended now", ITEMDRAW_DISABLED);
+		MenuSection(menu, "Would win, if it ended now");
 		AddPeriodAwards(menu, awards);
 	}
 
@@ -1014,9 +1012,9 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 		if (entry == null || !entry.GetString("kind", other, sizeof(other)) || StrEqual(other, current))
 			continue;
 		if (offered++ == 0)
-			menu.AddItem("", "ALSO RUNNING | Select one", ITEMDRAW_DISABLED);
+			MenuSection(menu, "Also running");
 		GetJsonString(entry, "display_name", otherName, sizeof(otherName));
-		FormatEx(line, sizeof(line), "%s  >", otherName);
+		FormatEx(line, sizeof(line), "%s  »", otherName);
 		menu.AddItem(other, line);
 	}
 	menu.ExitButton = true;
@@ -1047,10 +1045,10 @@ void AddPeriodAwards(Menu menu, JSON_Array awards)
 			FormatValue(row, "value", value, sizeof(value));
 			int rank = row.GetType("rank") == JSON_Type_Int ? row.GetInt("rank") : 1;
 			if (rank > 1)
-				FormatEx(line, sizeof(line), "   %d. %s  |  %s", rank, name, value);
+				FormatEx(line, sizeof(line), "      #%d  %s — %s", rank, name, value);
 			else
-				FormatEx(line, sizeof(line), "%s: %s  |  %s", award, name, value);
-			menu.AddItem("", line, ITEMDRAW_DISABLED);
+				FormatEx(line, sizeof(line), "• %s:  %s — %s", award, name, value);
+			MenuLine(menu, line);
 		}
 	}
 }
@@ -1085,32 +1083,30 @@ void PrintAwards(int client, const char[] title, JSON_Array rows, int total)
 void ShowSessionMenu(int client, const char[] title, JSON_Object result)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
-	if (title[0] != '\0')
-		menu.SetTitle("PULSESTATS | THIS VISIT\n%s", title);
-	else
-		menu.SetTitle("PULSESTATS | THIS VISIT");
+	MenuTitle(menu, "This visit", title);
 
 	char line[PS_MENU_ITEM_LENGTH];
 	SessionTimeLine(result, line, sizeof(line));
-	menu.AddItem("", line, ITEMDRAW_DISABLED);
+	MenuLine(menu, line);
 	if (SessionRankLine(result, line, sizeof(line)))
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		MenuLine(menu, line);
 
 	JSON_Array changes = view_as<JSON_Array>(result.GetObject("changes"));
 	if (changes != null && changes.Length > 0)
 	{
-		menu.AddItem("", "MOVED | Since you connected", ITEMDRAW_DISABLED);
+		MenuSection(menu, "Moved since you connected");
 		for (int i = 0; i < changes.Length; i++)
 		{
 			JSON_Object entry = changes.GetObject(i);
 			if (entry == null)
 				continue;
 			SessionChangeLine(entry, line, sizeof(line));
-			menu.AddItem("", line, ITEMDRAW_DISABLED);
+			Format(line, sizeof(line), "• %s", line);
+			MenuLine(menu, line);
 		}
 	}
 	else
-		menu.AddItem("", "Nothing has moved yet this visit.", ITEMDRAW_DISABLED);
+		MenuLine(menu, "Nothing has moved yet this visit.");
 
 	DisplayReadOnlyMenu(client, menu);
 }
@@ -1149,7 +1145,7 @@ void SessionTimeLine(JSON_Object result, char[] buffer, int maxlen)
 		StrEqual(from, "resume") ? "Counted" : "Here", printed[0] != '\0' ? printed : "a moment", active / 60);
 }
 
-/** "Skill 1204  |  rank 42 of 1200, up 3". False when they have no place in the ranking to report. */
+/** "Skill 1204  ·  #42 of 1200 (up 3)". False when they have no place in the ranking to report. */
 bool SessionRankLine(JSON_Object result, char[] buffer, int maxlen)
 {
 	JSON_Object rank = result.GetObject("rank");
@@ -1162,18 +1158,18 @@ bool SessionRankLine(JSON_Object result, char[] buffer, int maxlen)
 	int moved = rank.GetType("moved") == JSON_Type_Int ? rank.GetInt("moved") : 0;
 	// positive is places GAINED: a rank improves as its number falls, and "up 3" is what a player means
 	if (moved > 0)
-		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d, up %d",
+		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d (up %d)",
 			stat, value, rank.GetInt("position"), rank.GetInt("total"), moved);
 	else if (moved < 0)
-		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d, down %d",
+		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d (down %d)",
 			stat, value, rank.GetInt("position"), rank.GetInt("total"), -moved);
 	else
-		FormatEx(buffer, maxlen, "%s %s  |  rank %d of %d",
+		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d",
 			stat, value, rank.GetInt("position"), rank.GetInt("total"));
 	return true;
 }
 
-/** "Kills  |  +7 (now 1204)", with the gain printed the way the stat is meant to read. */
+/** "Kills:  +7  (now 1204)", with the gain printed the way the stat is meant to read. */
 void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 {
 	char stat[128];
@@ -1184,7 +1180,7 @@ void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 	if (change.GetType("display_gain") == JSON_Type_String
 		&& change.GetString("display_gain", printed, sizeof(printed)) && printed[0] != '\0')
 	{
-		FormatEx(buffer, maxlen, "%s  |  +%s (now %s)", stat, printed, now);
+		FormatEx(buffer, maxlen, "%s:  +%s  (now %s)", stat, printed, now);
 		return;
 	}
 	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
@@ -1198,11 +1194,11 @@ void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 	if (!numeric)
 	{
 		// not a number: then the new value IS the answer
-		FormatEx(buffer, maxlen, "%s  |  %s", stat, now);
+		FormatEx(buffer, maxlen, "%s:  %s", stat, now);
 		return;
 	}
 	FormatValue(change, "gain", printed, sizeof(printed));
-	FormatEx(buffer, maxlen, "%s  |  %s%s (now %s)", stat, printed[0] == '-' ? "" : "+", printed, now);
+	FormatEx(buffer, maxlen, "%s:  %s%s  (now %s)", stat, printed[0] == '-' ? "" : "+", printed, now);
 }
 
 void PrintPeriod(int client, const char[] title, JSON_Object result)
@@ -1260,30 +1256,30 @@ void ShowEntityMenu(int client, const char[] title, const char[] type, const cha
 	JSON_Object infos, JSON_Object infoNames, bool isPlayer)
 {
 	Menu menu = new Menu(MenuHandler_Stats);
-	menu.SetTitle("PULSESTATS | %s\nSelect a stat for its top 10", title);
+	MenuTitle(menu, title, "Pick a stat » to see its top 10");
 	if (statOrder != null)
 	{
-		menu.AddItem("", "STATS | Select a ranked stat", ITEMDRAW_DISABLED);
+		MenuSection(menu, "Stats");
 		AddStatsToMenu(menu, type, stats, statNames, statOrder, leaderboardStats);
 	}
 	else
-		AddValuesToMenu(menu, "STATS", stats, statNames);
+		AddValuesToMenu(menu, "Stats", stats, statNames);
 
 	if (infos != null && infos.Length > 0)
-		AddValuesToMenu(menu, "INFO | ADMIN", infos, infoNames);
+		AddValuesToMenu(menu, "Info (admin)", infos, infoNames);
 	if ((stats == null || stats.Length == 0) && (infos == null || infos.Length == 0))
-		menu.AddItem("", "No visible stats or infos.", ITEMDRAW_DISABLED);
+		MenuLine(menu, "No visible stats or infos.");
 
 	if (isPlayer && target[0] != '\0')
 	{
 		char item[192];
-		menu.AddItem("", "MORE | Select one", ITEMDRAW_DISABLED);
+		MenuSection(menu, "More");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_AWARDS, target);
-		menu.AddItem(item, "Awards they have won  >");
+		menu.AddItem(item, "Awards won  »");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_SESSION, target);
-		menu.AddItem(item, "This visit: what has moved  >");
+		menu.AddItem(item, "This visit  »");
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target);
-		menu.AddItem(item, "This period, and what it would give  >");
+		menu.AddItem(item, "This period & its awards  »");
 	}
 	DisplayReadOnlyMenu(client, menu);
 }
@@ -1307,9 +1303,18 @@ int AddStatsToMenu(Menu menu, const char[] type, JSON_Object stats,
 			strcopy(label, sizeof(label), key);
 		FormatValue(stats, key, value, sizeof(value));
 		bool rankable = ArrayContainsString(leaderboardStats, key);
-		FormatEx(line, sizeof(line), "%s  |  %s%s", label, value, rankable ? "  >" : "");
 		FormatEx(itemInfo, sizeof(itemInfo), "%s\t%s", type, key);
-		menu.AddItem(itemInfo, line, rankable ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+		// a ranked stat is a choice (its top 10), so it gets a number; the rest are lines to read
+		if (rankable)
+		{
+			FormatEx(line, sizeof(line), "%s:  %s  »", label, value);
+			menu.AddItem(itemInfo, line);
+		}
+		else
+		{
+			FormatEx(line, sizeof(line), "• %s:  %s", label, value);
+			MenuLine(menu, line);
+		}
 		shown++;
 	}
 	return shown;
@@ -1329,7 +1334,11 @@ bool ArrayContainsString(JSON_Array values, const char[] wanted)
 void ShowLeaderboardMenu(int client, const char[] type, const char[] stat, JSON_Array rows)
 {
 	Menu menu = new Menu(MenuHandler_Leaderboard);
-	menu.SetTitle("PULSESTATS | TOP %s\nRanked by %s", type, stat);
+	char subtitle[PS_MENU_ITEM_LENGTH];
+	FormatEx(subtitle, sizeof(subtitle), "Ranked by %s", stat);
+	char heading[PS_MENU_ITEM_LENGTH];
+	FormatEx(heading, sizeof(heading), "Top %s", type);
+	MenuTitle(menu, heading, subtitle);
 	char identity[PS_MENU_ITEM_LENGTH];
 	char label[PS_MENU_ITEM_LENGTH];
 	char name[MAX_NAME_LENGTH];
@@ -1345,11 +1354,11 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] stat, JSON_
 		char target[128];
 		GetJsonString(row, "target_name", target, sizeof(target));
 		FormatEx(identity, sizeof(identity), "%s\t%s", type, target);
-		FormatEx(label, sizeof(label), "%02d. %s  |  %s", i + 1, name, value);
+		FormatEx(label, sizeof(label), "#%d  %s — %s", i + 1, name, value);
 		menu.AddItem(identity, label);
 	}
 	if (rows == null || rows.Length == 0)
-		menu.AddItem("", "Nobody is ranked yet.", ITEMDRAW_DISABLED);
+		MenuLine(menu, "Nobody is ranked yet.");
 	DisplayReadOnlyMenu(client, menu);
 }
 
@@ -1358,20 +1367,19 @@ void ShowServerMenu(int client, JSON_Object result, bool isAdmin)
 	Menu menu = new Menu(MenuHandler_ReadOnly);
 	char name[PS_MENU_ITEM_LENGTH];
 	GetJsonString(result, "name", name, sizeof(name));
-	menu.SetTitle("PULSESTATS | SERVER\n%s", name);
+	MenuTitle(menu, "Server", name);
 	char line[PS_MENU_ITEM_LENGTH];
 	char mainStat[PS_MENU_ITEM_LENGTH];
 	GetJsonString(result, "main_player_stat", mainStat, sizeof(mainStat));
-	FormatEx(line, sizeof(line), "Players: %d / %d", result.GetInt("players"), result.GetInt("max_players"));
-	menu.AddItem("", line, ITEMDRAW_DISABLED);
-	FormatEx(line, sizeof(line), "Main player stat: %s", mainStat);
-	menu.AddItem("", line, ITEMDRAW_DISABLED);
-	menu.AddItem("", "STATS", ITEMDRAW_DISABLED);
-	AddValuesToMenu(menu, "", result.GetObject("stats"), null);
+	FormatEx(line, sizeof(line), "Players:  %d / %d", result.GetInt("players"), result.GetInt("max_players"));
+	MenuLine(menu, line);
+	FormatEx(line, sizeof(line), "Ranked by:  %s", mainStat);
+	MenuLine(menu, line);
+	AddValuesToMenu(menu, "Stats", result.GetObject("stats"), null);
 	if (isAdmin)
 	{
-		AddValuesToMenu(menu, "INFO | ADMIN", result.GetObject("infos"), null);
-		AddValuesToMenu(menu, "CONFIG | ADMIN", result.GetObject("config"), null);
+		AddValuesToMenu(menu, "Info (admin)", result.GetObject("infos"), null);
+		AddValuesToMenu(menu, "Config (admin)", result.GetObject("config"), null);
 	}
 	DisplayReadOnlyMenu(client, menu);
 }
@@ -1381,7 +1389,7 @@ int AddValuesToMenu(Menu menu, const char[] section, JSON_Object values, JSON_Ob
 	if (values == null || values.Length == 0)
 		return 0;
 	if (section[0] != '\0')
-		menu.AddItem("", section, ITEMDRAW_DISABLED);
+		MenuSection(menu, section);
 
 	char key[64];
 	char label[128];
@@ -1395,11 +1403,43 @@ int AddValuesToMenu(Menu menu, const char[] section, JSON_Object values, JSON_Ob
 		if (labels == null || !labels.GetString(key, label, sizeof(label)))
 			strcopy(label, sizeof(label), key);
 		FormatValue(values, key, value, sizeof(value));
-		FormatEx(line, sizeof(line), "%s: %s", label, value);
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		FormatEx(line, sizeof(line), "• %s:  %s", label, value);
+		MenuLine(menu, line);
 		shown++;
 	}
 	return shown;
+}
+
+// ---- how every menu looks -------------------------------------------------------------------------------
+// A number is a choice: only what can be selected gets one. Headings and the lines to read are raw lines
+// (ITEMDRAW_RAWLINE, no slot), which is what made these menus "3. STATS | Select a ranked stat" before.
+
+/** "PulseStats » Awards", then what it is about on its own line, and a rule under both. */
+void MenuTitle(Menu menu, const char[] section, const char[] subtitle)
+{
+	if (subtitle[0] != '\0')
+		menu.SetTitle("PulseStats » %s\n%s\n———————————————", section, subtitle);
+	else
+		menu.SetTitle("PulseStats » %s\n———————————————", section);
+}
+
+/** A heading inside the menu: a blank line above it, then "» Stats". */
+void MenuSection(Menu menu, const char[] text)
+{
+	char line[PS_MENU_ITEM_LENGTH];
+	FormatEx(line, sizeof(line), " \n» %s", text);
+	menu.AddItem("", line, ITEMDRAW_RAWLINE);
+}
+
+/** A line to read, not to select. */
+void MenuLine(Menu menu, const char[] text)
+{
+	menu.AddItem("", text, ITEMDRAW_RAWLINE);
+}
+
+void MenuSpacer(Menu menu)
+{
+	menu.AddItem("", " ", ITEMDRAW_RAWLINE);
 }
 
 void DisplayReadOnlyMenu(int client, Menu menu)
