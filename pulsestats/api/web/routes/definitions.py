@@ -115,6 +115,13 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
             data["main_stat"] = main_stat
         else:
             data.pop("main_stat", None)   # empty = back to "whichever stat the type says is the main one"
+    # what the type is a part of (#319): a named field too, so the form sets it without the JSON editor. Its
+    # rule is checked where every data object is (EntityType.check_data): a bad one is the 400 the form shows.
+    if "subtype" in sent:
+        if sent["subtype"]:
+            data["subtype"] = sent["subtype"]
+        else:
+            data.pop("subtype", None)
     return data
 
 

@@ -285,6 +285,8 @@ class EntityTypeCreateBody(Body):
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
     image_fit: str | None = Field(None, max_length=16, description="How its entities' pictures sit in their box: contain (letterboxed) or cover (filled and cropped, for screenshots)")
+    subtype: dict[str, Any] | None = Field(None, description='What the type is a part of (#319): {"of": "<type>", '
+                                                      '"rule": "infos.<key> == entity.target_name"}; null clears it')
     data: dict[str, Any] | None = Field(None, description="The raw `data` object; the fields above win over it")
 
 
@@ -299,6 +301,8 @@ class EntityTypeUpdateBody(Body):
     main_stat: str | None = Field(None, max_length=64,
                                   description="Stat this type is ranked by by default ('' clears it)")
     image_fit: str | None = Field(None, max_length=16, description="How its entities' pictures sit in their box: contain (letterboxed) or cover (filled and cropped, for screenshots)")
+    subtype: dict[str, Any] | None = Field(None, description='What the type is a part of (#319): {"of": "<type>", '
+                                                      '"rule": "infos.<key> == entity.target_name"}; null clears it')
     data: dict[str, Any] | None = None
 
 
