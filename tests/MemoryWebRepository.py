@@ -558,6 +558,9 @@ class MemoryWebRepository:
                 return sum(int((s.get("session_seconds") or {}).get("total") or 0)
                            for s in self.repository.sessions.values() if s["player_id"] == row["id"])
             rows.sort(key=playtime, reverse=descending)
+        elif sort == "activity":
+            rows.sort(key=lambda r: (bool(r["is_online"]), r.get("last_seen") is not None, str(r.get("last_seen") or "")),
+                      reverse=descending)
         else:
             column = {"last_seen": "last_seen", "first_joined": "first_joined",
                       "name": "current_name"}.get(sort, "last_seen")

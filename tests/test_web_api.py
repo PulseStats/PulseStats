@@ -1043,6 +1043,19 @@ class ReviewFixesTests(WebBase):
         playtimes = [row["playtime"] for row in response.json()["items"]]
         self.assertEqual(playtimes, sorted(playtimes, reverse=True))
 
+    async def test_the_players_listing_sorts_by_activity(self):
+        """#339: sort=activity orders the page by the activity bar, most active first; a profile carries it too."""
+        admin = await self.as_admin()
+        response = await admin.get("/api/servers/test1/players", sort="activity")
+        self.assertEqual(response.status, 200, response.text)
+        items = response.json()["items"]
+        activity = [row["activity"] for row in items]
+        self.assertEqual(activity, sorted(activity, reverse=True))
+        if items:
+            profile = (await admin.get(f"/api/servers/test1/players/{items[0]['target_name']}")).json()
+            self.assertEqual(profile["activity"], items[0]["activity"])
+            self.assertEqual(profile["activity_days"], 14)
+
     def test_activity_decays_with_the_days_away(self):
         """#315: two days away is still 100%, three 95%, and it never goes below 0."""
         from pulsestats.api.web.routes.players import activity_percent

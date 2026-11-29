@@ -96,7 +96,7 @@ def _sensitive(viewer: Viewer) -> bool:
 @router.get("/{server_ref}/players")
 async def list_players(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
-    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat|playtime)$"),
+    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat|playtime|activity)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     stat: str | None = Query(None, description="Rank by this stat (with sort=stat); defaults to the main one"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
@@ -481,6 +481,11 @@ async def get_player(
                               "connected_at": ser.iso(utcnow() - timedelta(seconds=current["total"]))}
         for key, value in current.items():
             payload["playtime"][key] = int(payload["playtime"].get(key, 0)) + int(value)
+    # how active they are (#339), the same bar and percentage the players listing shows
+    found = (await context.run(repository.players_activity, [int(row["id"])], ACTIVITY_DAYS)).get(int(row["id"])) or {}
+    payload["activity"] = activity_percent((profile or {}).get("last_seen"), payload["online"], utcnow())
+    payload["active_days"] = int(found.get("active_days") or 0)
+    payload["activity_days"] = ACTIVITY_DAYS
     payload["names"] = [ser.with_iso(change, "first_seen", "last_seen")
                         for change in await context.run(repository.player_changes, int(row["id"]), "name", 25)]
     payload["ips"] = ([ser.with_iso(change, "first_seen", "last_seen")
