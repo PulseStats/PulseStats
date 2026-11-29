@@ -903,6 +903,17 @@ class WebRepository:
                     totals[key] = totals.get(key, 0) + int(value)
         return totals
 
+    def holders_playtime(self, info_id: int, value: str) -> int:
+        """The seconds of every closed session of the players whose `info_id` holds `value`: a country's (#330)."""
+        row = self.db.fetch_one(
+            "SELECT SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(s.session_seconds, '$.total')) AS UNSIGNED), 0)) "
+            "AS playtime FROM pulsestats_player_sessions s "
+            "JOIN pulsestats_info_values iv ON iv.entity_id = s.player_id "
+            "WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s",
+            (int(info_id), str(value)),
+        )
+        return int(row["playtime"] or 0) if row else 0
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         """
         player_id -> {"playtime": seconds of every closed session, "active_days": the distinct days of the last
