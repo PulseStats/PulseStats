@@ -111,6 +111,10 @@ async def list_players(
                                               "players of the last days (#340)")] = None,
     joined_before: Annotated[datetime | None, NAIVE_UTC,
                              Query(description="Only players who first joined at or before this moment")] = None,
+    around: str | None = Query(None, max_length=64,
+                               description="Open the ranking (sort=stat, no search or filter) at the page that "
+                                           "holds this player, by target name: a search's \"Go to page\" (#342). "
+                                           "Answers that page's offset"),
     bots: str = Query("with", pattern="^(with|without|only)$",
                       description="with: everybody; without: no bots; only: only the bots (#300)"),
     country: str | None = Query(None, max_length=128,
@@ -159,8 +163,27 @@ async def list_players(
         if ranked.is_hidden and not include_hidden:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of this server's players")
 
+    offset = paging.offset
+    if around is not None:
+        narrowed = [name for name, value in (("search", search), ("seen_since", seen_since),
+                                             ("seen_before", seen_before), ("online", online),
+                                             ("min_sessions", min_sessions), ("joined_since", joined_since),
+                                             ("joined_before", joined_before)) if value not in (None, "")]
+        if bots != "with":
+            narrowed.append("bots")
+        if narrowed or ranked is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "?around= opens the ranking at one player: send it with sort=stat and without "
+                                + ", ".join(f"?{name}=" for name in narrowed or ["another sort"]))
+        found = await context.run(repository.get_entity_row, player_type.id, around.strip())
+        position = None if found is None else await context.run(
+            repository.player_position, server.id, player_type.id, int(found["id"]), ranked.id,
+            ranked.stat_type.column, order == "desc", _sensitive(viewer), group_id, group_value)
+        if position is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not a player of this listing")
+        offset = position // paging.limit * paging.limit
     rows, total = await context.run(repository.list_players, server.id, player_type.id, search, sort,
-                                    order == "desc", paging.limit, paging.offset, _sensitive(viewer),
+                                    order == "desc", paging.limit, offset, _sensitive(viewer),
                                     seen_since, seen_before, online, min_sessions,
                                     ranked.id if ranked else None,
                                     ranked.stat_type.column if ranked else None,
@@ -187,7 +210,7 @@ async def list_players(
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
-    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload = ser.page(items, total, paging.limit, offset)
     payload["stats"] = listings.stat_columns(definitions)
     payload["ranked_by"] = ranked.stat_key if ranked else None
     payload["country"] = country

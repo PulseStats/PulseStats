@@ -80,6 +80,8 @@ const PLAYERS_SEARCH = {
   joined_since: "",
   joined_before: "",
   order: "desc",
+  /** "Go to page" (#342): the ranking opened at the page that holds this player (a target name). */
+  around: "",
 };
 
 /** The page's `stats` columns, and how each trend beside them was measured. */
@@ -138,7 +140,8 @@ export default function PlayersPage({
   // the whole search is in the URL, so a link carries it (#271)
   const [url, setUrl] = useUrlState(PLAYERS_SEARCH);
   const search = url.q;
-  const setSearch = (value: string) => setUrl({ q: value });
+  const setSearch = (value: string) => setUrl({ q: value, around: "" });
+  const around = url.around;
   // the ranking is the point of the page; "stat" is the server's own main stat unless one is named
   const sort: Sort = SORTS.includes(url.sort as Sort) ? (url.sort as Sort) : "stat";
   const setSort = (value: Sort) => setUrl({ sort: value });
@@ -157,6 +160,7 @@ export default function PlayersPage({
   };
   const setFilters = (next: Filters) =>
     setUrl({
+      around: "",
       online: next.online,
       bots: next.bots,
       sessions: next.minSessions,
@@ -205,8 +209,10 @@ export default function PlayersPage({
     seen_before: asMoment(filters.seenBefore),
     joined_since: asMoment(filters.joinedSince),
     joined_before: asMoment(filters.joinedBefore),
+    // "Go to page" (#342): the API picks the page of the ranking that holds them, so no offset goes with it
+    around: around || undefined,
     limit: 50,
-    offset,
+    offset: around ? undefined : offset,
   });
 
   const activeFilters = useMemo(
@@ -224,6 +230,34 @@ export default function PlayersPage({
         .filter(Boolean).length,
     [url],
   );
+
+  /**
+   * "Go to page" (#342): a player found by a search or a filter, shown among their neighbours. The link drops the
+   * search and every filter and names the player (`?around=`); the API answers with the page of the ranking that
+   * holds them, which is scrolled to and marked. Paging on from there leaves it, back to an ordinary listing.
+   */
+  const searching = Boolean(debounced || activeFilters) && !around;
+  const shownOffset = around && data ? data.offset : offset;
+  function goToPage(targetName: string) {
+    setUrl({
+      q: "",
+      online: "",
+      bots: "",
+      sessions: "",
+      seen_since: "",
+      seen_before: "",
+      joined_since: "",
+      joined_before: "",
+      order: "desc",
+      sort: "stat",
+      stat: sort === "stat" ? statKey : "",
+      around: targetName,
+    });
+  }
+  useEffect(() => {
+    if (!around || !data) return;
+    document.getElementById(`player-row-${around}`)?.scrollIntoView({ block: "center" });
+  }, [around, data]);
 
   function change<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters({ ...filters, [key]: value });
@@ -539,8 +573,12 @@ export default function PlayersPage({
                 empty={(data?.items ?? []).length === 0}
               >
                 {(data?.items ?? []).map((player, index) => (
-                  <tr key={player.id}>
-                    {sort === "stat" && <td className="numeric muted">{offset + index + 1}</td>}
+                  <tr
+                    key={player.id}
+                    id={`player-row-${player.target_name}`}
+                    className={around && player.target_name === around ? "row-target" : undefined}
+                  >
+                    {sort === "stat" && <td className="numeric muted">{shownOffset + index + 1}</td>}
                     <td>
                       <span className="cell-main">
                         <Thumb src={player.image} name={player.name} size="xs" rounded />
@@ -554,6 +592,17 @@ export default function PlayersPage({
                         {player.is_online && <OnlineDot online label="" />}
                         {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
                         {player.hide_rank && <Badge>unranked</Badge>}
+                        {/* a search's row, read among its neighbours in the whole ranking (#342) */}
+                        {searching && (
+                          <button
+                            type="button"
+                            className="button ghost small"
+                            title="Open the ranking at the page they are on"
+                            onClick={() => goToPage(player.target_name)}
+                          >
+                            Go to page
+                          </button>
+                        )}
                       </span>
                     </td>
                     {columns.slice(0, 1).map((column) => statCell(player, column))}
@@ -568,7 +617,15 @@ export default function PlayersPage({
                   </tr>
                 ))}
               </Table>
-              <Pager total={data?.total ?? 0} limit={data?.limit ?? 50} offset={offset} onChange={setOffset} />
+              <Pager
+                total={data?.total ?? 0}
+                limit={data?.limit ?? 50}
+                offset={shownOffset}
+                onChange={(next) => {
+                  if (around) setUrl({ around: "" });
+                  setOffset(next);
+                }}
+              />
             </>
           )}
         </Card>

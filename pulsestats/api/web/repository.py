@@ -830,6 +830,42 @@ class WebRepository:
         )
         return rows, int(total["total"]) if total else 0
 
+    def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
+                        descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
+                        info_value: str | None = None) -> int | None:
+        """
+        How many players come before `entity_id` in list_players() ranked by one stat, with no search - the
+        order of that listing: a value first, best first, ties by id (#342). "Go to page" turns it into the offset
+        of the page that holds them. None when they are not one of those players.
+        """
+        if column not in _VALUE_COLUMNS:
+            raise ValueError(f"Cannot rank by {column!r}")
+        conditions = ["e.server_id = %s", "e.type_id = %s"]
+        params: list[Any] = [int(server_id), int(player_type_id)]
+        if not include_hidden:
+            conditions.append("p.hide_profile = 0")
+        if info_id is not None and info_value is not None:
+            conditions.append("EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                              "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s)")
+            params += [int(info_id), str(info_value)]
+        where = " AND ".join(conditions)
+        base = (f"FROM pulsestats_entities e JOIN pulsestats_players p ON p.entity_id = e.id "
+                f"LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s WHERE {where}")
+        target = self.db.fetch_one(f"SELECT e.id, sv.{column} AS value {base} AND e.id = %s",
+                                   (int(stat_id), *params, int(entity_id)))
+        if not target:
+            return None
+        value = target["value"]
+        if value is None:
+            ahead, ahead_params = f"(sv.{column} IS NOT NULL OR e.id < %s)", [int(entity_id)]
+        else:
+            better = ">" if descending else "<"
+            ahead = f"sv.{column} IS NOT NULL AND (sv.{column} {better} %s OR (sv.{column} = %s AND e.id < %s))"
+            ahead_params = [value, value, int(entity_id)]
+        row = self.db.fetch_one(f"SELECT COUNT(*) AS ahead {base} AND {ahead}",
+                                (int(stat_id), *params, *ahead_params))
+        return int(row["ahead"]) if row else 0
+
     def players_per_info_value(self, info_id: int, values: Collection[str] | None = None) -> dict[str, int]:
         """
         How many players hold each value of one info: `{"FR": 31, "DE": 12}` for their country info.

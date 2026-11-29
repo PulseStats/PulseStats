@@ -1054,6 +1054,22 @@ class ReviewFixesTests(WebBase):
         before = (await admin.get("/api/servers/test1/players", joined_before="2000-01-01T00:00:00Z")).json()
         self.assertEqual([row for row in before["items"] if row.get("first_joined")], [])
 
+    async def test_go_to_page_opens_the_ranking_where_the_player_is(self):
+        """#342: ?around= answers the page of the ranking (no search) that holds one player, and its offset."""
+        admin = await self.as_admin()
+        ranking = (await admin.get("/api/servers/test1/players", sort="stat", limit=1)).json()
+        if ranking["total"] < 2:
+            self.skipTest("needs two players")
+        everybody = (await admin.get("/api/servers/test1/players", sort="stat", limit=100)).json()["items"]
+        last = everybody[-1]
+        page = (await admin.get("/api/servers/test1/players", sort="stat", limit=1, around=last["target_name"])).json()
+        self.assertEqual(page["offset"], len(everybody) - 1)
+        self.assertEqual(page["items"][0]["target_name"], last["target_name"])
+        refused = await admin.get("/api/servers/test1/players", sort="stat", search="a", around=last["target_name"])
+        self.assertEqual(refused.status, 400, refused.text)
+        missing = await admin.get("/api/servers/test1/players", sort="stat", around="nobody")
+        self.assertEqual(missing.status, 404, missing.text)
+
     async def test_the_players_listing_sorts_by_activity(self):
         """#339: sort=activity orders the page by the activity bar, most active first; a profile carries it too."""
         admin = await self.as_admin()

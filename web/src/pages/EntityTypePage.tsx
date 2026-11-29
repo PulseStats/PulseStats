@@ -1034,7 +1034,11 @@ export default function EntityTypePage() {
                     empty={(entities.data?.items ?? []).length === 0}
                   >
                     {(entities.data?.items ?? []).map((row) => (
-                      <tr key={row.id}>
+                      <tr
+                        key={row.id}
+                        id={`entity-row-${row.id}`}
+                        className={around && String(row.id) === around ? "row-target" : undefined}
+                      >
                         <td>
                           <span className="cell-main">
                             <Thumb
@@ -1047,6 +1051,18 @@ export default function EntityTypePage() {
                             <Link to={entityHref(row.target_name)} className="truncate">
                               {row.name}
                             </Link>
+                            {/* a search's row, among its neighbours in the whole listing (#342), the way a
+                                log's "Go to message" opens one (#272). A country's listing is ranked by its
+                                players, which ?around= does not open, so it has none. */}
+                            {searchNarrowed && !isCountry && (
+                              <Link
+                                to={`/servers/${serverRef}/types/${encodeURIComponent(code)}?around=${row.id}`}
+                                className="button ghost small"
+                                title="Open the whole listing at the page this one is on"
+                              >
+                                Go to page
+                              </Link>
+                            )}
                           </span>
                         </td>
                         {/* the cell people were copying into the address bar: it is the link itself now */}
