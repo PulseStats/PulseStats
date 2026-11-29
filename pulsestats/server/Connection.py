@@ -107,7 +107,12 @@ class Connection:
         return decode_frame(await self.reader.readexactly(length))
 
     async def send(self, data: dict, timeout: float = 10.0) -> None:
-        payload = json.dumps(data, separators=(",", ":"), default=str).encode("utf-8")
+        # UTF-8 as it is, never escaped: sm-json (the plugins' decoder) cannot turn an escaped surrogate pair - an
+        # emoji, any character past U+FFFF - back into a character, and json_unescape_string then makes an array
+        # of size 0: "Invalid array size" in pulsestats_core, on a clan whose Steam group name has one (!clans).
+        # The bytes of a character pass through its decoder untouched. "replace" for a lone surrogate, which a
+        # str can hold and UTF-8 cannot.
+        payload = json.dumps(data, separators=(",", ":"), default=str, ensure_ascii=False).encode("utf-8", "replace")
         async with self._write_lock:
             self.writer.write(struct.pack(">I", len(payload)) + payload)
             # drain() applies backpressure; the timeout stops a stuck peer from blocking us forever
