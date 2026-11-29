@@ -99,12 +99,15 @@ def _title_of(stem: str) -> str:
 
 def load(name: str) -> dict[str, Any]:
     """
-    One pack by file name. `FileNotFoundError` when there is no such pack, `ValueError` when it is not a pack.
+    One pack by file name, with or without its `.json`. `FileNotFoundError` when there is no such pack, `ValueError` when it is not a pack.
 
     The name is reduced to a bare file name and looked up only inside `games/`, so nothing a caller sends can
     read a file somewhere else on the machine.
     """
     safe = Path(str(name)).name
+    # the bare name, the way the pack picker and GET .../packs show it, is the same file: "css_default"
+    if safe and "." not in safe:
+        safe += ".json"
     if not safe.endswith(".json"):
         raise ValueError("a pack is a .json file from games/")
     path = PACKS_DIR / safe
