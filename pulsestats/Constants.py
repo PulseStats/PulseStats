@@ -62,6 +62,28 @@ CLAN_ENTITY_TYPE: str = "clan"
 PLAYER_CLAN_INFO: str = "clan"
 CLAN_NAME_INFO: str = "name"
 CLAN_URL_INFO: str = "url"
+# ...and what else its Steam group says about it, for the clan's overview: its tag (the abbreviation a member
+# wears in game), its headline and how many members Steam counts
+CLAN_TAG_INFO: str = "tag"
+CLAN_HEADLINE_INFO: str = "headline"
+CLAN_MEMBERS_INFO: str = "members"
+# The infos clans need to work at all, which the daemon adds itself when a pack did not (EntityManager.
+# ensure_builtin_infos): without the player's `clan` info nobody was ever put in a clan - a pack made out of a
+# server whose schema predates clans has the clan type and nothing pointing at it.
+BUILTIN_INFOS: tuple[dict, ...] = (
+    {"entity_type": "player", "info_key": PLAYER_CLAN_INFO, "display_name": "Clan",
+     "description": "The Steam group the player wears the tag of", "value_type": "entity_clan", "default_value": ""},
+    {"entity_type": "clan", "info_key": CLAN_NAME_INFO, "display_name": "Group name",
+     "description": "The name of the clan's Steam group", "value_type": "string", "default_value": ""},
+    {"entity_type": "clan", "info_key": CLAN_URL_INFO, "display_name": "Group link",
+     "description": "The link to the clan's Steam group", "value_type": "string", "default_value": ""},
+    {"entity_type": "clan", "info_key": CLAN_TAG_INFO, "display_name": "Tag",
+     "description": "The tag its members wear in game", "value_type": "string", "default_value": ""},
+    {"entity_type": "clan", "info_key": CLAN_HEADLINE_INFO, "display_name": "Headline",
+     "description": "The headline of the clan's Steam group", "value_type": "string", "default_value": ""},
+    {"entity_type": "clan", "info_key": CLAN_MEMBERS_INFO, "display_name": "Members on Steam",
+     "description": "How many members the Steam group has", "value_type": "int", "default_value": 0},
+)
 # cl_clanid is a group's 32-bit account id; its SteamID64 is that plus this (universe 1, account type 7: a clan)
 STEAM_GROUP_ID64_BASE: int = 103582791429521408
 
