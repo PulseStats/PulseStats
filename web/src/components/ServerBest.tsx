@@ -70,7 +70,8 @@ function BestGroup({ serverRef, type }: { serverRef: string; type: EntityTypeSum
 function BestOf({ serverRef, type }: { serverRef: string; type: EntityTypeSummary }) {
   const top = useApi<{ items: LeaderboardRow[] }>(
     serverPath(serverRef, `/entity-types/${encodeURIComponent(type.code)}/leaderboard`),
-    { limit: 1 },
+    // the server's best player is a person: a bot topping the ranking is not who the card is about
+    type.is_player ? { limit: 1, bots: "without" } : { limit: 1 },
   );
   const row = top.data?.items?.[0];
   if (!row) return null;

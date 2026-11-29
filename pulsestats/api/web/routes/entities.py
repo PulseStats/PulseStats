@@ -500,6 +500,9 @@ async def leaderboard(
     subtype: str | None = Query(None, max_length=64,
                                 description="Only the entities of this filter sub-type of the type (#331): the "
                                             "ranking of the maps a 'nemesis_map' type's rule holds"),
+    bots: str = Query("with", pattern="^(with|without|only)$",
+                      description="Players only: with bots, without them (the server's best player is a person), "
+                                  "or only them"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
@@ -541,7 +544,9 @@ async def leaderboard(
     by_info, by_stat = _filter_subtype(server, code, subtype) if subtype else (None, None)
     rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                     paging.limit, paging.offset, hide_privately,
-                                    by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat)
+                                    by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
+                                    {"with": None, "without": False, "only": True}[bots] if entity_type.is_player
+                                    else None)
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))

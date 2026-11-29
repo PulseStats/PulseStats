@@ -607,6 +607,9 @@ class PlayerManager:
         groups = getattr(self.server.pulsestats_handler, "steam_groups", None)
         if groups is None:
             return
+        # a clan type from before its tag, headline and member count were kept gets those infos here, the first
+        # time a clan is looked up (a no-op once they exist): otherwise only a pack being applied added them
+        await self.server.entity_manager.ensure_builtin_infos()
         try:
             details = await groups.details(clan.target_name)
         except Exception:
