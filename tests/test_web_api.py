@@ -1043,6 +1043,15 @@ class ReviewFixesTests(WebBase):
         playtimes = [row["playtime"] for row in response.json()["items"]]
         self.assertEqual(playtimes, sorted(playtimes, reverse=True))
 
+    async def test_the_ranking_of_players_can_leave_the_bots_out(self):
+        """The server's best player is a person: ?bots=without on the players' leaderboard."""
+        admin = await self.as_admin()
+        for bots, check in (("without", lambda name: not name.upper().startswith("BOT")),
+                            ("only", lambda name: name.upper().startswith("BOT"))):
+            reply = await admin.get("/api/servers/test1/entity-types/player/leaderboard", bots=bots)
+            self.assertEqual(reply.status, 200, reply.text)
+            self.assertTrue(all(check(row["target_name"]) for row in reply.json()["items"]), bots)
+
     async def test_the_new_players_of_a_window(self):
         """#340: joined_since / joined_before narrow the players to the ones who first joined in that window."""
         admin = await self.as_admin()

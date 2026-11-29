@@ -690,7 +690,8 @@ class WebRepository:
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None,
-                    stat_filter: tuple[int, str, str, Any] | None = None) -> tuple[list[dict[str, Any]], int]:
+                    stat_filter: tuple[int, str, str, Any] | None = None,
+                    bots: bool | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
         the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
@@ -708,6 +709,10 @@ class WebRepository:
             clause, clause_params = _stat_filter_clause(stat_filter)
             visibility += f" AND {clause} "
             params = (*params, *clause_params)
+        if bots is not None:
+            # a bot's target name is "BOT..." (utils.common.is_bot_id), as in list_players
+            visibility += f" AND e.target_name {'' if bots else 'NOT '}LIKE %s "
+            params = (*params, "BOT%")
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "

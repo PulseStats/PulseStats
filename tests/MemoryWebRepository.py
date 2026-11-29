@@ -407,7 +407,8 @@ class MemoryWebRepository:
 
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
-                    info_value: str | None = None, stat_filter: Any = None) -> tuple[list[dict], int]:
+                    info_value: str | None = None, stat_filter: Any = None,
+                    bots: bool | None = None) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
@@ -416,6 +417,8 @@ class MemoryWebRepository:
             if info_id is not None and self.repository.info_values.get((entity_id, int(info_id))) != info_value:
                 continue
             if stat_filter is not None and not self._stat_held(entity_id, stat_filter):
+                continue
+            if bots is not None and names[entity_id][1].upper().startswith("BOT") != bots:
                 continue
             profile = self.repository.players.get(entity_id) or {}
             if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
