@@ -207,7 +207,7 @@ GROUP_PAGE = "https://steamcommunity.com/gid/{gid}"
 
 class SteamGroups:
     """
-    A Steam group's SteamID64 -> {"name", "url", "avatar", "members"}: cached, one lookup at a time per group,
+    A Steam group's SteamID64 -> {"name", "url", "avatar", "members", "headline", "tag"}: cached, one lookup at a time per group,
     and never fatal - the same rules as the avatars above.
 
     A group's public page answers without a Web API key, so a clan always gets its name and its link; its
@@ -270,13 +270,32 @@ class SteamGroups:
             return None
         custom = text(details, "groupURL")
         avatar = text(details, "avatarFull") or text(details, "avatarMedium")
+        url = (f"https://steamcommunity.com/groups/{urllib.parse.quote(custom)}" if custom
+               else GROUP_PAGE.format(gid=gid))
         return {
             "name": name[:128],
-            "url": f"https://steamcommunity.com/groups/{urllib.parse.quote(custom)}" if custom
-                   else GROUP_PAGE.format(gid=gid),
+            "url": url,
             "avatar": avatar if avatar.startswith("http") else "",
             "members": text(details, "memberCount") or text(root, "memberCount"),
+            "headline": text(details, "headline")[:255],
+            # the tag is not in the XML: it is the abbreviation the group's own page heads with
+            "tag": self._tag(url),
         }
+
+    def _tag(self, url: str) -> str:
+        """A group's tag, from its public page; "" when the page does not say or cannot be read."""
+        import html
+        import re
+
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "PulseStats"})
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - steamcommunity
+                page = response.read(512 * 1024).decode("utf-8", "replace")
+        except Exception as error:
+            self.logger.debug("Steam groups: no tag for %s: %s", url, error)
+            return ""
+        found = re.search(r'class="grouppage_header_abbrev"[^>]*>([^<]*)<', page)
+        return html.unescape(found.group(1)).strip()[:32] if found else ""
 
     def _complain(self, error: Exception) -> None:
         if self._complained:
