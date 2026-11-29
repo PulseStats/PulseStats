@@ -21,6 +21,7 @@ overwrite a direct UPDATE with the value still held in memory.
 from __future__ import annotations
 
 import asyncio
+import time
 
 from datetime import datetime
 from typing import Annotated, Any
@@ -114,6 +115,20 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     inputs = ser.combined_inputs(player_type, definitions)
     totals = await context.run(repository.holders_stat_totals, definition.id, [stat.id for stat in inputs], [code])
     payload["players_stats"] = ser.combined_stats(player_type, definitions, players, totals.get(code, {}), inputs)
+    # The head of its page (#330): what the members' own ranking list shows of each of them - their main stats,
+    # in that order - added up, and how long they played together. Not a choice of this page's.
+    combined = {stat["stat_key"] for stat in payload["players_stats"]}
+    payload["players_main"] = [stat.stat_key for stat in ser.main_stat_definitions(player_type, server, include_hidden)
+                               if stat.stat_key in combined]
+    if player_type.is_player:
+        playtime = await context.run(repository.holders_playtime, definition.id, code)
+        now = time.monotonic()
+        for target_name, live in server.player_manager.sessions.items():   # the sittings not written yet
+            member = player_type.get_entity_by_targetname(target_name)
+            held = member.get_info_value(definition.info_key) if member is not None else None
+            if isinstance(held, str) and held.strip() == code:
+                playtime += int(live.totals(now).get("total") or 0)
+        payload["players_playtime"] = playtime
 
 
 def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[int, str]:

@@ -634,6 +634,12 @@ class MemoryWebRepository:
                 totals[key] = totals.get(key, 0) + int(value)
         return totals
 
+    def holders_playtime(self, info_id: int, value: str) -> int:
+        holders = {eid for (eid, iid), held in self.repository.info_values.items()
+                   if iid == int(info_id) and held == str(value)}
+        return sum(int((session.get("session_seconds") or {}).get("total") or 0)
+                   for session in self.repository.sessions.values() if int(session["player_id"]) in holders)
+
     def players_activity(self, player_ids: Collection[int], days: int = 14) -> dict[int, dict[str, int]]:
         since = utcnow() - timedelta(days=int(days))
         wanted = {int(one) for one in player_ids}

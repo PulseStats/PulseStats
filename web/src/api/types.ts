@@ -348,6 +348,10 @@ export interface EntityDetail {
   players_count?: number;
   /** Countries only: every stat of its players that adds up, for all of them together. See CombinedStat. */
   players_stats?: CombinedStat[];
+  /** The members' main stats, in the order their own ranking list shows them (#330): the head of the page. */
+  players_main?: string[];
+  /** How long its players played, all of them together, in seconds (#330). Groups of players only. */
+  players_playtime?: number;
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
