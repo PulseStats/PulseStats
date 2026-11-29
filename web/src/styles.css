@@ -2921,6 +2921,47 @@ a + .dot-label {
   padding: 0.3rem 0.5rem;
 }
 
+/* a nav entry with sub-types under it (#328): the link, and the toggle that opens them */
+.nav-child-row {
+  align-items: center;
+  display: flex;
+  min-width: 0;
+}
+
+.nav-child-row > .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-toggle {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  padding: 0.25rem;
+}
+
+.nav-toggle:hover {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.nav-toggle svg {
+  height: 0.9rem;
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+  width: 0.9rem;
+}
+
+.nav-toggle.open svg {
+  transform: none;
+}
+
 /* ---- the servers of the game being browsed, in place of the old server <select> (#217) -----------------
    A server is a nav entry like any other: its picture, its name - truncated on one line, never wrapped into
    the status beside it, which is what the old card under the select did with a long name - and whether it is
