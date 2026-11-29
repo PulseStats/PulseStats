@@ -146,6 +146,7 @@ COUNTRY_NAME_INFO = "name"
 # Steam group's SteamID64), which carries the group's `name` and `url`.
 CLAN_INFO = "clan"
 CLAN_URL_INFO = "url"
+CLAN_TAG_INFO = "tag"
 
 
 def player_team(player: Any) -> dict[str, Any] | None:
@@ -246,12 +247,15 @@ def player_clan(player: Any) -> dict[str, Any] | None:
     entity = clan_type.get_entity_by_targetname(target)
     name = entity.get_info_value(COUNTRY_NAME_INFO) if entity is not None else None
     url = entity.get_info_value(CLAN_URL_INFO) if entity is not None and CLAN_URL_INFO in clan_type.infos else None
+    # the tag its members wear in game (ΣỚĐ |, EOD): what a clan is called in the server, its group name aside
+    tag = entity.get_info_value(CLAN_TAG_INFO) if entity is not None and CLAN_TAG_INFO in clan_type.infos else None
     return {
         "entity_type": clan_type.code,
         "entity_id": entity.id if entity is not None else None,
         "target_name": target,
         "name": name.strip() if isinstance(name, str) and name.strip() else target,
         "url": url if isinstance(url, str) and url.startswith("https://") else None,
+        "tag": tag.strip() if isinstance(tag, str) and tag.strip() else None,
         "image": entity_image(entity.data if entity is not None else None, clan_type, target),
     }
 

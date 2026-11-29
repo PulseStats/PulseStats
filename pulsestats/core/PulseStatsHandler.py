@@ -131,6 +131,10 @@ class PulseStatsHandler:
         for server in self.server_manager.servers.values():
             # Tick the period/session manager for all servers
             await server.period_manager.tick()
+            # what clans need, and what every known clan's Steam group says now - its tag above all - without
+            # waiting for one of its members to connect: in the background, Steam being slow delays nothing
+            await server.entity_manager.ensure_builtin_infos()
+            server.player_manager.refresh_clans()
 
         self._tasks = [
             asyncio.create_task(self._flush_loop(), name="flush-loop"),

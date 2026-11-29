@@ -15,6 +15,17 @@ class TaggedGroups(FakeGroups):
 
 
 class ClanSchemaTests(WebBase):
+    async def test_the_start_looks_every_clan_up_again(self):
+        """A clan from before its tag was kept gets it at the daemon's start, nobody having to connect."""
+        await self.test_a_schema_without_the_clan_infos_still_tracks_clans()
+        em = self.server.entity_manager
+        clan = em.get_entity_type(code=CLAN_ENTITY_TYPE).get_entity_by_targetname(GID)
+        clan.set_info_value("tag", "")
+        self.assertEqual(self.server.player_manager.refresh_clans(), 1)
+        import asyncio
+        await asyncio.gather(*list(self.server.player_manager._avatar_tasks), return_exceptions=True)
+        self.assertEqual(clan.get_info_value("tag"), "PS")
+
     async def test_a_schema_without_the_clan_infos_still_tracks_clans(self):
         em = self.server.entity_manager
         em.player_entity_type.infos.pop("clan", None)

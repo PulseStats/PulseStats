@@ -1184,6 +1184,18 @@ td.shrink {
   overflow-wrap: anywhere;
 }
 
+/* a clan's in-game tag, beside its name in the page head */
+.clan-tag {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-muted);
+  font-size: 0.55em;
+  font-weight: 650;
+  margin-left: 0.6rem;
+  padding: 0.1rem 0.45rem;
+  vertical-align: middle;
+}
+
 /* the heading over a second row of tiles: the averages under the totals */
 .section-title {
   color: var(--text-muted);
