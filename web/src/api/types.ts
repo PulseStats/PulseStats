@@ -358,6 +358,10 @@ export interface EntityDetail {
   rank?: { stat_key: string; display_name: string; position: number | null; value: unknown };
   profile?: PlayerProfile;
   playtime?: Record<string, number>;
+  /** How active the player is (#339): the listing's bar, 0-100, and on how many of the last activity_days. */
+  activity?: number;
+  active_days?: number;
+  activity_days?: number;
   names?: { changed_value: string; times_used: number; last_seen: string }[];
   ips?: { changed_value: string; times_used: number; last_seen: string }[];
   sessions?: { connected_at: string; disconnected_at: string | null; state: string; seconds: Record<string, number> }[];
