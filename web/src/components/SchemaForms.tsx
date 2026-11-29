@@ -106,6 +106,11 @@ export function EntityTypeDialog({
   const [typeImage, setTypeImage] = useState(existing?.type_image_setting ?? "");
   const [imageFit, setImageFit] = useState<ImageFit>(existing?.image_fit ?? "contain");
   const [mainStat, setMainStat] = useState(existing?.main_stat_choice ?? "");
+  // what it is a part of (#319): the type, the info of its members the rule reads, and what that info must hold
+  const [partOf, setPartOf] = useState(existing?.subtype?.of ?? "");
+  const [partInfo, setPartInfo] = useState(existing?.subtype?.info_key ?? "");
+  const [partValue, setPartValue] = useState(existing?.subtype?.value ?? "");
+  const [partGroups, setPartGroups] = useState(existing?.subtype ? existing.subtype.groups : true);
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "entity type");
 
@@ -118,6 +123,14 @@ export function EntityTypeDialog({
   const rankable = (detail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived);
   // what the ranking falls back to when nobody chooses: the same answer the daemon gives
   const fallback = existing?.main_stat ?? null;
+  // the types it can be a part of, and the infos of the chosen one: what its rule can read
+  const allTypes = useApi<{ items: EntityTypeSummary[] }>(serverPath(serverRef, "/entity-types"));
+  const superTypes = (allTypes.data?.items ?? []).filter((type) => type.code !== code && !type.subtype);
+  const superDetail = useApi<EntityTypeDetail>(
+    partOf ? serverPath(serverRef, `/entity-types/${encodeURIComponent(partOf)}`) : null,
+  );
+  const superInfos = superDetail.data?.infos ?? [];
+  const subtype = partOf && partInfo ? { of: partOf, rule: subtypeRule(partInfo, partGroups, partValue) } : null;
 
   const body = {
     code,
@@ -129,6 +142,7 @@ export function EntityTypeDialog({
     type_image: typeImage || null,
     image_fit: imageFit,
     main_stat: mainStat || null,
+    subtype,
   };
 
   function submit(event: React.FormEvent) {
@@ -285,6 +299,85 @@ export function EntityTypeDialog({
               </Field>
             )}
 
+            {/* A part of another type (#319): a group of its entities (a country of players), or one filter
+                of them (the Nemesis maps). Written to data.subtype as a rule the daemon checks. */}
+            <Field
+              label="Part of"
+              htmlFor="type-part-of"
+              hint="Leave it on “nothing” for a type of its own. A country is a part of the players: each country is the players whose country info names it."
+            >
+              <select
+                id="type-part-of"
+                className="input"
+                value={partOf}
+                onChange={(event) => {
+                  setPartOf(event.target.value);
+                  setPartInfo("");
+                }}
+              >
+                <option value="">Nothing — a type of its own</option>
+                {superTypes.map((type) => (
+                  <option key={type.code} value={type.code}>
+                    {type.display_name} ({type.code})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {partOf && (
+              <>
+                <div className="field-row">
+                  <Field
+                    label={`Which info of the ${partOf} decides it`}
+                    htmlFor="type-part-info"
+                    hint={superInfos.length === 0 && !superDetail.loading ? `'${partOf}' has no info yet.` : undefined}
+                  >
+                    <select
+                      id="type-part-info"
+                      className="input"
+                      required
+                      value={partInfo}
+                      onChange={(event) => setPartInfo(event.target.value)}
+                    >
+                      <option value="">Pick an info</option>
+                      {superInfos.map((info) => (
+                        <option key={info.info_key} value={info.info_key}>
+                          {info.display_name} ({info.info_key})
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="It has to hold" htmlFor="type-part-groups">
+                    <select
+                      id="type-part-groups"
+                      className="input"
+                      value={partGroups ? "entity" : "value"}
+                      onChange={(event) => setPartGroups(event.target.value === "entity")}
+                    >
+                      <option value="entity">The name of one of this type's entities — each one is a group</option>
+                      <option value="value">One value — this type is those {partOf} only</option>
+                    </select>
+                  </Field>
+                </div>
+                {!partGroups && (
+                  <Field label="The value" htmlFor="type-part-value" hint="Exactly what the info holds: Nemesis, Knife…">
+                    <input
+                      id="type-part-value"
+                      className="input"
+                      required
+                      maxLength={128}
+                      value={partValue}
+                      onChange={(event) => setPartValue(event.target.value)}
+                    />
+                  </Field>
+                )}
+                {subtype && (
+                  <p className="field-hint">
+                    Rule: <code>{subtype.rule}</code>
+                  </p>
+                )}
+              </>
+            )}
+
             <div className="stack tight">
               <SwitchRow
                 label="Create entities on sight"
@@ -310,6 +403,16 @@ export function EntityTypeDialog({
       </form>
     </Modal>
   );
+}
+
+/**
+ * The rule of a sub-type (#319, the daemon's entity/subtype.py): the member's info compared with each entity's
+ * own name (a group) or with one quoted value (a filter). A value with a single quote in it is double-quoted.
+ */
+function subtypeRule(infoKey: string, groups: boolean, value: string): string {
+  if (groups) return `infos.${infoKey}.target_name == entity.target_name`;
+  const quote = value.includes("'") ? '"' : "'";
+  return `infos.${infoKey} == ${quote}${value.trim()}${quote}`;
 }
 
 /* ======================================================================================

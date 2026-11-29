@@ -90,6 +90,19 @@ class SubtypeTests(WebBase):
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
 
+    async def test_the_panel_sets_and_clears_it_with_a_named_field(self):
+        admin = await self.as_admin()
+        created = await admin.post("/api/servers/test1/entity-types",
+                                   {"code": "region", "display_name": "Regions", "subtype": SAME_COUNTRY})
+        self.assertEqual(created.status, 201, created.text)
+        self.assertTrue(created.json()["subtype"]["groups"])
+        bad = await admin.patch("/api/servers/test1/entity-types/region",
+                                {"subtype": {"of": "player", "rule": "infos.country > 3"}})
+        self.assertEqual(bad.status, 400, bad.text)
+        cleared = await admin.patch("/api/servers/test1/entity-types/region", {"subtype": None})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertIsNone(cleared.json()["subtype"])
+
     async def test_a_group_type_that_is_no_group_of_players_is_a_400(self):
         reply = await self.web.get("/api/servers/test1/players", group_type="weapon", group="ak47")
         self.assertEqual(reply.status, 400)
