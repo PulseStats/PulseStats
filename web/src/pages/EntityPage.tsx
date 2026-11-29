@@ -289,6 +289,13 @@ export default function EntityPage() {
   const pending = Object.keys(edits).length + Object.keys(infoEdits).length;
   const isPlayerLike = data.type === "player";
   const mainStats = data.stats.filter((stat) => stat.is_main || stat.is_leaderboard).slice(0, 5);
+  // a clan's Steam group (#304): its name and its link, shown as one linked name in its About card
+  const infoText = (key: string) => {
+    const found = data.infos.find((info) => info.info_key === key)?.value;
+    return typeof found === "string" ? found.trim() : "";
+  };
+  const groupLink = isCountry && /^https?:\/\//.test(infoText("url")) ? infoText("url") : "";
+  const groupName = infoText("name");
   const series = history.data?.series ?? [];
   // the tile's arrow is the LAST point of the chart below it, not the sum of all of them: "what it did the
   // most recent map" is a trend, where a re-added career total only looks like one (see PlayerPage)
@@ -604,8 +611,20 @@ export default function EntityPage() {
           {data.infos.some((info) => info.value !== null && info.value !== undefined && info.value !== "") && (
             <Card title={`About ${data.name}`}>
               <dl className="about-list">
+                {/* a clan is its Steam group: its name, opening the group, rather than a name and a bare link */}
+                {groupLink && (
+                  <div>
+                    <dt>Steam group</dt>
+                    <dd>
+                      <a href={groupLink} target="_blank" rel="noreferrer">
+                        {groupName || groupLink.replace(/^https?:\/\//, "")}
+                      </a>
+                    </dd>
+                  </div>
+                )}
                 {data.infos
                   .filter((info) => info.value !== null && info.value !== undefined && info.value !== "")
+                  .filter((info) => !(groupLink && (info.info_key === "url" || info.info_key === "name")))
                   .map((info) => (
                     <div key={info.info_key}>
                       <dt>{info.display_name}</dt>
