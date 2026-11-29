@@ -188,8 +188,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// the hits that killed the zombie, before the kill: player_hurt fires before player_death, so they are pending
 	FlushHits(victim);
 	// Infection is reported by ZR_OnClientInfected; the victim may already be a zombie here.
-	if (attacker > 0 && ZR_IsClientZombie(attacker)
-		&& (ZR_IsClientHuman(victim) || ZR_IsClientZombie(victim)))
+	// ZR answers "is a zombie" only for a living client and throws otherwise: the victim of a player_death is
+	// dead, and so is the attacker of a suicide - an admin's slay is one, attacker == victim - which threw once
+	// per slain player. A dead attacker is no zombie infecting anybody, and the victim's side is its team.
+	if (attacker > 0 && attacker != victim && IsClientInGame(attacker) && IsPlayerAlive(attacker)
+		&& ZR_IsClientZombie(attacker) && GetClientTeam(victim) > 1)
 		return;
 
 	// What's left: a suicide/fall death, or a human killing a zombie (attacker, when present, is a human: the
