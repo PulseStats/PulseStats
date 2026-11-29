@@ -396,6 +396,16 @@ class Server:
         chose it, neither of which should leave a type with no ranking.
         """
         rankable = [d for d in entity_type.stats.values() if d.is_leaderboard and not d.is_derived]
+        # A filter sub-type (the Nemesis maps, #347) has no entities of its own, so it is ranked by a stat of its
+        # super type: its own `data.main_stat` when that names one (Nemesis kills), else the super type's ranking.
+        subtype = entity_type.subtype
+        if subtype is not None and not subtype.groups and not rankable:
+            super_type = self.entity_manager.get_entity_type_by_code(subtype.of)
+            if super_type is not None and super_type is not entity_type and super_type.subtype is None:
+                chosen = super_type.stats.get(entity_type.main_stat_key or "")
+                if chosen is not None and chosen.is_leaderboard and not chosen.is_derived:
+                    return chosen
+                return self.main_stat(super_type)
         if entity_type.is_player:
             for key, source in ((self.main_player_stat, "main_player_stat"),
                                 (self.config.get("MainPlayerStat"), "config.MainPlayerStat")):
