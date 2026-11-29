@@ -16,6 +16,7 @@ from typing import Any, TYPE_CHECKING
 from pulsestats.Constants import (
     BUILTIN_TYPE_IMAGES,
     COUNTRY_DEFAULT_IMAGE,
+    BUILTIN_SUBTYPES,
     CLAN_ENTITY_TYPE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
@@ -111,10 +112,14 @@ class EntityManager:
             (CLAN_ENTITY_TYPE, "Clans"),            # a player's Steam group (#304)
         ):
             existing = self._types_by_code.get(code)
-            if existing is not None and existing.auto_create:
+            # a group type stored before sub-types (#319) gets what it is a part of, once
+            needs_subtype = code in BUILTIN_SUBTYPES and (existing is None or "subtype" not in existing.data)
+            if existing is not None and existing.auto_create and not needs_subtype:
                 continue
             data = dict(existing.data) if existing is not None else {}
             data["auto_create"] = True
+            if needs_subtype:
+                data["subtype"] = dict(BUILTIN_SUBTYPES[code])
             if existing is None:
                 # A type the daemon makes gets its icon, the same way a new country type gets its flags: these
                 # three are not a pack's, so nothing else was ever going to give them one, and "Players" was a
@@ -173,6 +178,43 @@ class EntityManager:
     def get_entity_type_by_code(self, code: str) -> EntityType | None:
         return self._types_by_code.get(code)
 
+    # ----------------------------------------------------------------------------------
+    # Sub-types (#319, entity/subtype.py)
+    # ----------------------------------------------------------------------------------
+    def subtype_link(self, entity_type: EntityType) -> tuple[EntityType, Any] | None:
+        """
+        (the super type, the info of its members the rule reads) for a sub-type whose both ends exist: a
+        country's players and their `country` info. None for a type that is nobody's part, or whose rule names a
+        type or an info this server does not have (yet: a pack registers them after the type).
+        """
+        subtype = entity_type.subtype
+        if subtype is None:
+            return None
+        super_type = self._types_by_code.get(subtype.of)
+        if super_type is None or super_type is entity_type:
+            return None
+        info = super_type.infos.get(subtype.info_key)
+        if info is None:
+            return None
+        return super_type, info
+
+    def group_types(self, super_type: EntityType | None = None) -> list[EntityType]:
+        """The grouping sub-types (a country, a clan) of `super_type`, or of any type, that are linked."""
+        found = []
+        for entity_type in self._types_by_code.values():
+            subtype = entity_type.subtype
+            if subtype is None or not subtype.groups or self.subtype_link(entity_type) is None:
+                continue
+            if super_type is None or subtype.of == super_type.code:
+                found.append(entity_type)
+        return found
+
+    def subtypes_of(self, entity: Entity) -> list[EntityType]:
+        """The filter sub-types `entity` is one of: the Nemesis maps, for a map whose `type` is Nemesis."""
+        return [entity_type for entity_type in self._types_by_code.values()
+                if entity_type.subtype is not None and not entity_type.subtype.groups
+                and entity_type.subtype.of == entity.type.code and entity_type.subtype.holds(entity)]
+
     @property
     def player_entity_type(self) -> EntityType:
         return self._types_by_code[PLAYER_ENTITY_TYPE]
@@ -221,6 +263,10 @@ class EntityManager:
         if isinstance(type_data, Mapping) and "image" not in type_data and existing is not None \
                 and existing.data.get("image"):
             type_data = {**type_data, "image": existing.data["image"]}
+        # ...and what the type is a part of (#319): a pack written before sub-types must not undo them
+        if isinstance(type_data, Mapping) and "subtype" not in type_data and existing is not None \
+                and existing.data.get("subtype") is not None:
+            type_data = {**type_data, "subtype": existing.data["subtype"]}
         entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 

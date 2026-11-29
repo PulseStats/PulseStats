@@ -49,6 +49,7 @@
             "display_name": "Countries",
             "data": {
                 "type_image": "/api/images/types/country.svg",
+                "subtype": {"of": "player", "rule": "infos.country.target_name == entity.target_name"},
                 "auto_create": true,
                 "image": "/api/images/flags/h32/{target_name_lower}.png"
             }
@@ -59,6 +60,7 @@
             "_comment": "a player's Steam group, the one they wear the tag of (cl_clanid); named by the group's SteamID64 (#304)",
             "data": {
                 "type_image": "/api/images/types/clan.svg",
+                "subtype": {"of": "player", "rule": "infos.clan.target_name == entity.target_name"},
                 "auto_create": true
             }
         },

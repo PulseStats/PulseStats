@@ -146,9 +146,6 @@ COUNTRY_NAME_INFO = "name"
 # Steam group's SteamID64), which carries the group's `name` and `url`.
 CLAN_INFO = "clan"
 CLAN_URL_INFO = "url"
-# The built-in types whose people are players, and the player info that says which one a player belongs to. A
-# country and a clan are the same thing to the website: what they have is their people (#152, #304).
-GROUP_INFOS: dict[str, str] = {"country": COUNTRY_INFO, "clan": CLAN_INFO}
 
 
 def player_team(player: Any) -> dict[str, Any] | None:
@@ -200,23 +197,34 @@ def player_team(player: Any) -> dict[str, Any] | None:
     return payload
 
 
-def group_info(player_type: Any, type_code: str) -> Any:
+def group_link(entity_manager: Any, entity_type: Any) -> tuple[Any, Any] | None:
     """
-    The player info that makes players the people of a country or a clan (`GROUP_INFOS`), when the pack
-    declares it and points it at an entity type - None otherwise, and then that type has no people.
+    (the super type, the info of its members that names the group) when `entity_type` is a grouping sub-type
+    (#319, entity/subtype.py) - a country's players and their `country` info, a clan's and their `clan` info, or
+    whatever a pack makes one of. None otherwise, and then that type has no members.
     """
-    key = GROUP_INFOS.get(type_code)
-    if player_type is None or key is None:
+    if entity_manager is None or entity_type is None:
         return None
-    definition = player_type.infos.get(key)
-    if definition is None or definition.value_entity_type is None:
+    subtype = entity_type.subtype
+    if subtype is None or not subtype.groups:
         return None
-    return definition
+    return entity_manager.subtype_link(entity_type)
+
+
+def group_info(entity_manager: Any, entity_type: Any) -> Any:
+    """The info of the members that names the group, of group_link: None for a type that is no group."""
+    link = group_link(entity_manager, entity_type)
+    return link[1] if link is not None else None
 
 
 def clan_info(player_type: Any) -> Any:
     """The `clan` info definition of a type of players, when it points at an entity type (#304)."""
-    return group_info(player_type, CLAN_INFO)
+    if player_type is None:
+        return None
+    definition = player_type.infos.get(CLAN_INFO)
+    if definition is None or definition.value_entity_type is None:
+        return None
+    return definition
 
 
 def player_clan(player: Any) -> dict[str, Any] | None:
@@ -246,23 +254,6 @@ def player_clan(player: Any) -> dict[str, Any] | None:
         "url": url if isinstance(url, str) and url.startswith("https://") else None,
         "image": entity_image(entity.data if entity is not None else None, clan_type, target),
     }
-
-
-def country_info(player_type: Any) -> Any:
-    """
-    The `country` info definition of a type of players, when it points at a country type.
-
-    Where a player is from is an info ON THEM (`entity_country`), which is why "the players of one country"
-    needs this: the filter is that info holding the country's code, and the count of a country's people is the
-    number of players holding it. None when a pack declares no such info, and then a country has no people to
-    show rather than an error.
-    """
-    if player_type is None:
-        return None
-    definition = player_type.infos.get(COUNTRY_INFO)
-    if definition is None or definition.value_entity_type is None:
-        return None
-    return definition
 
 
 # ======================================================================================
@@ -728,23 +719,25 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # A country or a clan has no stat of its own: it is ranked by what its players did together in the stat
         # this server ranks players by (#318) - the default order of its listing. Null for every other type.
         "players_main_stat": by_players.stat_key if by_players else None,
+        # what this type is a part of (#319): {"of", "rule", "info_key", "value", "groups"}, or null
+        "subtype": entity_type.subtype.to_json() if entity_type.subtype is not None else None,
         "players_main_stat_display_name": by_players.display_name if by_players else None,
     }
 
 
 def players_ranking_stat(entity_type: EntityType, server: Server | None) -> EntityStatDefinition | None:
     """
-    The player stat a type of groups of players (a country, a clan: GROUP_INFOS) is ranked by when nobody chose
-    one: the server's own main player stat, added up over the group's people. It follows whatever the pack and
-    the server say players are ranked by (Server.main_stat), so nothing is set for it by hand. None when the type
-    is no group, the pack links no players to it, or that stat does not add up (a derived one, a string).
+    The stat of its members a grouping sub-type (a country, a clan: #319) is ranked by when nobody chose one: the
+    main stat of the type it is a part of (Server.main_stat - for players, the server's own), added up over its
+    members. It follows whatever the pack and the server say, so nothing is set for it by hand. None when the
+    type is no group, its rule links nothing, or that stat does not add up (a derived one, a string).
     """
     if server is None:
         return None
-    player_type = server.entity_manager.player_entity_type
-    if group_info(player_type, entity_type.code) is None:
+    link = group_link(server.entity_manager, entity_type)
+    if link is None:
         return None
-    main = server.main_stat(player_type)
+    main = server.main_stat(link[0])
     if main is None or combined_aggregate(main) not in ("sum", "max"):
         return None
     return main
