@@ -123,7 +123,7 @@ export function EntityTypeDialog({
   const detail = useApi<EntityTypeDetail>(
     existing ? serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`) : null,
   );
-  const rankable = (detail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived);
+  const ownRankable = (detail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived);
   // what the ranking falls back to when nobody chooses: the same answer the daemon gives
   const fallback = existing?.main_stat ?? null;
   // the types it can be a part of, and the infos of the chosen one: what its rule can read
@@ -133,6 +133,13 @@ export function EntityTypeDialog({
     partOf ? serverPath(serverRef, `/entity-types/${encodeURIComponent(partOf)}`) : null,
   );
   const superInfos = superDetail.data?.infos ?? [];
+  // a filter sub-type (the Nemesis maps) has no entities of its own: it is ranked by one of its super type's
+  // stats, its own choice (#347) - Nemesis kills, while the maps are ranked by boss wipes
+  const filterPart = Boolean(partOf) && !(partSource === "info" && partGroups);
+  const rankable =
+    filterPart && ownRankable.length === 0
+      ? (superDetail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived)
+      : ownRankable;
   const superStats = (superDetail.data?.stats ?? []).filter((stat) => !stat.is_derived);
   const subtype =
     partOf && partInfo

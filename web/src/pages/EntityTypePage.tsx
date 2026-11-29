@@ -563,10 +563,20 @@ export default function EntityTypePage() {
             )}
             {/* every type is ranked by something now, not only players: say which, and whether somebody chose
                 it or the daemon fell back to it */}
-            {detail.main_stat && (
+            {/* a sub-type is ranked by its own choice of its super type's stats (#347): the Nemesis maps by
+                Nemesis kills while the maps are ranked by boss wipes */}
+            {(part ?? detail).main_stat && (
               <p className="muted flush">
-                Ranked by <strong>{detail.main_stat_display_name ?? detail.main_stat}</strong>
-                {detail.main_stat_choice ? "" : " (the default — nothing has been chosen)"}
+                Ranked by <strong>{(part ?? detail).main_stat_display_name ?? (part ?? detail).main_stat}</strong>
+                {part
+                  ? part.main_stat_choice
+                    ? ` (its own ranking: the ${detail.display_name.toLowerCase()} are ranked by ${
+                        detail.main_stat_display_name ?? detail.main_stat
+                      })`
+                    : ` (as the ${detail.display_name.toLowerCase()} are — its own can be chosen from Entity types → Edit)`
+                  : detail.main_stat_choice
+                    ? ""
+                    : " (the default — nothing has been chosen)"}
               </p>
             )}
             {/* what it is a part of (#319): a group of another type's entities, or one filter of them */}
@@ -648,8 +658,8 @@ export default function EntityTypePage() {
           >
             <option value="">
               {tab === "ranking"
-                ? detail.default_leaderboard_stat
-                  ? `Default (${detail.default_leaderboard_stat})`
+                ? (part ? part.main_stat : detail.default_leaderboard_stat)
+                  ? `Default (${part ? part.main_stat : detail.default_leaderboard_stat})`
                   : "Default"
                 : "Newest first"}
             </option>
@@ -1160,6 +1170,16 @@ export default function EntityTypePage() {
 
         {tab === "definitions" && (
           <>
+            {/* a sub-type's stats and infos are its super type's (#347): a stat added here is one of every map,
+                and the sub-type can be ranked by it while the maps keep their own ranking */}
+            {part && (
+              <div className="notice" role="note">
+                The {part.display_name} are {detail.display_name.toLowerCase()}: what is added here is a stat or an
+                info of the {detail.display_name.toLowerCase()} (<code>{detail.code}</code>), kept for each of them.
+                Rank the {part.display_name} by one of them with their own ranking (Entity types → Edit → Ranked by),
+                and the {detail.display_name.toLowerCase()} keep theirs.
+              </div>
+            )}
             {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
             {/* What this type's profiles prefer, and how each one is worked out. It belongs with the
                 definitions because that is what it is - a property of the type, decided from the stats listed
