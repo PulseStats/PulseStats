@@ -496,7 +496,7 @@ export default function ServerPage() {
                   className="badge neutral"
                   title={`Clan: ${player.clan.name}`}
                 >
-                  {player.clan.name}
+                  {player.clan.tag || player.clan.name}
                 </Link>
               )}
                       {player.is_bot && <Badge>bot</Badge>}
@@ -908,7 +908,7 @@ function TeamList({
                   className="badge neutral"
                   title={`Clan: ${player.clan.name}`}
                 >
-                  {player.clan.name}
+                  {player.clan.tag || player.clan.name}
                 </Link>
               )}
               {player.is_bot && <Badge>bot</Badge>}

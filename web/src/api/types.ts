@@ -678,6 +678,8 @@ export interface OnlineClan {
   target_name: string;
   name: string;
   url: string | null;
+  /** The tag its members wear in game (ΣỚĐ |), from its Steam group; null until Steam has said. */
+  tag?: string | null;
   image: string | null;
 }
 
