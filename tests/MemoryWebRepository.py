@@ -570,6 +570,15 @@ class MemoryWebRepository:
             rows.sort(key=lambda r: str(r.get(column) or ""), reverse=descending)
         return rows[offset:offset + limit], len(rows)
 
+    def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
+                        descending: bool = True, include_hidden: bool = False, info_id: int | None = None,
+                        info_value: str | None = None) -> int | None:
+        rows, _total = self.list_players(server_id, player_type_id, None, "stat", descending, 10 ** 9, 0,
+                                         include_hidden, sort_stat_id=stat_id, sort_column=column,
+                                         info_id=info_id, info_value=info_value)
+        ids = [int(row["id"]) for row in rows]
+        return ids.index(int(entity_id)) if int(entity_id) in ids else None
+
     def players_per_info_value(self, info_id: int, values: Any = None) -> dict[str, int]:
         counts: dict[str, int] = {}
         wanted = None if values is None else {str(value) for value in values}
