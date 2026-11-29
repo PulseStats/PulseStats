@@ -137,7 +137,7 @@ function asMoment(value: string): string | undefined {
 }
 
 export default function EntityTypePage() {
-  const { serverRef = "", code = "" } = useParams();
+  const { serverRef = "", code: routeCode = "" } = useParams();
   // the search, its filters and the sort are in the URL, so a link carries them (#271)
   const [url, setUrl, params] = useUrlState(ENTITIES_SEARCH);
   const { can } = useAuth();
@@ -197,7 +197,20 @@ export default function EntityTypePage() {
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
 
-  const type = useApi<EntityTypeDetail>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`));
+  /**
+   * A filter sub-type (#331) — the Nemesis maps — has no entities of its own: it is its super type's, narrowed by
+   * its rule. Its page is that type's ranking and listing (`?subtype=` on both), under the sub-type's own name,
+   * the way the maps' page shows the maps. `code` is then the super type's, which every request and every link
+   * of a row below is about.
+   */
+  const own = useApi<EntityTypeDetail>(serverPath(serverRef, `/entity-types/${encodeURIComponent(routeCode)}`));
+  const part = own.data?.code === routeCode && own.data.subtype && !own.data.subtype.groups ? own.data : null;
+  const code = part?.subtype?.of ?? routeCode;
+  const superType = useApi<EntityTypeDetail>(
+    part ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`) : null,
+  );
+  const type = part ? superType : own;
+  const subtypeFilter = part ? part.code : url.subtype;
 
   /**
    * A type with no rankable stat has no ranking — and chat messages are the type that proves it.
@@ -230,7 +243,7 @@ export default function EntityTypePage() {
     Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }
   >(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
-    { stat: stat || undefined, limit: 50, offset },
+    { stat: stat || undefined, subtype: subtypeFilter || undefined, limit: 50, offset },
   );
   const entities = useApi<
     Page<EntityRow> & {
@@ -260,7 +273,7 @@ export default function EntityTypePage() {
       info_value: filters.infoKey ? debouncedInfoValue.trim() || undefined : undefined,
       // what was said during one period (#273): the API turns it into that period's window of time
       period: filters.period || undefined,
-      subtype: url.subtype || undefined,
+      subtype: subtypeFilter || undefined,
       // "Go to message": the API picks the page that holds it, so no offset is sent with it
       around: around || undefined,
       limit: 50,
@@ -532,14 +545,22 @@ export default function EntityTypePage() {
     <>
       <header className="page-head">
         <div className="row">
-          <Thumb src={detail.type_image} name={detail.display_name} size="lg" />
+          <Thumb src={(part ?? detail).type_image} name={(part ?? detail).display_name} size="lg" />
           <div style={{ minWidth: 0 }}>
-            <h1>{detail.display_name}</h1>
-            <p>
-              <Link to={`/servers/${serverRef}/types`}>entity types</Link> · <code>{detail.code}</code> ·{" "}
-              {(detail.entities_count ?? 0).toLocaleString()} entities · {detail.stats_count} stats ·{" "}
-              {detail.infos_count} infos
-            </p>
+            <h1>{(part ?? detail).display_name}</h1>
+            {part ? (
+              <p>
+                <Link to={`/servers/${serverRef}/types`}>entity types</Link> · <code>{part.code}</code> · the{" "}
+                {detail.display_name.toLowerCase()} its rule holds
+                {entities.data ? ` · ${entities.data.total.toLocaleString()} of them` : ""}
+              </p>
+            ) : (
+              <p>
+                <Link to={`/servers/${serverRef}/types`}>entity types</Link> · <code>{detail.code}</code> ·{" "}
+                {(detail.entities_count ?? 0).toLocaleString()} entities · {detail.stats_count} stats ·{" "}
+                {detail.infos_count} infos
+              </p>
+            )}
             {/* every type is ranked by something now, not only players: say which, and whether somebody chose
                 it or the daemon fell back to it */}
             {detail.main_stat && (
@@ -549,22 +570,16 @@ export default function EntityTypePage() {
               </p>
             )}
             {/* what it is a part of (#319): a group of another type's entities, or one filter of them */}
-            {detail.subtype && (
+            {(part ?? detail).subtype && (
               <p className="muted flush">
-                {detail.subtype.groups ? "Each one is a group of " : "A part of "}
-                <Link
-                  to={
-                    detail.subtype.groups
-                      ? `/servers/${serverRef}/types/${encodeURIComponent(detail.subtype.of)}`
-                      : `/servers/${serverRef}/types/${encodeURIComponent(detail.subtype.of)}?subtype=${encodeURIComponent(detail.code)}`
-                  }
-                >
-                  {detail.subtype.of}
+                {(part ?? detail).subtype!.groups ? "Each one is a group of " : "A part of "}
+                <Link to={`/servers/${serverRef}/types/${encodeURIComponent((part ?? detail).subtype!.of)}`}>
+                  {part ? detail.display_name : (part ?? detail).subtype!.of}
                 </Link>{" "}
-                · <code>{detail.subtype.rule}</code>
+                · <code>{(part ?? detail).subtype!.rule}</code>
               </p>
             )}
-            {url.subtype && (
+            {url.subtype && !part && (
               <p className="muted flush">
                 Only the <code>{url.subtype}</code> ones ·{" "}
                 <button type="button" className="button ghost small" onClick={() => setUrl({ subtype: "" })}>
@@ -575,7 +590,7 @@ export default function EntityTypePage() {
           </div>
         </div>
         <div className="row">
-          {!detail.is_player && !detail.is_server && !isLog && (
+          {!part && !detail.is_player && !detail.is_server && !isLog && (
             <Can permission="entities.manage">
               <button type="button" className="button" onClick={() => setAddingEntity(true)}>
                 <IconPlus /> New entity
@@ -597,7 +612,7 @@ export default function EntityTypePage() {
           options={[
             // no leaderboard stat, no ranking: see canRank
             ...(canRank ? [{ value: "ranking" as const, label: "Ranking" }] : []),
-            { value: "entities", label: "Entities", count: detail.entities_count ?? undefined },
+            { value: "entities", label: "Entities", count: (part ? entities.data?.total : detail.entities_count) ?? undefined },
             { value: "definitions", label: "Definitions", count: detail.stats_count + detail.infos_count },
             // the raw definition is a schema author's tool, and the one view that shows what the page filters:
             // hidden keys, internal flags, whatever a `data` object happens to carry. Not a reader's tab.
