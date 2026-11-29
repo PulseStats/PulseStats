@@ -599,6 +599,34 @@ export default function EntityPage() {
       {/* A country is its people; a map (a breakdown scope) is the players who played it. */}
       {tab === "players" && isCountry && (
         <>
+          {/* Everything known about it (a clan's group name, link, tag and headline; a country's name): its
+              infos, the ones that hold something, a link opening where it points */}
+          {data.infos.some((info) => info.value !== null && info.value !== undefined && info.value !== "") && (
+            <Card title={`About ${data.name}`}>
+              <dl className="about-list">
+                {data.infos
+                  .filter((info) => info.value !== null && info.value !== undefined && info.value !== "")
+                  .map((info) => (
+                    <div key={info.info_key}>
+                      <dt>{info.display_name}</dt>
+                      <dd>
+                        {typeof info.value === "string" && /^https?:\/\//.test(info.value) ? (
+                          <a href={info.value} target="_blank" rel="noreferrer">
+                            {info.value.replace(/^https?:\/\//, "")}
+                          </a>
+                        ) : (
+                          formatTypedValue(info.value, info.type)
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                <div>
+                  <dt>Players here</dt>
+                  <dd>{formatValue(data.players_count ?? 0)}</dd>
+                </div>
+              </dl>
+            </Card>
+          )}
           {/* The head of a profile, for a whole country: how many people, then their main stats added up. */}
           {(data.players_stats ?? []).length > 0 && (
             <div className="stats-row">
@@ -620,6 +648,30 @@ export default function EntityPage() {
               ))}
             </div>
           )}
+          {/* ...and what that is for one of them (#330): the average player of it */}
+          {(data.players_count ?? 0) > 0 &&
+            headlineCombined(data.players_stats ?? [], data.players_main).some((stat) => stat.average != null) && (
+              <>
+                <h3 className="section-title">Per player, on average</h3>
+                <div className="stats-row">
+                  {data.players_playtime != null && (
+                    <Stat
+                      label="Average playtime"
+                      value={formatTypedValue(Math.round(data.players_playtime / (data.players_count ?? 1)), "duration")}
+                    />
+                  )}
+                  {headlineCombined(data.players_stats ?? [], data.players_main)
+                    .filter((stat) => stat.average != null)
+                    .map((stat) => (
+                      <Stat
+                        key={`average-${stat.stat_key}`}
+                        label={`Average ${stat.display_name.toLowerCase()}`}
+                        value={formatTypedValue(stat.average, stat.type)}
+                      />
+                    ))}
+                </div>
+              </>
+            )}
           {data.group_of === "player" ? (
             <PlayersPage group={{ type: code, target: targetName }} heading={null} />
           ) : (
