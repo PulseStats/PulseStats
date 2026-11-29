@@ -27,6 +27,15 @@ class ConfigFormulaTests(unittest.TestCase):
         self.assertEqual(Evaluator.evaluate("config['points'] + config.section.bonus", ctx), 4)
         self.assertEqual(Evaluator.evaluate("config.section['bonus']", ctx), 2)
 
+    def test_the_answer_kept_on_a_node_is_right_on_every_evaluation(self):
+        """Which reads are config reads is worked out once per parsed node (the GunGame report, 28/11)."""
+        ctx = context(points="2 if event.headshot else 1")
+        ctx["event"]["label"] = "2 if event.headshot else 1"        # the same text, outside the config
+        for _ in range(3):
+            self.assertEqual(Evaluator.evaluate("config.points", ctx), 2)
+            self.assertEqual(Evaluator.evaluate("event.label", ctx), "2 if event.headshot else 1")
+            self.assertEqual(Evaluator.evaluate("config['points'] + 1", ctx), 3)
+
     def test_a_formula_may_read_another_one(self):
         ctx = context(a="config.b * 2", b="config.c + 1", c="server.players")
         self.assertEqual(Evaluator.evaluate("config.a", ctx), 22)
