@@ -193,6 +193,9 @@ class EntityManager:
         super_type = self._types_by_code.get(subtype.of)
         if super_type is None or super_type is entity_type:
             return None
+        if subtype.source == "stat":                     # #329: a stored stat, the database can compare it
+            stat = super_type.stats.get(subtype.info_key)
+            return (super_type, stat) if stat is not None and not stat.is_derived else None
         info = super_type.infos.get(subtype.info_key)
         if info is None:
             return None
