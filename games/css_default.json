@@ -602,6 +602,8 @@
         },
         {
             "event_name": "headshot",
+            "_comment_dont_save": "dont_save (#253): the death it comes with already says so (player_death.headshot); the row would be the same kill twice",
+            "dont_save": true,
             "event_displayname": "Headshot",
             "description": "Individual game action event 'headshot'.",
             "roles": {
@@ -618,6 +620,8 @@
         },
         {
             "event_name": "kill_streak_2",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 2",
             "description": "Individual game action event 'kill_streak_2'.",
             "roles": {
@@ -626,6 +630,8 @@
         },
         {
             "event_name": "kill_streak_3",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 3",
             "description": "Individual game action event 'kill_streak_3'.",
             "roles": {
@@ -634,6 +640,8 @@
         },
         {
             "event_name": "kill_streak_4",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 4",
             "description": "Individual game action event 'kill_streak_4'.",
             "roles": {
@@ -642,6 +650,8 @@
         },
         {
             "event_name": "kill_streak_5",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 5",
             "description": "Individual game action event 'kill_streak_5'.",
             "roles": {
@@ -650,6 +660,8 @@
         },
         {
             "event_name": "kill_streak_6",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 6",
             "description": "Individual game action event 'kill_streak_6'.",
             "roles": {
@@ -658,6 +670,8 @@
         },
         {
             "event_name": "kill_streak_7",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 7",
             "description": "Individual game action event 'kill_streak_7'.",
             "roles": {
@@ -666,6 +680,8 @@
         },
         {
             "event_name": "kill_streak_8",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 8",
             "description": "Individual game action event 'kill_streak_8'.",
             "roles": {
@@ -674,6 +690,8 @@
         },
         {
             "event_name": "kill_streak_9",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 9",
             "description": "Individual game action event 'kill_streak_9'.",
             "roles": {
@@ -682,6 +700,8 @@
         },
         {
             "event_name": "kill_streak_10",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 10",
             "description": "Individual game action event 'kill_streak_10'.",
             "roles": {
@@ -690,6 +710,8 @@
         },
         {
             "event_name": "kill_streak_11",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 11",
             "description": "Individual game action event 'kill_streak_11'.",
             "roles": {
@@ -698,6 +720,8 @@
         },
         {
             "event_name": "kill_streak_12",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
             "event_displayname": "Kill Streak 12",
             "description": "Individual game action event 'kill_streak_12'.",
             "roles": {
