@@ -4887,17 +4887,23 @@ td.pack-holds {
 }
 
 /* ---- a player's activity in the rankings (#296) ----------------------------------------- */
+/* the track has an outline of its own, in a colour that stands out from any card: without it the empty part
+   of the bar was the colour of the border it sits next to, and where 100% ends could not be seen */
 .activity-bar {
-  background: var(--border);
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
   border-radius: 999px;
+  box-sizing: content-box;
   display: inline-block;
-  height: 0.4rem;
+  height: 0.45rem;
   overflow: hidden;
+  padding: 1px;
   vertical-align: middle;
   width: 4rem;
 }
 
 .activity-bar > span {
+  border-radius: 999px;
   display: block;
   height: 100%;
 }
