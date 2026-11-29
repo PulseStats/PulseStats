@@ -33,6 +33,7 @@ import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeri
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
 import { IconImage } from "../components/icons";
+import { ActivityBar } from "./PlayersPage";
 import {
   Badge,
   Can,
@@ -209,6 +210,19 @@ export default function PlayerPage() {
             </>
           }
         />
+        {/* how active they are (#339): the bar of the players listing, with its percentage */}
+        {data.activity != null && (
+          <Stat
+            label="Activity"
+            value={`${data.activity}%`}
+            hint={
+              <>
+                <ActivityBar percent={data.activity} days={data.active_days ?? 0} /> played on {data.active_days ?? 0} of
+                the last {data.activity_days ?? 14} days
+              </>
+            }
+          />
+        )}
         <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />
       </div>
 

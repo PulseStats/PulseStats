@@ -792,6 +792,11 @@ class WebRepository:
             join = "LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = e.id AND sv.stat_id = %s "
             join_params = [int(sort_stat_id)]
             order = f"sv.{sort_column} IS NULL, sv.{sort_column} {direction}"
+        elif sort == "activity":
+            # the activity bar (#339) only falls with the days since they were last here, and is full while they
+            # play: so the ones online first, then by when they were last seen
+            order = (f"EXISTS(SELECT 1 FROM pulsestats_player_sessions s6 WHERE s6.player_id = e.id "
+                     f"AND s6.disconnected_at IS NULL) {direction}, p.last_seen IS NULL, p.last_seen {direction}")
         else:
             column = {"last_seen": "p.last_seen", "first_joined": "p.first_joined", "name": "p.current_name",
                       # every closed session's seconds (#315), what the Playtime column shows minus a live sitting
