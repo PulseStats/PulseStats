@@ -106,6 +106,11 @@ async def list_players(
                            Query(description="Only players last seen at or before this moment")] = None,
     online: bool | None = Query(None, description="true: only players with an open session; false: only the rest"),
     min_sessions: int | None = Query(None, ge=1, description="Only players with at least this many sessions"),
+    joined_since: Annotated[datetime | None, NAIVE_UTC,
+                            Query(description="Only players who first joined at or after this moment: the new "
+                                              "players of the last days (#340)")] = None,
+    joined_before: Annotated[datetime | None, NAIVE_UTC,
+                             Query(description="Only players who first joined at or before this moment")] = None,
     bots: str = Query("with", pattern="^(with|without|only)$",
                       description="with: everybody; without: no bots; only: only the bots (#300)"),
     country: str | None = Query(None, max_length=128,
@@ -160,7 +165,8 @@ async def list_players(
                                     ranked.id if ranked else None,
                                     ranked.stat_type.column if ranked else None,
                                     group_id, group_value,
-                                    {"with": None, "without": False, "only": True}[bots])
+                                    {"with": None, "without": False, "only": True}[bots],
+                                    joined_since=joined_since, joined_before=joined_before)
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
