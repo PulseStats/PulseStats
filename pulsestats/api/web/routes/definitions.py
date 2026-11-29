@@ -125,7 +125,7 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
     return data
 
 
-def _check_main_stat(entity_type: Any, data: dict[str, Any]) -> None:
+def _check_main_stat(entity_type: Any, data: dict[str, Any], server: Any = None) -> None:
     """
     Refuse a `main_stat` that names nothing this type can be ranked by - but only once it has stats.
 
@@ -134,9 +134,14 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any]) -> None:
     daemon would silently fall back to another stat and the panel would show a ranking nobody asked for.
     """
     chosen = data.get("main_stat")
-    if not chosen or not entity_type.stats:
+    ranked = entity_type
+    subtype = entity_type.subtype
+    if subtype is not None and not subtype.groups and not entity_type.stats and server is not None:
+        # a filter sub-type is ranked by a stat of its super type (#347): the Nemesis maps by Nemesis kills
+        ranked = server.entity_manager.get_entity_type_by_code(subtype.of) or entity_type
+    if not chosen or not ranked.stats:
         return
-    definition = entity_type.stats.get(str(chosen))
+    definition = ranked.stats.get(str(chosen))
     if definition is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is not a stat of '{entity_type.code}'")
@@ -223,7 +228,7 @@ async def update_entity_type(
         # next lookup would load a second copy of the same row
         if not data.get("keep_in_memory", True):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' is a built-in type: it must stay in memory")
-    _check_main_stat(entity_type, data)
+    _check_main_stat(entity_type, data, server)
     _check_breakdown(server, data, entity_type.data)
     display_name = sent.get("display_name") or entity_type.display_name
     try:

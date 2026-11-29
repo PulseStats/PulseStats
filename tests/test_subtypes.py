@@ -90,6 +90,30 @@ class SubtypeTests(WebBase):
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
 
+    async def test_a_filter_subtype_is_ranked_by_its_own_choice(self):
+        """#347: the French ranked by their deaths, while every player is ranked by the server's main stat."""
+        em = self.server.entity_manager
+        player_type = em.player_entity_type
+        rankable = [d for d in player_type.stats.values() if d.is_leaderboard and not d.is_derived and not d.is_hidden]
+        main = self.server.main_stat(player_type)
+        other = next(d for d in rankable if d is not main)
+        await em.register_entity_type("french", "The French", {
+            "subtype": {"of": "player", "rule": "infos.country == 'FR'"}, "main_stat": other.stat_key})
+        french = em.get_entity_type_by_code("french")
+        self.assertIs(self.server.main_stat(french), other)
+        admin = await self.as_admin()
+        ranked = (await admin.get("/api/servers/test1/entity-types/player/leaderboard", subtype="french")).json()
+        self.assertEqual(ranked["stat"]["stat_key"], other.stat_key)
+        everyone = (await admin.get("/api/servers/test1/entity-types/player/leaderboard")).json()
+        self.assertEqual(everyone["stat"]["stat_key"], main.stat_key)
+        own = (await admin.get("/api/servers/test1/entity-types/french/leaderboard")).json()
+        self.assertEqual(own["stat"]["stat_key"], other.stat_key)
+        self.assertTrue({row["target_name"] for row in own["items"]} <= {A, B})
+        summary = (await admin.get("/api/servers/test1/entity-types/french")).json()
+        self.assertEqual(summary["main_stat"], other.stat_key)
+        bad = await admin.patch("/api/servers/test1/entity-types/french", {"main_stat": "nothing_at_all"})
+        self.assertEqual(bad.status, 400, bad.text)
+
     def test_a_stat_rule_either_way_round(self):
         from pulsestats.entity.subtype import parse_subtype
         rule = parse_subtype({"of": "map", "rule": "stats.rounds >= 50"})

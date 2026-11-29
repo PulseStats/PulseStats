@@ -228,6 +228,11 @@ async def list_entities(
     that head count instead (#269), the `Players` column's own sort.
     """
     entity_type = get_entity_type(server, code, viewer)
+    # a filter sub-type's own listing (#347) is its super type's, narrowed by its rule
+    if entity_type.subtype is not None and not entity_type.subtype.groups and not subtype:
+        super_type = server.entity_manager.get_entity_type_by_code(entity_type.subtype.of)
+        if super_type is not None and super_type is not entity_type:
+            code, subtype, entity_type = super_type.code, entity_type.code, super_type
     _require(viewer, _read_permission(entity_type))
     if (min_value is not None or max_value is not None) and not stat:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -507,12 +512,22 @@ async def leaderboard(
     (`Server.main_stat`), which is what `!top` in game and the website's default leaderboard show.
     """
     entity_type = get_entity_type(server, code, viewer)
+    # a filter sub-type's own ranking (#347) is its super type's, narrowed by its rule
+    if entity_type.subtype is not None and not entity_type.subtype.groups and not subtype:
+        super_type = server.entity_manager.get_entity_type_by_code(entity_type.subtype.of)
+        if super_type is not None and super_type is not entity_type:
+            code, subtype, entity_type = super_type.code, entity_type.code, super_type
     _require(viewer, _read_permission(entity_type))
 
+    part = server.entity_manager.get_entity_type_by_code(subtype) if subtype else None
     if stat:
         definition = entity_type.stats.get(stat)
     else:
-        definition = server.main_stat(entity_type)
+        # ...ranked by its own choice of the super type's stats when it makes one: the Nemesis maps by Nemesis
+        # kills, while every map is ranked by boss wipes (#347)
+        chosen = server.main_stat(part) if part is not None else None
+        definition = chosen if chosen is not None and entity_type.stats.get(chosen.stat_key) is chosen \
+            else server.main_stat(entity_type)
     if definition is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             f"'{code}' has no leaderboard stat" if not stat else f"'{stat}' is not a stat of '{code}'")
