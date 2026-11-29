@@ -741,7 +741,9 @@ class WebRepository:
                      seen_before: datetime | None = None, online: bool | None = None,
                      min_sessions: int | None = None, sort_stat_id: int | None = None,
                      sort_column: str | None = None, info_id: int | None = None,
-                     info_value: str | None = None, bots: bool | None = None) -> tuple[list[dict[str, Any]], int]:
+                     info_value: str | None = None, bots: bool | None = None,
+                     joined_since: datetime | None = None,
+                     joined_before: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         One page of the players of a server. The advanced search adds a `last_seen` range (both ends indexed by
         idx_players_last_seen), "only the ones playing right now" (an open session, which idx_sessions_open
@@ -767,6 +769,13 @@ class WebRepository:
         if seen_before is not None:
             conditions.append("p.last_seen <= %s")
             params.append(seen_before)
+        # the new players of a window (#340): when they first played here
+        if joined_since is not None:
+            conditions.append("p.first_joined >= %s")
+            params.append(joined_since)
+        if joined_before is not None:
+            conditions.append("p.first_joined <= %s")
+            params.append(joined_before)
         if online is not None:
             negation = "" if online else "NOT "
             conditions.append(f"{negation}EXISTS(SELECT 1 FROM pulsestats_player_sessions s3 "

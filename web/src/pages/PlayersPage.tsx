@@ -49,10 +49,22 @@ interface Filters {
   minSessions: string;
   seenSince: string;
   seenBefore: string;
+  /** #340: the new players of a window, by when they first joined */
+  joinedSince: string;
+  joinedBefore: string;
   order: "desc" | "asc";
 }
 
-const NO_FILTERS: Filters = { online: "", bots: "", minSessions: "", seenSince: "", seenBefore: "", order: "desc" };
+const NO_FILTERS: Filters = {
+  online: "",
+  bots: "",
+  minSessions: "",
+  seenSince: "",
+  seenBefore: "",
+  joinedSince: "",
+  joinedBefore: "",
+  order: "desc",
+};
 
 /** The page's search as URL fields (#271): what a link to it carries. */
 const PLAYERS_SEARCH = {
@@ -65,6 +77,8 @@ const PLAYERS_SEARCH = {
   sessions: "",
   seen_since: "",
   seen_before: "",
+  joined_since: "",
+  joined_before: "",
   order: "desc",
 };
 
@@ -137,6 +151,8 @@ export default function PlayersPage({
     minSessions: url.sessions,
     seenSince: url.seen_since,
     seenBefore: url.seen_before,
+    joinedSince: url.joined_since,
+    joinedBefore: url.joined_before,
     order: url.order === "asc" ? "asc" : "desc",
   };
   const setFilters = (next: Filters) =>
@@ -146,6 +162,8 @@ export default function PlayersPage({
       sessions: next.minSessions,
       seen_since: next.seenSince,
       seen_before: next.seenBefore,
+      joined_since: next.joinedSince,
+      joined_before: next.joinedBefore,
       order: next.order,
     });
   const [offset, setOffset] = useState(0);
@@ -185,13 +203,24 @@ export default function PlayersPage({
     min_sessions: filters.minSessions || undefined,
     seen_since: asMoment(filters.seenSince),
     seen_before: asMoment(filters.seenBefore),
+    joined_since: asMoment(filters.joinedSince),
+    joined_before: asMoment(filters.joinedBefore),
     limit: 50,
     offset,
   });
 
   const activeFilters = useMemo(
     () =>
-      [filters.online, filters.bots, filters.minSessions, filters.seenSince, filters.seenBefore, filters.order === "asc" ? "asc" : ""]
+      [
+        filters.online,
+        filters.bots,
+        filters.minSessions,
+        filters.seenSince,
+        filters.seenBefore,
+        filters.joinedSince,
+        filters.joinedBefore,
+        filters.order === "asc" ? "asc" : "",
+      ]
         .filter(Boolean).length,
     [url],
   );
@@ -392,6 +421,22 @@ export default function PlayersPage({
                 type="datetime-local"
                 value={filters.seenBefore}
                 onChange={(event) => change("seenBefore", event.target.value)}
+              />
+            </Field>
+            <Field label="First joined after" hint="The new players since then (#340).">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.joinedSince}
+                onChange={(event) => change("joinedSince", event.target.value)}
+              />
+            </Field>
+            <Field label="First joined before">
+              <input
+                className="input"
+                type="datetime-local"
+                value={filters.joinedBefore}
+                onChange={(event) => change("joinedBefore", event.target.value)}
               />
             </Field>
             <Field label="Order">

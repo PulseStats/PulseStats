@@ -1043,6 +1043,17 @@ class ReviewFixesTests(WebBase):
         playtimes = [row["playtime"] for row in response.json()["items"]]
         self.assertEqual(playtimes, sorted(playtimes, reverse=True))
 
+    async def test_the_new_players_of_a_window(self):
+        """#340: joined_since / joined_before narrow the players to the ones who first joined in that window."""
+        admin = await self.as_admin()
+        everybody = (await admin.get("/api/servers/test1/players", sort="first_joined")).json()["items"]
+        future = (await admin.get("/api/servers/test1/players", joined_since="2999-01-01T00:00:00Z")).json()
+        self.assertEqual(future["items"], [])
+        past = (await admin.get("/api/servers/test1/players", joined_since="2000-01-01T00:00:00Z")).json()
+        self.assertEqual(len(past["items"]), len([row for row in everybody if row.get("first_joined")]))
+        before = (await admin.get("/api/servers/test1/players", joined_before="2000-01-01T00:00:00Z")).json()
+        self.assertEqual([row for row in before["items"] if row.get("first_joined")], [])
+
     async def test_the_players_listing_sorts_by_activity(self):
         """#339: sort=activity orders the page by the activity bar, most active first; a profile carries it too."""
         admin = await self.as_admin()

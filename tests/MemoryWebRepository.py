@@ -511,7 +511,8 @@ class MemoryWebRepository:
                      online: bool | None = None, min_sessions: int | None = None,
                      sort_stat_id: int | None = None, sort_column: str | None = None,
                      info_id: int | None = None, info_value: str | None = None,
-                     bots: bool | None = None) -> tuple[list[dict], int]:
+                     bots: bool | None = None, joined_since: Any = None,
+                     joined_before: Any = None) -> tuple[list[dict], int]:
         rows = []
         for (type_id, name), entity_id in self.repository.entities.items():
             if type_id != int(player_type_id):
@@ -540,6 +541,8 @@ class MemoryWebRepository:
             drop = ((seen_since is not None and (last["last_seen"] or seen_since) < seen_since)
                     or (seen_before is not None and (last["last_seen"] or seen_before) > seen_before)
                     or (online is not None and bool(last["is_online"]) is not online)
+                    or (joined_since is not None and (last["first_joined"] or joined_since) < joined_since)
+                    or (joined_before is not None and (last["first_joined"] or joined_before) > joined_before)
                     or (min_sessions is not None and last["sessions_count"] < int(min_sessions))
                     or (info_id is not None and info_value is not None
                         and self.repository.info_values.get((entity_id, int(info_id))) != info_value))
