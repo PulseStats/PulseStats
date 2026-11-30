@@ -35,8 +35,9 @@ Then [connect your first game server](docs/getting-started/first-server.md).
 
 ## Documentation
 
-Everything is in [`docs/`](docs/index.md), readable here on GitHub or as a website (`pip install -r
-docs/requirements.txt && mkdocs serve`).
+**Website: <https://dolly132.github.io/PulseStats-docs/>**. The sources are in [`docs/`](docs/index.md), readable
+here on GitHub too (preview them with `pip install -r docs/requirements.txt && mkdocs serve`, publish them with
+`tools/publish_docs.sh`).
 
 | | |
 |---|---|
