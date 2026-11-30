@@ -32,8 +32,8 @@ stats; the website lists them all.
 
 ### Where do I get the plugins (`.smx`)?
 
-From the **pulsestats-plugins** artifact of the latest *SourceMod plugins* workflow run on GitHub, or by
-[building them](../contributing/building-plugins.md). See [Install the plugins](../game-servers/install.md).
+They will be attached to each release on GitHub. Until the first release, compile them yourself:
+[Building the plugins](../contributing/building-plugins.md).
 
 ## Connecting game servers
 

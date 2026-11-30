@@ -1,4 +1,4 @@
-# Customising the website
+# Look and feel
 
 Everything here is on the **Website** page (permission `settings.view` to open, `settings.manage` to save). Unlike
 the other settings, these take effect **immediately**, with no restart.

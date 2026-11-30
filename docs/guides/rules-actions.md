@@ -1,4 +1,4 @@
-# Rules that act: other entities, loops and messages
+# Changing other entities, loops, messages
 
 !!! abstract "In short"
     - Advanced rules: change **another** entity than the one the rule is about, **loop** over the online players, **send a chat message**.
@@ -133,7 +133,7 @@ event does not name, like each winner of a round, or one that does not wait for 
   a map) is a mistake in the pack: the rule fails and is logged once, like any other.
 - Nothing is sent while the rule runs. The messages of an event are queued and go to the game server **in one
   frame once all its rules have run**, the same `notify` message the daemon's own events use
-  ([Protocol](../reference/protocol.md#protocol)), so a rule never waits for the network and the game plugins show them with the
+  ([Protocol](../reference/protocol.md)), so a rule never waits for the network and the game plugins show them with the
   `PulseStats_OnNotify` they already have. Like the other functions, a message a rule queued is sent even if the
   rule fails afterwards, and only an event rule can call it: a formula, a `min` / `max` or a notification template
   cannot.

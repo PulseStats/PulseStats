@@ -1,4 +1,4 @@
-# Durations, events without a player, and notifications
+# Durations and notifications
 
 !!! abstract "In short"
     - Stats that are **durations** or **dates**, events that concern **every connected player** (`"role": "this"`), and the **chat messages** players see when a stat changes.
@@ -73,7 +73,7 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
   event that gives an entity that stat: it is applied and reported even when the value equals the initial
   one, because "never stored" and "stored, still at the initial value" are different states — only a stored
   row puts the entity in that stat's leaderboard and ranks.
-- Stats follow `MinPlayers`; info rules still run below it (see [Configuration](../reference/settings.md#configuration)).
+- Stats follow `MinPlayers`; info rules still run below it (see [Configuration](../reference/settings.md)).
 - Info rules of an event are applied **before** its stat rules, so a stat rule on the same event that reads
   `this.infos.is_mz` sees the value the info rule just set.
 - The rule is evaluated once per player, so use it on rare events (`round_start`, `map_start`), not on events that
