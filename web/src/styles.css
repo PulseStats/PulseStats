@@ -3958,6 +3958,25 @@ th.center .th-sort {
   color: var(--danger, var(--accent));
 }
 
+/* the main stat's reasons (#363): a reason is a button that narrows the log to it */
+.link-button {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.stat-change-chosen > td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
 .daily-total {
   display: block;
   font-size: var(--fs-sm);

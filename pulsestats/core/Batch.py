@@ -7,6 +7,7 @@ When the server gets flushed, the batch successfully writes the data to the data
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -30,6 +31,23 @@ class BufferedEvent:
     received_at: datetime = field(default_factory=utcnow)
 
 
+# Why a stat is changing right now: the event whose rules are running (EventManager.process_event sets it), or what a
+# plugin's direct push says it is for. Server.count_stat_change reads it for the main stat's log (#363).
+STAT_CHANGE_REASON: ContextVar[str | None] = ContextVar("stat_change_reason", default=None)
+
+
+@dataclass
+class StatChangeRow:
+    """One change of a player's main stat, waiting to be inserted into `pulsestats_stat_changes` (#363)."""
+    server_id: int
+    entity_id: int
+    stat_id: int
+    reason: str
+    delta: float
+    value: float
+    changed_at: datetime = field(default_factory=utcnow)
+
+
 @dataclass
 class FlushBatch:
     stat_values: list[tuple[int, int, ValueType, Any, datetime | None]] = field(default_factory=list)
@@ -41,8 +59,9 @@ class FlushBatch:
     period_stats: list[tuple[int, int, int, float, Any, Any]] = field(default_factory=list)
     period_infos: list[tuple[int, int, int, Any, Any]] = field(default_factory=list)  # period_id, entity_id, info_id, before, after
     period_players: list[tuple[int, int]] = field(default_factory=list)              # period_id, player entity id
+    stat_changes: list[StatChangeRow] = field(default_factory=list)                   # the main stat's log (#363)
 
     @property
     def is_empty(self) -> bool:
         return not (self.stat_values or self.info_values or self.events or self.server_seqs or self.period_stats
-                    or self.period_infos or self.period_players)
+                    or self.period_infos or self.period_players or self.stat_changes)

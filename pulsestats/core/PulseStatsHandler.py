@@ -239,6 +239,7 @@ class PulseStatsHandler:
     async def run_cleanup(self) -> None:
         """Once a day: old raw events, and the details of old periods (a setting of 0 keeps them)."""
         jobs = (("events", self.repository.cleanup_events, self._cleanup_time_days),
+                ("main stat changes", self.repository.cleanup_stat_changes, self._cleanup_time_days),
                 ("period detail rows", self.repository.cleanup_period_details, self._period_cleanup_days))
         for label, job, days in jobs:
             if days <= 0:

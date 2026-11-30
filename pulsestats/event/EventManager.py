@@ -16,7 +16,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
-from pulsestats.core.Batch import BufferedEvent
+from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
@@ -767,6 +767,22 @@ class EventManager:
         occurred_at: datetime | None = None,
         internal: bool = False,
     ) -> list[StatChange]:
+        # every stat its rules change was changed BY this event, which is what the main stat's log says (#363);
+        # a period_end it fires on the way sets its own name and puts this one back
+        token = STAT_CHANGE_REASON.set(event_name)
+        try:
+            return await self._process_event(event_name, data, seq, occurred_at, internal)
+        finally:
+            STAT_CHANGE_REASON.reset(token)
+
+    async def _process_event(
+        self,
+        event_name: str,
+        data: Mapping[str, Any],
+        seq: int | None,
+        occurred_at: datetime | None,
+        internal: bool,
+    ) -> list[StatChange]:
         """
         The whole pipeline of one event:
             validate -> resolve roles to entities -> buffer the raw event -> evaluate the stat rules
@@ -860,7 +876,7 @@ class EventManager:
 
         # ---- periods: count the stat changes, then open/close the periods bound to this event ------------------
         for change in changes:
-            server.period_manager.count_change(change.entity, change.stat_key, change.old_value, change.new_value)
+            server.count_stat_change(change.entity, change.stat_key, change.old_value, change.new_value)
         if not period_event:              # fired by the period manager itself: a period type bound to it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)
         return changes
