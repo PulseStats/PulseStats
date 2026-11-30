@@ -96,12 +96,17 @@ async def list_periods(
                                     paging.offset, state == "open", since, until, parent_id, roots)
     items = [ser.period_row(row, getattr(manager.types.get(row["kind"]), "display_name", None)) for row in rows]
     # widest first (a week before a day before a map), which is the order the panel nests them in
-    kinds = sorted(manager.types.values(),
-                   key=lambda period_type: (period_type.level is None, -(period_type.level or 0), period_type.kind))
+    def widest_first(period_type: Any) -> tuple:
+        return period_type.level is None, -(period_type.level or 0), period_type.kind
+
+    kinds = sorted(manager.types.values(), key=widest_first)
+    # the running ones in the same order, not in whatever order they happened to open (#361)
+    running = sorted((period for period in manager.open.values() if kind is None or period.kind == kind),
+                     key=lambda period: (widest_first(manager.types[period.kind]) if period.kind in manager.types
+                                         else (True, 0, period.kind)))
     return {
         **ser.page(items, total, paging.limit, paging.offset),
-        "open": [] if state == "closed" else [ser.open_period(server, period) for period in manager.open.values()
-                                              if kind is None or period.kind == kind],
+        "open": [] if state == "closed" else [ser.open_period(server, period) for period in running],
         "kinds": [{"kind": period_type.kind, "display_name": period_type.display_name,
                    "is_active": period_type.is_active, "level": period_type.level,
                    "is_open": period_type.kind in manager.open} for period_type in kinds],

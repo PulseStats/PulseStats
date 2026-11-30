@@ -1812,6 +1812,12 @@ a + .dot-label {
   background: var(--offline);
 }
 
+/* a dot on its own, with no label around it: the running periods' cards (#361) */
+.dot.online {
+  background: var(--online);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 22%, transparent);
+}
+
 .muted {
   color: var(--text-muted);
 }
