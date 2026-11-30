@@ -1,8 +1,8 @@
 name: Docs
 
 # Builds the documentation site (mkdocs.yml, docs/) on every pull request and push to main: a broken link or anchor
-# fails it. Publishing is tools/publish_docs.sh, which pushes the built site to the public Dolly132/PulseStats-docs
-# repository (GitHub Pages is not available on this private one): https://dolly132.github.io/PulseStats-docs/
+# fails it. Publishing is tools/publish_docs.sh, which pushes the built site to its own repository,
+# PulseStats/PulseStats-docs, served by GitHub Pages at https://pulsestats.github.io/PulseStats-docs/
 on:
   push:
     branches: [main]

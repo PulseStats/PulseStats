@@ -1,5 +1,9 @@
 # Durations, events without a player, and notifications
 
+!!! abstract "In short"
+    - Stats that are **durations** or **dates**, events that concern **every connected player** (`"role": "this"`), and the **chat messages** players see when a stat changes.
+
+
 ## Durations and points in time
 
 Two of the value types are seconds with a meaning, for stats and infos alike:

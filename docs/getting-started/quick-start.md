@@ -12,7 +12,7 @@ This installs **MySQL, the PulseStats daemon and the website** on one machine wi
 ## 1. Download PulseStats
 
 ```bash
-git clone https://github.com/Dolly132/PulseStats-Dev.git pulsestats
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
 cd pulsestats
 ```
 

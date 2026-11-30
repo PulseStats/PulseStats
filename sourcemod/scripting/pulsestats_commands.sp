@@ -47,7 +47,7 @@ public Plugin myinfo =
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
 	version     = "1.0.6",
-	url         = "https://github.com/Dolly132/PulseStats"
+	url         = "https://github.com/PulseStats/PulseStats"
 };
 
 ConVar g_cvCooldown;

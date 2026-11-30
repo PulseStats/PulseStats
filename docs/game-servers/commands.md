@@ -1,5 +1,9 @@
 # Player commands
 
+!!! abstract "In short"
+    - What players can type in chat: `!stats`, `!rank`, `!top`, `!session`, `!awards`, `!periods` and `!ps_settings`. They need `pulsestats_commands.smx`.
+
+
 ## Player commands (`pulsestats_commands`)
 
 | Command | |
@@ -10,7 +14,7 @@
 | `!getstats <type> [target]` | Without `target`, open the entity leaderboard by that type's main stat (`!getstats map`, `!getstats weapon`). With a target, open its stats (`!getstats map de_dust2`, `!getstats player <name or SteamID64>`, `!getstats server`). Selecting a leaderboard stat opens that stat's top 10. Entity infos are shown only to users with `ADMFLAG_GENERIC`. |
 | `!getserver` | Open this server's stats and the main player stat used by `!top`. Server infos and config are shown only to users with `ADMFLAG_GENERIC`. |
 | `!awards [player]` | The awards they have won, newest first, each with the place they took, the map it was won on and the value. An award is announced once as it is given and then never mentioned again, so a player who was away that evening had no way to learn they had won anything. An award whose definition has since been deleted is still listed: winning it happened. |
-| `!session [player]` | **This visit, and only this visit** (#209): how long they have been here and how much of it playing, where they stand in the server's ranking and how many places they have gained or lost since they connected, and every stat that moved with what it moved from and by. A duration is printed as a duration ("+1m 54s", not "+114"). It used to answer with the open map period and the awards that period would give, which is a different question - a period is a map, a day or a week, and a visit is none of those: somebody who joined halfway through a map and stayed for three had no period that covered their visit. A player who has left has no session, and the reply says so. After a daemon restart mid-visit the session counts from the restart, and the first line says "Counted for" instead of "Here for" rather than overstating what it knows. |
+| `!session [player]` | **This visit, and only this visit**: how long they have been here and how much of it playing, where they stand in the server's ranking and how many places they have gained or lost since they connected, and every stat that moved with what it moved from and by. A duration is printed as a duration ("+1m 54s", not "+114"). It used to answer with the open map period and the awards that period would give, which is a different question - a period is a map, a day or a week, and a visit is none of those: somebody who joined halfway through a map and stayed for three had no period that covered their visit. A player who has left has no session, and the reply says so. After a daemon restart mid-visit the session counts from the restart, and the first line says "Counted for" instead of "Here for" rather than overstating what it knows. |
 | `!periods` | The period being played: how long it has been open, how many are in it, what each entity has gained in it, and the awards it would give if it ended here. Those counters live in the daemon's memory until the period closes, so "what is happening this map" has no other answer. Every other open window (today, this week) is an entry that opens the same menu for it. This is where the periods and the awards went when `!session` became about the visit. |
 | `!ps_settings` | Toggle independently whether your rank and profile details are hidden. The choices persist across reconnects; you can always view your own stats, and generic admins can view hidden profiles. Hiding either option excludes you from public leaderboards. |
 

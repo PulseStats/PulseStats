@@ -1,5 +1,9 @@
 # Development
 
+!!! abstract "In short"
+    - How to run the tests and the linters, what CI checks, and where things are in the repository.
+
+
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt     # the daemon, then the pinned check tools (ruff, coverage)
 python -m unittest discover -s tests -t .     # unit and end-to-end tests: a real TCP server, an in-memory database
@@ -25,7 +29,7 @@ version and push limits of `pulsestats_core.sp`, and for each game plugin that i
 same as its pack in `games/`, and that every event, event key and info it sends is declared there. Which packs a
 plugin goes with is the packs' own `tests.plugins` ([A pack's own tests](../guides/game-packs.md#a-packs-own-tests-tests)).
 
-**The packs in the tests** (#146). `tests/packs.py` is how a test reaches them: `ALL_PACKS` (every file of `games/`),
+**The packs in the tests**. `tests/packs.py` is how a test reaches them: `ALL_PACKS` (every file of `games/`),
 `load_pack`, and `start_pack_server`, a daemon running one pack the way a clone of the defaults sets a server up
 (its config, period types, awards, schema and seeded entities). A test about "every pack" loops over `ALL_PACKS`
 rather than naming the three that ship, and what one pack's rules must do is a scenario in that pack, run by
@@ -35,7 +39,7 @@ of the suite is written against.
 `tests/test_panel_styles.py` checks that `web/src/styles.css` parses: braces that balance, no comment left open
 and no selector nested inside another rule. A lost `}` there is only a *warning* from `npm run build`, and what
 the browser does with the rules after it is nothing at all - which is how one dropped character switched off a
-hundred and thirty lines of styling across two pages (#194).
+hundred and thirty lines of styling across two pages.
 
 CI (`.github/workflows/`):
 - `ci.yml`: ruff, validation of every `games/*.json`, actionlint on the workflows, hadolint on both Dockerfiles and a
@@ -46,8 +50,7 @@ CI (`.github/workflows/`):
 
 Dependabot (`.github/dependabot.yml`) opens one weekly pull request for the actions and one for `requirements-dev.txt`.
 
-GitHub does not block merging a pull request whose checks failed on this repository (a private repository needs GitHub
-Pro for branch protection), so look at the checks before merging.
+Look at the checks of a pull request before merging it.
 
 Schema changes: `schema.sql` can only create tables. Change an existing table with a numbered file in `migrations/`
 (`001_add_column.sql`), applied once in name order and recorded in `pulsestats_schema_migrations`.

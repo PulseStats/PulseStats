@@ -48,7 +48,7 @@ public Plugin myinfo =
 	author      = "Dolly",
 	description = "Counter-Strike: Source events for PulseStats",
 	version     = "1.1.4",
-	url         = "https://github.com/Dolly132/PulseStats"
+	url         = "https://github.com/PulseStats/PulseStats"
 };
 
 char g_sMap[PLATFORM_MAX_PATH];

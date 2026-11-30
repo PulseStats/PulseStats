@@ -13,7 +13,7 @@ The repository ships everything to run PulseStats with Docker:
 ## Install
 
 ```bash
-git clone https://github.com/Dolly132/PulseStats-Dev.git pulsestats
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
 cd pulsestats
 ./install.sh
 ```
@@ -84,12 +84,12 @@ CI publishes the image to the GitHub Container Registry on every push to `main` 
 (`linux/amd64` and `linux/arm64`). To use it instead of building:
 
 ```bash
-echo "PULSESTATS_IMAGE=ghcr.io/dolly132/pulsestats-dev:latest" >> .env
+echo "PULSESTATS_IMAGE=ghcr.io/pulsestats/pulsestats:latest" >> .env
 docker compose pull pulsestats
 docker compose up -d
 ```
 
-The repository is private, so the package is too: log in first with
+If `docker compose pull` answers `denied`, the package is not public yet: log in first with
 `docker login ghcr.io -u <your GitHub user>` and a personal access token with `read:packages`.
 
 ## Optional extras

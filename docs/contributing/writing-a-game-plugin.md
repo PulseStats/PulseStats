@@ -1,5 +1,9 @@
 # Writing a game plugin
 
+!!! abstract "In short"
+    - How to support another Source game: a small SourcePawn plugin that sends that game's events, plus a game pack that says what they count.
+
+
 ```sourcepawn
 #include <json>
 #include <pulsestats>
@@ -12,7 +16,7 @@ public void PulseStats_OnStart(int server_id)          // after every (re)connec
 
 public void Event_Something(Event event, const char[] name, bool dontBroadcast)
 {
-    // an event that is only worth points: not while the daemon counts nothing (MinPlayers, #254). Ask before
+    // an event that is only worth points: not while the daemon counts nothing (MinPlayers). Ask before
     // building the data - the saving is the object and the request, not the call - and only for events whose
     // whole purpose is points: what carries state (a map, a round, a team, the scoreboard) is always sent.
     if (!PulseStats_ShouldPushPoints("player_hurt"))

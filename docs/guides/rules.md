@@ -1,5 +1,11 @@
 # Rules and expressions
 
+!!! abstract "In short"
+    - A **rule** says what an event does to a stat: "on `player_death`, add 1 to the attacker's `kills`".
+    - Rules are JSON with small Python-like **expressions**. The website edits them as a form (Entity types → a type → Definitions).
+    - New to this? Start with [Common tasks](recipes.md), which has ready-made examples.
+
+
 > Everything in this chapter can also be done in the panel: `/servers/<ref>/types/<code>` → Definitions edits a
 > stat's rule as a form (which event, which participant, the operation or an if/elif/else chain, the values it
 > works out first, the messages it sends) with a JSON tab showing the same `value_config` and a **Check** button
@@ -64,7 +70,7 @@ of strings or lists at 10,000 characters or items, nested lists included), and `
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `'a' + 1`) skip that stat
 and are logged once.
 
-**A config value can be an expression too** (#294). With `"increment": "config.skill_config_for_boss"` and
+**A config value can be an expression too**. With `"increment": "config.skill_config_for_boss"` and
 
 ```json
 "server_config": {

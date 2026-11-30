@@ -1,18 +1,19 @@
-# The documentation site: https://dolly132.github.io/PulseStats-docs/ - the built site is published to the public
-# repository Dolly132/PulseStats-docs (tools/publish_docs.sh), since Pages is not available on this private one.
+# The documentation site: https://pulsestats.github.io/PulseStats-docs/ - the built site is published to its own
+# repository, PulseStats/PulseStats-docs, whose GitHub Pages serves it (tools/publish_docs.sh).
 # Preview it locally:  pip install -r docs/requirements.txt && mkdocs serve
 site_name: PulseStats
 site_description: Real-time player statistics for Source engine game servers, with a website and an admin panel.
-site_url: https://dolly132.github.io/PulseStats-docs/
-repo_url: https://github.com/Dolly132/PulseStats-Dev
+site_url: https://pulsestats.github.io/PulseStats-docs/
+repo_url: https://github.com/PulseStats/PulseStats
 repo_name: PulseStats
 edit_uri: edit/main/docs/
 copyright: PulseStats
 
 theme:
   name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   icon:
-    logo: material/chart-timeline-variant
     repo: fontawesome/brands/github
   palette:
     - media: "(prefers-color-scheme: light)"
@@ -89,54 +90,59 @@ validation:
 
 nav:
   - Home: index.md
-  - Getting started:
+  - Get started:
       - How it works: getting-started/how-it-works.md
-      - Quick start: getting-started/quick-start.md
+      - Quick start (5 minutes): getting-started/quick-start.md
       - Your first server: getting-started/first-server.md
-  - Installation:
-      - install/index.md
+  - Install:
+      - Which installation?: install/index.md
       - Docker (recommended): install/docker.md
       - Docker with your own MySQL: install/docker-external-mysql.md
       - Windows: install/windows.md
-      - Manual installation: install/manual.md
+      - Without Docker: install/manual.md
       - HTTPS and a domain: install/reverse-proxy.md
       - Upgrading: install/upgrading.md
-      - Backups: install/backup.md
+      - Backups and moving: install/backup.md
   - Game servers:
-      - game-servers/index.md
+      - The plugins: game-servers/index.md
       - Install the plugins: game-servers/install.md
-      - Plugin configuration: game-servers/configuration.md
+      - Plugin settings (cvars): game-servers/configuration.md
       - Player commands: game-servers/commands.md
       - Zombie Escape: game-servers/zombie-escape.md
       - Chat, hits and shots: game-servers/chat-hits-and-shots.md
   - Website:
-      - website/index.md
+      - A tour of the website: website/index.md
       - Users, roles and permissions: website/users-and-roles.md
-      - Customising the website: website/customising.md
-  - Guides:
-      - Concepts: guides/concepts.md
-      - Games and servers: guides/games-and-servers.md
-      - Rules and expressions: guides/rules.md
-      - "Rules that act": guides/rules-actions.md
-      - How stats are presented: guides/stat-presentation.md
-      - Durations and notifications: guides/rules-time-and-notifications.md
-      - Periods and awards: guides/periods-and-awards.md
-      - Player sessions: guides/player-sessions.md
-      - Schedules: guides/schedules.md
-      - Countdowns: guides/countdowns.md
+      - Look and feel: website/customising.md
+  - Customise your stats:
+      - Common tasks: guides/recipes.md
+      - The basics:
+          - Concepts: guides/concepts.md
+          - Game packs: guides/game-packs.md
+          - Games and servers: guides/games-and-servers.md
+      - Rules:
+          - Rules and expressions: guides/rules.md
+          - Changing other entities, loops, messages: guides/rules-actions.md
+          - Durations and notifications: guides/rules-time-and-notifications.md
+          - How stats are presented: guides/stat-presentation.md
+      - Time:
+          - Periods and awards: guides/periods-and-awards.md
+          - Player sessions: guides/player-sessions.md
+          - Schedules: guides/schedules.md
+          - Countdowns: guides/countdowns.md
       - Player signatures: guides/signatures.md
-      - Game packs: guides/game-packs.md
   - Reference:
       - Settings: reference/settings.md
       - Environment variables: reference/environment.md
       - Network and firewall: reference/network.md
       - Commands and tools: reference/cli.md
       - Web API: reference/web-api.md
-      - Protocol: reference/protocol.md
+      - Game server protocol: reference/protocol.md
   - Help:
       - FAQ: help/faq.md
       - Troubleshooting: help/troubleshooting.md
       - Glossary: help/glossary.md
+      - Community and support: help/community.md
   - Contributing:
       - contributing/index.md
       - Development: contributing/development.md

@@ -1,5 +1,9 @@
 # Plugin configuration
 
+!!! abstract "In short"
+    - The settings of the plugins on the game server (cvars), how players are detected as AFK, and how stat changes are shown in chat.
+
+
 ## Core cvars (`cfg/sourcemod/pulsestats_core.cfg`)
 
 | Cvar | Default | |
@@ -11,7 +15,7 @@
 | `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
-state of #254: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
+state: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
 and how many events have been held back), `sm_pulsestats_reconnect`.
 
 ## AFK
@@ -51,7 +55,7 @@ What a player is told after an event is **the pack's**, not the plugin's: a stat
 template per role (and `broadcast`), the daemon renders it with the values the event produced, and the plugin prints
 what came back (`PulseStats_ShowConfiguredEvent`, `include/pulsestats_game.inc`). So which stats are announced, and
 in which words, is edited in the pack — see [Stat event notifications](../guides/rules-time-and-notifications.md#stat-event-notifications). There is no
-`sm_pulsestats_*_chat_stats` cvar any more: the plugins stopped choosing (#83).
+`sm_pulsestats_*_chat_stats` cvar any more: the plugins stopped choosing.
 
 Only one plugin may show them. The core fires `PulseStats_OnNotify` in **every** plugin that implements it, so a
 second one prints the daemon's own messages (an award, a period that ended, anything a rule sent with
