@@ -2,8 +2,9 @@
  * The frame around every page: the sidebar (servers + navigation), the theme picker and who is signed in.
  *
  * The navigation is built from permissions, so a Moderator simply does not see Settings or Users. The sidebar
- * lists the servers of the game being browsed, and the server being looked at is remembered in localStorage:
- * the server-scoped pages are the ones people live in. On a phone the sidebar is an off-canvas drawer behind a
+ * lists the servers of the game being browsed and the pages of the server being looked at. With more than one
+ * server, neither is picked for the visitor: the sidebar shows a game once they open it (or one of its servers)
+ * and a server's pages once they open that server (#364), so no game is shown first as if it mattered more. On a phone the sidebar is an off-canvas drawer behind a
  * menu button in a compact top bar.
  *
  * There used to be a <select> of every server at the top of the sidebar, with the chosen server repeated in a
@@ -18,7 +19,7 @@ import { serverPath } from "../api/client";
 import Footer from "./Footer";
 import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
-import { useApi, useStored } from "../hooks/useApi";
+import { useApi } from "../hooks/useApi";
 import { useSite } from "../site/SiteContext";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
@@ -88,7 +89,6 @@ export default function Layout() {
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
   const gameMatch = useMatch("/games/:gameRef");
-  const [lastServer, setLastServer] = useStored<string | null>("pulsestats.server", null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
@@ -112,32 +112,21 @@ export default function Layout() {
   const routeRef = serverMatch?.params.serverRef ?? null;
   const routeServer = find(routeRef);
 
-  // the remembered server follows the one being looked at...
-  useEffect(() => {
-    if (routeServer && routeServer.short_name !== lastServer) setLastServer(routeServer.short_name);
-  }, [routeServer, lastServer, setLastServer]);
-
-  // The game being browsed: the one of the server on screen, the one whose page this is, or else the one of the
-  // remembered server (and failing that the first visible server's). Its servers are the sidebar's list.
-  const remembered = find(lastServer);
-  const fallback = items.find((server) => !server.hidden) ?? items[0];
+  // The game being browsed: the one of the server on screen, or the one whose page this is. Nothing else picks
+  // one (#364) - a community with two games would see the first one's servers as if it were THE game - except
+  // when there is only the one server, which is then the only thing to show. Its servers are the sidebar's list.
+  const only = items.length === 1 ? items[0] : undefined;
   const gameRef = gameMatch?.params.gameRef ?? null;
   const currentGame =
     routeServer?.game_short_name ??
     (gameRef !== null
       ? (items.find((server) => server.game_short_name === gameRef || String(server.game_id) === gameRef)
           ?.game_short_name ?? gameRef)
-      : (remembered ?? fallback)?.game_short_name ?? null);
+      : only?.game_short_name ?? null);
   const gameServers = items.filter((server) => server.game_short_name === currentGame);
 
-  // ...and the server whose pages the sidebar links to: the one on screen, else the remembered one while it
-  // still exists and belongs to that game, else the game's first visible server
-  const sameGame = remembered && remembered.game_short_name === currentGame ? remembered : undefined;
-  const current =
-    routeRef ??
-    (servers.data
-      ? ((sameGame ?? gameServers.find((server) => !server.hidden) ?? gameServers[0])?.short_name ?? null)
-      : null);
+  // ...and the server whose pages the sidebar links to: the one on screen, else the only one there is
+  const current = routeRef ?? only?.short_name ?? null;
   const currentServer = routeServer ?? find(current);
 
   // The game's name is only worth a request when there is more than one game to tell apart: most communities
