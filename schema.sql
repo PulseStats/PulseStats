@@ -246,6 +246,30 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
 
 
 -- ============================================================================
+-- Why a player's MAIN stat moved (#363): one row per gameplay change of it (the stat the server ranks players by,
+-- Server.main_stat), with the event that caused it. "+2 for an infection, +2 for a zombie kill" - so a profile can
+-- say where the 1,100 skill points came from. Admin edits are not logged here (they are in the panel's audit).
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pulsestats_stat_changes (
+    id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    server_id  INT NOT NULL,
+    entity_id  BIGINT UNSIGNED NOT NULL,
+    stat_id    INT NOT NULL,
+    reason     VARCHAR(64) COLLATE utf8mb4_bin NOT NULL,     -- the event's name, or what a plugin's push said
+    delta      DOUBLE NOT NULL,
+    value      DOUBLE NOT NULL,                              -- the stat after this change
+    changed_at DATETIME(3) NOT NULL,
+
+    INDEX idx_stat_changes_player (entity_id, stat_id, changed_at),
+    INDEX idx_stat_changes_time (changed_at),                -- cleanup (CleanupTimeDays, like the events)
+
+    FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE,
+    FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (stat_id) REFERENCES pulsestats_stat_definitions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ============================================================================
 -- Info values. Infos are descriptive and nobody ranks by them, so there is no value index. A missing row means
 -- the definition's default value.
 -- ============================================================================

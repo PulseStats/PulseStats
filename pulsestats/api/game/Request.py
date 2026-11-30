@@ -25,6 +25,7 @@ from pulsestats.Constants import (
     ValueType,
     display_value,
 )
+from pulsestats.core.Batch import STAT_CHANGE_REASON
 from pulsestats.entity import breakdown
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix, utcnow
@@ -146,6 +147,7 @@ class PushRequest(Request):
       {"method":"push","push":{"type":"server","server":{"max_players":64}}}
       {"method":"push","push":{"type":"entity","entity_type":"boss","target_name":"ze_boss_mako","display_name":"Mako"}}
       {"method":"push","push":{"type":"entity_stat","entity_type":"player","target_name":"7656...","stat_key":"points","operation":"increment","value":5}}
+      (an optional "reason" is what the main stat's log says the change was for, #363; "push" without one)
       {"method":"push","push":{"type":"info","entity_type":"server","info_key":"current_map","value":"de_dust2"}}
     For the `server` type, target_name is this server's own entity (it can be left out, another name is refused).
     """
@@ -378,7 +380,13 @@ class PushRequest(Request):
         except TypeError:                      # `5 + "abc"`: a value that is not a number, for a number stat
             raise RequestError(f"Invalid value for stat '{definition.stat_key}'") from None
         entity.set_stat_value(definition.stat_key, new)
-        self.server.period_manager.count_change(entity, definition.stat_key, old, new)      # gameplay, unlike an `edit`
+        # gameplay, unlike an `edit`; `reason` is what the main stat's log says it was for (#363)
+        reason = push.get("reason")
+        token = STAT_CHANGE_REASON.set(reason.strip()[:64] if isinstance(reason, str) and reason.strip() else "push")
+        try:
+            self.server.count_stat_change(entity, definition.stat_key, old, new)
+        finally:
+            STAT_CHANGE_REASON.reset(token)
         return self.ok({"old": old, "new": new})
 
     # ---- direct info change (the plugin computed it itself) ------------------------------------------

@@ -51,6 +51,7 @@ class MemoryRepository:
         self.players: dict[int, dict] = {}
         self.changes: dict[tuple[int, str, str], int] = {}
         self.events: list[dict] = []
+        self.stat_changes: list[dict] = []          # pulsestats_stat_changes (#363)
         self.participants: list[tuple[int, str, int]] = []
         self.batches_written = 0
         # ---- settings, sessions, periods, awards
@@ -376,10 +377,21 @@ class MemoryRepository:
                 for role, entity_id in event.participants.items():
                     self.participants.append((event_id, role, entity_id))
             self._write_period_rows(batch.period_stats, batch.period_infos, batch.period_players)
+            for row in batch.stat_changes:
+                self.stat_changes.append({"id": len(self.stat_changes) + 1, "server_id": row.server_id,
+                                          "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
+                                          "delta": row.delta, "value": row.value, "changed_at": row.changed_at})
             for server_id, seq in batch.server_seqs.items():
                 for server in self.servers:
                     if server["id"] == server_id:
                         server["last_event_seq"] = max(server["last_event_seq"], seq)
+
+    def cleanup_stat_changes(self, older_than_days, batch_size=5000):
+        with self._lock:
+            cutoff = utcnow() - timedelta(days=older_than_days)
+            before = len(self.stat_changes)
+            self.stat_changes = [row for row in self.stat_changes if row["changed_at"] >= cutoff]
+            return before - len(self.stat_changes)
 
     def cleanup_events(self, older_than_days, batch_size=5000):
         with self._lock:

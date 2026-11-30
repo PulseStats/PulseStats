@@ -952,6 +952,29 @@ class WebRepository:
             row["session_seconds"] = json_loads_maybe(row["session_seconds"], {})
         return rows
 
+    def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
+                            reason: str | None = None) -> tuple[list[dict[str, Any]], int]:
+        """The main stat's log of one player (#363), newest first, optionally of one reason."""
+        condition = "server_id = %s AND entity_id = %s AND stat_id = %s"
+        params: list[Any] = [int(server_id), int(player_id), int(stat_id)]
+        if reason:
+            condition += " AND reason = %s"
+            params.append(reason)
+        rows = self.db.fetch_all(
+            f"SELECT id, reason, delta, value, changed_at FROM pulsestats_stat_changes WHERE {condition} "
+            "ORDER BY changed_at DESC, id DESC LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
+        row = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM pulsestats_stat_changes WHERE {condition}", tuple(params))
+        return rows, int(row["n"]) if row else 0
+
+    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict[str, Any]]:
+        """What each reason added up to, for one player's main stat (#363): the "where did it come from"."""
+        return self.db.fetch_all(
+            "SELECT reason, SUM(delta) AS total, COUNT(*) AS changes, "
+            "SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS gained, "
+            "SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS lost "
+            "FROM pulsestats_stat_changes WHERE server_id = %s AND entity_id = %s AND stat_id = %s "
+            "GROUP BY reason ORDER BY SUM(delta) DESC", (int(server_id), int(player_id), int(stat_id)))
+
     def count_player_sessions(self, player_id: int) -> int:
         row = self.db.fetch_one("SELECT COUNT(*) AS n FROM pulsestats_player_sessions WHERE player_id = %s",
                                 (int(player_id),))

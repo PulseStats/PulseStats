@@ -638,6 +638,27 @@ class MemoryWebRepository:
         rows.sort(key=lambda session: session["connected_at"], reverse=True)
         return rows[offset:offset + limit]
 
+    def _stat_changes(self, server_id: int, player_id: int, stat_id: int) -> list[dict]:
+        return [row for row in self.repository.stat_changes
+                if (row["server_id"], row["entity_id"], row["stat_id"]) == (int(server_id), int(player_id), int(stat_id))]
+
+    def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
+                            reason: str | None = None) -> tuple[list[dict], int]:
+        rows = [dict(row) for row in self._stat_changes(server_id, player_id, stat_id)
+                if not reason or row["reason"] == reason]
+        rows.sort(key=lambda row: (row["changed_at"], row["id"]), reverse=True)
+        return rows[offset:offset + limit], len(rows)
+
+    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict]:
+        totals: dict[str, dict] = {}
+        for row in self._stat_changes(server_id, player_id, stat_id):
+            entry = totals.setdefault(row["reason"], {"reason": row["reason"], "total": 0.0, "changes": 0,
+                                                      "gained": 0.0, "lost": 0.0})
+            entry["total"] += row["delta"]
+            entry["changes"] += 1
+            entry["gained" if row["delta"] > 0 else "lost"] += abs(row["delta"])
+        return sorted(totals.values(), key=lambda entry: -entry["total"])
+
     def count_player_sessions(self, player_id: int) -> int:
         return sum(1 for session in self.repository.sessions.values() if session["player_id"] == int(player_id))
 
