@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# PulseStats installer for Linux and macOS: MySQL + PulseStats (daemon, web API and website) with Docker.
+#
+#   ./install.sh                 interactive: asks for the ports, writes .env, builds and starts everything
+#   ./install.sh --yes           the defaults, no questions (website :8080, game servers :27132)
+#   ./install.sh --web-port 80 --game-port 27132 --local-only --yes
+#
+# Run it again at any time: an existing .env is kept (your passwords are never replaced), the image is rebuilt
+# from the code you have, and the containers are restarted. That is also how you upgrade: git pull && ./install.sh
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+WEB_PORT=""
+GAME_PORT=""
+WEB_BIND=""
+ASSUME_YES=0
+COMPOSE_FILE_ARG=(-f docker-compose.yml)
+
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+info() { printf '  \033[36m>\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+fail() { printf '  \033[31mx\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --web-port)   WEB_PORT="$2"; shift 2 ;;
+        --game-port)  GAME_PORT="$2"; shift 2 ;;
+        --local-only) WEB_BIND="127.0.0.1"; shift ;;
+        -y|--yes)     ASSUME_YES=1; shift ;;
+        -h|--help)    usage ;;
+        *) fail "unknown option: $1 (see --help)" ;;
+    esac
+done
+
+ask() {   # ask <question> <default> -> the answer on stdout
+    local answer=""
+    if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+        read -r -p "  $1 [$2]: " answer || true
+    fi
+    printf '%s' "${answer:-$2}"
+}
+
+random_password() {
+    # 24 characters a shell, a .env and a MySQL URL all take as they are
+    LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true
+}
+
+bold "PulseStats installer"
+
+# ---- 1. Docker ---------------------------------------------------------------------------------------------------
+command -v docker >/dev/null 2>&1 \
+    || fail "Docker is not installed. Install it first: https://docs.docker.com/engine/install/ (or: curl -fsSL https://get.docker.com | sh)"
+docker compose version >/dev/null 2>&1 \
+    || fail "the Docker Compose plugin is missing ('docker compose'). See https://docs.docker.com/compose/install/linux/"
+docker info >/dev/null 2>&1 \
+    || fail "Docker is installed but this user cannot use it. Start Docker, or add yourself to the docker group (sudo usermod -aG docker \$USER, then log in again), or run with sudo."
+info "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '?') with $(docker compose version --short 2>/dev/null || echo 'compose')"
+
+# ---- 2. .env -----------------------------------------------------------------------------------------------------
+if [ -f .env ]; then
+    info ".env exists: keeping it (your passwords and ports stay as they are)"
+else
+    WEB_PORT="${WEB_PORT:-$(ask 'Port of the website' 8080)}"
+    GAME_PORT="${GAME_PORT:-$(ask 'Port the game servers connect to' 27132)}"
+    if [ -z "$WEB_BIND" ]; then
+        behind_proxy="$(ask 'Will a reverse proxy (nginx, Caddy...) on this machine serve the website over HTTPS? y/N' n)"
+        case "$behind_proxy" in [yY]*) WEB_BIND="127.0.0.1" ;; *) WEB_BIND="0.0.0.0" ;; esac
+    fi
+    ADMIN_PASSWORD="$(random_password)"
+    umask 077                                   # the .env holds passwords: readable by its owner only
+    sed -e "s/^PULSESTATS_DB_PASSWORD=.*/PULSESTATS_DB_PASSWORD=$(random_password)/" \
+        -e "s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=$(random_password)/" \
+        -e "s/^PULSESTATS_WEB_ADMIN_PASSWORD=.*/PULSESTATS_WEB_ADMIN_PASSWORD=$ADMIN_PASSWORD/" \
+        -e "s/^PULSESTATS_WEB_PORT=.*/PULSESTATS_WEB_PORT=$WEB_PORT/" \
+        -e "s/^PULSESTATS_WEB_BIND=.*/PULSESTATS_WEB_BIND=$WEB_BIND/" \
+        -e "s/^PULSESTATS_PORT=.*/PULSESTATS_PORT=$GAME_PORT/" \
+        .env.example > .env
+    info "wrote .env with random passwords (keep it safe, never commit it)"
+fi
+
+env_value() { { grep -E "^$1=" .env || true; } | tail -n 1 | cut -d= -f2- ; }
+WEB_PORT="$(env_value PULSESTATS_WEB_PORT)"; WEB_PORT="${WEB_PORT:-8080}"
+GAME_PORT="$(env_value PULSESTATS_PORT)"; GAME_PORT="${GAME_PORT:-27132}"
+ADMIN_PASSWORD="$(env_value PULSESTATS_WEB_ADMIN_PASSWORD)"
+mkdir -p geoip
+
+# ---- 3. build and start ------------------------------------------------------------------------------------------
+info "building the image and starting MySQL + PulseStats (the first build takes a few minutes)"
+docker compose "${COMPOSE_FILE_ARG[@]}" up -d --build
+
+# ---- 4. wait until the website answers ---------------------------------------------------------------------------
+info "waiting for PulseStats to come up"
+ready=0
+for _ in $(seq 1 90); do
+    if docker compose "${COMPOSE_FILE_ARG[@]}" exec -T pulsestats \
+        python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)" \
+        >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 2
+done
+if [ "$ready" -ne 1 ]; then
+    warn "PulseStats did not answer within 3 minutes. Its logs:"
+    docker compose "${COMPOSE_FILE_ARG[@]}" logs --tail 40 pulsestats || true
+    fail "see docs/help/troubleshooting.md"
+fi
+
+HOST_IP="$( (hostname -I 2>/dev/null || true) | awk '{print $1}')"
+HOST_IP="${HOST_IP:-<this-machine>}"
+
+echo
+bold "PulseStats is running."
+echo
+if [ "$(env_value PULSESTATS_WEB_BIND)" = "127.0.0.1" ]; then
+    echo "  Website        http://localhost:$WEB_PORT   (this machine only: point your HTTPS reverse proxy at it)"
+else
+    echo "  Website        http://$HOST_IP:$WEB_PORT   (from this machine: http://localhost:$WEB_PORT)"
+fi
+if [ -n "$ADMIN_PASSWORD" ]; then
+    echo "  Sign in        admin / $ADMIN_PASSWORD   (change it after signing in)"
+else
+    echo "  Sign in        admin / the password printed once in: docker compose logs pulsestats | grep -i administrator"
+fi
+echo "  Game servers   connect to $HOST_IP:$GAME_PORT"
+echo
+echo "  Next:"
+echo "    1. Sign in, open Games: New game, then + Server on that game (copy its token: it is shown once)."
+echo "    2. On the server's page: Load a pack (css_default, css_zombie or css_ze)."
+echo "    3. Settings > PulseStats.WhitelistedIPs: add the game server's public IP, then: docker compose restart pulsestats"
+echo "    4. Install the SourceMod plugins on the game server and set sm_pulsestats_host / _port / _token."
+echo
+echo "  Every step explained: docs/getting-started/first-server.md"
+echo "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: git pull && ./install.sh"

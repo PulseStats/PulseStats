@@ -7,7 +7,7 @@ The requests a game server can send. Wire format: {"method": ..., "<method>": {.
     get        entity / leaderboard / server / rank / awards / period
     trigger    process one event now and return the stat changes
     ping       heartbeat
-Messages and examples are documented in README.md ("Protocol").
+Messages and examples are documented in docs/reference/protocol.md.
 """
 from __future__ import annotations
 

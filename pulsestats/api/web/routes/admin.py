@@ -1,7 +1,7 @@
 """
 api/web/routes/admin.py
 
-What used to be done with SQL by hand (see the README's "Add a game and a server"): the daemon settings, and
+What used to be done with SQL by hand (see docs/guides/games-and-servers.md): the daemon settings, and
 creating/editing games and servers.
 
 Two things are worth knowing:
@@ -79,7 +79,7 @@ _OWN_EDITOR_KEYS = ("Website.CustomThemes",)
 
 _RESTART_KEYS = ("PulseStats.host", "PulseStats.port", "PulseStats.TLS.certfile", "PulseStats.TLS.keyfile",
                  "WebAPI.host", "WebAPI.port", "WebAPI.Enabled", "WebAPI.RootPath",
-                 "WebAPI.ImagesPath")
+                 "WebAPI.ImagesPath", "WebAPI.PanelPath")
 
 # The one open-ended family of settings. Everything else is a fixed key the daemon knows (Config.DEFAULTS), but
 # `ServerConfig_Default.*` is the fallback every server's configuration reads, and a rule may invent a knob of

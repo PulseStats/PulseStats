@@ -1,0 +1,160 @@
+# How stats are presented: categories, scoreboard and rankings
+
+## What a stat is about (`category`) and the favourites it answers
+
+A pack has many stats on one type that are each really about **one entity of another type**: `infections` is
+about the zombies, `humans_time` about the humans, `damage_weapon_ak47` about the ak47, `head_hits` about the
+head. Say so with `value_config.category`, and the daemon can answer "which is this player's favourite?"
+without a line of it knowing that a team or a weapon exists:
+
+```json
+{"entity_type": "player", "stat_key": "damage_weapon_ak47", "display_name": "Damage with the AK-47",
+ "value_config": {"type": "int", "initial": 0, "category": "weapon:ak47", "events": {"...": "..."}}}
+
+{"entity_type": "player", "stat_key": "humans_time", "display_name": "Time as a human", "value_config": {
+  "type": "duration", "initial": 0,
+  "category": {"entity_type": "team", "target_name": "humans", "group": "playtime", "weight": 1},
+  "events": {"...": "..."}}}
+```
+
+- `"category": "<type>:<entity>"` is the short form of `{"entity_type": "<type>", "target_name": "<entity>"}`.
+- `group` is what the stat is comparable **within**, and it defaults to the category's entity type - which is
+  the whole answer for the usual case, since every `damage_weapon_*` is one weapon's damage in the same unit.
+  Name one when a pack counts the same type two ways at once: `humans_time` / `zombies_time` are seconds and
+  `defending` / `infections` are counts, both about `team`, and adding seconds to counts would rank nothing.
+  Two groups, two favourites, one question each.
+- `weight` scales a stat inside its group, for a group that mixes stats of different worth. It is 1 otherwise.
+- Only a numeric stat (`int`, `float`, `duration`, `time`) can be categorised: the favourite is the biggest
+  total in the group, and a string has no biggest.
+
+The favourite of each group is then on the entity: in `GET /api/servers/<ref>/entities/<type>/<name>` and on a
+player's profile as `favourites` (the group, the entity type, the winner with its name and picture, the total,
+the stats it came from and the full ranking), and in the game plugin's `get entity` response as
+`favourites.<group>`. A group where **every** total is zero names nobody: a player who has never played has no
+favourite team, and the alphabetically first one would be an answer nobody asked for. The panel shows them as a
+row of tiles on the entity and profile pages ("Favourite weapon: AK-47"), each linking to that entity's page.
+
+**A category also decides how the stats are shown.** An entity's **Stats** tab is one section per
+`category.group` rather than one long table — `category` is on every stat of the entity payload for exactly
+that — with the stats a pack tagged nowhere in a last section of their own. A section says how many stats it
+holds and, when they are all plain numbers of the same type, what they add up to; a group of more than ten
+opens closed, because a `css_default` player has 125 stats and 58 of them are one damage counter per weapon.
+Typing in the filter opens every section, so a search can never hide its own matches. A type whose stats carry
+no category at all renders a single section — the table it has always had.
+
+A map cannot be a category: there is no stat per map to tag, the maps are whatever the server plays. A type that
+keeps a [breakdown](periods-and-awards.md#a-players-stats-on-each-map-breakdown) answers its own favourite instead - won by the map
+the player has played the most periods of by default (the longest time played breaks a tie). It is in the same
+`favourites` everywhere: the payloads above, and `favourites.map` in `get entity`.
+
+**What decides each favourite** is the pack's, on the type whose favourites they are (`data.favourites` of
+`player`). Without it every category group is a favourite and every breakdown one, as above. With it, exactly the
+favourites it names are answered, in its order:
+
+```json
+{"code": "player", "display_name": "Players", "data": {"auto_create": true, "favourites": {
+  "team":     {"group": "playtime", "display_name": "Favourite team", "score": {"humans_time": 1, "zombies_time": 1}},
+  "weapon":   {"group": "weapon", "display_name": "Favourite weapon"},
+  "hitgroup": {"group": "hitgroup", "display_name": "Favourite hit group"},
+  "map":      {"breakdown": "map", "display_name": "Favourite map",
+               "score": {"damage_total": 0.001, "infections": 1, "periods": 1}}}}}
+```
+
+- The key is the favourite's name: `favourites.team` in `get entity`, the `group` of the API's rows, the page's URL.
+- `group` takes a category group of the type's stats; `breakdown` takes a type that keeps a breakdown of them
+  (the maps). Exactly one of the two.
+- `score` is how it is scored: a weight per stat key. For a group, **only** the stats it names count, each with
+  its weight - so a pack can decide a favourite team is about time played rather than kills without retagging a
+  stat. Without it, every stat of the group counts with its category `weight`. For a breakdown, it names the
+  breakdown's columns: `periods` (times played), `seconds` (time played) or any player stat that adds up. Without
+  it, times played.
+- `display_name` is the title the profile and the page show.
+- The import checks every name: a group no stat is in, a score stat that is not in the group, a breakdown no
+  type keeps, a column a breakdown does not have. Any of these would be a favourite that never names anybody.
+
+What the packs ship (#172): on `games/css_ze.json`, the favourite team is the side they spend their time on
+(`playtime`), the weapon the one they deal the most defending damage with (the 26 `damage_weapon_*`), the hit
+group where they hit zombies most (the eight `*_hits`), and the map the one they defend, infect and come back to
+most. Defending damage is weighted `0.001`, a point per 1000 damage like the defense points
+(`css_zescape.human_damage_required`), so one infection or one more time played counts as much as 1000 damage.
+On `games/css_default.json`: the team by time played, the hit group by hits, and the map by times played.
+`tools/clone_defaults.sql` gives a server's types the pack's `favourites` when they have none of their own: the
+daemon creates the `player` type itself, so cloning never gave it the pack's `data`.
+
+**Each favourite has a page** (`/servers/<ref>/players/<id>/favourites/<name>`, linked from the profile's tiles):
+the podium of the three they lean on most, then the whole ranking with every stat its score was made of and the
+formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
+
+**Both are editable from the panel** (#199), which is what a pack author or an admin without SQL actually has:
+
+- A type's page has a **Favourites** card beside its definitions: one block per favourite, each a choice of the
+  two sources above (a category group of the type's stats, or the breakdown another type keeps), the optional
+  score as a list of values and weights, the name it is shown under, and the order they are drawn in. It saves
+  the type's `data` through `PATCH .../entity-types/{code}`, so `parse_favourites` checks it and a bad entry
+  comes back as the daemon's own message. Declaring none removes the key, which is back to "every group".
+- A stat's editor has **What it is about**: the type it is about, which entity of it (free text with
+  suggestions - a pack legitimately tags `team:zombies` before that entity exists), the group it is comparable
+  within (empty = the type it is about) and its weight. A non-numeric stat says why it cannot have one.
+
+Before this the only way to write either was the JSON tab, replacing a whole `data` object or a whole
+`value_config` by hand.
+
+## The online scoreboard's columns (`scoreboard`)
+
+A server's "Online now" list is a scoreboard, and which numbers it shows is the pack's choice: a **player** stat
+or info with `value_config.scoreboard` is one of its columns.
+
+```json
+{"entity_type": "player", "info_key": "current_score", "display_name": "Current score",
+ "value_config": {"type": "int", "initial": 0, "scoreboard": 1, "events": {"...": "..."}}}
+
+{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother Zombie",
+ "value_config": {"type": "bool", "initial": false, "scoreboard": true, "events": {"...": "..."}}}
+```
+
+- `true` shows it; a number from 1 shows it **at that place** (1 is the first column). Numbered columns come
+  first, then the `true` ones; a tie keeps the pack's order (stats before infos, each in declaration order).
+  `false`, or no key at all, leaves it out; anything else is refused when the definition is registered.
+- It is in the `value_config` like `category`, so a pack, the definitions API (`PUT .../stats/<key>`,
+  `PUT .../infos/<key>`) and the panel's editor (an "On the online scoreboard" switch and a column number on a
+  player stat or info) all carry it without a column or a migration. An info with no `value_config` gets one by
+  writing `{"type": ..., "initial": ..., "scoreboard": true}`.
+- **A pack that flags nothing keeps the scoreboard every server had**: the `current_score` and
+  `current_deaths` infos when it has them, then the stat the server ranks players by (`Server.main_stat`). Once
+  any player stat or info is flagged, the scoreboard is exactly the flagged ones.
+- A hidden definition is a column only for a viewer with `hidden.view`, as everywhere else.
+
+`GET .../players/online` lists the columns as `scoreboard` - each with its `key` (`stats.kills`,
+`infos.is_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and
+value `type` - and each player's values as their own `scoreboard` object keyed the same way: live from memory,
+a derived stat computed like on a profile, an `entity_<type>` info as the named entity's name. The panel formats
+every column for its type (a duration reads `3h 12m`) and draws a `bool` column as a **badge beside the name**
+for the players it is true for ("Mother Zombie" on one player says more than a column of "no"); in the team
+blocks every column is a cell of the same width under one row of labels, the first one leading as a chip.
+
+`games/css_default.json` flags the game's score, deaths and `kills`; `games/css_ze.json` the score, deaths,
+`skill` and `is_mz`.
+
+## An info in its type's ranking (`ranking`)
+
+A stat is a column of its type's listing and leaderboard when it is `is_main` / `is_leaderboard`. An info gets
+there with `value_config.ranking` (#274): a map's `level` beside its rounds played.
+
+```json
+{"entity_type": "map", "info_key": "level", "display_name": "Level",
+ "value_config": {"type": "int", "initial": 0, "ranking": 1, "events": {"...": "..."}}}
+```
+
+- The values are the ones `scoreboard` takes: `true` shows it, a number from 1 shows it **at that place**
+  among the info columns (numbered ones first, then the `true` ones in the pack's order). `false`, or no key at
+  all, leaves it out. Anything else is refused when the definition is registered.
+- **The leaderboard** (`GET .../entity-types/<code>/leaderboard`, the panel's *Ranking* tab) lists the flagged
+  infos as `infos` after its stat columns, and each row carries their values in its own `infos`, an entity info
+  with the name to print, as on the listing.
+- **The listing** (`GET .../entity-types/<code>/entities`, the *Entities* tab) shows **exactly** the flagged infos
+  once any info of the type is flagged. A type that flags nothing keeps the listing it always had: its first six
+  infos, the entity ones first. Choosing columns never narrows a search: `?search=` and `?text=` look inside
+  the same infos as before.
+- Any entity type can use it, players included. It is in the `value_config`, so a pack, the definitions API and
+  the panel's info editor (an "In the ranking" switch and a column number) all carry it, with no column and no
+  migration. A hidden info is a column only for a viewer with `hidden.view`.

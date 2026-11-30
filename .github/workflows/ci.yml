@@ -40,10 +40,14 @@ jobs:
         run: |
           docker run --rm -i hadolint/hadolint:v2.15.1 < Dockerfile
           docker run --rm -i hadolint/hadolint:v2.15.1 < web/Dockerfile
-      - name: docker-compose.yml and docker-compose.stack.yml
+      - name: docker-compose.yml and docker-compose.external-db.yml
         run: |
-          PULSESTATS_DB_PASSWORD=ci docker compose config --quiet
-          PULSESTATS_DB_PASSWORD=ci MYSQL_ROOT_PASSWORD=ci docker compose -f docker-compose.stack.yml config --quiet
+          PULSESTATS_DB_PASSWORD=ci MYSQL_ROOT_PASSWORD=ci docker compose config --quiet
+          PULSESTATS_DB_PASSWORD=ci docker compose -f docker-compose.external-db.yml config --quiet
+      - name: The installers (shellcheck, PowerShell parser)
+        run: |
+          shellcheck install.sh
+          pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }'
 
   test:
     name: Tests (Python ${{ matrix.python-version }})

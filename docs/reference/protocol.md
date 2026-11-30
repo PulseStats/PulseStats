@@ -1,0 +1,174 @@
+# Protocol
+
+TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB). Bytes that are not valid
+UTF-8 (a player name cut in the middle of a character) and lone surrogate escapes (`"\ud800"`) are read as U+FFFD;
+`NaN`, `Infinity` and numbers too large for a double are read as `null`. An event `seq` is at most 2^63 - 1.
+
+**Handshake.** The first frame is the token; a wrong token closes the connection (5 failures in a minute block the IP for a minute).
+
+```json
+→ {"token": "the-server-token", "version": 1}
+← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1},
+   "main_player_stat": "skill",
+   "counting": {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}}
+```
+
+`counting` is [what the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers), sent again on
+its own whenever it changes.
+
+**Requests.** `{"request_id": n, "method": "<method>", "<method>": {...}}`. Every request gets a reply
+`{"request_id": n, "success": true, "data": {...}}` or `{"request_id": n, "success": false, "error": {"message": "..."}}`,
+unless it carries `"ack": false`. Send a `ping` at least every `heartbeat` seconds.
+
+**Messages from the daemon.** A frame with a `method` and no `request_id` is not a reply:
+`{"method": "notify", "success": true, "notify": {"event": "award_given", "notifications": [{"recipient": "player",
+"target_name": "7656...", "message": "..."}]}}` brings the notifications of an event the daemon fired itself
+([Period events](../guides/periods-and-awards.md#period-events)), and the messages the rules of any event sent with
+[`player_manager.send_notification`](../guides/rules-actions.md#sending-a-message-from-a-rule-player_managersend_notification).
+`success: true` keeps an older core plugin quiet. `{"method": "counting", "success": true, "counting": {...}}` is
+the other one it sends by itself: `MinPlayers` and whether anything is being counted
+([What the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers)).
+
+| Method | Body | Reply `data` |
+|---|---|---|
+| `register` | `{"type": "entity_type" \| "info" \| "stat" \| "event" \| "config" \| "bundle", "<type>": {...} or [...]}` | `{"ids": [...]}` / `{"registered": n}` |
+| `push` | `event`, `player`, `server`, `entity`, `entity_stat` or `info`, see below | depends on the type |
+| `get` | `{"type": "entity", "entity_type": "player", "target_name": "7656..."}` | `stats`, `infos`, `name`, `display_names`, and `favourites.<group>` (a player's favourite map among them). With `"breakdown": "map"` also `breakdown`: what the player did on the map being played (`"breakdown_target"` names another) - `periods`, `seconds`, `stats` and their `display_names` |
+| | `{"type": "leaderboard", "entity_type": "player", "stat_key": "kills", "limit": 10, "offset": 0}` | `entity_type`, `stat_key`, `display_name`, `rows` |
+| | `{"type": "server"}` | the server, its config, `main_player_stat`, the time |
+| | `{"type": "rank", "entity_type": "player", "target_name": "7656..."}` | `position` and `total` in the stat's leaderboard, with `value` and `hidden`. Without `stat_key` it is the stat the server ranks by, so it is the same ranking `!top` and the website show. `position` is null for somebody who hides their rank and for an entity whose stat has no value: both mean "no position", which is not 0th |
+| | `{"type": "awards", "entity_type": "player", "target_name": "7656...", "limit": 10}` | `rows`: the awards they have won, newest first, each with its `rank_position`, `value`, the `period_kind` and the `scope_target` it was won on (the map), and `won_at` as unix seconds; plus `total`. An award whose definition was deleted keeps its key as its name |
+| | `{"type": "period", "kind": "map", "target_name": "7656..."}` | the period running **now**, from the daemon's memory: how long it has been open, how many players, `gained` (what that entity has gained since it opened) and `awards` (what it would give if it closed here, from the same `compute_awards` that really gives them). `open_kinds` lists every window that is open, so a menu can offer "today" too. Without `kind`, the finest open period — the map |
+| | `{"type": "session", "target_name": "7656..."}` | what that player has done **since they connected** (#209), from the session in memory: `seconds` (total / active / afk / spec) and `team_seconds`, `changes` (every stored, visible stat that moved, biggest movement first, each with `old`, `new`, `gain` and the printed `display` / `display_gain`), and `rank` - the stat the server ranks players by, their `position` and `total` now, the `start` they connected on and `moved`, **positive for places gained**. `counted_from` is `connect`, or `resume` when the daemon was restarted mid-visit and the numbers count from there. A player who is not connected is an error, not an empty answer: a period is a map, a day or a week, and a visit is none of those |
+| `trigger` | `{"event": "player_death", "data": {...}, "report": [...]}`: process one event now (no `seq`) | `changes`: old and new value of each stat (only the `report` stats when it is given) |
+| `edit` | change part of a definition or set values, see below | `id` and `fields` / the values |
+| `ping` | none | `{"pong": <time>}` |
+
+Registering the same definition again is free (nothing is written), so a plugin registers its schema on every connection.
+
+```json
+{"method": "push", "push": {"type": "event", "events": [
+    {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true}}}
+{"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
+{"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
+{"method": "push", "push": {"type": "player", "action": "alive", "player": {"unique_id": "76561198000000001", "alive": true}}}
+{"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
+{"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
+{"method": "push", "push": {"type": "entity", "entity_type": "boss", "entities": [{"target_name": "ze_boss_mako", "display_name": "Mako"}, {"target_name": "ze_boss_tyrant", "display_name": "Tyrant"}]}}
+{"method": "push", "push": {"type": "entity_stat", "entity_type": "player", "target_name": "7656...", "stat_key": "points", "operation": "increment", "value": 5}}
+{"method": "push", "push": {"type": "info", "entity_type": "server", "info_key": "current_map", "value": "de_dust2"}}
+```
+
+For the `server` entity type (`push entity_stat`, `push info`, `edit entity`, `get entity`), `target_name` can be left
+out: it is always the server that sends the request, and another name is refused.
+
+- **Entities** (up to 200 per push): "this thing exists, and here is what it is called". A plugin could already
+  push a stat or an info for a boss - which creates a nameless row when the type has `auto_create`, and nothing at
+  all when it does not - but it had no way to say that `ze_boss_mako` should read **Mako**, so a display name could
+  only be set in the panel. `display_name`, `image` and any other `data` key go in with the row, and `stats` /
+  `infos` set starting values through the same path an `edit entity` uses (so the stats' limits hold).
+  `auto_create` is not consulted: that flag stops *events* from inventing rows for every name they mention, which
+  is a guess, where a plugin naming an entity outright is a statement. An entity that already exists keeps its
+  stored `data` unless `overwrite: true` is sent, so re-sending a pack on every connect cannot revert a name
+  somebody fixed in the panel. Players and the server entity are refused (one is created on connect, the other
+  already exists). The reply is `{"created": n, "results": [...]}`, one entry per entity, so one bad name does not
+  lose the good ones.
+- **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
+  and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
+  name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad
+  event is reported in `errors` without stopping the others. The reply is
+  `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
+  database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
+- **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
+  per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
+  `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
+  go the same way, one `weapon_fire` per shooter with `shots`. A pack counts them with the field, not with a
+  constant: `"increment": "event.hits"` where it used to say `1`, and `event.damage` is already the sum. Both fields
+  are declared with `"default": 1`, so a plugin that still sends one event per hit counts exactly as before. Every
+  counter, every sum and the ZE defending milestones (`(damage_total + event.damage) // required`, which telescopes)
+  end with the same values as one event per hit would give, in the stats, the periods and the awards
+  (`tests/test_hits_batching.py`). What an added-up event cannot express is a rule about **one** hit: a cap per hit
+  (`min(event.damage, 100)`) would cap the sum, and a condition on the victim's health at that hit has no single
+  value to read. Neither pack has one; such a rule needs the plugin to keep sending that event one by one. The
+  plugin sends a line early whenever an event should see it first: the victim's death (or infection), the end and
+  the start of a round, the end of the map, a team change and a disconnection.
+- **What an event changed**: a push carries many events under one `request_id`, so an event that wants its result says
+  it with `report`, and the reply gets `reports`, one entry per such event, matched by `seq`:
+  ```json
+  → {"name": "player_death", "seq": 42, "data": {...}, "report": ["skill"]}
+  ← "reports": [{"seq": 42, "status": "processed", "changes": [
+        {"entity_type": "player", "target_name": "7656...1", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 1005},
+        {"entity_type": "player", "target_name": "7656...2", "stat_key": "skill", "display_name": "Skill", "old": 1000, "new": 997}]}]
+  ```
+  `report` is a list of stat keys (`"skill"` is the skill of every entity type, `"player.kills"` only the players'
+  kills), `true` for every leaderboard stat that is not hidden, or `[]` / `false` for the status alone. Only the values
+  that moved are listed. `status` is `processed`, `duplicate` (already processed: its changes were in a reply that was
+  lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
+  `report` to filter its `changes`.
+- **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
+  main stat (`main_player_stat` of the server for players, then the pack's `config.MainPlayerStat`, then the type's
+  own `data.main_stat`, then the leaderboard stat with `is_main`, then the first leaderboard stat — see
+  [Add a game and a server](../guides/games-and-servers.md#add-a-game-and-a-server)).
+  `get entity` gives the `display_names` of the stats and infos it returns.
+- **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /
+  `player_disconnect` itself. Ids starting with `BOT` are bots.
+
+**edit** changes part of something that exists (`register` creates). For a definition, `fields` is a
+[JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386): objects are merged, `null` removes a key, anything else
+replaces it. The result is validated and saved like a `register`; keys cannot change, and built-in events cannot be edited.
+
+```json
+{"method": "edit", "edit": {"type": "stat", "entity_type": "player", "stat_key": "kills", "fields": {"display_name": "Frags"}}}
+{"method": "edit", "edit": {"type": "stat", "entity_type": "player", "stat_key": "deaths",
+                            "fields": {"value_config": {"events": {"player_infect": {"role": "victim", "increment": 1}}}}}}
+{"method": "edit", "edit": {"type": "info", "entity_type": "weapon", "info_key": "slot", "fields": {"default_value": "primary"}}}
+{"method": "edit", "edit": {"type": "event", "event_name": "player_death", "fields": {"event_data": {"noscope": {"type": "bool", "default": false}}}}}
+{"method": "edit", "edit": {"type": "event", "event_name": "player_hurt", "fields": {"roles": {"weapon": null}}}}
+{"method": "edit", "edit": {"type": "entity", "entity_type": "weapon", "target_name": "ak47", "infos": {"slot": "primary"}, "stats": {"kills": 10}}}
+```
+
+`pulsestats_test_client.py` plays a game server from the command line (`python pulsestats_test_client.py --token ...`)
+and checks that the daemon tracks it.
+
+## What the plugins know about MinPlayers
+
+Below `MinPlayers` the daemon runs no stat rules, so a kill, an infection or a batch of hits pushed on a nearly
+empty server is a frame, a request and a round trip for a change that is never made. The plugins are told, and
+stop sending them (#254).
+
+The handshake carries a `counting` object, and the daemon sends `{"method": "counting", "success": true,
+"counting": {...}}` on its own whenever the answer changes:
+
+```json
+{"counted": true, "players": 7, "min_players": 4, "include_bots_players": false,
+ "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}
+```
+
+- `counted` is the whole answer; the rest is there so a plugin can say *why* (`sm_pulsestats_status` prints it).
+- It is the **daemon's** count, not `GetClientCount()`: what counts as a player here is `IncludeBotsPlayers`
+  and the sessions the daemon actually has, and on a server full of bots the two would disagree — with the
+  plugin's guess being the one that would silently drop real events.
+- A frame is sent when the **decision** changes (`counted`, the minimum, the bot settings, the exempt events),
+  not on every join. A server with `MinPlayers` at 0 — every server until somebody sets one — therefore costs
+  no traffic at all. Once a minimum is set, the player count rides along so a status line can say "3 of 5".
+- `ignore_min_players` names the event types counted anyway, so a plugin asks rather than keeping a list.
+- An older core plugin ignores all of it and sends everything, as before; a plugin connected to an older
+  daemon gets no `counting` and does the same.
+
+In the plugins: `PulseStats_AreStatsCounted()`, `PulseStats_GetMinPlayers()`, `PulseStats_GetCountedPlayers()`,
+`PulseStats_BotsCountAsPlayers()`, `PulseStats_BotsCountWhenInvolved()`, `PulseStats_EventCountsWhenEmpty()` and
+the forward `PulseStats_OnCountingChanged`. `PulseStats_ShouldPushPoints("<event>")` is the test a game plugin
+actually uses, and the line it draws is **the events that are only worth points**:
+
+| held back while nothing counts | always sent |
+|---|---|
+| `player_death`, `player_infect`, `player_hurt`, `weapon_fire`, the headshots, streaks, dominations and revenges, the bomb and hostage actions, the team rewards, `boss_damage`, `boss_kill`, `boss_fight_end`, `round_top_defender`, `round_top_infector` | `map_start` / `map_end`, `round_start` / `round_end`, `player_team`, `team_score` / `player_score`, `chat_message`, the player pushes, `boss_start`, `boss_dead`, `boss_win` |
+
+The right-hand column is everything that carries **state**: the daemon's info rules run below `MinPlayers` and
+its periods still open and close, so holding those back would stop a map period or leave `current_team` wrong.
+The damage is not even added up while nothing counts, so the first line sent after the minimum is reached does
+not carry hits from before it; a plugin's own bookkeeping (a kill streak, who infected whom) goes on either way,
+because that is what happened on the server.

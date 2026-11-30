@@ -111,6 +111,7 @@ class Config:
             "port": 5000,
             "RootPath": "",                      # when the API is served under a path prefix by a reverse proxy
             "ImagesPath": "pulsestats_images",   # a folder served as /api/images/ (flags, weapons); "" = none
+            "PanelPath": "",                     # the built panel (web/dist) served by the API itself; "" = none
             "CORSOrigins": ["http://localhost:5173"],   # the panel's dev server; add your website's origin
             "TrustedProxies": ["127.0.0.1"],     # reverse proxies whose X-Forwarded-For is believed
             "DatabasePoolSize": 4,               # the panel's own MySQL connections (separate from the daemon's)
@@ -181,6 +182,9 @@ class Config:
         "WebAPI.RootPath": "Path prefix the API is served under by a reverse proxy (e.g. '/api'); empty for none.",
         "WebAPI.ImagesPath": "A folder of pictures the web API serves under /api/images/ (relative to the daemon's "
                              "working directory, or absolute); empty serves none.",
+        "WebAPI.PanelPath": "The built panel (the web/dist folder of 'npm run build') served by the web API itself "
+                            "on its own port, so one process is the whole website; empty serves only the API. The "
+                            "Docker image sets it.",
         "WebAPI.CORSOrigins": "Origins the panel may call the API from ('*' allows everyone, but then cookies are refused).",
         "WebAPI.TrustedProxies": "Addresses of the reverse proxies in front of the API: X-Forwarded-For is only "
                                  "believed from them (the login throttle and the audit log use the client IP).",
