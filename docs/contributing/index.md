@@ -5,8 +5,9 @@
 | [Development](development.md) | Running the tests, linting, CI, the repository layout. |
 | [Building the plugins](building-plugins.md) | Compiling the SourceMod plugins and their includes. |
 | [Writing a game plugin](writing-a-game-plugin.md) | Supporting another game. |
-| [The website's code](https://github.com/Dolly132/PulseStats-Dev/blob/main/web/README.md) | How the panel is organised (React + TypeScript + Vite). |
-| [Plugin forks](https://github.com/Dolly132/PulseStats-Dev/blob/main/sourcemod/scripting/FORKS.md) | BossHP, TopDefenders, TopInfectors: what we changed and from which commits. |
+| [The website's code](website-code.md) | How the panel is organised (React + TypeScript + Vite). |
+| [Plugin API (includes)](plugin-api.md) | `pulsestats.inc` and `pulsestats_game.inc`, the natives and helpers a plugin uses. |
+| [Plugin forks](plugin-forks.md) | BossHP, TopDefenders, TopInfectors: what we changed and from which commits. |
 
 ## The documentation
 

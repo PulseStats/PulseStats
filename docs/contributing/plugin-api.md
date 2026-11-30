@@ -1,0 +1,23 @@
+# Plugin API (includes)
+
+What a SourceMod plugin uses to talk to PulseStats. Both files ship in `sourcemod/scripting/include/`; put them
+next to SourceMod's includes to compile against them. How to use them: [Writing a game plugin](writing-a-game-plugin.md).
+
+| Include | What it is |
+|---|---|
+| [`pulsestats.inc`](#pulsestatsinc) | The natives and forwards of `pulsestats_core`: the connection, requests, events, players, AFK state, MinPlayers. |
+| [`pulsestats_game.inc`](#pulsestats_gameinc) | Helpers for game plugins: pushing events, batching hits and shots, chat logging, showing stat changes in chat. |
+
+The listings below are the files themselves, as they are in the repository.
+
+## `pulsestats.inc`
+
+```c
+--8<-- "sourcemod/scripting/include/pulsestats.inc"
+```
+
+## `pulsestats_game.inc`
+
+```c
+--8<-- "sourcemod/scripting/include/pulsestats_game.inc"
+```

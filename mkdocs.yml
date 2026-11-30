@@ -61,6 +61,10 @@ markdown_extensions:
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  # web/README.md, FORKS.md and the plugin includes are pulled into their pages at build time (one source)
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
@@ -138,3 +142,6 @@ nav:
       - Development: contributing/development.md
       - Building the plugins: contributing/building-plugins.md
       - Writing a game plugin: contributing/writing-a-game-plugin.md
+      - Plugin API (includes): contributing/plugin-api.md
+      - Plugin forks: contributing/plugin-forks.md
+      - The website's code: contributing/website-code.md

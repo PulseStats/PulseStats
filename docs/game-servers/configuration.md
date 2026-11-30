@@ -27,7 +27,7 @@ check watches the buttons and the angles *change*, so somebody writing a sentenc
 angle looked idle while they were plainly there, and their session stopped counting that time as active.
 
 **What a game plugin adds.** Whatever in *its* game proves a player is playing, with
-`PulseStats_MarkPlaying()` ([`include/pulsestats_game.inc`](https://github.com/Dolly132/PulseStats-Dev/blob/main/sourcemod/scripting/include/pulsestats_game.inc)). Both CS:S
+`PulseStats_MarkPlaying()` ([`include/pulsestats_game.inc`](../contributing/plugin-api.md#pulsestats_gameinc)). Both CS:S
 plugins call it when a player damages, kills or infects somebody — a sniper watching one chokepoint is the
 case the engine's input check cannot see.
 
