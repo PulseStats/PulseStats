@@ -4,7 +4,7 @@ Every pack in games/ runs its own tests (#146).
 A pack's `tests.scenarios` says what its rules do with a game: players connect, events are pushed, and the stats and
 infos end where the scenario expects them. This file runs every scenario of every pack, each on a fresh daemon
 running that pack (tests/packs.py), so a pack added to games/ brings its tests with it instead of somebody writing a
-test class that names it. The format is in the README ("A pack's own tests") and is checked by validate_pack.
+test class that names it. The format is in docs/guides/game-packs.md ("A pack's own tests") and is checked by validate_pack.
 """
 from __future__ import annotations
 

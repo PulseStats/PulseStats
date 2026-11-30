@@ -1,0 +1,33 @@
+# PulseStats alone (the daemon, its web API and the website, in one container), for a MySQL 8 / MariaDB 10.6+ you
+# already run. The database and its user must exist (docs/install/docker-external-mysql.md).
+#   cp .env.example .env          # set PULSESTATS_DB_HOST and PULSESTATS_DB_PASSWORD
+#   docker compose -f docker-compose.external-db.yml up -d --build
+name: pulsestats
+
+services:
+  pulsestats:
+    build: .
+    image: ${PULSESTATS_IMAGE:-pulsestats:local}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      # 127.0.0.1 would be the container itself; host.docker.internal is the machine that runs Docker
+      PULSESTATS_DB_HOST: ${PULSESTATS_DB_HOST:-host.docker.internal}
+      PULSESTATS_DB_PORT: ${PULSESTATS_DB_PORT:-3306}
+      PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
+      PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+      PULSESTATS_WEB_ADMIN_PASSWORD: ${PULSESTATS_WEB_ADMIN_PASSWORD:-}
+      TZ: ${TZ:-UTC}
+      PULSESTATS__WebAPI__TrustedProxies: '["127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]'
+    volumes:
+      - uploads:/app/pulsestats_images/uploads
+      - ./geoip:/app/geoip:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"     # Docker Desktop has this name already; on Linux it needs this line
+    ports:
+      - "${PULSESTATS_PORT:-27132}:27132"
+      - "${PULSESTATS_WEB_BIND:-0.0.0.0}:${PULSESTATS_WEB_PORT:-8080}:5000"
+
+volumes:
+  uploads:

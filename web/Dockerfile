@@ -5,7 +5,8 @@
 #   docker build -t pulsestats-web web
 #   docker run --rm -p 8080:8080 -e PULSESTATS_API=daemon:5000 pulsestats-web
 # PULSESTATS_API is host:port of the daemon's web API (WebAPI.host must not be 127.0.0.1 then: in the daemon's
-# container that is the container itself). docker-compose.stack.yml wires both, with MySQL.
+# container that is the container itself). You usually do not need this image: the root Dockerfile serves the panel
+# from the daemon itself (WebAPI.PanelPath). It is for running the panel on its own, behind Caddy.
 FROM node:22-alpine AS build
 WORKDIR /web
 # dependencies first: this layer is cached until the lock file changes

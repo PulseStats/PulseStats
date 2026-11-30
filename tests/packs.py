@@ -4,7 +4,7 @@ running one of them.
 
 A test about "the packs" goes through `ALL_PACKS` instead of naming css_default / css_ze / css_zombie, so a pack
 added to games/ is tested the day it is added. What one pack promises - the plugins it is the schema of, and what
-its rules do with a game - is in that pack's own `tests` section (README: "A pack's own tests"), read by
+its rules do with a game - is in that pack's own `tests` section (docs/guides/game-packs.md: "A pack's own tests"), read by
 tests/test_pack_scenarios.py and tests/test_plugin_contract.py.
 """
 from __future__ import annotations

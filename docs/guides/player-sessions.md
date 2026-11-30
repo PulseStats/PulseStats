@@ -1,0 +1,65 @@
+# Player sessions
+
+`pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
+pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
+`last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
+
+**Being away.** `pulsestats_core` is the one place that decides it: no input for `sm_pulsestats_afk_time`
+(default 120) is `afk`, being in no team or in the spectators is `spec`, everything else is `active`. Typing
+and any client command (a menu, a vote) count as being there, not only moving and shooting, and a game plugin
+adds whatever else its own game proves — both CS:S plugins call `PulseStats_MarkPlaying()` when a player hits
+or kills somebody, because a sniper holding `+attack` at one angle changes neither a button nor a view and was
+being marked away in the middle of playing. A plugin reads the same answer instead of timing input a second
+time: `PulseStats_IsClientAfk()`, `PulseStats_GetClientState()`, `PulseStats_GetClientIdleTime()`, and the
+`PulseStats_OnClientStateChanged()` forward. `sm_pulsestats_status` prints every player's state and idle time.
+
+**Alive or dead.** `pulsestats_core` also pushes whether a player is alive right now: it reads `IsPlayerAlive`
+one frame after `player_spawn` (during the event it is still false) and on `player_death`. Unlike the state
+above there is nothing to add up — being alive is a question a rule asks *while* it runs, not a duration — so
+the daemon keeps the flag and fires `player_alive` (`alive`, `previous`) for a pack that wants to count spawns
+or deaths of its own. A game plugin gets the same answer from the `PulseStats_OnClientAliveChanged()` forward.
+Somebody who just connected is **not** alive until their first spawn says so: they are in no round yet, and a
+rule must not reward them for one.
+
+## What a rule reads: `<role>.session`
+
+Every player role of a rule carries the live session, so an expression can ask what somebody is *doing* and
+not only what they have ever done:
+
+```json
+{"if": "attacker.is_alive and attacker.session.state == 'active'", "then": 1}
+```
+
+| on the role | |
+|---|---|
+| `.is_alive` | alive in the round right now. `false` for somebody who is not on the server |
+| `.is_online` | whether they are connected at all |
+| `.session` | the whole visit, or `null` when they are not connected |
+
+| on `.session` | |
+|---|---|
+| `.unique_id`, `.name`, `.userid`, `.is_bot` | who they are on this connection |
+| `.is_alive` | the same flag as `<role>.is_alive`, read from the same place |
+| `.state`, `.is_active`, `.is_afk`, `.is_spec` | what they are doing (see above) |
+| `.team`, `.team_seconds` | which side they are on, and the seconds on each one this visit |
+| `.seconds` | `total`, `active`, `afk`, `spec` so far, the state they are in right now included |
+
+A player who is not connected reads `session: null`, `is_alive: false` and `is_online: false`, so a rule can ask
+either question of anybody without checking first. The entity's own `stats` and `infos` are never shadowed by
+any of it — they are the pack's namespaces.
+
+**Not in it on purpose:** the player's `ip` (a rule's context is what a notification interpolates, and a chat
+line must not be able to print somebody's address), the session row id, and the monotonic clocks — they are not
+wall-clock times, so `seconds` above is what they are for.
+
+Each span **leaves as a built-in event** when it closes — `player_state` with `state`, `previous` and the
+`seconds` the state they just left lasted — the same accounting `player_team_time` does per side of the game.
+So a pack keeps its own counters as they happen rather than waiting for the disconnect to learn them: both
+packs have `afk_time` and `spec_time` (durations) fed by it.
+
+When the connection to a game server ends - the daemon restarts, the network drops, the plugin is reloaded - every
+session of that server is closed, and after the next handshake the plugin announces the players who are still
+there with `"resumed": true`. A resumed connect opens a new session row like any other but does not fire the
+built-in `player_connect`, so the `connections` stat, the "connected from" message and any rule that runs on
+joining only react to people who really joined. A player who joined while the link was down was never announced,
+so their push is a normal connect.

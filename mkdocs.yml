@@ -1,0 +1,139 @@
+# The documentation site: https://dolly132.github.io/PulseStats-Dev/ (once GitHub Pages is enabled, see
+# .github/workflows/docs.yml). Preview it locally:  pip install -r docs/requirements.txt && mkdocs serve
+site_name: PulseStats
+site_description: Real-time player statistics for Source engine game servers, with a website and an admin panel.
+site_url: https://dolly132.github.io/PulseStats-Dev/
+repo_url: https://github.com/Dolly132/PulseStats-Dev
+repo_name: PulseStats
+edit_uri: edit/main/docs/
+copyright: PulseStats
+
+theme:
+  name: material
+  icon:
+    logo: material/chart-timeline-variant
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - def_list
+  - footnotes
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - toc:
+      permalink: true
+      # GitHub's anchors, so a link to a heading works on github.com and on the site alike
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+plugins:
+  - search
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - How it works: getting-started/how-it-works.md
+      - Quick start: getting-started/quick-start.md
+      - Your first server: getting-started/first-server.md
+  - Installation:
+      - install/index.md
+      - Docker (recommended): install/docker.md
+      - Docker with your own MySQL: install/docker-external-mysql.md
+      - Windows: install/windows.md
+      - Manual installation: install/manual.md
+      - HTTPS and a domain: install/reverse-proxy.md
+      - Upgrading: install/upgrading.md
+      - Backups: install/backup.md
+  - Game servers:
+      - game-servers/index.md
+      - Install the plugins: game-servers/install.md
+      - Plugin configuration: game-servers/configuration.md
+      - Player commands: game-servers/commands.md
+      - Zombie Escape: game-servers/zombie-escape.md
+      - Chat, hits and shots: game-servers/chat-hits-and-shots.md
+  - Website:
+      - website/index.md
+      - Users, roles and permissions: website/users-and-roles.md
+      - Customising the website: website/customising.md
+  - Guides:
+      - Concepts: guides/concepts.md
+      - Games and servers: guides/games-and-servers.md
+      - Rules and expressions: guides/rules.md
+      - "Rules that act": guides/rules-actions.md
+      - How stats are presented: guides/stat-presentation.md
+      - Durations and notifications: guides/rules-time-and-notifications.md
+      - Periods and awards: guides/periods-and-awards.md
+      - Player sessions: guides/player-sessions.md
+      - Schedules: guides/schedules.md
+      - Countdowns: guides/countdowns.md
+      - Player signatures: guides/signatures.md
+      - Game packs: guides/game-packs.md
+  - Reference:
+      - Settings: reference/settings.md
+      - Environment variables: reference/environment.md
+      - Network and firewall: reference/network.md
+      - Commands and tools: reference/cli.md
+      - Web API: reference/web-api.md
+      - Protocol: reference/protocol.md
+  - Help:
+      - FAQ: help/faq.md
+      - Troubleshooting: help/troubleshooting.md
+      - Glossary: help/glossary.md
+  - Contributing:
+      - contributing/index.md
+      - Development: contributing/development.md
+      - Building the plugins: contributing/building-plugins.md
+      - Writing a game plugin: contributing/writing-a-game-plugin.md

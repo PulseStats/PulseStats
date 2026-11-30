@@ -1,23 +1,63 @@
-# Local stack: Pulsestats daemon only (it needs a MySQL database, see README "Run it").
-#   cp .env.example .env   &&   docker compose up --build
+# PulseStats on one machine: MySQL and PulseStats (the daemon, its web API and the website, in one container).
+#
+#   ./install.sh                  # Linux / macOS: writes .env with random passwords, starts it, prints the login
+#   .\install.ps1                 # Windows (Docker Desktop)
+# or by hand:
+#   cp .env.example .env          # set the three passwords
+#   docker compose up -d --build
+#
+# The website is on http://<host>:8080 (put HTTPS in front of it, docs/install/reverse-proxy.md) and the game servers
+# connect to <host>:27132. A MySQL you already run instead: docker-compose.external-db.yml.
+name: pulsestats
+
 services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${PULSESTATS_DB_NAME:-pulsestats}
+      MYSQL_USER: ${PULSESTATS_DB_USER:-pulsestats}
+      MYSQL_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env (or run ./install.sh)}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env (or run ./install.sh)}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--skip-name-resolve"]
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # MySQL is only for PulseStats: no port is published. `docker compose exec db mysql ...` reaches it.
+
   pulsestats:
     build: .
-    image: pulsestats:local
+    image: ${PULSESTATS_IMAGE:-pulsestats:local}
     restart: unless-stopped
     # on shutdown the daemon disconnects the players and writes what is in memory: give it more than Docker's 10 s
     stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
-      # 127.0.0.1 would be the container itself; host.docker.internal is the machine that runs Docker
-      PULSESTATS_DB_HOST: ${PULSESTATS_DB_HOST:-host.docker.internal}
-      PULSESTATS_DB_PORT: ${PULSESTATS_DB_PORT:-3306}
+      PULSESTATS_DB_HOST: db
       PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
       PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
       PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
+      # the first administrator of the website (`admin`); empty = a password generated and printed once in the logs
+      PULSESTATS_WEB_ADMIN_PASSWORD: ${PULSESTATS_WEB_ADMIN_PASSWORD:-}
+      TZ: ${TZ:-UTC}
+      # a reverse proxy on this machine reaches the container through Docker's network: believe its X-Forwarded-For
+      PULSESTATS__WebAPI__TrustedProxies: '["127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]'
     volumes:
-      # the flags and weapon pictures the web API serves under /api/images/ (WebAPI.ImagesPath, relative to /app)
-      - ./pulsestats_images:/app/pulsestats_images:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"     # Docker Desktop has this name already; on Linux it needs this line
+      # pictures uploaded in the website (logos, avatars, map pictures): kept across upgrades
+      - uploads:/app/pulsestats_images/uploads
+      # optional: drop a GeoLite2-Country.mmdb here and set GeoIP2DatabasePath to /app/geoip/GeoLite2-Country.mmdb
+      - ./geoip:/app/geoip:ro
     ports:
-      - "${PULSESTATS_PORT:-27132}:27132"
+      - "${PULSESTATS_PORT:-27132}:27132"              # game servers
+      - "${PULSESTATS_WEB_BIND:-0.0.0.0}:${PULSESTATS_WEB_PORT:-8080}:5000"   # the website
+
+volumes:
+  db:
+  uploads:

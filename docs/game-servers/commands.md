@@ -1,0 +1,22 @@
+# Player commands
+
+## Player commands (`pulsestats_commands`)
+
+| Command | |
+|---|---|
+| `!stats [player]` | Open a stats menu for you or an online player. Stats are ordered by their most recent modification (persisted across daemon restarts); selecting a leaderboard stat opens its top 10. For a player the menu also ends in their awards, their visit and the period being played, which are the three questions a total does not answer - the same menus `!awards`, `!session` and `!periods` open, and reaching them this way costs no cooldown. |
+| `!rank [player]` | Where they stand in the server's own ranking (`main_player_stat`), as one line in chat: `#412 of 9,004`. `!top` says who the best ten are, which answers nothing for the four hundredth player. Somebody who hides their rank has no position to anybody but themselves and an admin, and neither has somebody whose stat has no value yet - "no position" rather than 0th. |
+| `!top [stat]` | Open the top players menu. Without `stat`, the daemon uses this server's `main_player_stat` (else the player stat with `is_main`). Supply a leaderboard stat key to rank by another stat. Players hiding their rank or profile are omitted. Select a result to open that player's details. |
+| `!getstats <type> [target]` | Without `target`, open the entity leaderboard by that type's main stat (`!getstats map`, `!getstats weapon`). With a target, open its stats (`!getstats map de_dust2`, `!getstats player <name or SteamID64>`, `!getstats server`). Selecting a leaderboard stat opens that stat's top 10. Entity infos are shown only to users with `ADMFLAG_GENERIC`. |
+| `!getserver` | Open this server's stats and the main player stat used by `!top`. Server infos and config are shown only to users with `ADMFLAG_GENERIC`. |
+| `!awards [player]` | The awards they have won, newest first, each with the place they took, the map it was won on and the value. An award is announced once as it is given and then never mentioned again, so a player who was away that evening had no way to learn they had won anything. An award whose definition has since been deleted is still listed: winning it happened. |
+| `!session [player]` | **This visit, and only this visit** (#209): how long they have been here and how much of it playing, where they stand in the server's ranking and how many places they have gained or lost since they connected, and every stat that moved with what it moved from and by. A duration is printed as a duration ("+1m 54s", not "+114"). It used to answer with the open map period and the awards that period would give, which is a different question - a period is a map, a day or a week, and a visit is none of those: somebody who joined halfway through a map and stayed for three had no period that covered their visit. A player who has left has no session, and the reply says so. After a daemon restart mid-visit the session counts from the restart, and the first line says "Counted for" instead of "Here for" rather than overstating what it knows. |
+| `!periods` | The period being played: how long it has been open, how many are in it, what each entity has gained in it, and the awards it would give if it ended here. Those counters live in the daemon's memory until the period closes, so "what is happening this map" has no other answer. Every other open window (today, this week) is an entry that opens the same menu for it. This is where the periods and the awards went when `!session` became about the visit. |
+| `!ps_settings` | Toggle independently whether your rank and profile details are hidden. The choices persist across reconnects; you can always view your own stats, and generic admins can view hidden profiles. Hiding either option excludes you from public leaderboards. |
+
+Successful player lookups are shown as paginated menus rather than chat/console replies. Leaderboard results can be selected to
+open the entity stats menu; console invocations still print their results because SourceMod menus require a player.
+
+Cvars (`cfg/sourcemod/pulsestats_commands.cfg`): `sm_pulsestats_commands_cooldown` (`3`, seconds between two commands
+of a player: each one is a request to the daemon, and a leaderboard writes the unsaved stats first),
+`sm_pulsestats_top_count` (`10`, entries in a leaderboard menu).

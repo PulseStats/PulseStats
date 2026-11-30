@@ -7,22 +7,36 @@
 .env
 .env.*
 !.env.example
-__pycache__
+**/__pycache__
 *.pyc
 *.pyo
 .pytest_cache
+.ruff_cache
 .mypy_cache
 .venv
 venv
 *.log
+*.mmdb
+
+# the panel is built inside the image (Dockerfile, stage "panel"): never the local node_modules or dist
+web/node_modules
+web/dist
+web/.env
+web/tsconfig.tsbuildinfo
+
+# pictures uploaded in the panel are an operator's own files, kept in a volume
+pulsestats_images/uploads
 
 # not needed at runtime (games/ and tools/ are: the panel's "Load a pack" reads games/, and the pack import
 # tools must run inside the container, which is the only place that reaches the database in a Docker deployment)
 tests
-pulsestats_images
 pulsestats_test_client.py
 docs
-*.md
+site
+mkdocs.yml
+sourcemod
 *.zip
 docker-compose*.yml
 Dockerfile
+install.sh
+install.ps1

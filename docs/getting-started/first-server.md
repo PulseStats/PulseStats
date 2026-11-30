@@ -1,0 +1,108 @@
+# Your first server
+
+This page connects a Counter-Strike: Source server to a PulseStats you just installed. It takes about fifteen
+minutes. Other games work the same way with their own plugin and game pack.
+
+```mermaid
+flowchart LR
+    A[1. Add the game<br/>and the server] --> B[2. Load a<br/>game pack] --> C[3. Allow the<br/>server's IP] --> D[4. Install<br/>the plugins] --> E[5. Check]
+```
+
+## 1. Add the game and the server
+
+1. Sign in to the website as `admin`.
+2. Open **Games** in the sidebar and click **New game**. Fill in:
+    - **Name**: `Counter-Strike: Source`
+    - **Short name**: `css` (letters, digits and `_`; it appears in URLs)
+3. On the new game's card, click **+ Server** and fill in:
+    - **Name**: what visitors see, e.g. `My Zombie Escape`
+    - **Short name**: `ze1` (used in URLs, `/servers/ze1`)
+    - **Address** and **Port**: the game server's public IP and port, e.g. `203.0.113.10` and `27015`
+4. Save. The website shows the server's **token** once:
+
+    !!! warning "Copy the token now"
+        Only its fingerprint is stored, so it can never be shown again. If you lose it, open the server's
+        **Configuration** page and click **New token**: the old one stops working at once.
+
+The daemon loads the new server immediately: no restart.
+
+## 2. Load a game pack
+
+A new server knows nothing about the game yet. A **game pack** gives it its entity types, stats, events, rules,
+periods and awards in one click.
+
+1. Open the server (its name in the sidebar).
+2. Click **Load a pack** and choose:
+
+| Your server runs | Pack | Game plugin |
+|---|---|---|
+| Counter-Strike: Source (classic modes) | `css_default.json` | `pulsestats_css` |
+| a zombie mod with ZombieReloaded (Zombie Riot, Zombie Plague...) | `css_zombie.json` | `pulsestats_zombie` |
+| Zombie Escape | `css_ze.json` | `pulsestats_zombie` + the forked `BossHP`, `TopDefenders`, `TopInfectors` |
+
+You can change anything the pack defined later. See [Game packs](../guides/game-packs.md).
+
+## 3. Allow the server's IP
+
+The daemon only accepts game servers whose IP is in **PulseStats.WhitelistedIPs** (plus `127.0.0.1`).
+
+1. Open **Settings**, find `PulseStats.WhitelistedIPs` and set it to a JSON list:
+
+    ```json
+    ["203.0.113.10"]
+    ```
+
+    Ranges work too: `["203.0.113.0/24", "198.51.100.7"]`.
+
+2. Restart the daemon so it reads the new value:
+
+    ```bash
+    docker compose restart pulsestats
+    ```
+
+!!! note "Game server on the same machine as Docker?"
+    Its connection reaches the container from Docker's network, not from `127.0.0.1`. Add Docker's private range:
+    `["172.16.0.0/12"]`. See the [FAQ](../help/faq.md#the-game-server-is-on-the-same-machine-as-pulsestats-what-do-i-whitelist).
+
+## 4. Install the plugins
+
+On the game server (SourceMod 1.12 or newer):
+
+1. Install the **socket extension**:
+   [srcdslab/sm-ext-socket releases](https://github.com/srcdslab/sm-ext-socket/releases). Copy its
+   `extensions/` files into `addons/sourcemod/extensions/`.
+2. Copy the plugins into `addons/sourcemod/plugins/`:
+    - `pulsestats_core.smx` (always)
+    - **one** game plugin: `pulsestats_css.smx` or `pulsestats_zombie.smx` (see the table above)
+    - `pulsestats_commands.smx` (optional: `!stats`, `!top`, `!rank`...)
+    - for Zombie Escape: `BossHP.smx`, `TopDefenders.smx` and `TopInfectors.smx` **over** the original ones
+3. Restart the map (or the server) once. This creates `cfg/sourcemod/pulsestats_core.cfg`.
+4. Edit `cfg/sourcemod/pulsestats_core.cfg`:
+
+    ```text
+    sm_pulsestats_host "203.0.113.5"        // the machine that runs PulseStats
+    sm_pulsestats_port "27132"
+    sm_pulsestats_token "the-token-you-copied"
+    ```
+
+5. In the server console: `sm_pulsestats_reconnect` (or change the map).
+
+Where the `.smx` files come from, and everything else about the plugins: [Install the plugins](../game-servers/install.md).
+
+## 5. Check
+
+- In the game server console, `sm_pulsestats_status` shows **ready** and the server id.
+- `docker compose logs pulsestats` shows `Server My Zombie Escape (...) authenticated successfully.`
+- On the website, the server's dot in the sidebar turns green and the players appear under **Online now**.
+- Play a round: your kills and damage show up in chat and on your profile.
+
+Something is not working? [Troubleshooting](../help/troubleshooting.md) has a checklist for exactly this step.
+
+## What next
+
+- [Make it reachable over HTTPS with a domain name](../install/reverse-proxy.md).
+- [Give players their country flag](../help/faq.md#how-do-i-show-the-players-country-and-flag) and their
+  [Steam picture](../help/faq.md#how-do-i-show-the-players-steam-avatars).
+- Change the points of a kill, add a stat: [Rules and expressions](../guides/rules.md).
+- Customise the website: [Customising the website](../website/customising.md).
+- Add staff accounts: [Users, roles and permissions](../website/users-and-roles.md).
