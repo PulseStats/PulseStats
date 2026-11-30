@@ -38,6 +38,66 @@ def _placeholders(values: Collection[Any]) -> str:
     return ", ".join(["%s"] * len(values))
 
 
+VALUE_COLUMNS = ("value_int", "value_real", "value_text")
+FILTER_OPS = ("==", "!=", ">", ">=", "<", "<=")
+
+
+def stat_filter_clause(stat_filter: tuple[int, str, str, Any]) -> tuple[str, list[Any]]:
+    """
+    `(stat_id, column, op, value)` as a condition on `e`: its stored value of the stat compares to `value` (a
+    sub-type by a stat, #329). An entity with no row for the stat has no value to compare, so it is not held.
+    """
+    stat_id, column, op, value = stat_filter
+    if column not in VALUE_COLUMNS or op not in FILTER_OPS:
+        raise ValueError(f"Cannot filter by {column!r} {op!r}")
+    sql_op = {"==": "=", "!=": "<>"}.get(op, op)
+    return (f"EXISTS (SELECT 1 FROM pulsestats_stat_values fv WHERE fv.entity_id = e.id AND fv.stat_id = %s "
+            f"AND fv.{column} {sql_op} %s)", [int(stat_id), value])
+
+
+def holders_stat_totals(db: DatabaseHandler, info_id: int, stat_ids: Collection[int],
+                        values: Collection[str] | None = None) -> dict[str, dict[int, dict[str, Any]]]:
+    """
+    What the players holding each value of one info did together: `{"FR": {stat_id: {...}}}`.
+
+    For every (value, stat) pair, `valued` is how many of those players have a row for the stat, `sum_int` /
+    `sum_real` their total in each numeric column and `max_int` / `max_real` the biggest one - the caller
+    picks the column of the stat's type and the aggregate its meaning allows, and adds the `initial` of the
+    players with no row (entity/combined.py).
+
+    One GROUP BY over the player -> country link and the values, never a query per player: this is what a
+    country's combined stats, the columns of the listing of countries and `get group` in game are made of.
+    `values` narrows it to the codes asked for.
+    """
+    if not stat_ids:
+        return {}
+    conditions = ["iv.info_id = %s", f"sv.stat_id IN ({_placeholders(stat_ids)})"]
+    params: list[Any] = [int(info_id), *(int(one) for one in stat_ids)]
+    if values is not None:
+        if not values:
+            return {}
+        conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
+        params += [str(value) for value in values]
+    rows = db.fetch_all(
+        "SELECT JSON_UNQUOTE(iv.info_value) AS holder, sv.stat_id, COUNT(*) AS valued, "
+        "SUM(sv.value_int) AS sum_int, SUM(sv.value_real) AS sum_real, "
+        "MAX(sv.value_int) AS max_int, MAX(sv.value_real) AS max_real "
+        "FROM pulsestats_info_values iv "
+        "JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id "
+        f"WHERE {' AND '.join(conditions)} "
+        "GROUP BY JSON_UNQUOTE(iv.info_value), sv.stat_id", params)
+    totals: dict[str, dict[int, dict[str, Any]]] = {}
+    for row in rows:
+        if row["holder"] is None:
+            continue
+        totals.setdefault(str(row["holder"]), {})[int(row["stat_id"])] = {
+            "valued": int(row["valued"] or 0),
+            "sum_int": row["sum_int"], "sum_real": row["sum_real"],
+            "max_int": row["max_int"], "max_real": row["max_real"],
+        }
+    return totals
+
+
 def _not_in(column: str, type_ids: Collection[int]) -> tuple[str, tuple[int, ...]]:
     """"<column> NOT IN (%s, ...)" + its params. type_ids is never empty: the player type is always in it."""
     ids = tuple(type_ids)
@@ -501,22 +561,40 @@ class Repository:
     def get_leaderboard(
         self, stat_id: int, value_type: ValueType, limit: int, offset: int = 0,
         viewer_id: str | None = None, exclude_hidden_players: bool = False,
+        info_filter: tuple[int, str] | None = None, stat_filter: tuple[int, str, str, Any] | None = None,
     ) -> list[dict[str, Any]]:
+        """
+        The best entities by one stat. `info_filter` (an info id, the value it must hold) or `stat_filter` keep
+        only the entities of a filter sub-type (#319, #329): `!getstats nemesis_maps` is the maps ranked, narrowed.
+        """
         column = value_type.column  # comes from an enum -> safe to put into the query
-        visibility = ""
-        parameters: tuple[Any, ...] = (stat_id, int(limit), int(offset))
+        conditions = ""
+        params: list[Any] = [stat_id]
         if exclude_hidden_players:
-            visibility = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0) OR e.target_name = %s) "
-            parameters = (stat_id, viewer_id or "", int(limit), int(offset))
+            conditions += "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0) OR e.target_name = %s) "
+            params.append(viewer_id or "")
+        if info_filter is not None:
+            conditions += ("AND EXISTS (SELECT 1 FROM pulsestats_info_values iv WHERE iv.entity_id = e.id "
+                           "AND iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s) ")
+            params += [int(info_filter[0]), str(info_filter[1])]
+        if stat_filter is not None:
+            clause, clause_params = stat_filter_clause(stat_filter)
+            conditions += f"AND {clause} "
+            params += clause_params
         return self.db.fetch_all(
             f"SELECT e.target_name, p.current_name AS name, v.{column} AS value "
             f"FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
+            f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {conditions}"
             f"ORDER BY v.{column} DESC, v.entity_id LIMIT %s OFFSET %s",
-            parameters,
+            (*params, int(limit), int(offset)),
         )
+
+    def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
+                            values: Collection[str] | None = None) -> dict[str, dict[int, dict[str, Any]]]:
+        """See holders_stat_totals() above: what `get group` says a clan or a country did together (#381)."""
+        return holders_stat_totals(self.db, info_id, stat_ids, values)
 
     def group_totals(self, info_id: int, stat_id: int | None, value_type: ValueType | None,
                      aggregate: str = "sum") -> list[dict[str, Any]]:

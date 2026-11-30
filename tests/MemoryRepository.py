@@ -319,7 +319,20 @@ class MemoryRepository:
         with self._lock:
             return sum(1 for (_p, _k, eid, _r, _v) in self.awards if eid == int(entity_id))
 
-    def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False):
+    def get_leaderboard(self, stat_id, value_type, limit, offset=0, viewer_id=None, exclude_hidden_players=False,
+                        info_filter=None, stat_filter=None):
+        def held(eid):
+            if info_filter is not None and self.info_values.get((eid, int(info_filter[0]))) != info_filter[1]:
+                return False
+            if stat_filter is not None:
+                sid, column, op, wanted = stat_filter
+                value = (self.stat_values.get((eid, int(sid))) or {}).get(column)
+                if value is None:
+                    return False
+                return {"==": value == wanted, "!=": value != wanted, ">": value > wanted, ">=": value >= wanted,
+                        "<": value < wanted, "<=": value <= wanted}[op]
+            return True
+
         with self._lock:
             names = {eid: target for (_, target), eid in self.entities.items()}
             rows = [
@@ -329,7 +342,7 @@ class MemoryRepository:
                 and (not exclude_hidden_players or (
                     not (self.players.get(eid) or {}).get("hide_rank", False)
                     and not (self.players.get(eid) or {}).get("hide_profile", False)
-                ) or names.get(eid) == viewer_id)
+                ) or names.get(eid) == viewer_id) and held(eid)
             ]
             rows.sort(key=lambda r: r["value"], reverse=True)
             return rows[offset: offset + limit]
@@ -351,6 +364,32 @@ class MemoryRepository:
             rows = list(groups.values())
             rows.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0), -r["members"]))
             return rows
+
+    def holders_stat_totals(self, info_id, stat_ids,
+                            values=None):
+        """Like the SQL GROUP BY: per value of the info and per stat, the holders' rows counted, summed, maxed."""
+        wanted = None if values is None else {str(value) for value in values}
+        ids = {int(one) for one in stat_ids}
+        totals: dict[str, dict[int, dict]] = {}
+        for (entity_id, held_info), holder in self.info_values.items():
+            if held_info != int(info_id) or not isinstance(holder, str) or not holder:
+                continue
+            if wanted is not None and holder not in wanted:
+                continue
+            for (eid, stat_id), row in self.stat_values.items():
+                if eid != entity_id or stat_id not in ids:
+                    continue
+                entry = totals.setdefault(holder, {}).setdefault(stat_id, {
+                    "valued": 0, "sum_int": None, "sum_real": None, "max_int": None, "max_real": None})
+                entry["valued"] += 1
+                for column in ("int", "real"):
+                    value = row.get(f"value_{column}")
+                    if value is None:
+                        continue
+                    entry[f"sum_{column}"] = (entry[f"sum_{column}"] or 0) + value
+                    current = entry[f"max_{column}"]
+                    entry[f"max_{column}"] = value if current is None else max(current, value)
+        return totals
 
     # ---- flush ------------------------------------------------------------------------------------
     def write_batch(self, batch: FlushBatch):

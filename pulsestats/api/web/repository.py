@@ -21,24 +21,13 @@ from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from pulsestats.core.DatabaseHandler import DatabaseHandler
+from pulsestats.core.Repository import VALUE_COLUMNS, holders_stat_totals, stat_filter_clause
 from pulsestats.utils.common import json_loads_maybe, utcnow
 
 # Columns of a stat value, by ValueType.column; a caller may only ask to sort by one of these.
-_VALUE_COLUMNS = ("value_int", "value_real", "value_text")
-_FILTER_OPS = ("==", "!=", ">", ">=", "<", "<=")
-
-
-def _stat_filter_clause(stat_filter: tuple[int, str, str, Any]) -> tuple[str, list[Any]]:
-    """
-    `(stat_id, column, op, value)` as a condition on `e`: its stored value of the stat compares to `value` (a
-    sub-type by a stat, #329). An entity with no row for the stat has no value to compare, so it is not held.
-    """
-    stat_id, column, op, value = stat_filter
-    if column not in _VALUE_COLUMNS or op not in _FILTER_OPS:
-        raise ValueError(f"Cannot filter by {column!r} {op!r}")
-    sql_op = {"==": "=", "!=": "<>"}.get(op, op)
-    return (f"EXISTS (SELECT 1 FROM pulsestats_stat_values fv WHERE fv.entity_id = e.id AND fv.stat_id = %s "
-            f"AND fv.{column} {sql_op} %s)", [int(stat_id), value])
+# shared with the daemon's own reads (core/Repository.py): a ranking narrowed by a sub-type's stat rule
+_VALUE_COLUMNS = VALUE_COLUMNS
+_stat_filter_clause = stat_filter_clause
 
 # Columns of pulsestats_web_users a route may write (the password has its own method).
 _USER_COLUMNS = {"username", "display_name", "email", "role_id", "steam_id", "is_active"}
@@ -894,45 +883,8 @@ class WebRepository:
 
     def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
                             values: Collection[str] | None = None) -> dict[str, dict[int, dict[str, Any]]]:
-        """
-        What the players holding each value of one info did together: `{"FR": {stat_id: {...}}}`.
-
-        For every (value, stat) pair, `valued` is how many of those players have a row for the stat, `sum_int` /
-        `sum_real` their total in each numeric column and `max_int` / `max_real` the biggest one - the caller
-        picks the column of the stat's type and the aggregate its meaning allows, and adds the `initial` of the
-        players with no row (`players_per_info_value` says how many there are in all).
-
-        One GROUP BY over the player -> country link and the values, never a query per player: this is what
-        a country's combined stats and the columns of the listing of countries are made of. `values` narrows it
-        to the codes of the page being drawn.
-        """
-        if not stat_ids:
-            return {}
-        conditions = ["iv.info_id = %s", f"sv.stat_id IN ({_placeholders(stat_ids)})"]
-        params: list[Any] = [int(info_id), *(int(one) for one in stat_ids)]
-        if values is not None:
-            if not values:
-                return {}
-            conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
-            params += [str(value) for value in values]
-        rows = self.db.fetch_all(
-            "SELECT JSON_UNQUOTE(iv.info_value) AS holder, sv.stat_id, COUNT(*) AS valued, "
-            "SUM(sv.value_int) AS sum_int, SUM(sv.value_real) AS sum_real, "
-            "MAX(sv.value_int) AS max_int, MAX(sv.value_real) AS max_real "
-            "FROM pulsestats_info_values iv "
-            "JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id "
-            f"WHERE {' AND '.join(conditions)} "
-            "GROUP BY JSON_UNQUOTE(iv.info_value), sv.stat_id", params)
-        totals: dict[str, dict[int, dict[str, Any]]] = {}
-        for row in rows:
-            if row["holder"] is None:
-                continue
-            totals.setdefault(str(row["holder"]), {})[int(row["stat_id"])] = {
-                "valued": int(row["valued"] or 0),
-                "sum_int": row["sum_int"], "sum_real": row["sum_real"],
-                "max_int": row["max_int"], "max_real": row["max_real"],
-            }
-        return totals
+        """What the players holding each value of one info did together (core.Repository.holders_stat_totals)."""
+        return holders_stat_totals(self.db, info_id, stat_ids, values)
 
     def get_player(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(
