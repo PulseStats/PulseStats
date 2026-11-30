@@ -5,8 +5,8 @@ The pack files of `games/` (#293): list, read, create, save, copy, delete. They 
 applied to one with `POST /api/servers/<ref>/apply-pack`, and made out of one with
 `POST /api/servers/<ref>/packs/generate` (routes/servers.py) - so they have their own prefix.
 
-Reading needs definitions.view (a pack is a schema, the one `GET .../schema` already shows), writing
-definitions.manage, the permission that applies one. Every write is audited.
+Reading and writing both need definitions.manage, the permission that applies one (#365): definitions.view
+is public, and the files are an admin's business. Every write is audited.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _http(error: Exception) -> HTTPException:
 
 
 @router.get("")
-async def list_packs(viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_VIEW))) -> dict:
+async def list_packs(viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE))) -> dict:
     """Every pack file, with what it holds, the pack it extends and the ones that extend it."""
     return {"items": packs.available()}
 
@@ -44,7 +44,7 @@ async def list_packs(viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_VIE
 async def read_pack(
     name: str,
     resolved: bool = Query(False, description="The whole pack it stands for, its extends applied"),
-    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_VIEW)),
+    viewer: Viewer = Depends(require(perms.PERM_DEFINITIONS_MANAGE)),
 ) -> dict:
     """One pack file: as it is written (what the editor edits), or resolved (what a server would get)."""
     try:
