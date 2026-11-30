@@ -4,8 +4,7 @@ These pages are **detailed and technical**. They are for people who want to:
 
 - write their own rules, stats or a game pack,
 - change a setting that is not on the other pages,
-- build a tool, a bot or a website on top of PulseStats,
-- write a plugin for another game, or contribute to PulseStats.
+- look up exactly what a setting or a tool does.
 
 **You do not need them to install and run PulseStats.** If that is what you are doing, the
 [Get started](../getting-started/quick-start.md) and [Use PulseStats](../website/index.md) sections are enough.
@@ -33,15 +32,8 @@ These pages are **detailed and technical**. They are for people who want to:
 | [Environment variables](environment.md) | What the daemon reads from the environment. |
 | [Network and firewall](network.md) | Ports. |
 | [Commands and tools](cli.md) | The command line tools. |
-| [Web API](web-api.md) | The HTTP API the website uses. |
-| [Game server protocol](protocol.md) | How plugins talk to the daemon. |
 
-## Plugins and code
+## Building on PulseStats
 
-| Page | |
-|---|---|
-| [Chat, hits and shots](../game-servers/chat-hits-and-shots.md) | How plugins batch busy events. |
-| [Plugin API (includes)](../contributing/plugin-api.md) | The natives and forwards. |
-| [Writing a game plugin](../contributing/writing-a-game-plugin.md) | Supporting another game. |
-| [Plugin forks](../contributing/plugin-forks.md) | BossHP, TopDefenders, TopInfectors. |
-| [Contributing](../contributing/index.md), [Development](../contributing/development.md), [The website's code](../contributing/website-code.md) | Working on PulseStats itself. |
+Building a plugin, a tool or a website on top of PulseStats, or working on PulseStats itself? That is the
+[Development](../contributing/index.md) tab: the protocol, the web API, the plugin API and the code.
