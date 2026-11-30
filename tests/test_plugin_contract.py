@@ -731,7 +731,7 @@ class ZombieEscapeTests(unittest.TestCase):
     games/css_ze.json - the zombie pack plus that half.
     """
 
-    BOSS_EVENTS = {"boss_start", "boss_damage", "boss_hurt", "boss_kill", "boss_dead", "boss_fight_end",
+    BOSS_EVENTS = {"boss_start", "boss_damage", "boss_kill", "boss_dead", "boss_fight_end",
                    "boss_win"}
 
     def setUp(self):
@@ -868,7 +868,6 @@ class ZombieEscapeTests(unittest.TestCase):
         self.assertIn("iHits[client]++;", hit)
         self.assertNotIn("PulseStats_PushJsonEvent", hit)
         self.assertIn("hits", self.boss.pushed_events()["boss_damage"])
-        self.assertIn("hits", self.boss.pushed_events()["boss_hurt"])
 
     def test_the_fights_damage_is_sent_before_what_should_see_it(self):
         for function in ("PS_OnBossDead", "PS_OnRoundEnd", "PS_OnRoundStart", "PS_OnMapEnd",
@@ -877,8 +876,6 @@ class ZombieEscapeTests(unittest.TestCase):
                 self.assertRegex(self.boss.code[function][1], r"\bPS_Flush(Boss|Taken)?\(", function)
         dead = self.boss.code["PS_OnBossDead"][1]
         self.assertLess(dead.index("PS_FlushBoss(Boss, sName)"), dead.index("PulseStats_PushJsonEvent"))
-        death = self.boss.code["PS_Event_PlayerDeath"][1]
-        self.assertLess(death.index("PS_FlushTaken(victim)"), death.index("PulseStats_PushJsonEvent"))
         # and the map's damage goes before the bosses are freed with the map
         on_map_end = self.boss.code["OnMapEnd"][1]
         self.assertLess(on_map_end.index("PS_OnMapEnd()"), on_map_end.index("Bosses_Cleanup()"))
@@ -889,31 +886,29 @@ class ZombieEscapeTests(unittest.TestCase):
         self.assertIn('Boss.GetArray("aPsDamage"', self.boss.code["PS_GetPending"][1])
         self.assertIn("g_aBoss.Get(i)", self.boss.code["PS_Flush"][1])
 
-    def test_a_boss_hits_through_its_maps_triggers_so_that_is_what_is_attributed_to_it(self):
+    def test_a_human_dying_to_no_player_during_a_fight_is_the_bosss_kill(self):
         """
-        A boss damages the humans with a trigger_hurt, a laser or a point_hurt of its own map, and the
-        plugin owns none of those: "the boss hurt me" cannot be read off an inflictor, inside the plugin any
-        more than outside it. What it is read off is the fight - damage a human takes from something that is
-        not another player while one is on - with the strict reading behind a cvar.
+        A boss kills through its map's triggers, which nothing ties to it, so the damage it deals is not
+        followed at all: what is read is the death. Its attacker is no player (a slay is attacker == victim,
+        a zombie is a player), the victim is a dead human, and a fight is on - a boss of g_aBoss whose fight
+        began, not a global that the next boss to initialize would reset.
         """
-        hook = self.boss.code["PS_OnClientTakeDamage"][1]
-        self.assertIn("if (!g_bPsFight", hook)
-        self.assertIn("attacker >= 1 && attacker <= MaxClients", hook)   # a player's damage is not the boss's
-        self.assertIn("DMG_FALL | DMG_DROWN", hook)                      # nor is their own fall
-        self.assertIn("GetClientTeam(victim) != PS_TEAM_HUMANS", hook)
-        self.assertIn("g_cvPsOwnEntities.BoolValue", hook)
-        self.assertIn("SDKHook(client, SDKHook_OnTakeDamage, PS_OnClientTakeDamage)",
-                      self.boss.code["PS_OnClientPutInServer"][1])
-
-    def test_a_death_under_the_bosss_damage_is_the_bosss_kill(self):
         death = self.boss.code["PS_Event_PlayerDeath"][1]
-        self.assertIn("g_cvPsKillWindow.FloatValue", death)
+        self.assertIn('GetClientOfUserId(event.GetInt("attacker")) != 0', death)
+        self.assertIn("GetClientTeam(victim) != PS_TEAM_HUMANS", death)
+        self.assertIn("PS_FightingBoss(", death)
         self.assertIn('PulseStats_PushJsonEvent("boss_kill", kill)', death)
+        self.assertNotIn("SDKHook_OnTakeDamage", read(SCRIPTING / "BossHP" / "pulsestats.sp"))
+        fighting = self.boss.code["PS_FightingBoss"][1]
+        self.assertIn('Boss.GetBool("bPsStarted", false)', fighting)
 
     def test_the_humans_losing_the_round_mid_fight_is_the_bosss_win(self):
         round_end = self.boss.code["PS_OnRoundEnd"][1]
-        self.assertIn('event.GetInt("winner") == PS_TEAM_ZOMBIES', round_end)
+        self.assertIn('event.GetInt("winner") != PS_TEAM_ZOMBIES', round_end)
         self.assertIn('win.SetString("team", "zombies")', round_end)
+        # one per boss still standing whose fight began, read off the bosses rather than a "current fight"
+        self.assertIn("g_aBoss.Get(i)", round_end)
+        self.assertIn('Boss.GetBool("bPsStarted", false)', round_end)
         # ...and it is called from the plugin's own handler, which resets the bosses right after: a hook of
         # our own would run second and find the round's last seconds of damage already freed
         own = self.boss.code["OnRoundEnd"][1]

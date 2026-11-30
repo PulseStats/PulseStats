@@ -11,10 +11,12 @@
 //                 sm_bosshp_pulsestats_interval seconds, with `hits`: it hangs off Hits_Add(), the one place
 //                 every hit on a boss goes through, so a counter boss gives 1 per hit and a breakable one
 //                 the health it actually lost
-//   boss_hurt     what the boss dealt to a human, added up per victim the same way
-//   boss_kill     that damage killed them: the boss's own kill
+//   boss_kill     a human died to an attacker that is not a player while a fight was on: the boss's kill.
+//                 The damage a boss deals is not followed at all - a boss hurts through its map's triggers,
+//                 which nothing ties to it - only the death is, and a death a player caused (a zombie's,
+//                 or the human's own: an admin's slay is attacker == victim) is never the boss's
 //   boss_dead     it was defeated, then one boss_fight_end per hitter in the fork's own ranking, with `rank`
-//   boss_win      the round ended with the zombies while the fight was still on: it wiped the humans
+//   boss_win      the round ended with the zombies while a fight was still on: one per boss still standing
 //
 // What any of it is WORTH is the game pack's (games/css_ze.json), not this plugin's: the humans are rewarded
 // for a kill by the humans team's `rewarded_players` loop and the boss takes points for every human it kills.
@@ -36,25 +38,15 @@
 
 ConVar g_cvPsEnable;
 ConVar g_cvPsInterval;
-ConVar g_cvPsKillWindow;
-ConVar g_cvPsOwnEntities;
 
 char g_sPsMap[PLATFORM_MAX_PATH];
 
-// The fight the humans are in. The damage dealt TO a boss is kept on the boss itself, so a map running two
-// at once counts both; the damage a boss deals to a human cannot be told apart that way (it arrives through
-// the map's own triggers, see PS_OnClientTakeDamage), so it is credited to the fight that started last.
-bool g_bPsFight;
-char g_sPsBoss[PS_BOSS_NAME];
-int g_iPsFightHumans;
-int g_iPsFightZombies;
-// whether boss_start went out for the fight that started last. A boss whose health is never read is not a
-// fight that happened, so the events that close one (boss_win) wait for this rather than for g_bPsFight.
-bool g_bPsStarted;
-
-int g_iPsTaken[MAXPLAYERS + 1];
-int g_iPsTakenHits[MAXPLAYERS + 1];
-float g_fPsTakenAt[MAXPLAYERS + 1];
+// Everything about a fight is kept ON its boss (g_aBoss), never in a global "current fight": a map runs
+// several bosses, one after the other or at once, and a global held only the one initialized LAST - a second
+// boss config initializing mid-fight reset it, and the boss_win of the boss still standing was never sent.
+//   bPsStarted   boss_start went out for it: a boss whose health was never read is no fight that happened
+//   iPsHumans    how many humans and zombies were alive when it was initialized
+//   iPsZombies
 
 void PS_OnPluginStart()
 {
@@ -62,25 +54,13 @@ void PS_OnPluginStart()
 		"Send the boss fights to PulseStats (0 = off; nothing is sent either way without pulsestats_core).",
 		_, true, 0.0, true, 1.0);
 	g_cvPsInterval = CreateConVar("sm_bosshp_pulsestats_interval", "2.0",
-		"Seconds the damage of a fight is added up per player before it is sent as one boss_damage / boss_hurt.",
+		"Seconds the damage of a fight is added up per player before it is sent as one boss_damage.",
 		_, true, 0.5, true, 30.0);
-	g_cvPsKillWindow = CreateConVar("sm_bosshp_pulsestats_kill_window", "1.0",
-		"Seconds after the boss damaged a human during which their death counts as the boss's kill.",
-		_, true, 0.0, true, 10.0);
-	g_cvPsOwnEntities = CreateConVar("sm_bosshp_pulsestats_own_entities", "0",
-		"1: only count damage to a human whose inflictor is an entity this plugin owns. 0: any damage a human takes from something that is not a player while a fight is on (a boss hurts through its map's triggers, which it does not own).",
-		_, true, 0.0, true, 1.0);
 
 	// round_end is not hooked here: the plugin's own handler frees the bosses, and the damage still pending
 	// on them has to go first, so the call is at the top of that handler instead (BossHP.sp)
 	HookEvent("player_death", PS_Event_PlayerDeath, EventHookMode_Post);
 	CreateTimer(g_cvPsInterval.FloatValue, PS_Timer_Flush);
-
-	for (int client = 1; client <= MaxClients; client++)
-	{
-		if (IsClientInGame(client))
-			PS_OnClientPutInServer(client);
-	}
 }
 
 /** True while there is a core to take the events. It queues them itself while the daemon is unreachable. */
@@ -95,7 +75,7 @@ bool PS_Ready()
  *
  * `boss_start` and `boss_dead` do not go through this - they are the fight's own record, and the daemon counts
  * them below MinPlayers because their event type says so. Everything per player does: the damage dealt, the
- * damage taken, the kill, the per-hitter ranking of a dead boss.
+ * kill, the per-hitter ranking of a dead boss.
  */
 bool PS_Points(const char[] name)
 {
@@ -109,32 +89,23 @@ bool PS_Points(const char[] name)
 void PS_OnMapStart()
 {
 	GetCurrentMap(g_sPsMap, sizeof(g_sPsMap));
-	PS_EndFight();
 }
 
 void PS_OnMapEnd()
 {
 	// the map's boss damage belongs to the map period pulsestats_zombie's map_end closes
 	PS_Flush();
-	PS_EndFight();
-}
-
-void PS_OnClientPutInServer(int client)
-{
-	SDKHook(client, SDKHook_OnTakeDamage, PS_OnClientTakeDamage);
 }
 
 void PS_OnClientDisconnect(int client)
 {
-	// what they dealt and took goes before the core closes their session
+	// what they dealt goes before the core closes their session
 	PS_Flush(client);
-	g_fPsTakenAt[client] = 0.0;
 }
 
 void PS_OnRoundStart()
 {
 	PS_Flush();                  // what was hit after round_end is not the next round's
-	PS_EndFight();
 }
 
 // --------------------------------------------------------------------------------------------------
@@ -144,18 +115,14 @@ void PS_OnRoundStart()
  * A boss's entities were found: the humans are in a fight with it.
  *
  * It does NOT push boss_start - PS_PushStart does, on the first health the plugin reads off the boss. What
- * happens here is only what the fight IS: who is in it, and which boss the damage a human takes belongs to.
+ * happens here is only who is in the fight, kept on the boss itself.
  */
 void PS_OnBossInitialized(CBoss Boss)
 {
-	char sName[PS_BOSS_NAME];
-	if (!PS_BossName(Boss, sName, sizeof(sName)))
-		return;
-
-	strcopy(g_sPsBoss, sizeof(g_sPsBoss), sName);
-	PS_CountTeams(g_iPsFightHumans, g_iPsFightZombies);
-	g_bPsFight = true;
-	g_bPsStarted = false;
+	int iHumans, iZombies;
+	PS_CountTeams(iHumans, iZombies);
+	Boss.SetInt("iPsHumans", iHumans);
+	Boss.SetInt("iPsZombies", iZombies);
 }
 
 /**
@@ -188,8 +155,6 @@ void PS_PushStart(CBoss Boss, const char[] sName)
 		return;
 
 	Boss.SetBool("bPsStarted", true);
-	if (StrEqual(sName, g_sPsBoss))
-		g_bPsStarted = true;
 	if (!PS_Ready())
 		return;
 
@@ -198,8 +163,8 @@ void PS_PushStart(CBoss Boss, const char[] sName)
 	start.SetString("map", g_sPsMap);
 	// how full the server was when it started: games/css_ze.json declares both as required, and a stat about
 	// a boss fight is meaningless without knowing how many people were in it
-	start.SetInt("humans_count", g_iPsFightHumans);
-	start.SetInt("zombies_count", g_iPsFightZombies);
+	start.SetInt("humans_count", Boss.GetInt("iPsHumans", 0));
+	start.SetInt("zombies_count", Boss.GetInt("iPsZombies", 0));
 	// the health it really started with. iBaseHealth is 0 until the boss has been processed once, which is
 	// what this event now waits for: "a fight against a boss with 0 health" was every fight ever stored
 	start.SetInt("max_health", Boss.iBaseHealth);
@@ -257,15 +222,12 @@ void PS_OnBossDead(CBoss Boss)
 		dead.SetString("map", g_sPsMap);
 		// the humans are the side that killed it: the pack's reward for everybody on it hangs off this role
 		dead.SetString("team", "humans");
-		dead.SetInt("humans_count", g_iPsFightHumans);
-		dead.SetInt("zombies_count", g_iPsFightZombies);
+		dead.SetInt("humans_count", Boss.GetInt("iPsHumans", 0));
+		dead.SetInt("zombies_count", Boss.GetInt("iPsZombies", 0));
 		PulseStats_PushJsonEvent("boss_dead", dead);
 
 		PS_PushFightEnd(Boss, sName);
 	}
-
-	if (StrEqual(sName, g_sPsBoss))
-		PS_EndFight();
 }
 
 /** One boss_fight_end per hitter, in the plugin's own ranking: that order IS the rank it is given. */
@@ -293,8 +255,8 @@ void PS_PushFightEnd(CBoss Boss, const char[] sName)
 		}
 		fight.SetString("boss", sName);
 		fight.SetString("map", g_sPsMap);
-		fight.SetInt("humans_count", g_iPsFightHumans);
-		fight.SetInt("zombies_count", g_iPsFightZombies);
+		fight.SetInt("humans_count", Boss.GetInt("iPsHumans", 0));
+		fight.SetInt("zombies_count", Boss.GetInt("iPsZombies", 0));
 		fight.SetInt("rank", i + 1);
 		fight.SetInt("hits", iHits[client]);
 		PulseStats_PushJsonEvent("boss_fight_end", fight);
@@ -302,7 +264,11 @@ void PS_PushFightEnd(CBoss Boss, const char[] sName)
 }
 
 /**
- * The humans failed: the round ended with the zombies winning while the boss was still standing.
+ * The humans failed: the round ended with the zombies winning while a boss was still standing.
+ *
+ * One boss_win per boss of the round that is still there and whose fight began (boss_start went out): a boss
+ * whose health was never read never became a fight, and the zombies cannot have won one the daemon was never
+ * told about. A beaten boss is out of g_aBoss already (BossRemove).
  *
  * Called from the plugin's own round_end handler rather than from a hook of its own, because that handler
  * resets the bosses - and the damage of the round's last seconds is still pending on them.
@@ -311,100 +277,81 @@ void PS_OnRoundEnd(Event event)
 {
 	// the round's damage belongs to the round period pulsestats_zombie's round_end closes
 	PS_Flush();
-	// g_bPsStarted as well as g_bPsFight: a boss whose health was never read never became a fight, and
-	// the zombies cannot have won one the daemon was never told about
-	if (g_bPsFight && g_bPsStarted && event.GetInt("winner") == PS_TEAM_ZOMBIES && PS_Ready())
+	if (event.GetInt("winner") != PS_TEAM_ZOMBIES || !PS_Ready() || !g_aBoss)
+		return;
+
+	for (int i = 0; i < g_aBoss.Length; i++)
 	{
+		CBoss Boss = g_aBoss.Get(i);
+		char sName[PS_BOSS_NAME];
+		if (!Boss.bActive || !Boss.GetBool("bPsStarted", false) || !PS_BossName(Boss, sName, sizeof(sName)))
+			continue;
+
 		JSON_Object win = new JSON_Object();
-		win.SetString("boss", g_sPsBoss);
+		win.SetString("boss", sName);
 		win.SetString("map", g_sPsMap);
 		win.SetString("team", "zombies");
-		win.SetInt("humans_count", g_iPsFightHumans);
-		win.SetInt("zombies_count", g_iPsFightZombies);
+		win.SetInt("humans_count", Boss.GetInt("iPsHumans", 0));
+		win.SetInt("zombies_count", Boss.GetInt("iPsZombies", 0));
 		PulseStats_PushJsonEvent("boss_win", win);
 	}
-	PS_EndFight();
-}
-
-void PS_EndFight()
-{
-	g_bPsFight = false;
-	g_bPsStarted = false;
-	g_sPsBoss[0] = '\0';
-	g_iPsFightHumans = 0;
-	g_iPsFightZombies = 0;
 }
 
 // --------------------------------------------------------------------------------------------------
 // What the boss does to the humans
 // --------------------------------------------------------------------------------------------------
 /**
- * A boss hurts the humans with a trigger_hurt brush, a laser or a point_hurt of its own map, and none of
- * those is an entity this plugin owns: "the boss hurt me" cannot be read off an inflictor in the general
- * case, inside the plugin any more than outside it. What it can be read off is the fight - while one is on,
- * damage a human takes from something that is not another player is the boss's, their own fall and drowning
- * excluded. sm_bosshp_pulsestats_own_entities 1 is the strict reading for a map whose boss does hurt through
- * its own entities, and counts nothing else.
+ * The boss whose fight is on: the last one of g_aBoss whose fight began. Null outside of any fight.
  */
-public Action PS_OnClientTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+CBoss PS_FightingBoss(char[] sName, int maxlen)
 {
-	if (!g_bPsFight || victim < 1 || victim > MaxClients || !IsClientInGame(victim))
-		return Plugin_Continue;
-	if (attacker >= 1 && attacker <= MaxClients)                      // a player hurt them, not the boss
-		return Plugin_Continue;
-	if (damagetype & (DMG_FALL | DMG_DROWN))
-		return Plugin_Continue;
-	if (GetClientTeam(victim) != PS_TEAM_HUMANS)                      // a zombie in a boss's way is not news
-		return Plugin_Continue;
-	if (g_cvPsOwnEntities.BoolValue && !PS_IsBossEntity(inflictor) && !PS_IsBossEntity(attacker))
-		return Plugin_Continue;
+	if (!g_aBoss)
+		return null;
 
-	int iDealt = RoundToNearest(damage);
-	if (iDealt <= 0)
-		return Plugin_Continue;
-
-	g_iPsTaken[victim] += iDealt;
-	g_iPsTakenHits[victim]++;
-	g_fPsTakenAt[victim] = GetGameTime();
-	return Plugin_Continue;
+	for (int i = g_aBoss.Length - 1; i >= 0; i--)
+	{
+		CBoss Boss = g_aBoss.Get(i);
+		if (Boss.bActive && Boss.GetBool("bPsStarted", false) && PS_BossName(Boss, sName, maxlen))
+			return Boss;
+	}
+	return null;
 }
 
-bool PS_IsBossEntity(int entity)
-{
-	CBoss Boss;
-	return entity > 0 && IsValidEntity(entity) && IsBossEntity(entity, Boss);
-}
-
+/**
+ * The boss's kill: a human died to an attacker that is not a player while a fight was on.
+ *
+ * A boss kills through a trigger_hurt, a laser or a point_hurt of its own map, none of which BossHP owns, so
+ * there is no inflictor to recognise: what is read is the death itself. Its attacker is 0 for anything that is
+ * not a player. A player as the attacker is never the boss: a zombie (and ZR's infection is no death of a
+ * human anyway) or the human themselves - a suicide or an admin's slay is attacker == victim.
+ */
 void PS_Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
-	int attacker = GetClientOfUserId(event.GetInt("attacker"));
-	if (victim < 1 || victim > MaxClients)
+	if (victim < 1 || victim > MaxClients || !IsClientInGame(victim))
+		return;
+	if (GetClientOfUserId(event.GetInt("attacker")) != 0)            // a player killed them, maybe themselves
+		return;
+	// a human, and still dead: the fake clients BossHP kills for its top hits are terrorists
+	if (GetClientTeam(victim) != PS_TEAM_HUMANS || IsPlayerAlive(victim))
 		return;
 
-	// the boss's kill: it damaged them a moment ago and nobody else finished them off
-	if (g_bPsFight && (attacker < 1 || attacker > MaxClients || attacker == victim)
-		&& g_fPsTakenAt[victim] > 0.0
-		&& (GetGameTime() - g_fPsTakenAt[victim]) <= g_cvPsKillWindow.FloatValue)
+	char sName[PS_BOSS_NAME];
+	if (PS_FightingBoss(sName, sizeof(sName)) == null)
+		return;
+	if (!PS_Points("boss_kill"))                                     // #254
+		return;
+
+	JSON_Object kill = new JSON_Object();
+	if (!PulseStats_SetClient(kill, "victim", victim))
 	{
-		PS_FlushTaken(victim);                 // the damage that did it goes before the kill
-		if (PS_Points("boss_kill"))            // #254
-		{
-			JSON_Object kill = new JSON_Object();
-			if (PulseStats_SetClient(kill, "victim", victim))
-			{
-				kill.SetString("boss", g_sPsBoss);
-				kill.SetString("map", g_sPsMap);
-				kill.SetString("team", "humans");
-				PulseStats_PushJsonEvent("boss_kill", kill);
-			}
-			else
-			{
-				json_cleanup_and_delete(kill);
-			}
-		}
+		json_cleanup_and_delete(kill);
+		return;
 	}
-	g_fPsTakenAt[victim] = 0.0;
+	kill.SetString("boss", sName);
+	kill.SetString("map", g_sPsMap);
+	kill.SetString("team", "humans");
+	PulseStats_PushJsonEvent("boss_kill", kill);
 }
 
 // --------------------------------------------------------------------------------------------------
@@ -444,13 +391,6 @@ void PS_Flush(int client = 0)
 		}
 	}
 
-	if (client > 0)
-	{
-		PS_FlushTaken(client);
-		return;
-	}
-	for (int i = 1; i <= MaxClients; i++)
-		PS_FlushTaken(i);
 }
 
 void PS_FlushBoss(CBoss Boss, const char[] sName, int client = 0)
@@ -494,32 +434,6 @@ void PS_PushBossDamage(const char[] sName, int client, int iDamage, int iHits)
 	hit.SetInt("damage", iDamage);
 	hit.SetInt("hits", iHits);
 	PulseStats_PushJsonEvent("boss_damage", hit);     // what was added up: PS_OnBossHit had the say (#254)
-}
-
-void PS_FlushTaken(int client)
-{
-	if (g_iPsTakenHits[client] <= 0)
-		return;
-
-	int iDamage = g_iPsTaken[client];
-	int iHits = g_iPsTakenHits[client];
-	g_iPsTaken[client] = 0;
-	g_iPsTakenHits[client] = 0;
-	if (!PS_Points("boss_hurt"))                      // #254
-		return;
-
-	JSON_Object hurt = new JSON_Object();
-	if (!PulseStats_SetClient(hurt, "victim", client))
-	{
-		json_cleanup_and_delete(hurt);
-		return;
-	}
-	hurt.SetString("boss", g_sPsBoss);
-	hurt.SetString("map", g_sPsMap);
-	hurt.SetString("team", "humans");
-	hurt.SetInt("damage", iDamage);
-	hurt.SetInt("hits", iHits);
-	PulseStats_PushJsonEvent("boss_hurt", hurt);
 }
 
 public Action PS_Timer_Flush(Handle timer)
