@@ -5,7 +5,7 @@ event loop. That is on purpose: a route can read the **live** managers — `game
 `server.entity_manager`, `server.player_manager`, `server.period_manager` — instead of reading a database that is
 always one flush behind. Only history is queried: players, leaderboards, sessions, closed periods, awards, events.
 
-The panel that consumes it lives in [`web/`](https://github.com/Dolly132/PulseStats-Dev/blob/main/web/README.md) (React + TypeScript + Vite) and has its own README; [the website section](../website/index.md) is the tour of it.
+The panel that consumes it lives in [`web/`](../contributing/website-code.md) (React + TypeScript + Vite) and has its own README; [the website section](../website/index.md) is the tour of it.
 
 ```bash
 # the API comes up with the daemon, on WebAPI.host:WebAPI.port

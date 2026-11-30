@@ -36,7 +36,7 @@ upstream, so it is a **replacement**, not a second plugin:
    still needed);
 2. then copy our `.smx` over the one in `addons/sourcemod/plugins/`.
 
-Its cvars are upstream's plus the `sm_bosshp_pulsestats_*` ones (`sourcemod/README.md`, *Zombie Escape*), and
+Its cvars are upstream's plus the `sm_bosshp_pulsestats_*` ones ([Zombie Escape](https://dolly132.github.io/PulseStats-docs/game-servers/zombie-escape/)), and
 the generated `cfg/sourcemod/plugin.*.cfg` keeps its name because the plugin's filename does. Running ours
 *and* upstream's at the same time does not work — two plugins cannot register the same natives.
 
