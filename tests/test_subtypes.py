@@ -9,7 +9,7 @@ import unittest
 
 from pulsestats.entity.subtype import parse_subtype
 from tests import test_country_players
-from tests.test_integration import A, B, C
+from tests.test_integration import A, B, C, death
 from tests.test_web_api import WebBase
 
 SAME_COUNTRY = {"of": "player", "rule": "infos.country.target_name == entity.target_name"}
@@ -89,6 +89,35 @@ class SubtypeTests(WebBase):
         summary = (await self.web.get("/api/servers/test1/entity-types")).json()["items"]
         french = next(row for row in summary if row["code"] == "french")
         self.assertEqual((french["subtype"]["groups"], french["subtype"]["value"]), (False, "FR"))
+
+    async def test_a_filter_subtype_is_ranked_in_game(self):
+        """#381: `!getstats french` is the players' ranking, narrowed to the French, whose rows open as players."""
+        await self.server.entity_manager.register_entity_type(
+            "french", "The French", {"subtype": {"of": "player", "rule": "infos.country == 'FR'"}})
+        await self.game_client.push_events(death(1, A, C), death(2, B, C), death(3, C, A))
+        await self.server.flush()
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "leaderboard", "entity_type": "french", "limit": 10, "admin": True}})
+        self.assertTrue(reply["success"], reply)
+        data = reply["data"]
+        self.assertEqual((data["entity_type"], data["subtype"], data["type_name"]), ("player", "french", "The French"))
+        self.assertTrue({row["target_name"] for row in data["rows"]} <= {A, B})
+        self.assertTrue(data["rows"])
+        one = await self.game_client.request({"method": "get", "get": {
+            "type": "entity", "entity_type": "french", "target_name": A, "admin": True}})
+        self.assertTrue(one["success"], one)
+        self.assertEqual(one["data"]["entity_type"], "player")
+
+    async def test_a_country_in_game_is_its_people(self):
+        """#381: `!countries` and a country's own menu: its players, together and on average."""
+        reply = await self.game_client.request({"method": "get", "get": {"type": "groups", "entity_type": "country"}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual([row["target_name"] for row in reply["data"]["rows"]][:1], ["FR"])
+        one = await self.game_client.request({"method": "get", "get": {
+            "type": "entity", "entity_type": "country", "target_name": "FR"}})
+        self.assertTrue(one["success"], one)
+        self.assertEqual((one["data"]["members"], one["data"]["position"]), (2, 1))
+        self.assertTrue(one["data"]["stats"])
 
     async def test_a_filter_subtype_is_ranked_by_its_own_choice(self):
         """#347: the French ranked by their deaths, while every player is ranked by the server's main stat."""

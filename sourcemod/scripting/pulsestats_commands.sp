@@ -12,6 +12,8 @@
  *   sm_periods                         the periods running now, and what each would give out if it ended here
  *   sm_clan [player]                   their clan (Steam group): its members, what they did together, its place
  *   sm_clans                           the best clans, by what their members did together in the main stat
+ *   sm_country [player]                their country: its players, what they did together and per player, its place
+ *   sm_countries                       the best countries, the same way
  *   sm_ps_settings                     manage your public rank and profile visibility
  *
  * The first five read all-time totals. The last three are the three things the daemon knew and never told
@@ -26,6 +28,10 @@
  * periods on top. It asks `get session` now: how long they have been here, every stat that moved with what it
  * moved from and by, and the places they have gained in the ranking. The period and what it would give out is
  * `!periods`, which is what that command is for.
+ *
+ * A clan and a country (any grouping sub-type, #319) open as the website's "Their stats" tab: every stat of
+ * their players added up, and what that is per player (#381). `sm_getstats country` is `!countries`, and
+ * `sm_getstats <sub-type>` - `sm_getstats nemesis_maps` - ranks the entities its rule holds.
  *
  * Each command is one request to the daemon (a leaderboard also writes the unsaved stats first), so a player waits
  * sm_pulsestats_commands_cooldown seconds between two of them. Leaderboard entries open the entity detail menu.
@@ -46,7 +52,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.0.7",
+	version     = "1.1.0",
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 
@@ -78,6 +84,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_periods", Command_Periods, "sm_periods - the periods running now and what they would give");
 	RegConsoleCmd("sm_clan", Command_Clan, "sm_clan [player] - their clan, its members and its place (yours by default)");
 	RegConsoleCmd("sm_clans", Command_Clans, "sm_clans - the best clans");
+	RegConsoleCmd("sm_country", Command_Country, "sm_country [player] - their country, what its players did together (yours by default)");
+	RegConsoleCmd("sm_countries", Command_Countries, "sm_countries - the best countries");
 	RegConsoleCmd("sm_ps_settings", Command_PlayerSettings, "sm_ps_settings - manage your PulseStats visibility");
 	// the same commands under a name no other plugin takes: !top, !rank and !stats are also GunGame's, HLstatsX's
 	// and RankMe's, and on such a server the last menu drawn wins (on the GunGame server !top showed GunGame's)
@@ -89,6 +97,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
 	RegConsoleCmd("sm_psclan", Command_Clan, "sm_psclan [player] - sm_clan");
 	RegConsoleCmd("sm_psclans", Command_Clans, "sm_psclans - sm_clans");
+	RegConsoleCmd("sm_pscountry", Command_Country, "sm_pscountry [player] - sm_country");
+	RegConsoleCmd("sm_pscountries", Command_Countries, "sm_pscountries - sm_countries");
 }
 
 public void OnClientDisconnect(int client)
@@ -192,35 +202,37 @@ public Action Command_Session(int client, int args)
 	return Plugin_Handled;
 }
 
-/** sm_clan [player]: get group {"entity_type": "clan", "player": id}, answered in chat like a rank (#304). */
+/** sm_clan [player]: their clan, as a menu of what its members did together and per member (#304, #381). */
 public Action Command_Clan(int client, int args)
 {
 	char id[32];
 	char name[MAX_NAME_LENGTH];
-	if (!TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_clan <player>"))
-		return Plugin_Handled;
-	if (!CanRun(client))
-		return Plugin_Handled;
-	JSON_Object get = new JSON_Object();
-	get.SetString("type", "group");
-	get.SetString("entity_type", "clan");
-	get.SetString("player", id);
-	DataPack pack = NewReply(client);
-	pack.WriteString(name);
-	Send(client, get, OnClan, pack);
+	if (TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_clan <player>"))
+		RequestGroup(client, "clan", id, "", name);
 	return Plugin_Handled;
 }
 
 /** sm_clans: get groups, which answers in the shape of a leaderboard - so it is one, entries open the clan. */
 public Action Command_Clans(int client, int args)
 {
-	if (!CanRun(client))
-		return Plugin_Handled;
-	JSON_Object get = new JSON_Object();
-	get.SetString("type", "groups");
-	get.SetString("entity_type", "clan");
-	get.SetInt("limit", g_cvTopCount.IntValue);
-	Send(client, get, OnLeaderboard, NewReply(client));
+	RequestGroups(client, "clan");
+	return Plugin_Handled;
+}
+
+/** sm_country [player]: their country, the same menu as a clan's (#381). */
+public Action Command_Country(int client, int args)
+{
+	char id[32];
+	char name[MAX_NAME_LENGTH];
+	if (TargetId(client, args, id, sizeof(id), name, sizeof(name), "sm_country <player>"))
+		RequestGroup(client, "country", id, "", name);
+	return Plugin_Handled;
+}
+
+/** sm_countries: the best countries, by what their players did together in the main stat. */
+public Action Command_Countries(int client, int args)
+{
+	RequestGroups(client, "country");
 	return Plugin_Handled;
 }
 
@@ -243,7 +255,7 @@ public Action Command_GetStats(int client, int args)
 {
 	if (args < 1)
 	{
-		ReplyToCommand(client, "[PulseStats] Usage: sm_getstats <type> [target] - e.g. sm_getstats map, sm_getstats weapon ak47");
+		ReplyToCommand(client, "[PulseStats] Usage: sm_getstats <type> [target] - e.g. sm_getstats map, sm_getstats weapon ak47, sm_getstats country FR");
 		return Plugin_Handled;
 	}
 	char line[256];
@@ -349,6 +361,39 @@ void RequestLeaderboard(int client, const char[] type, const char[] stat, bool e
 		get.SetString("stat_key", stat);
 	get.SetInt("limit", limit > 0 ? limit : g_cvTopCount.IntValue);
 	AddViewer(get, client);
+	Send(client, get, OnLeaderboard, NewReply(client));
+}
+
+/**
+ * get group: one clan or country (#304, #381). `player` asks for that player's own, `target` names one; the
+ * reply carries every stat of its members together and per member. `player` is who the menu says it is of.
+ */
+void RequestGroup(int client, const char[] type, const char[] player, const char[] target, const char[] playerName,
+	bool enforceCooldown = true)
+{
+	if (!CanRun(client, enforceCooldown))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "group");
+	get.SetString("entity_type", type);
+	if (player[0] != '\0')
+		get.SetString("player", player);
+	if (target[0] != '\0')
+		get.SetString("target_name", target);
+	DataPack pack = NewReply(client);
+	pack.WriteString(playerName);
+	Send(client, get, OnGroup, pack);
+}
+
+/** get groups: the best clans or countries, in the shape of a leaderboard (entries open the group). */
+void RequestGroups(int client, const char[] type)
+{
+	if (!CanRun(client))
+		return;
+	JSON_Object get = new JSON_Object();
+	get.SetString("type", "groups");
+	get.SetString("entity_type", type);
+	get.SetInt("limit", g_cvTopCount.IntValue);
 	Send(client, get, OnLeaderboard, NewReply(client));
 }
 
@@ -535,6 +580,8 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
+	else if (IsGroup(result))
+		ShowGroup(client, result, "");          // `sm_getstats country FR`: a country is its people (#381)
 	else
 	{
 		JSON_Object names = result.GetObject("display_names");
@@ -591,19 +638,24 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 	else
 	{
 		char type[64];
+		char typeName[64];
 		char stat[128];
 		char name[MAX_NAME_LENGTH];
 		char value[64];
 		result.GetString("entity_type", type, sizeof(type));
 		result.GetString("display_name", stat, sizeof(stat));
+		// what was ranked ("The Nemesis maps", "Countries"), which is not always what each row is (a map)
+		if (result.GetType("type_name") != JSON_Type_String || !result.GetString("type_name", typeName, sizeof(typeName))
+			|| typeName[0] == '\0')
+			strcopy(typeName, sizeof(typeName), type);
 		JSON_Array rows = view_as<JSON_Array>(result.GetObject("rows"));
 		if (client > 0)
 		{
-			ShowLeaderboardMenu(client, type, stat, rows);
+			ShowLeaderboardMenu(client, type, typeName, stat, rows, IsGroup(result));
 		}
 		else
 		{
-			Reply(client, "Best %s by %s:", type, stat);
+			Reply(client, "Best %s by %s:", typeName, stat);
 			for (int i = 0; rows != null && i < rows.Length; i++)
 			{
 				JSON_Object row = rows.GetObject(i);
@@ -665,8 +717,8 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 	SetCmdReplySource(previous);
 }
 
-/** A clan is a few facts, so it goes in the chat: its members, what they did together, and its place. */
-public void OnClan(int request_id, bool success, const char[] response, any data)
+/** One clan or country (#381): a menu of its members' stats together and per member; lines in the console. */
+public void OnGroup(int request_id, bool success, const char[] response, any data)
 {
 	DataPack pack = view_as<DataPack>(data);
 	ReplySource source;
@@ -683,29 +735,105 @@ public void OnClan(int request_id, bool success, const char[] response, any data
 	if (result == null)
 		ReplyError(client, reply);
 	else
-	{
-		char name[MAX_NAME_LENGTH];
-		char stat[128];
-		char value[64];
-		char url[192];
-		GetJsonString(result, "name", name, sizeof(name));
-		GetJsonString(result, "display_name", stat, sizeof(stat));
-		int members = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
-		int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
-		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
-		if (result.GetType("stat_key") == JSON_Type_String)
-		{
-			FormatValue(result, "value", value, sizeof(value));
-			Reply(client, "%s (clan of %s): %d member(s), %s together: %s - #%d of %d clans", name, player, members, stat, value, position, total);
-		}
-		else
-			Reply(client, "%s (clan of %s): %d member(s) - #%d of %d clans", name, player, members, position, total);
-		if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
-			Reply(client, "%s", url);
-	}
+		ShowGroup(client, result, player);
 	if (reply != null)
 		json_cleanup_and_delete(reply);
 	SetCmdReplySource(previous);
+}
+
+/** A `get group` / `get groups` reply: its entries are groups of players, not entities with stats of their own. */
+bool IsGroup(JSON_Object result)
+{
+	return result.GetType("group") == JSON_Type_Bool && result.GetBool("group");
+}
+
+/** "#2 of 14 clans by Points" - its place, or nothing when it has none. */
+void GroupPlace(JSON_Object result, char[] buffer, int maxlen)
+{
+	char stat[128];
+	char typeName[64];
+	GetJsonString(result, "display_name", stat, sizeof(stat));
+	GetJsonString(result, "type_name", typeName, sizeof(typeName));
+	int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
+	int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+	if (position > 0 && total > 0)
+		FormatEx(buffer, maxlen, "#%d of %d %s by %s", position, total, typeName, stat);
+	else
+		buffer[0] = '\0';
+}
+
+/** "Kills: 1234 (56.5 per player)" - a total, and what it is for one of them when it adds up (a sum). */
+void GroupStatLine(JSON_Object row, char[] buffer, int maxlen)
+{
+	char label[128];
+	char text[64];
+	char average[64];
+	GetJsonString(row, "display_name", label, sizeof(label));
+	GetJsonString(row, "text", text, sizeof(text));
+	if (row.GetType("average_text") == JSON_Type_String && row.GetString("average_text", average, sizeof(average))
+		&& average[0] != '\0')
+		FormatEx(buffer, maxlen, "%s: %s  (%s per player)", label, text, average);
+	else
+		FormatEx(buffer, maxlen, "%s: %s", label, text);
+}
+
+void ShowGroup(int client, JSON_Object result, const char[] player)
+{
+	char name[MAX_NAME_LENGTH * 2];
+	char place[192];
+	char url[192];
+	char line[PS_MENU_ITEM_LENGTH];
+	GetJsonString(result, "name", name, sizeof(name));
+	GroupPlace(result, place, sizeof(place));
+	int members = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
+	bool hasUrl = result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0';
+	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
+
+	if (client == 0)
+	{
+		if (player[0] != '\0')
+			Reply(client, "%s (of %s): %d player(s)%s%s", name, player, members, place[0] != '\0' ? " - " : "", place);
+		else
+			Reply(client, "%s: %d player(s)%s%s", name, members, place[0] != '\0' ? " - " : "", place);
+		if (hasUrl)
+			Reply(client, "%s", url);
+		for (int i = 0; stats != null && i < stats.Length; i++)
+		{
+			JSON_Object row = stats.GetObject(i);
+			if (row == null)
+				continue;
+			GroupStatLine(row, line, sizeof(line));
+			Reply(client, "  %s", line);
+		}
+		return;
+	}
+
+	Menu menu = new Menu(MenuHandler_ReadOnly);
+	if (player[0] != '\0')
+		FormatEx(line, sizeof(line), "%s  (%s)", name, player);
+	else
+		strcopy(line, sizeof(line), name);
+	MenuTitle(menu, line, place);
+	FormatEx(line, sizeof(line), "Players:  %d", members);
+	MenuLine(menu, line);
+	if (hasUrl)
+		MenuLine(menu, url);
+	MenuSection(menu, "Together  (and per player)");
+	int shown = 0;
+	for (int i = 0; stats != null && i < stats.Length; i++)
+	{
+		JSON_Object row = stats.GetObject(i);
+		if (row == null)
+			continue;
+		char text[PS_MENU_ITEM_LENGTH];
+		GroupStatLine(row, text, sizeof(text));
+		FormatEx(line, sizeof(line), "• %s", text);
+		MenuLine(menu, line);
+		shown++;
+	}
+	if (shown == 0)
+		MenuLine(menu, "Nothing yet.");
+	DisplayPulseMenu(client, menu);
 }
 
 public void OnAwards(int request_id, bool success, const char[] response, any data)
@@ -1329,13 +1457,18 @@ bool ArrayContainsString(JSON_Array values, const char[] wanted)
 	return false;
 }
 
-void ShowLeaderboardMenu(int client, const char[] type, const char[] stat, JSON_Array rows)
+/**
+ * `type` is what each row opens as (a map, a country); `typeName` what was ranked (The Nemesis maps). A group's
+ * rows are marked with a '@' before the type - no type code starts with one - so they open as a group.
+ */
+void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, const char[] stat, JSON_Array rows,
+	bool isGroup)
 {
 	Menu menu = new Menu(MenuHandler_Leaderboard);
 	char subtitle[PS_MENU_ITEM_LENGTH];
 	FormatEx(subtitle, sizeof(subtitle), "Ranked by %s", stat);
 	char heading[PS_MENU_ITEM_LENGTH];
-	FormatEx(heading, sizeof(heading), "Top %s", type);
+	FormatEx(heading, sizeof(heading), "Top %s", typeName);
 	MenuTitle(menu, heading, subtitle);
 	char identity[PS_MENU_ITEM_LENGTH];
 	char label[PS_MENU_ITEM_LENGTH];
@@ -1351,7 +1484,7 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] stat, JSON_
 		FormatValue(row, "value", value, sizeof(value));
 		char target[128];
 		GetJsonString(row, "target_name", target, sizeof(target));
-		FormatEx(identity, sizeof(identity), "%s\t%s", type, target);
+		FormatEx(identity, sizeof(identity), "%s%s\t%s", isGroup ? "@" : "", type, target);
 		FormatEx(label, sizeof(label), "#%d  %s — %s", i + 1, name, value);
 		menu.AddItem(identity, label);
 	}
@@ -1577,7 +1710,10 @@ public int MenuHandler_Leaderboard(Menu menu, MenuAction action, int client, int
 	identity[separator] = '\0';
 	strcopy(type, sizeof(type), identity);
 	strcopy(target, sizeof(target), identity[separator + 1]);
-	RequestEntity(client, type, target, title, false);
+	if (type[0] == '@')
+		RequestGroup(client, type[1], "", target, "", false);
+	else
+		RequestEntity(client, type, target, title, false);
 	return 0;
 }
 
