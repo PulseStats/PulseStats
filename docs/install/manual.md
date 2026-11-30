@@ -1,4 +1,4 @@
-# Manual installation (without Docker)
+# Without Docker
 
 This runs the daemon directly with Python, as a systemd service, and lets it serve the website too.
 

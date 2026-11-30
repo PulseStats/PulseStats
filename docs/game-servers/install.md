@@ -12,9 +12,9 @@
 
 ## Get the `.smx` files
 
-Every push builds them: on GitHub, open **Actions → SourceMod plugins**, pick the latest successful run on `main`
-and download the **pulsestats-plugins** artifact (a ZIP of every `.smx`). To compile them yourself, see
-[Building the plugins](../contributing/building-plugins.md).
+!!! warning "No downloads yet"
+    Ready-made `.smx` files will be attached to each **release** on GitHub. There has been no release yet, so for
+    now you compile them yourself: [Building the plugins](../contributing/building-plugins.md) explains how.
 
 ## Copy them
 

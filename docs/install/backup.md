@@ -1,4 +1,4 @@
-# Backups
+# Backups and moving
 
 Everything PulseStats knows is in **MySQL**, plus the pictures uploaded on the website. The daemon writes what it
 holds in memory every few seconds (`PulseStats.FlushIntervalSeconds`) and on shutdown.

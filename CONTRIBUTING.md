@@ -37,5 +37,4 @@ Thanks for helping! This file is the short version; the docs have the rest:
   [Plugin forks](https://pulsestats.github.io/PulseStats-docs/contributing/plugin-forks/).
 - **Docs**: the sources are in `docs/`. Add new pages to `nav:` in `mkdocs.yml`.
 
-By contributing you agree that your contribution is published under the project's licence, and you follow the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+By contributing you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

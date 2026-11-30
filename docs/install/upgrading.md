@@ -1,4 +1,4 @@
-# Upgrading
+# Updating
 
 ## Docker
 
@@ -11,7 +11,6 @@ git pull
 The installer keeps your `.env`, rebuilds the image and restarts the containers. On start the daemon applies the
 new database migrations itself (`migrations/`, each one once, recorded in `pulsestats_schema_migrations`).
 
-With a prebuilt image (`PULSESTATS_IMAGE`): `docker compose pull && docker compose up -d`.
 
 !!! tip "Back up first"
     A migration cannot be undone. Take a [backup](backup.md) before upgrading, it is one command.

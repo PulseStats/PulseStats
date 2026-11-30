@@ -1,4 +1,4 @@
-# Add a game and a server
+# Games and servers (SQL)
 
 !!! abstract "In short"
     - A **game** groups servers of the same game; each **server** has its own token, definitions and stats.
@@ -18,7 +18,7 @@ Then restart the daemon (servers are read at startup), add the game server's IP 
 is not on the same machine, and set `sm_pulsestats_token "the-server-token"` in the plugin's config.
 
 The panel does the same thing without SQL and without a restart: `POST /api/games` and `POST /api/servers` generate
-the token, show it once and load the new server into the running daemon ([Web API and panel](../reference/web-api.md#web-api-and-panel)).
+the token, show it once and load the new server into the running daemon ([Web API and panel](../reference/web-api.md)).
 
 `pulsestats_servers.main_player_stat` (optional, e.g. `'skill'`) is the stat the server's **players** are ranked by
 when nobody names one: the website's default leaderboard, `get leaderboard` without `stat_key`, the plugins' `!top`.
@@ -53,7 +53,7 @@ A new server starts with only the built-in types and events. Give it a schema in
 - from the panel: the server's *Load a pack* (`POST /api/servers/<ref>/apply-pack`) loads `games/css_default.json`
   (or `css_zombie.json`, or `css_ze.json` for Zombie Escape) into it, its `server_config` included;
 - or import the pack into the game's defaults and clone them into the server: [Game packs and
-  defaults](game-packs.md#game-packs-and-defaults).
+  defaults](game-packs.md).
 
 The game plugins do not register a pack themselves: a file copied to the game server's
 `configs/pulsestats/` is not read by anything.

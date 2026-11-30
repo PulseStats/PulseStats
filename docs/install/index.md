@@ -1,4 +1,4 @@
-# Choosing an installation
+# Which installation?
 
 | Method | For | What runs |
 |---|---|---|

@@ -71,26 +71,12 @@ their defaults, and loads the servers. The first start also creates the website'
 | `PULSESTATS_WEB_BIND` | `0.0.0.0` | `127.0.0.1` to make the website reachable only from this machine (behind a reverse proxy). |
 | `PULSESTATS_PORT` | `27132` | Port the game servers connect to. |
 | `TZ` | `UTC` | Time zone of the log lines. Stats and periods are always stored in UTC. |
-| `PULSESTATS_IMAGE` | `pulsestats:local` | Use a prebuilt image instead of building one (see below). |
+| `PULSESTATS_IMAGE` | `pulsestats:local` | The name of the image. Leave it: the installer builds the image from your copy of the code. |
 
 Change a variable, then apply it with `docker compose up -d`.
 
 All other settings are on the website (**Settings**), see the [Settings reference](../reference/settings.md).
 Any of them can also be forced from the environment, see [Environment variables](../reference/environment.md).
-
-## Prebuilt images
-
-CI publishes the image to the GitHub Container Registry on every push to `main` and every `v*` tag
-(`linux/amd64` and `linux/arm64`). To use it instead of building:
-
-```bash
-echo "PULSESTATS_IMAGE=ghcr.io/pulsestats/pulsestats:latest" >> .env
-docker compose pull pulsestats
-docker compose up -d
-```
-
-If `docker compose pull` answers `denied`, the package is not public yet: log in first with
-`docker login ghcr.io -u <your GitHub user>` and a personal access token with `read:packages`.
 
 ## Optional extras
 

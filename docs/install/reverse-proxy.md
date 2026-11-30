@@ -1,4 +1,4 @@
-# HTTPS and a domain name
+# HTTPS and a domain
 
 The website speaks plain HTTP. For anything public, put a **reverse proxy** in front of it that handles HTTPS. These
 examples serve `https://stats.example.com`.

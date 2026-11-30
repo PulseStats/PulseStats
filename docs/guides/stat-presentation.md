@@ -1,4 +1,4 @@
-# How stats are presented: categories, scoreboard and rankings
+# How stats are presented
 
 !!! abstract "In short"
     - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the columns of the online scoreboard, and rankings of infos.
