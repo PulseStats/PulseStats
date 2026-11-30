@@ -1,4 +1,4 @@
 # Checks run by CI (and locally, see README "Development"). The daemon itself only needs requirements.txt.
 # Pinned so a new release cannot break CI on its own; Dependabot proposes the updates.
-ruff==0.17.5
-coverage==7.17.3
+ruff==0.17.6
+coverage==7.17.4
