@@ -833,7 +833,7 @@ void ShowGroup(int client, JSON_Object result, const char[] player)
 	}
 	if (shown == 0)
 		MenuLine(menu, "Nothing yet.");
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 public void OnAwards(int request_id, bool success, const char[] response, any data)
@@ -1015,8 +1015,7 @@ void ShowPrivacyMenu(int client, bool hideRank, bool hideProfile)
 	MenuSpacer(menu);
 	MenuLine(menu, "You can always see your own stats.");
 	MenuLine(menu, "Admins can see hidden profiles.");
-	if (!menu.Display(client, MENU_TIME_FOREVER))
-		delete menu;
+	DisplayPulseMenu(client, menu);
 }
 
 /**
@@ -1047,7 +1046,7 @@ void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
 		FormatEx(line, sizeof(line), "...and %d more", total - shown);
 		MenuLine(menu, line);
 	}
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 /** "Best killer (2nd) | ze_mako | 14" - the award, the rank when it is not first, where, and the value. */
@@ -1146,8 +1145,7 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 		menu.AddItem(other, line);
 	}
 	menu.ExitButton = true;
-	if (!menu.Display(client, MENU_TIME_FOREVER))
-		delete menu;
+	DisplayPulseMenu(client, menu);
 }
 
 void AddPeriodAwards(Menu menu, JSON_Array awards)
@@ -1236,7 +1234,7 @@ void ShowSessionMenu(int client, const char[] title, JSON_Object result)
 	else
 		MenuLine(menu, "Nothing has moved yet this visit.");
 
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 void PrintSession(int client, const char[] title, JSON_Object result)
@@ -1409,7 +1407,7 @@ void ShowEntityMenu(int client, const char[] title, const char[] type, const cha
 		FormatEx(item, sizeof(item), "%s\t%s", PS_MENU_PERIOD, target);
 		menu.AddItem(item, "This period & its awards  »");
 	}
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 int AddStatsToMenu(Menu menu, const char[] type, JSON_Object stats,
@@ -1492,7 +1490,7 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, c
 	}
 	if (rows == null || rows.Length == 0)
 		MenuLine(menu, "Nobody is ranked yet.");
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 void ShowServerMenu(int client, JSON_Object result, bool isAdmin)
@@ -1514,7 +1512,7 @@ void ShowServerMenu(int client, JSON_Object result, bool isAdmin)
 		AddValuesToMenu(menu, "Info (admin)", result.GetObject("infos"), null);
 		AddValuesToMenu(menu, "Config (admin)", result.GetObject("config"), null);
 	}
-	DisplayReadOnlyMenu(client, menu);
+	DisplayPulseMenu(client, menu);
 }
 
 int AddValuesToMenu(Menu menu, const char[] section, JSON_Object values, JSON_Object labels)
@@ -1575,10 +1573,30 @@ void MenuSpacer(Menu menu)
 	menu.AddItem("", " ", ITEMDRAW_RAWLINE);
 }
 
-void DisplayReadOnlyMenu(int client, Menu menu)
+/**
+ * Shows a menu. SourceMod draws only the slot items: a menu made of read-only lines (ITEMDRAW_RAWLINE) and
+ * nothing to pick fails to render, so it gets one blank slot to stand on. A menu that cannot be shown all
+ * the same is still ended by SourceMod (MenuAction_End), and its handler frees it: deleting it here too
+ * freed it twice ("Handle is invalid").
+ */
+void DisplayPulseMenu(int client, Menu menu)
 {
-	if (!menu.Display(client, MENU_TIME_FOREVER))
-		delete menu;
+	if (!HasSlotItem(menu))
+		menu.AddItem("", " ", ITEMDRAW_SPACER);
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+bool HasSlotItem(Menu menu)
+{
+	char info[4];
+	int style;
+	for (int i = 0; i < menu.ItemCount; i++)
+	{
+		menu.GetItem(i, info, sizeof(info), style);
+		if (!(style & ITEMDRAW_RAWLINE) && (style & ITEMDRAW_IGNORE) != ITEMDRAW_IGNORE)
+			return true;
+	}
+	return false;
 }
 
 public int MenuHandler_ReadOnly(Menu menu, MenuAction action, int client, int item)
