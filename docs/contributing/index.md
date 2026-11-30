@@ -20,3 +20,8 @@ mkdocs build --strict        # what CI runs: a broken link fails it
 ```
 
 Every page is plain Markdown, so it also reads fine on GitHub. Add a new page to `nav:` in `mkdocs.yml`.
+
+The public site is <https://dolly132.github.io/PulseStats-docs/>. GitHub Pages is not available on the private
+repository, so `tools/publish_docs.sh` builds the site and pushes the generated HTML to the public
+[PulseStats-docs](https://github.com/Dolly132/PulseStats-docs) repository, whose Pages serves it. Run it after
+changing the docs.

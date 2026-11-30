@@ -1,8 +1,8 @@
 name: Docs
 
-# Builds the documentation site (mkdocs.yml, docs/) on every pull request - a broken link or anchor fails it - and
-# publishes it to GitHub Pages from main. Publishing needs Pages turned on (Settings > Pages > Source: GitHub
-# Actions; a private repository needs a paid plan) and the repository variable DOCS_PAGES set to "true".
+# Builds the documentation site (mkdocs.yml, docs/) on every pull request and push to main: a broken link or anchor
+# fails it. Publishing is tools/publish_docs.sh, which pushes the built site to the public Dolly132/PulseStats-docs
+# repository (GitHub Pages is not available on this private one): https://dolly132.github.io/PulseStats-docs/
 on:
   push:
     branches: [main]
@@ -34,22 +34,3 @@ jobs:
         env:
           NO_MKDOCS_2_WARNING: "1"
         run: mkdocs build --strict
-      - uses: actions/upload-pages-artifact@v4
-        if: github.event_name != 'pull_request' && vars.DOCS_PAGES == 'true'
-        with:
-          path: site
-
-  deploy:
-    name: Publish to GitHub Pages
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCS_PAGES == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
