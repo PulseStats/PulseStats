@@ -6,7 +6,7 @@ except the ones marked `// PulseStats` is upstream's.
 
 | Our file | Upstream | Pinned at | Added |
 |---|---|---|---|
-| `BossHP.sp` + `BossHP/` | [srcdslab/sm-plugin-BossHP](https://github.com/srcdslab/sm-plugin-BossHP) | `b59f22bfacdfa55bfdc378a96bf5ac75049994de` | `BossHP/pulsestats.sp`, and 37 lines across `BossHP.sp`, `BossHP/boss.sp` and `BossHP/hits.sp` |
+| `BossHP.sp` + `BossHP/` | [srcdslab/sm-plugin-BossHP](https://github.com/srcdslab/sm-plugin-BossHP) | `c9ccadf00a8603f0920fc730d7205a707700cac4` | `BossHP/pulsestats.sp`, and 37 lines across `BossHP.sp`, `BossHP/boss.sp` and `BossHP/hits.sp` |
 | `TopDefenders.sp` | [srcdslab/sm-plugin-TopDefenders](https://github.com/srcdslab/sm-plugin-TopDefenders) | `ede742d79afeddd6ec5f75e2c2234c99541066d9` | 55 lines |
 | `TopInfectors.sp` | [srcdslab/sm-plugin-TopInfectors](https://github.com/srcdslab/sm-plugin-TopInfectors) | `2ad3ee77015f2d8f8ca62c18aee8c267ea105173` | 54 lines |
 

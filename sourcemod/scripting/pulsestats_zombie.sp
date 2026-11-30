@@ -185,6 +185,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (victim < 1 || victim > MaxClients)
 		return;
+	// a suicide - an admin's slay included, attacker == victim - is nobody's kill: pushed, it gave the slain
+	// player the zombie kill's points for killing themselves
+	if (attacker == victim)
+		return;
 	// the hits that killed the zombie, before the kill: player_hurt fires before player_death, so they are pending
 	FlushHits(victim);
 	// Infection is reported by ZR_OnClientInfected; the victim may already be a zombie here.
