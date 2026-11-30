@@ -135,9 +135,11 @@ class PackFileTests(PackFilesBase):
         self.assertFalse((self.games / "mine.json").exists())
         self.assertEqual((await self.admin.delete("/api/packs/mine.json")).status, 404)
 
-    async def test_writing_needs_definitions_manage(self):
+    async def test_reading_and_writing_need_definitions_manage(self):
         viewer = await self.as_role("Viewer")
-        for response in (await viewer.post("/api/packs", {"name": "x"}),
+        for response in (await viewer.get("/api/packs"),
+                         await viewer.get("/api/packs/css_ze.json"),
+                         await viewer.post("/api/packs", {"name": "x"}),
                          await viewer.put("/api/packs/css_ze.json", {"content": {}}),
                          await viewer.post("/api/packs/css_ze.json/copy", {"name": "y"}),
                          await viewer.delete("/api/packs/css_ze.json"),

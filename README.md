@@ -1282,7 +1282,7 @@ resolved pack, so a child is validated as the whole pack it stands for.
 
 ### Packs from the panel
 
-The **Game packs** page (`/packs`, `definitions.view` to read, `definitions.manage` to change) is everything that
+The **Game packs** page (`/packs`, `definitions.manage` to read and to change: a viewer has no business with the files) is everything that
 can be done to a file of `games/` (#293):
 
 - **Edit**: the file as it is written, in a JSON editor; a pack that `extends` another can also be shown whole,

@@ -196,7 +196,7 @@ export default function Layout() {
 
   const adminItems: NavItem[] = [
     // the files of games/ belong to no server (#293)
-    { to: "/packs", label: "Game packs", icon: <IconCode />, permission: "definitions.view" },
+    { to: "/packs", label: "Game packs", icon: <IconCode />, permission: "definitions.manage" },
     { to: "/website", label: "Website", icon: <IconWebsite />, permission: "settings.view" },
     { to: "/settings", label: "Settings", icon: <IconSettings />, permission: "settings.view" },
     { to: "/users", label: "Panel users", icon: <IconUsers />, permission: "users.view" },
