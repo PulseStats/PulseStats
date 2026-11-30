@@ -1,6 +1,7 @@
 # Connect a game server
 
-This page connects a Counter-Strike: Source server to a PulseStats you just installed. It takes about fifteen
+This page connects a game server to a PulseStats you just installed, using a Counter-Strike: Source server as the
+example. It takes about fifteen
 minutes. Other games work the same way with their own plugin and game pack.
 
 ## 1. Add the game and the server
