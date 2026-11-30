@@ -2,7 +2,7 @@
 
 `pulsestats_zombie` is the zombie half of a ZE server. The escape half comes from the three plugins that
 already own it — **BossHP, TopDefenders and TopInfectors, copied here with the pushes added**
-([`scripting/FORKS.md`](https://github.com/Dolly132/PulseStats-Dev/blob/main/sourcemod/scripting/FORKS.md)): install our `.smx` over theirs, load `games/css_ze.json`, and
+([`scripting/FORKS.md`](../contributing/plugin-forks.md)): install our `.smx` over theirs, load `games/css_ze.json`, and
 every stat below follows. Why forked rather than driven from outside: a boss fight's hits, with the right
 number for the kind of boss it is, live in BossHP's own hits table, and the podium a round is rewarded for
 has to be the podium TopDefenders and TopInfectors just announced on everybody's screen.

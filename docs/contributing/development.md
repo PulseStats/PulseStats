@@ -8,7 +8,7 @@ python -m coverage run -m unittest discover -s tests -t . && python -m coverage 
 python tools/ci_db_smoke.py                   # the whole flow against a real MySQL (PULSESTATS_DB_* variables)
 ```
 
-The panel has its own checks (see [`web/README.md`](https://github.com/Dolly132/PulseStats-Dev/blob/main/web/README.md)):
+The panel has its own checks (see [`web/README.md`](website-code.md)):
 
 ```bash
 cd web && npm install

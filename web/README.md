@@ -54,7 +54,7 @@ npm run typecheck    # tsc --noEmit
 
 **With Docker.** The root `Dockerfile` builds the panel and the daemon serves it itself (`WebAPI.PanelPath`), on
 the same port as the API: `./install.sh` at the root sets up that image with MySQL, see the
-[installation docs](../docs/install/docker.md). `web/Dockerfile` is the panel alone behind Caddy, forwarding `/api/` to
+[installation docs](https://dolly132.github.io/PulseStats-docs/install/docker/). `web/Dockerfile` is the panel alone behind Caddy, forwarding `/api/` to
 the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`), for a setup that keeps them apart.
 
 **From the daemon, without Docker.** `npm run build`, then set `WebAPI.PanelPath` to `web/dist` (or
