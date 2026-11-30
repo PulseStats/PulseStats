@@ -1,4 +1,4 @@
-# Periods and awards
+# Periods and awards in detail
 
 !!! abstract "In short"
     - A **period** is a window stats are also counted in: a round, a map, a day, a week. Each has its own rankings, and **awards** are given when it ends.

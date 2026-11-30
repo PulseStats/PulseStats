@@ -1,4 +1,4 @@
-# Concepts
+# Definitions in detail
 
 !!! abstract "In short"
     - The vocabulary of PulseStats: **entity types**, **entities**, **stats**, **infos** and **events**.

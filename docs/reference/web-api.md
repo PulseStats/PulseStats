@@ -1,4 +1,4 @@
-# Web API and panel
+# Web API
 
 !!! abstract "In short"
     - The HTTP API behind the website. Everything the website shows is available here, for your own tools, bots or website.
@@ -52,7 +52,7 @@ anonymous role) are rows in `pulsestats_settings` like everything else.
 | `.../countdowns` | what a server is counting down to ([Countdowns](../guides/countdowns.md#countdowns)). `?shown=true` is what the overview asks for: the ones an operator both kept and chose to show. Public to read (`countdowns.view`), `countdowns.manage` to edit |
 | `.../players/{target}/signature.svg` | one player's stats as a picture to paste elsewhere ([Player signatures](../guides/signatures.md#player-signatures)). `?theme=dark\|light`, `?stats=` (up to sixteen, in order), `?activity=1&activity_days=14`. Public (`players.view`), because the browser loading it is a stranger's on another site |
 | `.../players/{target}/stat-changes` | why the player's main stat (the one the server ranks by, skill in the shipped packs) is what it is: every gameplay change of it, newest first, with the event that caused it (`reason`, its `name` to show), and `reasons`, what each one added up to (times, gained, lost, total). `?reason=` narrows the log to one. A plugin's `push entity_stat` may send its own `reason`; without one it is `push`. Admin edits are not logged. Kept as long as the raw events (`CleanupTimeDays`). The profile's **Stat changes** tab |
-| `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](../guides/games-and-servers.md#add-a-game-and-a-server) does, with the token generated and shown once |
+| `POST /api/games`, `POST /api/servers`, `POST .../token` | what the SQL in [Add a game and a server](../guides/games-and-servers.md) does, with the token generated and shown once |
 | `POST/PATCH/DELETE .../entity-types[/{code}]` | add an entity type, change its flags (`auto_create`, `keep_in_memory`, `hidden`, its default image, the `main_stat` it is ranked by), delete it. A type with entities, or one an event type gives a role to, is refused with the reason |
 | `POST/PUT/DELETE .../entity-types/{code}/stats[/{key}]` | stat definitions, rules included: `value_config` is the whole rule and is replaced as a whole, so removing one event from it really removes it. Deleting a stat deletes **every value of it** (its rows, its period counters, its awards): the panel asks first |
 | `POST/PUT/DELETE .../entity-types/{code}/infos[/{key}]` | the same three for info definitions |

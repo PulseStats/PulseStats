@@ -1,0 +1,87 @@
+{% extends "main.html" %}
+
+{#- The home page: a hero and the three steps, instead of a page of Markdown. Used by docs/index.md (template: home.html). -#}
+
+{% block tabs %}
+  {{ super() }}
+  <section class="ps-hero">
+    <div class="ps-hero__glow" aria-hidden="true"></div>
+    <div class="md-grid ps-hero__inner">
+      <div class="ps-hero__text">
+        <p class="ps-eyebrow">Player stats for Counter-Strike: Source servers</p>
+        <h1>Every kill, every round, <span class="ps-gradient">live on your own website.</span></h1>
+        <p class="ps-lead">PulseStats counts what happens on your Counter-Strike: Source servers and turns it into
+          leaderboards, player profiles, weekly awards and an admin panel. Players see their points in chat and type
+          <code>!stats</code> in game.</p>
+        <div class="ps-actions">
+          <a class="md-button md-button--primary" href="{{ 'getting-started/quick-start/' | url }}">Get started</a>
+          <a class="md-button" href="{{ 'getting-started/how-it-works/' | url }}">How it works</a>
+        </div>
+      </div>
+      <div class="ps-terminal" aria-label="Installing PulseStats">
+        <div class="ps-terminal__bar"><span></span><span></span><span></span></div>
+        <pre><span class="ps-prompt">$</span> git clone https://github.com/PulseStats/PulseStats.git
+<span class="ps-prompt">$</span> cd PulseStats && ./install.sh
+
+<span class="ps-dim">  &gt; wrote .env with random passwords
+  &gt; building and starting MySQL + PulseStats
+  &gt; waiting for PulseStats to come up</span>
+
+<span class="ps-ok">PulseStats is running.</span>
+  Website        http://203.0.113.5:8080
+  Sign in        admin / Xk2v9QpL7mN4rT8w
+  Game servers   connect to 203.0.113.5:27132</pre>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block content %}
+  <div class="ps-home">
+
+    <h2 class="ps-section-title">Up and running in three steps</h2>
+    <div class="ps-steps">
+      <a class="ps-step" href="{{ 'getting-started/quick-start/' | url }}">
+        <span class="ps-step__num">1</span>
+        <h3>Install PulseStats</h3>
+        <p>One command on a Linux server with Docker sets up the database, the stats engine and the website.</p>
+        <span class="ps-step__link">Quick start &rarr;</span>
+      </a>
+      <a class="ps-step" href="{{ 'getting-started/first-server/' | url }}">
+        <span class="ps-step__num">2</span>
+        <h3>Connect a game server</h3>
+        <p>Add the server on the website, load the rules for your game mode and install the plugins.</p>
+        <span class="ps-step__link">Connect a server &rarr;</span>
+      </a>
+      <a class="ps-step" href="{{ 'guides/recipes/' | url }}">
+        <span class="ps-step__num">3</span>
+        <h3>Make it yours</h3>
+        <p>Change what things are worth, add stats, weekly awards and seasons, your logo and colours.</p>
+        <span class="ps-step__link">Common tasks &rarr;</span>
+      </a>
+    </div>
+
+    <h2 class="ps-section-title">What you get</h2>
+    <div class="ps-features">
+      <div class="ps-feature"><h3>Live stats</h3><p>Kills, damage, headshots, infections, boss fights and playtime, counted the moment they happen.</p></div>
+      <div class="ps-feature"><h3>Rankings that restart</h3><p>Leaderboards for all time, per map, per day and per week, so new players have something to win too.</p></div>
+      <div class="ps-feature"><h3>Automatic awards</h3><p>Best killer of the map, player of the week: given when the period ends, shown on profiles.</p></div>
+      <div class="ps-feature"><h3>Your own website</h3><p>Public stats pages, player profiles, charts, and an admin panel with staff accounts and roles.</p></div>
+      <div class="ps-feature"><h3>In-game commands</h3><p><code>!stats</code>, <code>!rank</code>, <code>!top</code>, <code>!session</code> and <code>!awards</code>, as menus in game.</p></div>
+      <div class="ps-feature"><h3>Fully customisable</h3><p>Every stat and rule is data you edit on the website. Classic, zombie and Zombie Escape packs included.</p></div>
+    </div>
+
+    <div class="ps-help">
+      <div>
+        <h2>Need a hand?</h2>
+        <p>Most questions are already answered in the FAQ, and Troubleshooting walks through every common problem.</p>
+      </div>
+      <div class="ps-actions">
+        <a class="md-button" href="{{ 'help/faq/' | url }}">FAQ</a>
+        <a class="md-button" href="{{ 'help/troubleshooting/' | url }}">Troubleshooting</a>
+        <a class="md-button" href="{{ 'help/community/' | url }}">Community</a>
+      </div>
+    </div>
+
+  </div>
+{% endblock %}

@@ -1,4 +1,4 @@
-# Plugin configuration
+# Plugin settings
 
 !!! abstract "In short"
     - The settings of the plugins on the game server (cvars), how players are detected as AFK, and how stat changes are shown in chat.

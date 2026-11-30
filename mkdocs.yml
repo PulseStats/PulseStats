@@ -11,36 +11,39 @@ copyright: PulseStats
 
 theme:
   name: material
+  custom_dir: docs/overrides
   logo: assets/logo.svg
   favicon: assets/logo.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
   icon:
     repo: fontawesome/brands/github
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: indigo
-      accent: blue
-      toggle:
-        icon: material/weather-night
-        name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
     - navigation.top
-    - navigation.indexes
     - navigation.footer
     - navigation.instant
     - search.suggest
     - search.highlight
     - content.code.copy
-    - content.action.edit
     - toc.follow
 
 extra_css:
@@ -91,9 +94,9 @@ validation:
 nav:
   - Home: index.md
   - Get started:
+      - Quick start: getting-started/quick-start.md
+      - Connect a game server: getting-started/first-server.md
       - How it works: getting-started/how-it-works.md
-      - Quick start (5 minutes): getting-started/quick-start.md
-      - Your first server: getting-started/first-server.md
   - Install:
       - Which installation?: install/index.md
       - Docker (recommended): install/docker.md
@@ -101,53 +104,56 @@ nav:
       - Windows: install/windows.md
       - Without Docker: install/manual.md
       - HTTPS and a domain: install/reverse-proxy.md
-      - Upgrading: install/upgrading.md
+      - Updating: install/upgrading.md
       - Backups and moving: install/backup.md
-  - Game servers:
-      - The plugins: game-servers/index.md
-      - Install the plugins: game-servers/install.md
-      - Plugin settings (cvars): game-servers/configuration.md
-      - Player commands: game-servers/commands.md
-      - Zombie Escape: game-servers/zombie-escape.md
-      - Chat, hits and shots: game-servers/chat-hits-and-shots.md
-  - Website:
-      - A tour of the website: website/index.md
-      - Users, roles and permissions: website/users-and-roles.md
-      - Look and feel: website/customising.md
-  - Customise your stats:
-      - Common tasks: guides/recipes.md
-      - The basics:
-          - Concepts: guides/concepts.md
-          - Game packs: guides/game-packs.md
-          - Games and servers: guides/games-and-servers.md
-      - Rules:
-          - Rules and expressions: guides/rules.md
-          - Changing other entities, loops, messages: guides/rules-actions.md
-          - Durations and notifications: guides/rules-time-and-notifications.md
-          - How stats are presented: guides/stat-presentation.md
-      - Time:
-          - Periods and awards: guides/periods-and-awards.md
-          - Player sessions: guides/player-sessions.md
-          - Schedules: guides/schedules.md
-          - Countdowns: guides/countdowns.md
-      - Player signatures: guides/signatures.md
-  - Reference:
-      - Settings: reference/settings.md
-      - Environment variables: reference/environment.md
-      - Network and firewall: reference/network.md
-      - Commands and tools: reference/cli.md
-      - Web API: reference/web-api.md
-      - Game server protocol: reference/protocol.md
+  - Use PulseStats:
+      - The website:
+          - A tour of the website: website/index.md
+          - Staff accounts and roles: website/users-and-roles.md
+          - Look and feel: website/customising.md
+      - Your stats:
+          - How stats work: guides/how-stats-work.md
+          - Common tasks: guides/recipes.md
+          - Seasons, periods and awards: guides/seasons-and-awards.md
+      - Game servers:
+          - The plugins: game-servers/index.md
+          - Build the plugins: contributing/building-plugins.md
+          - Install the plugins: game-servers/install.md
+          - Plugin settings: game-servers/configuration.md
+          - Player commands: game-servers/commands.md
+          - Zombie Escape: game-servers/zombie-escape.md
   - Help:
       - FAQ: help/faq.md
       - Troubleshooting: help/troubleshooting.md
       - Glossary: help/glossary.md
       - Community and support: help/community.md
-  - Contributing:
-      - contributing/index.md
-      - Development: contributing/development.md
-      - Building the plugins: contributing/building-plugins.md
-      - Writing a game plugin: contributing/writing-a-game-plugin.md
-      - Plugin API (includes): contributing/plugin-api.md
-      - Plugin forks: contributing/plugin-forks.md
-      - The website's code: contributing/website-code.md
+  - Reference:
+      - Overview: reference/index.md
+      - Rules and packs:
+          - Definitions in detail: guides/concepts.md
+          - Rules and expressions: guides/rules.md
+          - Changing other entities, loops, messages: guides/rules-actions.md
+          - Durations and notifications: guides/rules-time-and-notifications.md
+          - How stats are presented: guides/stat-presentation.md
+          - Game packs: guides/game-packs.md
+          - Games and servers (SQL): guides/games-and-servers.md
+          - Periods and awards in detail: guides/periods-and-awards.md
+          - Player sessions: guides/player-sessions.md
+          - Schedules: guides/schedules.md
+          - Countdowns: guides/countdowns.md
+          - Player signatures: guides/signatures.md
+      - The daemon:
+          - Settings: reference/settings.md
+          - Environment variables: reference/environment.md
+          - Network and firewall: reference/network.md
+          - Commands and tools: reference/cli.md
+          - Web API: reference/web-api.md
+          - Game server protocol: reference/protocol.md
+      - Plugins and code:
+          - Chat, hits and shots: game-servers/chat-hits-and-shots.md
+          - Plugin API (includes): contributing/plugin-api.md
+          - Writing a game plugin: contributing/writing-a-game-plugin.md
+          - Plugin forks: contributing/plugin-forks.md
+          - Contributing: contributing/index.md
+          - Development: contributing/development.md
+          - The website's code: contributing/website-code.md

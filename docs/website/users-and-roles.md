@@ -1,4 +1,4 @@
-# Users, roles and permissions
+# Staff accounts and roles
 
 !!! abstract "In short"
     - Who may do what on the website. A **role** is a list of permissions; every account has one role.

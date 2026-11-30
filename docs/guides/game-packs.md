@@ -1,4 +1,4 @@
-# Game packs and defaults
+# Game packs
 
 !!! abstract "In short"
     - A **game pack** (`games/*.json`) holds everything a game needs: types, stats, events, rules, periods, awards and config values.
