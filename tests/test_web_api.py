@@ -2841,6 +2841,12 @@ class PeriodNestingTests(WebBase):
         levels = [entry["level"] for entry in kinds if entry["level"] is not None]
         self.assertEqual(levels, sorted(levels, reverse=True), kinds)
 
+    async def test_the_running_ones_come_widest_first_too(self):
+        payload = (await self.web.get("/api/servers/test1/periods")).json()
+        order = [entry["kind"] for entry in payload["kinds"]]
+        running = [entry["kind"] for entry in payload["open"]]
+        self.assertEqual(running, sorted(running, key=order.index), payload["open"])
+
 
 class AwardShowcaseTests(PeriodBase):
     """The trophy wall: one entry per award, with the podium of the last period that gave it."""
