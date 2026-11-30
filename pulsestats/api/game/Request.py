@@ -26,7 +26,7 @@ from pulsestats.Constants import (
     display_value,
 )
 from pulsestats.core.Batch import STAT_CHANGE_REASON
-from pulsestats.entity import breakdown
+from pulsestats.entity import breakdown, combined
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix, utcnow
 
@@ -434,6 +434,8 @@ class GetRequest(Request):
       {"method":"get","get":{"type":"session","target_name":"7656..."}}
       {"method":"get","get":{"type":"group","entity_type":"clan","player":"7656..."}}    (or "target_name": the clan)
       {"method":"get","get":{"type":"groups","entity_type":"clan","limit":10}}
+      {"method":"get","get":{"type":"leaderboard","entity_type":"country"}}     (a group type: get groups)
+      {"method":"get","get":{"type":"leaderboard","entity_type":"nemesis_maps"}}  (a filter sub-type: the maps, narrowed)
     """
 
     # the built-in types whose people are players, and the player info that says which one a player is in (#304)
@@ -725,6 +727,10 @@ class GetRequest(Request):
         entity_type = em.get_entity_type(code=get.get("entity_type"))
         if entity_type is None:
             raise RequestError(f"Unknown entity type '{get.get('entity_type')}'")
+        # a country or a clan has no stats of its own: its content is what its people did together (#381)
+        if entity_type in em.group_types():
+            return await self._get_group({**get, "entity_type": entity_type.code})
+        entity_type = self._filter_super_type(entity_type)[0]   # a Nemesis map is a map
         viewer_raw = get.get("viewer_id")
         viewer_id = viewer_raw.strip() if isinstance(viewer_raw, str) else None
         if viewer_raw is not None and (viewer_id is None or not viewer_id or len(viewer_id) > 64):
@@ -859,8 +865,16 @@ class GetRequest(Request):
         entity_type = em.get_entity_type(code=type_code) if isinstance(type_code, str) else None
         if entity_type is None:
             raise RequestError(f"Unknown entity type '{type_code}'")
+        # the best countries or clans are ranked by what their people did together (#381): `!getstats country`
+        if entity_type in em.group_types() and stat_key is None:
+            return await self._get_groups({**get, "entity_type": entity_type.code})
+        # a filter sub-type is its super type narrowed (#319): `!getstats nemesis_maps` ranks the Nemesis maps
+        entity_type, part, info_filter, stat_filter = self._filter_super_type(entity_type)
         if stat_key is None:
-            definition = self.server.main_stat(entity_type)
+            # ...by its own choice of the super type's stats when it makes one (#347), as on the website
+            chosen = self.server.main_stat(part) if part is not None else None
+            definition = chosen if chosen is not None and entity_type.stats.get(chosen.stat_key) is chosen \
+                else self.server.main_stat(entity_type)
             if definition is None:
                 raise RequestError(f"'{entity_type.code}' has no leaderboard stat")
         else:
@@ -883,12 +897,38 @@ class GetRequest(Request):
         rows = await asyncio.to_thread(
             self.handler.repository.get_leaderboard, definition.id, definition.stat_type, limit, offset,
             viewer_id.strip() if isinstance(viewer_id, str) else None,
-            entity_type.is_player and not viewer_is_admin,
+            entity_type.is_player and not viewer_is_admin, info_filter, stat_filter,
         )
         for row in rows:
             row.update(_display(definition.stat_type, row.get("value")))
-        return self.ok({"entity_type": entity_type.code, "stat_key": definition.stat_key,
+        # `entity_type` is what each row is (a map, which opens as one); `type_name` is what was ranked
+        return self.ok({"entity_type": entity_type.code, "subtype": part.code if part is not None else None,
+                        "type_name": (part or entity_type).display_name, "stat_key": definition.stat_key,
                         "display_name": definition.display_name, "rows": rows})
+
+    def _filter_super_type(self, entity_type: Any) -> tuple[Any, Any, tuple[int, str] | None,
+                                                            tuple[int, str, str, Any] | None]:
+        """
+        (the type its entities are, the filter sub-type or None, an info filter, a stat filter) for a ranking.
+
+        A filter sub-type (#319) has no entities of its own: the Nemesis maps are the maps whose `type` info
+        holds "Nemesis", the maps played a lot those whose `rounds` stat is >= 50 (#329). Anything else is
+        itself, unfiltered.
+        """
+        em = self.server.entity_manager
+        rule = entity_type.subtype
+        link = em.subtype_link(entity_type) if rule is not None and not rule.groups else None
+        if link is None or link[0] is entity_type:
+            return entity_type, None, None, None
+        super_type, key = link
+        if rule.source == "stat":
+            column = key.stat_type.column
+            try:
+                value: Any = float(rule.value) if column != "value_text" else rule.value
+            except ValueError:
+                value = rule.value
+            return super_type, entity_type, None, (key.id, column, rule.op, value)
+        return super_type, entity_type, (key.id, rule.value), None
 
     # ----------------------------------------------------------------------------------
     # Groups of players: a clan, a country (#304)
@@ -951,9 +991,36 @@ class GetRequest(Request):
         if position is None:
             raise RequestError("Unknown target_name")
         entry = await self._group_entry(group_type, stat, rows[position - 1])
-        return self.ok({"entity_type": group_type.code, **entry, "position": position, "total": len(rows),
+        return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
+                        **entry, "position": position, "total": len(rows),
                         "stat_key": stat.stat_key if stat else None,
-                        "display_name": stat.display_name if stat else "Members"})
+                        "display_name": stat.display_name if stat else "Members",
+                        "stats": await self._group_stats(group_type, target, entry["members"])})
+
+    async def _group_stats(self, group_type: Any, target: str, members: int) -> list[dict[str, Any]]:
+        """
+        What the members of one group did together, and per member (#381): the "Their stats" tab of a clan's or a
+        country's page on the website (entity/combined.py), in the same order - the server's main stat first,
+        then the main ones, then the rest. `text` and `average_text` are printed already ("2h 06m", "12.5").
+        """
+        em = self.server.entity_manager
+        player_type, link = em.subtype_link(group_type)
+        definitions = [definition for definition in player_type.stats.values()
+                       if not definition.is_hidden and combined.combined_aggregate(definition) is not None]
+        inputs = combined.combined_inputs(player_type, definitions)
+        totals = await asyncio.to_thread(self.handler.repository.holders_stat_totals, link.id,
+                                         [definition.id for definition in inputs], [target])
+        rows = combined.combined_stats(player_type, definitions, members, totals.get(target, {}), inputs)
+        main = self.server.main_stat(player_type)
+        rows.sort(key=lambda row: (row["stat_key"] != (main.stat_key if main else None), not row["is_main"]))
+        result = []
+        for row in rows:
+            value_type = player_type.stats[row["stat_key"]].stat_type
+            result.append({"stat_key": row["stat_key"], "display_name": row["display_name"],
+                           "value": row["value"], "average": row["average"],
+                           "text": _plain(value_type, row["value"]),
+                           "average_text": _plain(value_type, row["average"]) if row["average"] is not None else None})
+        return result
 
     async def _get_groups(self, get: dict[str, Any]) -> Response:
         """The best clans (or countries) by what their players did together: the shape of `get leaderboard`."""
@@ -965,7 +1032,8 @@ class GetRequest(Request):
         if stat is None:
             for entry in page:
                 entry["value"] = entry["members"]
-        return self.ok({"entity_type": group_type.code, "stat_key": stat.stat_key if stat else None,
+        return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
+                        "stat_key": stat.stat_key if stat else None,
                         "display_name": stat.display_name if stat else "Members", "rows": page,
                         "total": len(rows)})
 
@@ -979,6 +1047,22 @@ def _display(value_type: Any, value: Any) -> dict[str, str]:
     """{"display": "2h 06m"} for a duration or a time, {} otherwise (see Constants.display_value)."""
     text = display_value(value_type, value) if value is not None else None
     return {"display": text} if text is not None else {}
+
+
+def _plain(value_type: Any, value: Any) -> str:
+    """A value as a plugin prints it: "2h 06m" for a duration, "12.5" rather than 12.499999, "-" for none."""
+    if value is None:
+        return "-"
+    if value_type in (ValueType.DURATION, ValueType.TIME) and isinstance(value, float):
+        value = int(round(value))
+    shown = display_value(value_type, value)
+    if shown is not None:
+        return shown
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else f"{value:.2f}".rstrip("0").rstrip(".")
+    return str(value)
 
 
 def _display_values(definitions: dict[str, Any], values: dict[str, Any]) -> dict[str, str]:

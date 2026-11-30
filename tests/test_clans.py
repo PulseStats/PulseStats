@@ -121,6 +121,37 @@ class ClanTests(WebBase):
         self.assertEqual([row["target_name"] for row in rows], [GID, OTHER_GID])
         self.assertEqual(rows[0]["members"], 2)
 
+    async def test_get_group_says_what_the_members_did_together_and_per_member(self):
+        """#381: `!clan` shows the clan page's "Their stats", with each stat's total and its average."""
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": A}})
+        self.assertTrue(reply["success"], reply)
+        data = reply["data"]
+        self.assertTrue(data["group"])
+        stats = {row["stat_key"]: row for row in data["stats"]}
+        self.assertTrue(stats)
+        main = self.server.main_stat(self.server.entity_manager.player_entity_type)
+        self.assertEqual(data["stats"][0]["stat_key"], main.stat_key)
+        for row in data["stats"]:
+            self.assertIsInstance(row["text"], str)
+            if row["average"] is not None:
+                self.assertAlmostEqual(row["average"], row["value"] / 2)
+                self.assertIsInstance(row["average_text"], str)
+
+    async def test_get_entity_of_a_clan_is_the_clan(self):
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "entity", "entity_type": "clan", "target_name": GID}})
+        self.assertTrue(reply["success"], reply)
+        self.assertEqual((reply["data"]["group"], reply["data"]["members"]), (True, 2))
+        self.assertIn("stats", reply["data"])
+
+    async def test_a_leaderboard_of_clans_is_get_groups(self):
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "leaderboard", "entity_type": "clan", "limit": 10}})
+        self.assertTrue(reply["success"], reply)
+        self.assertTrue(reply["data"]["group"])
+        self.assertEqual([row["target_name"] for row in reply["data"]["rows"]], [GID, OTHER_GID])
+
     async def test_somebody_in_no_clan_is_told_so(self):
         await self.game_client.request({"method": "push", "push": {
             "type": "player", "action": "clan", "player": {"unique_id": C, "clan_id": "0"}}})

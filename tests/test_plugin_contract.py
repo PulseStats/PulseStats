@@ -1031,7 +1031,8 @@ class CommandPluginTests(unittest.TestCase):
     def test_command_lookups_use_menus_and_gate_admin_infos(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")
         for command in ("sm_stats", "sm_rank", "sm_top", "sm_getstats", "sm_getserver", "sm_awards",
-                        "sm_session", "sm_periods", "sm_ps_settings"):
+                        "sm_session", "sm_periods", "sm_ps_settings", "sm_clan", "sm_clans", "sm_country",
+                        "sm_countries"):
             with self.subTest(command=command):
                 self.assertIn(f'RegConsoleCmd("{command}"', source)
         self.assertIn("ShowEntityMenu(client, title", source)
@@ -1039,12 +1040,21 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("showInfos ? result.GetObject(\"infos\") : null", source)
         self.assertIn('CheckCommandAccess(client, "sm_pulsestats_admin", ADMFLAG_GENERIC, true)', source)
         self.assertNotIn("GetUserFlagBits", source)     # it has only the root bit for a root-only admin
-        self.assertIn("ShowLeaderboardMenu(client, type, stat, rows)", source)
+        self.assertIn("ShowLeaderboardMenu(client, type, typeName, stat, rows, IsGroup(result))", source)
         self.assertIn("menu.AddItem(identity, label)", source)
         self.assertIn("RequestEntity(client, type, target, title, false)", source)
         self.assertIn("ShowServerMenu(client, result, IsStatsAdmin(client))", source)
         self.assertIn("view_as<JSON_Array>(result.GetObject(\"stat_order\"))", source)
         self.assertIn("PushPlayerSettings(client, values[0], values[1])", source)
+
+    def test_clans_and_countries_open_their_members_stats(self):
+        """#381: a group opens as its members' stats together and per member, from a leaderboard too."""
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        self.assertIn('RequestGroup(client, "country", id, "", name)', source)
+        self.assertIn('RequestGroups(client, "country")', source)
+        self.assertIn('RequestGroup(client, type[1], "", target, "", false)', source)
+        self.assertIn('ShowGroup(client, result, "")', source)
+        self.assertIn('"average_text"', source)
 
     def test_the_console_is_an_admin_and_entity_infos_show_their_target(self):
         commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))

@@ -597,29 +597,7 @@ class MemoryWebRepository:
 
     def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
                             values: Any = None) -> dict[str, dict[int, dict]]:
-        """Like the SQL GROUP BY: per value of the info and per stat, the holders' rows counted, summed, maxed."""
-        wanted = None if values is None else {str(value) for value in values}
-        ids = {int(one) for one in stat_ids}
-        totals: dict[str, dict[int, dict]] = {}
-        for (entity_id, held_info), holder in self.repository.info_values.items():
-            if held_info != int(info_id) or not isinstance(holder, str) or not holder:
-                continue
-            if wanted is not None and holder not in wanted:
-                continue
-            for (eid, stat_id), row in self.repository.stat_values.items():
-                if eid != entity_id or stat_id not in ids:
-                    continue
-                entry = totals.setdefault(holder, {}).setdefault(stat_id, {
-                    "valued": 0, "sum_int": None, "sum_real": None, "max_int": None, "max_real": None})
-                entry["valued"] += 1
-                for column in ("int", "real"):
-                    value = row.get(f"value_{column}")
-                    if value is None:
-                        continue
-                    entry[f"sum_{column}"] = (entry[f"sum_{column}"] or 0) + value
-                    current = entry[f"max_{column}"]
-                    entry[f"max_{column}"] = value if current is None else max(current, value)
-        return totals
+        return self.repository.holders_stat_totals(info_id, stat_ids, values)
 
     def get_player(self, entity_id: int) -> dict | None:
         profile = self.repository.players.get(int(entity_id))
