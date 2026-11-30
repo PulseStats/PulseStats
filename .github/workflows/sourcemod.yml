@@ -28,7 +28,7 @@ jobs:
       # copy of each with the PulseStats pushes added (sourcemod/scripting/FORKS.md). These are the commits
       # those copies were taken from - keep them in step with the table in FORKS.md - and the includes of
       # their own dependencies, which are now ours too. BossHud is gone: BossHP ranks the hitters itself.
-      BOSSHP: "b59f22bfacdfa55bfdc378a96bf5ac75049994de"        # https://github.com/srcdslab/sm-plugin-BossHP
+      BOSSHP: "c9ccadf00a8603f0920fc730d7205a707700cac4"        # https://github.com/srcdslab/sm-plugin-BossHP
       TOPDEFENDERS: "ede742d79afeddd6ec5f75e2c2234c99541066d9"  # https://github.com/srcdslab/sm-plugin-TopDefenders
       TOPINFECTORS: "2ad3ee77015f2d8f8ca62c18aee8c267ea105173"  # https://github.com/srcdslab/sm-plugin-TopInfectors
       BASIC: "7f96b9db91c0ebcc990e8c359c8b840ea31ed993"         # https://github.com/srcdslab/sm-plugin-basic

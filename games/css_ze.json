@@ -1223,35 +1223,10 @@
             }
         },
         {
-            "event_name": "boss_hurt",
-            "_comment_dont_save": "dont_save (#253): batched damage a boss dealt: what anybody reads back are the damage counters",
-            "dont_save": true,
-            "event_displayname": "Boss damaged a human",
-            "event_entity_type": "boss",
-            "description": "Damage a boss dealt to a human, added up per victim the same way. A boss hurts through its map's own triggers, so what counts is damage a human takes from something that is not another player while a fight is on (sm_bosshp_pulsestats_own_entities).",
-            "roles": {
-                "victim": "player",
-                "boss": "boss",
-                "team": "team",
-                "srv": "server",
-                "map": "map"
-            },
-            "event_data": {
-                "damage": {
-                    "type": "int",
-                    "required": true
-                },
-                "hits": {
-                    "type": "int",
-                    "default": 1
-                }
-            }
-        },
-        {
             "event_name": "boss_kill",
             "event_displayname": "Boss killed a human",
             "event_entity_type": "boss",
-            "description": "The damage of boss_hurt killed the human, within sm_bosshp_pulsestats_kill_window of it: one event per human the boss kills. A human killed by a zombie is player_infect, so this is the only event that gives a boss a kill.",
+            "description": "A human died to an attacker that is not a player while a boss fight was on: one event per human the boss kills. A death a player caused is never the boss's (a zombie's is player_infect, a suicide or a slay is attacker == victim), so this is the only event that gives a boss a kill.",
             "roles": {
                 "victim": "player",
                 "boss": "boss",
@@ -1262,6 +1237,8 @@
         },
         {
             "event_name": "boss_win",
+            "_comment_ignore_min_players": "ignore_min_players: the fight's other outcome, counted like boss_dead whoever is on the server",
+            "ignore_min_players": true,
             "event_displayname": "Boss wiped the humans",
             "event_entity_type": "boss",
             "description": "The round ended with the zombies winning while a boss fight was still on: the humans failed to kill it. `humans_count` is how many of them were alive when the fight started and `team` is the zombies, the side the boss won it for.",
@@ -2577,22 +2554,6 @@
         },
         {
             "entity_type": "player",
-            "stat_key": "boss_damage_taken",
-            "display_name": "Damage taken from bosses",
-            "description": "Damage the bosses dealt to this human.",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "boss_hurt": {
-                        "role": "victim",
-                        "increment": "event.damage"
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "player",
             "stat_key": "boss_deaths",
             "display_name": "Killed by a boss",
             "is_leaderboard": true,
@@ -2951,22 +2912,6 @@
         },
         {
             "entity_type": "boss",
-            "stat_key": "damage_dealt",
-            "display_name": "Damage dealt",
-            "is_leaderboard": true,
-            "description": "Damage this boss dealt to the humans.",
-            "value_config": {
-                "type": "int",
-                "initial": 0,
-                "events": {
-                    "boss_hurt": {
-                        "increment": "event.damage"
-                    }
-                }
-            }
-        },
-        {
-            "entity_type": "boss",
             "stat_key": "kills",
             "display_name": "Humans killed",
             "is_leaderboard": true,
@@ -3199,7 +3144,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.boss_kill_skill_points) and player_manager.send_notification(player, concat('{config.ChatTag} Your team took down the boss: {yellow}+', str(config.css_zescape.boss_kill_skill_points), ' point(s){default}'))"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.boss_kill_skill_points) and player_manager.send_notification(player, concat(config.ChatTag, ' Your team took down the boss: {yellow}+', str(config.css_zescape.boss_kill_skill_points), ' point(s){default}'))"
                                 }
                             ]
                         }

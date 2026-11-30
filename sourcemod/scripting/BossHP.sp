@@ -3,7 +3,7 @@
  *
  * srcdslab/sm-plugin-BossHP at b59f22bf, GPL-3.0 (scripting/LICENSE.GPL-3.0), plus `BossHP/pulsestats.sp`
  * and the handful of calls into it that push the fight to the PulseStats daemon - boss_start, boss_damage,
- * boss_hurt, boss_kill, boss_dead with its ranked hitters, and boss_win. Every one of those edits is marked
+ * boss_kill, boss_dead with its ranked hitters, and boss_win. Every one of those edits is marked
  * `// PulseStats` so the next merge from upstream can find them.
  *
  * It registers the same library, natives and forwards as upstream and compiles to the same BossHP.smx, so it
@@ -157,12 +157,6 @@ public void OnClientConnected(int client)
 {
 	HUD_OnClientConnected(client);
 	Hits_OnClientConnected(client);
-}
-
-// PulseStats: the clients are hooked for the damage the boss deals them (PS_OnClientTakeDamage)
-public void OnClientPutInServer(int client)
-{
-	PS_OnClientPutInServer(client);
 }
 
 public void OnClientDisconnect(int client)
