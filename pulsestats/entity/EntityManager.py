@@ -622,7 +622,7 @@ class EntityManager:
         if new == old and definition.stat_key in entity.stats:
             return False
         entity.set_stat_value(definition.stat_key, new)
-        self.server.period_manager.count_change(entity, definition.stat_key, old, new)
+        self.server.count_stat_change(entity, definition.stat_key, old, new)
         return True
 
     def set_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any,

@@ -603,6 +603,15 @@ class Repository:
 
             _write_period_rows(cur, batch.period_stats, batch.period_infos, batch.period_players)
 
+            # ---- the main player stat's log (#363) -----------------------------------------------
+            if batch.stat_changes:
+                cur.executemany(
+                    "INSERT INTO pulsestats_stat_changes (server_id, entity_id, stat_id, reason, delta, value, "
+                    "changed_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    [(row.server_id, row.entity_id, row.stat_id, row.reason, row.delta, row.value, row.changed_at)
+                     for row in batch.stat_changes],
+                )
+
             for server_id, seq in batch.server_seqs.items():
                 cur.execute(
                     "UPDATE pulsestats_servers SET last_event_seq = GREATEST(last_event_seq, %s) WHERE id = %s",
@@ -927,6 +936,20 @@ class Repository:
                 if deleted < batch_size:
                     break
         return total
+
+    def cleanup_stat_changes(self, older_than_days: float, batch_size: int = 5000) -> int:
+        """The main stat's log (#363) is kept as long as the raw events are: CleanupTimeDays."""
+        if older_than_days <= 0:
+            return 0
+        cutoff = utcnow() - timedelta(days=older_than_days)
+        total = 0
+        while True:
+            deleted = self.db.execute(
+                "DELETE FROM pulsestats_stat_changes WHERE changed_at < %s LIMIT %s", (cutoff, int(batch_size))
+            )
+            total += deleted
+            if deleted < batch_size:
+                return total
 
     def cleanup_events(self, older_than_days: float, batch_size: int = 5000) -> int:
         """

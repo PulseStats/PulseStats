@@ -23,7 +23,7 @@ from datetime import datetime
 from typing import Any, Mapping, TYPE_CHECKING
 
 from pulsestats.Constants import INT64_MAX
-from pulsestats.core.Batch import BufferedEvent, FlushBatch
+from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent, FlushBatch, StatChangeRow
 from pulsestats.entity.EntityManager import EntityManager
 from pulsestats.event.EventManager import EventManager
 from pulsestats.period.PeriodManager import PeriodManager
@@ -114,6 +114,8 @@ class Server:
         self.last_seq: int = int(last_event_seq or 0)        # highest seq accepted
         self.flushed_seq: int = self.last_seq                # highest seq written to the database
         self.event_buffer: deque[BufferedEvent] = deque()
+        # the main player stat's changes since the last flush, with why each happened (#363)
+        self.stat_change_buffer: list[StatChangeRow] = []
 
         # ---- runtime info reported by the plugin -------------------------------------------------
         self.max_players_count: int = 0
@@ -219,6 +221,8 @@ class Server:
             period_restore = self.period_manager.collect_dirty(batch)      # counters, values and players of the open periods
             events = self.take_buffered_events()
             batch.events.extend(events)
+            stat_changes, self.stat_change_buffer = self.stat_change_buffer, []
+            batch.stat_changes.extend(stat_changes)
             if self.last_seq > self.flushed_seq:
                 batch.server_seqs[self.id] = self.last_seq
 
@@ -231,13 +235,14 @@ class Server:
                 self.entity_manager.restore_dirty(restore)
                 self.period_manager.restore_dirty(period_restore)
                 self.requeue_events(events)
+                self.stat_change_buffer[:0] = stat_changes
                 raise
 
             if self.id in batch.server_seqs:
                 self.flushed_seq = batch.server_seqs[self.id]
             self._evict_after_flush()
             return (len(batch.stat_values) + len(batch.info_values) + len(batch.events) + len(batch.period_stats)
-                    + len(batch.period_infos) + len(batch.period_players))
+                    + len(batch.period_infos) + len(batch.period_players) + len(batch.stat_changes))
 
     def _evict_after_flush(self) -> None:
         """Players are only kept in memory while they are online; a keep_in_memory=false type never is."""
@@ -358,6 +363,31 @@ class Server:
             self.event_buffer.popleft()
             self.logger.warning("[%s] event buffer is full, dropping the oldest event (is the database down?)", self.short_name)
         self.event_buffer.append(event)
+
+    def count_stat_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
+        """
+        A gameplay stat change (an event's rules, a rule's `set_entity_stat`, a plugin's push; not an admin's edit):
+        the open periods count it, and a change of a player's MAIN stat is logged with its reason (#363), so a
+        profile can say where the 1,100 skill points came from and not only that there are 1,100 of them.
+        """
+        self.period_manager.count_change(entity, stat_key, old, new)
+        if not entity.is_player() or entity.id is None:
+            return
+        main = self.main_stat(entity.type)
+        if main is None or main.stat_key != stat_key or main.id is None:
+            return
+        try:
+            before = float(main.initial_value if old is None else old)
+            after = float(new)
+        except (TypeError, ValueError):
+            return                              # a text or a date main stat has no "how much" to log
+        if after == before:
+            return
+        if len(self.stat_change_buffer) >= MAX_BUFFERED_EVENTS:
+            del self.stat_change_buffer[0]
+        self.stat_change_buffer.append(StatChangeRow(
+            server_id=self.id, entity_id=int(entity.id), stat_id=int(main.id),
+            reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after))
 
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)

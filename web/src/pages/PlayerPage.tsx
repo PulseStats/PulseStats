@@ -27,6 +27,7 @@ import { useApi } from "../hooks/useApi";
 import { PlayerBreakdownTable } from "../components/Breakdowns";
 import { PlayerLogTable } from "../components/PlayerLog";
 import PlayerSignature from "../components/PlayerSignature";
+import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
 import { AwardGrid, AwardPeriodHead, AwardsByKind, MedalTally, groupAwardsByPeriod } from "../components/Awards";
@@ -59,12 +60,14 @@ import {
 
 // `maps` and any other breakdown (`b-<type>`): one tab per type the server keeps a per-player breakdown of,
 // and `l-<type>` for a log about them - their chat history (#202)
-type Tab = "overview" | "stats" | "daily" | "sessions" | "awards" | "about" | `b-${string}` | `l-${string}`;
+type Tab = "overview" | "stats" | "daily" | "changes" | "sessions" | "awards" | "about" | `b-${string}` | `l-${string}`;
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "stats", label: "Stats" },
   { value: "daily", label: "Daily" },
+  // why the main stat is what it is (#363)
+  { value: "changes", label: "Stat changes" },
   { value: "sessions", label: "Sessions" },
   { value: "awards", label: "Awards" },
   { value: "about", label: "About" },
@@ -428,6 +431,8 @@ export default function PlayerPage() {
       {tab === "daily" && (
         <DailyStats serverRef={serverRef} code="player" targetName={targetName} active />
       )}
+
+      {tab === "changes" && <StatChanges serverRef={serverRef} targetName={targetName} />}
 
       {tab === "sessions" && <AllSessions serverRef={serverRef} targetName={targetName} />}
 
