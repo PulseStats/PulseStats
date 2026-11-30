@@ -146,13 +146,19 @@ nav:
           - Environment variables: reference/environment.md
           - Network and firewall: reference/network.md
           - Commands and tools: reference/cli.md
-          - Web API: reference/web-api.md
-          - Game server protocol: reference/protocol.md
-      - Plugins and code:
-          - Chat, hits and shots: game-servers/chat-hits-and-shots.md
-          - Plugin API (includes): contributing/plugin-api.md
+  - Development:
+      - Overview: contributing/index.md
+      - Getting started:
+          - Development setup: contributing/development.md
+          - Project layout: contributing/layout.md
+          - Tests and CI: contributing/testing.md
+          - Writing the docs: contributing/docs.md
+      - Game server plugins:
           - Writing a game plugin: contributing/writing-a-game-plugin.md
+          - Plugin API (includes): contributing/plugin-api.md
+          - Chat, hits and shots: game-servers/chat-hits-and-shots.md
           - Plugin forks: contributing/plugin-forks.md
-          - Contributing: contributing/index.md
-          - Development: contributing/development.md
+      - Daemon and website:
+          - Game server protocol: reference/protocol.md
+          - Web API: reference/web-api.md
           - The website's code: contributing/website-code.md

@@ -1,27 +1,62 @@
-# Contributing
+# Development
 
-| Page | |
+Everything about working **on** PulseStats: the code, the plugins, the website, the tests and these docs. To install
+and run PulseStats you do not need any of it.
+
+## Start here
+
+<div class="grid cards" markdown>
+
+-   **Set up your environment**
+
+    ---
+
+    Run the daemon, the website and the tests on your own machine.
+
+    [:octicons-arrow-right-24: Development setup](development.md)
+
+-   **Find your way in the code**
+
+    ---
+
+    What each folder holds and where to make a change.
+
+    [:octicons-arrow-right-24: Project layout](layout.md)
+
+-   **Test your change**
+
+    ---
+
+    Which tests cover what, and what CI checks on a pull request.
+
+    [:octicons-arrow-right-24: Tests and CI](testing.md)
+
+-   **Send it**
+
+    ---
+
+    How a contribution goes from an idea to a merged pull request.
+
+    [:octicons-arrow-right-24: Contributing](#how-to-contribute)
+
+</div>
+
+## How to contribute
+
+1. For anything bigger than a small fix, open an issue or a discussion first so the approach is agreed before you
+   write it.
+2. Fork the repository and branch from `main`. Keep the change about one thing.
+3. Run the checks for what you touched ([Tests and CI](testing.md)).
+4. Open a pull request: what it changes, why, and how you tested it. Link the issue it fixes.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(ze): ...`,
+`feat(panel): ...`, `docs: ...`. Everybody follows the [Code of Conduct](https://github.com/PulseStats/PulseStats/blob/main/CODE_OF_CONDUCT.md).
+
+## By area
+
+| Area | Pages |
 |---|---|
-| [Development](development.md) | Running the tests, linting, CI, the repository layout. |
-| [Building the plugins](building-plugins.md) | Compiling the SourceMod plugins and their includes. |
-| [Writing a game plugin](writing-a-game-plugin.md) | Supporting another game. |
-| [The website's code](website-code.md) | How the panel is organised (React + TypeScript + Vite). |
-| [Plugin API (includes)](plugin-api.md) | `pulsestats.inc` and `pulsestats_game.inc`, the natives and helpers a plugin uses. |
-| [Plugin forks](plugin-forks.md) | BossHP, TopDefenders, TopInfectors: what we changed and from which commits. |
-
-## The documentation
-
-This site is built from the `docs/` folder with [MkDocs](https://www.mkdocs.org/) and
-[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/). To preview your changes:
-
-```bash
-pip install -r docs/requirements.txt
-mkdocs serve                 # http://127.0.0.1:8000, reloads on save
-mkdocs build --strict        # what CI runs: a broken link fails it
-```
-
-Every page is plain Markdown, so it also reads fine on GitHub. Add a new page to `nav:` in `mkdocs.yml`.
-
-The site is published from its own repository, [PulseStats-docs](https://github.com/PulseStats/PulseStats-docs),
-which GitHub Pages serves at <https://pulsestats.github.io/PulseStats-docs/>. `tools/publish_docs.sh` builds the site
-and pushes the generated HTML there: run it after changing `docs/`.
+| **Game server plugins** | [Writing a game plugin](writing-a-game-plugin.md) · [Plugin API (includes)](plugin-api.md) · [Chat, hits and shots](../game-servers/chat-hits-and-shots.md) · [Plugin forks](plugin-forks.md) · [Build the plugins](building-plugins.md) |
+| **Daemon** | [Game server protocol](../reference/protocol.md) · [Rules and expressions](../guides/rules.md) · [Project layout](layout.md) |
+| **Website** | [The website's code](website-code.md) · [Web API](../reference/web-api.md) |
+| **Documentation** | [Writing the docs](docs.md) |
