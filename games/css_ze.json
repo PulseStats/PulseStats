@@ -1226,7 +1226,7 @@
             "event_name": "boss_kill",
             "event_displayname": "Boss killed a human",
             "event_entity_type": "boss",
-            "description": "A human died to an attacker that is not a player while a boss fight was on: one event per human the boss kills. A death a player caused is never the boss's (a zombie's is player_infect, a suicide or a slay is attacker == victim), so this is the only event that gives a boss a kill.",
+            "description": "A human died to an attacker that is not a player during a boss fight: one event per human the boss kills. A player's kill is never the boss's (a zombie's is player_infect, a suicide or slay is attacker == victim), so only this event gives a boss a kill.",
             "roles": {
                 "victim": "player",
                 "boss": "boss",
