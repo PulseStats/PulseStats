@@ -78,7 +78,7 @@ export default function App() {
         {/* the API reads and writes a server's configuration with servers.manage (its token lives on that page) */}
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
 
-        <Route path="packs" element={guarded(["definitions.view"], <PacksPage />)} />
+        <Route path="packs" element={guarded(["definitions.manage"], <PacksPage />)} />
         <Route path="website" element={guarded(["settings.view"], <WebsitePage />)} />
         <Route path="settings" element={guarded(["settings.view"], <SettingsPage />)} />
         <Route path="users" element={guarded(["users.view"], <UsersPage />)} />
