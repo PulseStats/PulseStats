@@ -13,7 +13,7 @@ PulseStats runs on Windows 10, 11 and Windows Server with **Docker Desktop**.
 With [Git for Windows](https://git-scm.com/download/win):
 
 ```powershell
-git clone https://github.com/Dolly132/PulseStats-Dev.git pulsestats
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
 cd pulsestats
 ```
 

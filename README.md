@@ -1,6 +1,11 @@
-# PulseStats
+<p align="center"><img src="docs/assets/logo.svg" width="112" alt="PulseStats logo"></p>
 
-Real-time player statistics for Source engine game servers, with a website and an admin panel.
+<h1 align="center">PulseStats</h1>
+
+<p align="center">Real-time player statistics for Source engine game servers, with a website and an admin panel.<br>
+<a href="https://pulsestats.github.io/PulseStats-docs/"><b>Documentation</b></a> ·
+<a href="https://pulsestats.github.io/PulseStats-docs/getting-started/quick-start/">Quick start</a> ·
+<a href="https://pulsestats.github.io/PulseStats-docs/help/community/">Community</a></p>
 
 A SourceMod plugin on each game server sends what happens (players joining, kills, damage, rounds, maps...) to the
 **PulseStats daemon** over TCP. The daemon turns these events into **stats** with rules you write as data, stores
@@ -23,7 +28,7 @@ Nothing about a game is hard-coded in the daemon: entity types, stats, events, p
 On a Linux machine with Docker:
 
 ```bash
-git clone https://github.com/Dolly132/PulseStats-Dev.git pulsestats
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
 cd pulsestats
 ./install.sh
 ```
@@ -35,7 +40,7 @@ Then [connect your first game server](docs/getting-started/first-server.md).
 
 ## Documentation
 
-**Website: <https://dolly132.github.io/PulseStats-docs/>**. The sources are in [`docs/`](docs/index.md), readable
+**Website: <https://pulsestats.github.io/PulseStats-docs/>**. The sources are in [`docs/`](docs/index.md), readable
 here on GitHub too (preview them with `pip install -r docs/requirements.txt && mkdocs serve`, publish them with
 `tools/publish_docs.sh`).
 

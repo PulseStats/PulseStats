@@ -1,5 +1,10 @@
 # Rules that act: other entities, loops and messages
 
+!!! abstract "In short"
+    - Advanced rules: change **another** entity than the one the rule is about, **loop** over the online players, **send a chat message**.
+    - You only need this for team rewards, "everybody on the winning side gets points", or custom announcements.
+
+
 ## Changing another entity from a rule (`entity_manager.*`)
 
 A rule changes the stat it belongs to, and nothing else. That is the right default and it is also a wall: a
@@ -80,7 +85,7 @@ goes: an operation, a `then` / `else`, a variable.
   reward some players and not the others. An award's `value_config` cannot loop: it reads one entity's counters.
 - It is evaluated once per item: like `"role": "this"`, keep it for rare events (`round_end`, `map_start`).
 
-**What the shipped packs do with it (#215): one event, not one per player.** Something that happens to a whole
+**What the shipped packs do with it: one event, not one per player.** Something that happens to a whole
 side is pushed once, and the pack's loop finds the players it is about, rather than the plugin pushing one copy of
 the event per player — 30 requests for a round end on a full server.
 

@@ -1,5 +1,10 @@
 # Periods and awards
 
+!!! abstract "In short"
+    - A **period** is a window stats are also counted in: a round, a map, a day, a week. Each has its own rankings, and **awards** are given when it ends.
+    - The shipped packs already define map, day and week periods with awards. Read this to add your own (a monthly season, a weekend event).
+
+
 A **period** is a time window of a server. What opens and closes it is data (`pulsestats_period_types`), so the daemon
 never needs to know what a map is:
 

@@ -1,5 +1,9 @@
 # Chat, hits and shots
 
+!!! abstract "In short"
+    - Busy events (every bullet, every chat line) are **batched** by the plugins so the daemon is not flooded. This page explains how, and what is sent while too few players are online.
+
+
 ## Chat logging
 
 `PulseStats_HookChat()` (`include/pulsestats_game.inc`, called once from each game plugin's `OnPluginStart`) hooks the
@@ -20,7 +24,7 @@ the summed `damage`, sent as one `player_hurt` every `sm_pulsestats_hits_interva
 `0.1` and `10`). `pulsestats_css` does the same with `weapon_fire`: one event per shooter with `shots`. The packs count
 `event.hits` and `event.shots`, so the totals are the ones one event per hit would give ([Protocol](../reference/protocol.md)).
 
-**MinPlayers (#254).** The daemon counts no stats while fewer than `MinPlayers` are on the server, and it says
+**MinPlayers.** The daemon counts no stats while fewer than `MinPlayers` are on the server, and it says
 so: `counting` in the handshake and a `{"method": "counting"}` frame whenever the answer changes. The core keeps
 it (`PulseStats_AreStatsCounted()`, `PulseStats_GetMinPlayers()`, `PulseStats_GetCountedPlayers()`,
 `PulseStats_BotsCountAsPlayers()`, `PulseStats_BotsCountWhenInvolved()`, the forward

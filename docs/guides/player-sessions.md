@@ -1,5 +1,10 @@
 # Player sessions
 
+!!! abstract "In short"
+    - A **session** is one visit of a player, from connect to disconnect, with how long they were active, AFK or spectating.
+    - Rules can read the current session (`attacker.session...`) to reward playtime or a streak within one visit.
+
+
 `pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
 pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
 `last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.

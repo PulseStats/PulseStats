@@ -1,5 +1,10 @@
 # Users, roles and permissions
 
+!!! abstract "In short"
+    - Who may do what on the website. A **role** is a list of permissions; every account has one role.
+    - Four roles exist from the start: **Administrator**, **Manager**, **Moderator** and **Viewer**. Visitors who are not signed in get Viewer.
+
+
 ## Users, roles and permissions
 
 Four tables: `pulsestats_web_roles`, `pulsestats_web_users`, `pulsestats_web_sessions`, `pulsestats_web_audit`.
@@ -23,7 +28,7 @@ is simply a viewer with that role's permissions. Set it to `""` and the whole si
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
 profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
-**What a visitor is not shown about the daemon** (#224). The site is stats; how the daemon goes about producing
+**What a visitor is not shown about the daemon**. The site is stats; how the daemon goes about producing
 them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission
 rather than on the public pages:
 

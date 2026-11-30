@@ -19,7 +19,7 @@ Replace `'%'` by the address PulseStats connects from if you want to be stricter
 ## 2. Configure
 
 ```bash
-git clone https://github.com/Dolly132/PulseStats-Dev.git pulsestats
+git clone https://github.com/PulseStats/PulseStats.git pulsestats
 cd pulsestats
 cp .env.example .env
 ```

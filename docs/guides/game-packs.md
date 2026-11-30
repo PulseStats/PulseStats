@@ -1,5 +1,10 @@
 # Game packs and defaults
 
+!!! abstract "In short"
+    - A **game pack** (`games/*.json`) holds everything a game needs: types, stats, events, rules, periods, awards and config values.
+    - Load one on a server with **Load a pack**. Make your own with **Game packs → Make a pack** on the website, or by extending a shipped one.
+
+
 A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
 `period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
 target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
@@ -13,7 +18,7 @@ Three are shipped, one per game plugin:
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and the forked `BossHP` / `TopDefenders` / `TopInfectors` |
 
 The last two were one file - a Zombie Riot server declared boss events nothing would ever push, and read the name
-of a mode it does not have on its plugin (#225). The zombie pack is its own file now, and `games/css_ze.json` is
+of a mode it does not have on its plugin. The zombie pack is its own file now, and `games/css_ze.json` is
 that file plus the escape half, which `tests/test_plugin_contract.py` checks, so the half they share cannot drift.
 
 ```bash
@@ -35,7 +40,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   game reads at once and at every start; a server's own overrides still win. They are not written as this server's
   overrides, which would freeze them.
 - One `server_config` key is read by the daemon rather than by a rule: **`MainPlayerStat`**, the stat the game's
-  servers rank players by when nobody names one (#207). **Every shipped pack sets `"skill"`**: a count of kills
+  servers rank players by when nobody names one. **Every shipped pack sets `"skill"`**: a count of kills
   measures how long somebody has played and skill measures how well, so the leaderboard a visitor lands on, the
   rank a connect announces and `!top` all open on skill. Change that one line and every server of the game
   follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
@@ -44,7 +49,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 
 ## A pack built on another one (`extends`)
 
-A pack can inherit another pack of the same folder and only say what it does differently (#291) -
+A pack can inherit another pack of the same folder and only say what it does differently -
 `games/css_ze.json` and `games/css_zombie.json` are both built on `games/css_default.json`:
 
 ```json
@@ -80,7 +85,7 @@ resolved pack, so a child is validated as the whole pack it stands for.
 ## Packs from the panel
 
 The **Game packs** page (`/packs`, `definitions.manage` to read and to change: a viewer has no business with the files) is everything that
-can be done to a file of `games/` (#293):
+can be done to a file of `games/`:
 
 - **Edit**: the file as it is written, in a JSON editor; a pack that `extends` another can also be shown whole,
   read-only. **Download** hands the file to the browser.
@@ -109,7 +114,7 @@ packs of the image; it then keeps its own, so a newer image's shipped packs have
 
 ## A pack's own tests (`tests`)
 
-A pack carries what its rules must do with a game (#146), next to the rules themselves. `tests/test_pack_scenarios.py`
+A pack carries what its rules must do with a game, next to the rules themselves. `tests/test_pack_scenarios.py`
 runs every scenario of **every** file in `games/`, each on a fresh daemon running that pack and nothing else, so a
 new pack brings its tests with it rather than somebody writing a test class that names it. The defaults import and
 *Load a pack* ignore the section; `--dry-run` checks it.
