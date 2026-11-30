@@ -1,8 +1,9 @@
-# The documentation site: https://dolly132.github.io/PulseStats-Dev/ (once GitHub Pages is enabled, see
-# .github/workflows/docs.yml). Preview it locally:  pip install -r docs/requirements.txt && mkdocs serve
+# The documentation site: https://dolly132.github.io/PulseStats-docs/ - the built site is published to the public
+# repository Dolly132/PulseStats-docs (tools/publish_docs.sh), since Pages is not available on this private one.
+# Preview it locally:  pip install -r docs/requirements.txt && mkdocs serve
 site_name: PulseStats
 site_description: Real-time player statistics for Source engine game servers, with a website and an admin panel.
-site_url: https://dolly132.github.io/PulseStats-Dev/
+site_url: https://dolly132.github.io/PulseStats-docs/
 repo_url: https://github.com/Dolly132/PulseStats-Dev
 repo_name: PulseStats
 edit_uri: edit/main/docs/
