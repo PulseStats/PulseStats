@@ -1,0 +1,58 @@
+# Users, roles and permissions
+
+## Users, roles and permissions
+
+Four tables: `pulsestats_web_roles`, `pulsestats_web_users`, `pulsestats_web_sessions`, `pulsestats_web_audit`.
+
+A role owns a list of permissions; a route asks for exactly one (`servers.manage`, `players.view`...). `"*"` is
+everything and `"servers.*"` is a whole group, so a role can say "everything about servers, including what we add
+later". `GET /api/roles/permissions` returns the catalog with a description per permission, which is what the panel's
+role editor renders.
+
+The built-in roles are created on the first start (editable, not deletable):
+
+| Role | What it is for |
+|---|---|
+| **Administrator** | everything, including panel users and settings (it always keeps `*`) |
+| **Manager** | runs the servers: schema, entities, players, schedules, countdowns, server configuration, hidden servers |
+| **Moderator** | watches the servers and moderates players (privacy flags), sees player IPs and the event log |
+| **Viewer** | read-only, and the role visitors get when they are not signed in (`WebAPI.AnonymousRole`) |
+
+`WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
+is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
+hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
+profiles of players who set `hide_profile`) need `players.view_sensitive`.
+
+**What a visitor is not shown about the daemon** (#224). The site is stats; how the daemon goes about producing
+them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission
+rather than on the public pages:
+
+| What | Who sees it |
+|---|---|
+| `GET /api/overview`'s `entities_cached` and its `daemon` block (the flush interval, the port the game servers connect to) | `settings.view` |
+| The event types a server knows — the "Events" page's schema half, and the card of them on a server's overview | `definitions.manage` (the raw log beside it needs `events.view`, so the page as a whole is staff-only) |
+| Which events move a stat, a definition's `hidden` / `derived` / `scoreboard` flags, "in memory", "not cached", "no auto-create", a type's JSON | `definitions.manage` |
+| A player's SteamID in its other three spellings (`STEAM_1:Y:Z`, `[U:1:N]`, the account id), which exist to be pasted into a config | `players.manage` |
+
+The numbers themselves are untouched: a stat means the same thing to a visitor and to an administrator, and the
+panel's own pages simply have one tile, one column or one card fewer.
+
+On the very first start, when there is no user yet, an administrator is created: username
+`WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
+printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
+Change it after the first sign-in. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
+for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
+game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+
+A few rules keep the permissions honest:
+
+* A role or a user can only be given what the person doing it holds: `users.manage` or `roles.manage` alone cannot
+  create an administrator, and a user can only be edited by someone whose role covers theirs.
+* The `WebAPI.*`, `PulseStats.*` and `Logging.*` settings (who gets in, where the daemon listens and logs, which game
+  servers may connect) can only be written by a role with `*`.
+* A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another
+  site cannot add: that is the CSRF protection on top of the `SameSite=Lax` cookie. A script using
+  `Authorization: Bearer` does not need it.
+* Failed sign-ins are throttled per client IP and per username. The client IP is the TCP peer, or the
+  `X-Forwarded-For` of a proxy listed in `WebAPI.TrustedProxies`; behind nginx use
+  `proxy_set_header X-Forwarded-For $remote_addr;` so the client cannot prepend an address of its choice.

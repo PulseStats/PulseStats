@@ -33,7 +33,7 @@ from typing import Any, AsyncIterator, TYPE_CHECKING
 import fastapi
 import uvicorn
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from pulsestats.api.web.context import ADMIN_PASSWORD_ENV, WebContext
@@ -55,6 +55,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "port": 5000,
     "RootPath": "",
     "ImagesPath": "",
+    "PanelPath": "",
     "CORSOrigins": ["http://localhost:5173"],
     "TrustedProxies": ["127.0.0.1"],
 }
@@ -136,17 +137,73 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
     for router in ROUTERS:
         app.include_router(router)
     _mount_images(app, settings.get("ImagesPath"))
+    panel = _panel_folder(settings.get("PanelPath"))
 
     @app.exception_handler(ValueError)
     async def value_error_handler(_request: fastapi.Request, error: ValueError) -> JSONResponse:
         """A ValueError from the daemon (an invalid stat value, an unknown entity type) is the caller's mistake."""
         return JSONResponse(status_code=400, content={"detail": str(error)})
 
-    @app.get("/", include_in_schema=False)
-    async def root() -> dict:
-        return {"name": "PulseStats Web API", "docs": "/docs", "health": "/api/health"}
+    if panel is None:
+        @app.get("/", include_in_schema=False)
+        async def root() -> dict:
+            return {"name": "PulseStats Web API", "docs": "/docs", "health": "/api/health"}
+    else:
+        _serve_panel(app, panel)
 
     return app
+
+
+# The panel's hashed bundles never change (a new build has new names); index.html must always be asked again, or
+# a browser keeps a page that points at bundles the last upgrade deleted. The same headers as web/Caddyfile.
+_PANEL_ASSET_CACHE = "public, max-age=31536000, immutable"
+_PANEL_PAGE_CACHE = "no-cache"
+
+
+def _panel_folder(folder: Any) -> Path | None:
+    """WebAPI.PanelPath as a folder holding the built panel's index.html, or None (and why, once)."""
+    text = str(folder or "").strip()
+    if not text:
+        return None
+    path = Path(text).expanduser().resolve()
+    if not (path / "index.html").is_file():
+        logger.warning("WebAPI.PanelPath %r holds no index.html (run 'npm run build' in web/): the panel is not "
+                       "served, only the API", text)
+        return None
+    return path
+
+
+def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
+    """
+    Serve the built panel (WebAPI.PanelPath) from the API's own port: the whole website is then ONE process and
+    one origin, which is what the Docker image does - no Caddy or nginx in front just to put the panel and /api/
+    together, and no CORS (README "Deploy it").
+
+    The panel is a single-page app: a file that exists is sent as it is, and every other path is index.html, whose
+    router draws the page. Nothing under /api/ ever falls back to it - an unknown API route stays a JSON 404
+    rather than a page of HTML a script would choke on - and /docs and /openapi.json are FastAPI's own routes,
+    registered before this one.
+    """
+    index = root / "index.html"
+    logger.info("Serving the panel from %s", root)
+
+    def page() -> FileResponse:
+        return FileResponse(index, headers={"Cache-Control": _PANEL_PAGE_CACHE})
+
+    @app.get("/", include_in_schema=False)
+    async def panel_index() -> FileResponse:
+        return page()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def panel_file(path: str) -> Any:
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        target = (root / path).resolve()
+        # resolve() then is_relative_to: "../" in a path never reaches a file outside the panel's folder
+        if path and target.is_relative_to(root) and target.is_file():
+            cache = _PANEL_ASSET_CACHE if path.startswith("assets/") else _PANEL_PAGE_CACHE
+            return FileResponse(target, headers={"Cache-Control": cache})
+        return page()
 
 
 # Where WebAPI.ImagesPath is served. Under /api/ because that is the one prefix every documented setup already
@@ -162,7 +219,7 @@ def _mount_images(app: fastapi.FastAPI, folder: Any) -> None:
     elsewhere. The repository ships two hundred flags and the weapon silhouettes, and the daemon is the one
     process every installation already exposes to the website - so a pattern like
     `/api/images/flags/h32/{target_name_lower}.png` works out of the box, in the container (which mounts the
-    folder, see docker-compose.yml) or from a checkout.
+    folder, see the Dockerfile) or from a checkout.
 
     Pictures are public: a flag or a weapon drawing is not a stat anybody is denied, and an `<img>` sends no
     header a permission check could read. A relative path is relative to the daemon's working directory, the

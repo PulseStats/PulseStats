@@ -52,10 +52,14 @@ npm run typecheck    # tsc --noEmit
 
 ## Deploy it
 
-**With Docker.** `web/Dockerfile` builds the panel and serves it with Caddy on port 8080, forwarding `/api/` to
-the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`). `docker-compose.stack.yml` at the root
-runs it next to the daemon and MySQL; put your HTTPS reverse proxy in front of port 8080 and set
-`WebAPI.SessionCookieSecure` once it is on HTTPS. The image believes `X-Forwarded-For` from private networks only.
+**With Docker.** The root `Dockerfile` builds the panel and the daemon serves it itself (`WebAPI.PanelPath`), on
+the same port as the API: `./install.sh` at the root sets up that image with MySQL, see the
+[installation docs](../docs/install/docker.md). `web/Dockerfile` is the panel alone behind Caddy, forwarding `/api/` to
+the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`), for a setup that keeps them apart.
+
+**From the daemon, without Docker.** `npm run build`, then set `WebAPI.PanelPath` to `web/dist` (or
+`PULSESTATS__WebAPI__PanelPath=web/dist` in the environment) and restart: the daemon serves the panel on
+`WebAPI.port`, with no other web server.
 
 Otherwise `npm run build` produces static files in `web/dist/`. Two sane setups:
 

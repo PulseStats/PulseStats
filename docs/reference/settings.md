@@ -1,0 +1,46 @@
+# Configuration
+
+There is no configuration file.
+
+| Where | What |
+|---|---|
+| **Environment** (what is needed before the database is reachable) | `PULSESTATS_DB_HOST` (127.0.0.1), `_PORT` (3306), `_USER` (pulsestats), `_PASSWORD`, `_NAME` (pulsestats), `_POOL_SIZE` (5); optional `PULSESTATS_SCHEMA`, `PULSESTATS_MIGRATIONS`, `PULSESTATS_LOG_LEVEL` |
+| **Table `pulsestats_settings`** | Everything else. Missing settings are inserted with their default on the first start, so a panel can list and edit them. Read at startup: restart the daemon after a change — except the `Steam.*` and `Website.*` ones, which the running daemon adopts at once (`PUT /api/settings` answers with the keys it took in `applied_now`). |
+| **`PULSESTATS__Section__key`** | Forces one setting from the environment (wins over the database). The Docker image sets `PULSESTATS__PulseStats__host=0.0.0.0`. Values are JSON when they parse as JSON: `PULSESTATS__PulseStats__WhitelistedIPs='["10.0.0.0/8"]'`. The name is matched case-insensitively, because Windows upper-cases every variable it passes to a process. |
+| **Table `pulsestats_servers_config`** | Values per server, e.g. `css_zescape.human_damage_points`. Rules read them as `config.css_zescape.human_damage_points`. Layers: these rows > `ServerConfig_Default.*` > the game's defaults (`pulsestats_servers_config_defaults`: a pack's `server_config`, written by *Load a pack* or `tools/import_pack_to_defaults.py`) > the defaults a plugin registers. |
+
+Settings (`pulsestats_settings`):
+
+| Key | Default | |
+|---|---|---|
+| `PulseStats.host` / `PulseStats.port` | `127.0.0.1` / `27132` | Where the daemon listens. |
+| `PulseStats.WhitelistedIPs` | `[]` | IPs or CIDR ranges allowed to connect. Loopback is always allowed. |
+| `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
+| `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
+| `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
+| `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](../guides/periods-and-awards.md#periods-and-awards)). A reconnection sooner keeps them open, and keeps the server's **uptime** (`uptime_seconds` on every server the API answers with): a network blink is not a restart. `0` closes them at the next flush tick, a daemon restart included. |
+| `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
+| `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
+| `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them), and the main stat's log (`pulsestats_stat_changes`, #363) with them. |
+| `PeriodCleanupTimeDays` | `90` | The stats, infos and players of periods that ended longer ago than this are deleted (0 = keep them). The periods, their summary and their awards stay. |
+| `ScheduleCheckIntervalSeconds` | `300` | How often `pulsestats_schedules` is checked for schedules due to run ([Schedules](../guides/schedules.md#schedules); each schedule's own `interval_hours` decides whether it actually runs). |
+| `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |
+| `ServerConfig_Default.MinPlayers` | `0` | No stats while fewer humans than this are online (events are still logged and info rules still run). The game plugins are told about it and stop sending their point events while it holds — see [What the plugins know about MinPlayers](protocol.md#what-the-plugins-know-about-minplayers). |
+| `ServerConfig_Default.IncludeBotsPlayers` | `false` | Create bot player entities and count stats for bots. |
+| `ServerConfig_Default.IncludeBotsInvoled` | `false` | Process events when any participant is a bot. |
+| `ServerConfig_Default.PeriodTrackAllStats` | `false` | Keep **every** countable stat in the periods instead of only the main, rankable and award ones — what every server did before a stat could choose. A stat whose `value_config.period_tracked` is `false` is still left out. See [Which stats a period keeps](../guides/periods-and-awards.md#which-stats-a-period-keeps). |
+| `GeoIP2DatabasePath` | empty | Path to a MaxMind GeoIP2 country `.mmdb` database; empty disables country lookups. |
+| `Steam.WebAPIKey` | empty | A [Steam Web API key](https://steamcommunity.com/dev/apikey). With one, a player's own Steam picture becomes their picture on the website; without one they keep their initials and Steam is never contacted. Saving it in the panel takes effect at once — no restart — and the next player to connect is looked up. Only a full administrator may read or change it, and the panel shows everyone else its last four characters. |
+| `Steam.Avatars` / `Steam.AvatarSize` / `Steam.AvatarRefreshDays` | `true` / `full` / `14` | Look a player's avatar up when they connect (`full` = 184px, `medium` = 64px, `small` = 32px) and keep it this many days before asking again (0 = only once). A picture set by hand in the panel is marked `manual` and never overwritten; clearing it hands it back to Steam, and `POST .../players/{id}/avatar` fetches one right now. |
+| `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](web-api.md#web-api-and-panel)). |
+| `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
+| `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
+| `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. Set `SessionCookieSecure` once the panel is on HTTPS. |
+| `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
+| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and printed once on stderr, never in the log). |
+| `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per IP and per username, and the paging limits of the API. |
+| `WebAPI.TrustedProxies` | `["127.0.0.1"]` | Reverse proxies whose `X-Forwarded-For` is believed; from anyone else the header is ignored. Add your proxy's address when it is not on the same host (Docker network). |
+| `WebAPI.DatabasePoolSize` | `4` | MySQL connections of the panel, in a pool of their own: a busy panel never takes the daemon's connections. |
+| `WebAPI.RootPath` | empty | Path prefix the API is served under by a reverse proxy. |
+| `WebAPI.ImagesPath` | `pulsestats_images` | A folder of pictures the web API serves under `/api/images/`, relative to the daemon's working directory (the repository root, `/app` in the container, which ships `pulsestats_images/`) or absolute. Empty, or a folder that does not exist, serves nothing. Pictures uploaded on the website go into its `uploads/` folder (a volume with Docker). |
+| `WebAPI.PanelPath` | empty (`/app/web/dist` in the Docker image) | The built website (`web/dist` after `npm run build`), served by the web API on its own port, so one process and one address are the whole site. Empty serves only the API. |

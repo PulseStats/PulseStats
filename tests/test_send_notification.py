@@ -83,7 +83,7 @@ class SendNotificationTests(ReportBase):
         self.assertEqual((self.stat("player", A, "heard"), self.stat("player", B, "heard")), (1, 1))
 
     async def test_a_loop_reaches_the_winners_only(self):
-        """The README's example: a message to each player of the team that won the round."""
+        """The docs' example (docs/guides/rules-actions.md): a message to each player of the team that won the round."""
         ns = self.server.namespaces["entity_manager"]
         team_type = self.server.entity_manager.get_entity_type(code="team")
         for team in ("ct", "t"):

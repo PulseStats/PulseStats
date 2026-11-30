@@ -1,0 +1,150 @@
+# Game packs and defaults
+
+A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
+`period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
+target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
+
+Three are shipped, one per game plugin:
+
+| Pack | For | With |
+|---|---|---|
+| `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
+| `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
+| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and the forked `BossHP` / `TopDefenders` / `TopInfectors` |
+
+The last two were one file - a Zombie Riot server declared boss events nothing would ever push, and read the name
+of a mode it does not have on its plugin (#225). The zombie pack is its own file now, and `games/css_ze.json` is
+that file plus the escape half, which `tests/test_plugin_contract.py` checks, so the half they share cannot drift.
+
+```bash
+python tools/import_pack_to_defaults.py --pack games/css_default.json --game css --dry-run   # validate only
+python tools/import_pack_to_defaults.py --pack games/css_default.json --game css             # write the *_defaults of game 'css'
+mysql pulsestats < tools/clone_defaults.sql                                          # copy them into one server
+```
+
+- The import validates everything with the daemon's own classes first (field rules, types, every expression, roles, and
+  that expressions only use names that exist), then writes it in one transaction. A key written twice in the JSON is an error.
+- `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
+  so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
+- `--prune` deletes default stats / infos / entities / events that are no longer in the file.
+- **Or from the panel:** a server's page has *Load a pack*, which applies any file in `games/` to that server
+  directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
+  own bundle does on every connect, so it is also the "give this server the rest of the pack" button for a server
+  that has been counting for months. The pack's `server_config` (the values its rules read, `config.SkillMode`...)
+  becomes the defaults of the server's **game** (`pulsestats_servers_config_defaults`), which every server of that
+  game reads at once and at every start; a server's own overrides still win. They are not written as this server's
+  overrides, which would freeze them.
+- One `server_config` key is read by the daemon rather than by a rule: **`MainPlayerStat`**, the stat the game's
+  servers rank players by when nobody names one (#207). **Every shipped pack sets `"skill"`**: a count of kills
+  measures how long somebody has played and skill measures how well, so the leaderboard a visitor lands on, the
+  rank a connect announces and `!top` all open on skill. Change that one line and every server of the game
+  follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
+  key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
+  (`kills` on the default pack) is still what answers then.
+
+## A pack built on another one (`extends`)
+
+A pack can inherit another pack of the same folder and only say what it does differently (#291) -
+`games/css_ze.json` and `games/css_zombie.json` are both built on `games/css_default.json`:
+
+```json
+{
+    "extends": "css_default.json",
+    "remove": {
+        "events": ["bomb_planted"],
+        "stats": [{"entity_type": "player", "stat_key": "kills"}],
+        "server_config": ["SkillMode"]
+    },
+    "stats": [
+        {"entity_type": "player", "stat_key": "skill", "display_name": "Points"},
+        {"entity_type": "player", "stat_key": "infections", "display_name": "Infections", "value_config": {}}
+    ]
+}
+```
+
+- Each list (`entity_types`, `infos`, `events`, `stats`, `period_types`, `awards`, `entities`) is matched on its key:
+  `code`, `entity_type`+`info_key`, `event_name`, `entity_type`+`stat_key`, `kind`, `period_kind`+`award_key`,
+  `entity_type`+`target_name`.
+- An item the parent has is **changed**: its fields are merged into the parent's, objects recursively, a list
+  replacing the whole list, `null` removing a field. `"_replace": true` replaces the parent's item instead.
+- An item the parent does not have is **added**.
+- `remove` **deletes** parent items (a string for the one-field keys, an object for the others) and
+  `server_config` keys. `server_config` itself is merged key by key.
+- Order: the parent's items the child does not list come first, then the child's, in the child's order; an item
+  listed by its key alone changes nothing but its place.
+- `_comment` and `tests` are never inherited. A parent can extend another one; a circle is an error.
+
+Everything that reads a pack (the panel's "Load a pack", `tools/import_pack_to_defaults.py`, the tests) gets the
+resolved pack, so a child is validated as the whole pack it stands for.
+
+## Packs from the panel
+
+The **Game packs** page (`/packs`, `definitions.manage` to read and to change: a viewer has no business with the files) is everything that
+can be done to a file of `games/` (#293):
+
+- **Edit**: the file as it is written, in a JSON editor; a pack that `extends` another can also be shown whole,
+  read-only. **Download** hands the file to the browser.
+- **New pack**: blank (every section there, empty), built on another pack (a file holding only `extends`), or a
+  `.json` file from your computer.
+- **Copy**: as a pack built on it (it follows every later change of the original and holds only what you change)
+  or as a plain copy of the file.
+- **Delete**: refused while another pack extends it. A server it was loaded into keeps what it got.
+- A server's page has **Make a pack**: everything the server has (entity types, infos, stats, events without the
+  built-in ones, period types, awards, the config its rules read — the game's defaults with this server's overrides
+  on top, never the `ServerConfig_Default.*` settings) as one pack, downloaded or saved to `games/`, where *Load
+  a pack* gives it to another server. It carries the entities of the types you tick, with their names, pictures
+  and infos but never their stats; the types that do not auto-create (whose entities only exist because somebody
+  declared them, like the hit groups) are ticked to begin with. At most 1,000 entities per type.
+
+A file is only written when it is a pack: a JSON object whose `extends` resolves (no missing parent, no circle).
+Past that it is saved as it is, and the answer lists what `tools/import_pack_to_defaults.py --dry-run` would refuse
+in it (`problems`) and the packs built on it that the change broke (`broken_children`): a pack being written is
+unfinished most of the time it exists. A file is written whole or not at all, never half. Names are plain file
+names (`my_pack.json`, letters, digits, `_ - .`); a create or a copy never replaces an existing pack. Every
+change is in the audit log (`pack.*`, `server.generate_pack`).
+
+**In Docker**, `games/` is part of the image: mount a named volume on `/app/games` (`- pulsestats-games:/app/games`)
+to keep the packs made from the panel when the container is recreated. A new, empty named volume starts with the
+packs of the image; it then keeps its own, so a newer image's shipped packs have to be copied in.
+
+## A pack's own tests (`tests`)
+
+A pack carries what its rules must do with a game (#146), next to the rules themselves. `tests/test_pack_scenarios.py`
+runs every scenario of **every** file in `games/`, each on a fresh daemon running that pack and nothing else, so a
+new pack brings its tests with it rather than somebody writing a test class that names it. The defaults import and
+*Load a pack* ignore the section; `--dry-run` checks it.
+
+```json
+"tests": {
+    "plugins": ["pulsestats_css.sp"],
+    "shared_plugins": [],
+    "config": {},
+    "scenarios": [{
+        "name": "a headshot with an AK-47",
+        "players": {"A": "Alice", "B": "Bob"},
+        "config": {"MinPlayers": 0},
+        "steps": [
+            {"event": "player_death", "data": {"attacker": "$A", "victim": "$B", "weapon": "ak47", "headshot": true}},
+            {"push": {"type": "info", "entity_type": "player", "target_name": "$A", "info_key": "current_score", "value": 1}}
+        ],
+        "expect": [
+            {"entity_type": "player", "target_name": "$A", "stat": "kills", "equals": 1},
+            {"entity_type": "player", "target_name": "$B", "stat": "skill", "less_than": 1000},
+            {"entity_type": "weapon", "target_name": "ak47", "stat": "kills", "equals": 1}
+        ]
+    }]
+}
+```
+
+- `players` connect first, in order; `$A`, `$B`... anywhere in a step or an expectation stand for their SteamIDs.
+- A step is an `event` (with its `data`, pushed like a plugin pushes it) or a raw `push` of the protocol. Every
+  event must be accepted: a step the daemon refuses fails the scenario.
+- An expectation names one `stat` (a derived one is computed) or one `info` of an entity, and exactly one of
+  `equals`, `at_least`, `at_most`, `greater_than`, `less_than`.
+- `config` (the section's, then the scenario's) goes over the pack's `server_config`.
+- `plugins` are the SourceMod plugins this pack is **the** schema of, and `shared_plugins` the ones it serves as well
+  (`pulsestats_zombie` is the zombie half of a ZE server). `tests/test_plugin_contract.py` reads them to know which
+  packs each plugin's pushes are checked against, the plugin's own pack first.
+- The shipped packs each test a round of their game: the kill, the headshot, the weapon and the round in
+  `css_default` (and that nothing counts below MinPlayers while the teams and the map still follow), the infection,
+  the damage and the zombie kill in `css_zombie` and `css_ze`, and the boss fight and the top defender in `css_ze`.

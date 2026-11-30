@@ -1,0 +1,137 @@
+<#
+PulseStats installer for Windows: MySQL + PulseStats (daemon, web API and website) with Docker Desktop.
+
+  .\install.ps1                  interactive: asks for the ports, writes .env, builds and starts everything
+  .\install.ps1 -Yes             the defaults, no questions (website :8080, game servers :27132)
+  .\install.ps1 -WebPort 80 -GamePort 27132 -LocalOnly -Yes
+
+Run it again at any time: an existing .env is kept (your passwords are never replaced), the image is rebuilt from
+the code you have and the containers are restarted. That is also how you upgrade: git pull, then .\install.ps1
+
+If PowerShell refuses to run scripts: powershell -ExecutionPolicy Bypass -File .\install.ps1
+#>
+param(
+    [int]$WebPort = 0,
+    [int]$GamePort = 0,
+    [switch]$LocalOnly,
+    [switch]$Yes
+)
+$ErrorActionPreference = "Stop"
+Set-Location -Path $PSScriptRoot
+
+function Write-Step([string]$Text) { Write-Host "  > $Text" -ForegroundColor Cyan }
+function Write-Warn([string]$Text) { Write-Host "  ! $Text" -ForegroundColor Yellow }
+function Stop-Install([string]$Text) { Write-Host "  x $Text" -ForegroundColor Red; exit 1 }
+
+function Read-Answer([string]$Question, [string]$Default) {
+    if ($Yes) { return $Default }
+    $answer = Read-Host "  $Question [$Default]"
+    if ([string]::IsNullOrWhiteSpace($answer)) { return $Default }
+    return $answer.Trim()
+}
+
+function New-Password {
+    $chars = [char[]]"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    $bytes = New-Object byte[] 24
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    return -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
+}
+
+Write-Host "PulseStats installer" -ForegroundColor White
+
+# ---- 1. Docker -----------------------------------------------------------------------------------------------------
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Stop-Install "Docker is not installed. Install Docker Desktop first: https://docs.docker.com/desktop/setup/install/windows-install/"
+}
+docker compose version *> $null
+if ($LASTEXITCODE -ne 0) { Stop-Install "'docker compose' is missing: update Docker Desktop." }
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { Stop-Install "Docker is installed but not running: start Docker Desktop and wait until it says it is running." }
+Write-Step "Docker is ready"
+
+# ---- 2. .env -------------------------------------------------------------------------------------------------------
+if (Test-Path .env) {
+    Write-Step ".env exists: keeping it (your passwords and ports stay as they are)"
+} else {
+    if ($WebPort -eq 0) { $WebPort = [int](Read-Answer "Port of the website" "8080") }
+    if ($GamePort -eq 0) { $GamePort = [int](Read-Answer "Port the game servers connect to" "27132") }
+    $bind = "0.0.0.0"
+    if ($LocalOnly) {
+        $bind = "127.0.0.1"
+    } elseif ((Read-Answer "Will a reverse proxy (IIS, nginx, Caddy...) on this machine serve the website over HTTPS? y/N" "n") -match "^[yY]") {
+        $bind = "127.0.0.1"
+    }
+    $values = @{
+        "PULSESTATS_DB_PASSWORD"        = (New-Password)
+        "MYSQL_ROOT_PASSWORD"           = (New-Password)
+        "PULSESTATS_WEB_ADMIN_PASSWORD" = (New-Password)
+        "PULSESTATS_WEB_PORT"           = "$WebPort"
+        "PULSESTATS_WEB_BIND"           = $bind
+        "PULSESTATS_PORT"               = "$GamePort"
+    }
+    $lines = Get-Content .env.example | ForEach-Object {
+        $line = $_
+        foreach ($key in $values.Keys) {
+            if ($line -match "^$key=") { $line = "$key=$($values[$key])" }
+        }
+        $line
+    }
+    # UTF-8 without a BOM: Docker Compose would read a BOM as part of the first variable's name
+    [System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot ".env"), $lines, (New-Object System.Text.UTF8Encoding $false))
+    Write-Step "wrote .env with random passwords (keep it safe, never commit it)"
+}
+
+function Get-EnvValue([string]$Key, [string]$Default) {
+    $line = Get-Content .env | Where-Object { $_ -match "^$Key=" } | Select-Object -Last 1
+    if (-not $line) { return $Default }
+    $value = $line.Substring($Key.Length + 1)
+    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
+    return $value
+}
+$WebPort = Get-EnvValue "PULSESTATS_WEB_PORT" "8080"
+$GamePort = Get-EnvValue "PULSESTATS_PORT" "27132"
+$AdminPassword = Get-EnvValue "PULSESTATS_WEB_ADMIN_PASSWORD" ""
+New-Item -ItemType Directory -Force -Path geoip | Out-Null
+
+# ---- 3. build and start --------------------------------------------------------------------------------------------
+Write-Step "building the image and starting MySQL + PulseStats (the first build takes a few minutes)"
+docker compose -f docker-compose.yml up -d --build
+if ($LASTEXITCODE -ne 0) { Stop-Install "docker compose failed (see above)" }
+
+# ---- 4. wait until the website answers -----------------------------------------------------------------------------
+Write-Step "waiting for PulseStats to come up"
+$ready = $false
+for ($i = 0; $i -lt 90; $i++) {
+    try {
+        Invoke-WebRequest -Uri "http://127.0.0.1:$WebPort/api/health" -UseBasicParsing -TimeoutSec 3 | Out-Null
+        $ready = $true
+        break
+    } catch {
+        Start-Sleep -Seconds 2
+    }
+}
+if (-not $ready) {
+    Write-Warn "PulseStats did not answer within 3 minutes. Its logs:"
+    docker compose -f docker-compose.yml logs --tail 40 pulsestats
+    Stop-Install "see docs/help/troubleshooting.md"
+}
+
+Write-Host ""
+Write-Host "PulseStats is running." -ForegroundColor Green
+Write-Host ""
+Write-Host "  Website        http://localhost:$WebPort"
+if ($AdminPassword) {
+    Write-Host "  Sign in        admin / $AdminPassword   (change it after signing in)"
+} else {
+    Write-Host "  Sign in        admin / the password printed once in: docker compose logs pulsestats"
+}
+Write-Host "  Game servers   connect to <this machine's IP>:$GamePort"
+Write-Host ""
+Write-Host "  Next:"
+Write-Host "    1. Sign in, open Games: New game, then + Server on that game (copy its token: it is shown once)."
+Write-Host "    2. On the server's page: Load a pack (css_default, css_zombie or css_ze)."
+Write-Host "    3. Settings > PulseStats.WhitelistedIPs: add the game server's public IP, then: docker compose restart pulsestats"
+Write-Host "    4. Install the SourceMod plugins on the game server and set sm_pulsestats_host / _port / _token."
+Write-Host ""
+Write-Host "  Every step explained: docs/getting-started/first-server.md"
+Write-Host "  Logs: docker compose logs -f pulsestats     Stop: docker compose down     Upgrade: git pull, then .\install.ps1"

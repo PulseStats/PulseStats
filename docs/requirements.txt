@@ -1,0 +1,2 @@
+# The documentation site (mkdocs.yml): pip install -r docs/requirements.txt && mkdocs serve
+mkdocs-material>=9.6,<10

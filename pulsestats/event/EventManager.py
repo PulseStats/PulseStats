@@ -958,7 +958,7 @@ class EventManager:
                 continue
             # An unchanged value is not a change, except on the first event that gives the entity this stat:
             # a stat with no row is absent from the leaderboards and the ranks, so the first one is stored
-            # (and reported) even when it equals the initial value. Documented in the README.
+            # (and reported) even when it equals the initial value. Documented in docs/guides/.
             if new == old and definition.stat_key in entity.stats:
                 continue
             entity.set_stat_value(definition.stat_key, new)

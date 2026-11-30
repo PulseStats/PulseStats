@@ -17,3 +17,6 @@ htmlcov/
 # Pictures uploaded through the panel (WebAPI.ImagesPath + "uploads/", see api/web/routes/images.py).
 # They are an operator's own files, next to the ones that ship here - not part of the repository.
 pulsestats_images/uploads/
+
+# the documentation site built by `mkdocs build`
+site/

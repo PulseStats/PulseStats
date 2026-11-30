@@ -1,0 +1,12 @@
+/* PulseStats documentation: small adjustments on top of Material for MkDocs */
+:root {
+  --md-primary-fg-color: #2f6fe4;
+  --md-accent-fg-color: #4c8dff;
+}
+/* long reference tables: let them scroll instead of squeezing every column */
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+}
+.md-typeset .grid.cards > ul > li {
+  border-radius: 0.5rem;
+}
