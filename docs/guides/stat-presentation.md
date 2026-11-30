@@ -1,5 +1,10 @@
 # How stats are presented: categories, scoreboard and rankings
 
+!!! abstract "In short"
+    - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the columns of the online scoreboard, and rankings of infos.
+    - Pure presentation: none of it changes what is counted.
+
+
 ## What a stat is about (`category`) and the favourites it answers
 
 A pack has many stats on one type that are each really about **one entity of another type**: `infections` is
@@ -72,7 +77,7 @@ favourites it names are answered, in its order:
 - The import checks every name: a group no stat is in, a score stat that is not in the group, a breakdown no
   type keeps, a column a breakdown does not have. Any of these would be a favourite that never names anybody.
 
-What the packs ship (#172): on `games/css_ze.json`, the favourite team is the side they spend their time on
+What the packs ship: on `games/css_ze.json`, the favourite team is the side they spend their time on
 (`playtime`), the weapon the one they deal the most defending damage with (the 26 `damage_weapon_*`), the hit
 group where they hit zombies most (the eight `*_hits`), and the map the one they defend, infect and come back to
 most. Defending damage is weighted `0.001`, a point per 1000 damage like the defense points
@@ -85,7 +90,7 @@ daemon creates the `player` type itself, so cloning never gave it the pack's `da
 the podium of the three they lean on most, then the whole ranking with every stat its score was made of and the
 formula above it. The API behind it is `GET .../players/{id}/favourites/{name}`.
 
-**Both are editable from the panel** (#199), which is what a pack author or an admin without SQL actually has:
+**Both are editable from the panel**, which is what a pack author or an admin without SQL actually has:
 
 - A type's page has a **Favourites** card beside its definitions: one block per favourite, each a choice of the
   two sources above (a category group of the type's stats, or the breakdown another type keeps), the optional
@@ -138,7 +143,7 @@ blocks every column is a cell of the same width under one row of labels, the fir
 ## An info in its type's ranking (`ranking`)
 
 A stat is a column of its type's listing and leaderboard when it is `is_main` / `is_leaderboard`. An info gets
-there with `value_config.ranking` (#274): a map's `level` beside its rounds played.
+there with `value_config.ranking`: a map's `level` beside its rounds played.
 
 ```json
 {"entity_type": "map", "info_key": "level", "display_name": "Level",

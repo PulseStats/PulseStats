@@ -1,5 +1,10 @@
 # Add a game and a server
 
+!!! abstract "In short"
+    - A **game** groups servers of the same game; each **server** has its own token, definitions and stats.
+    - The website adds games and servers for you ([Your first server](../getting-started/first-server.md)). This page covers the SQL way and how a server chooses the stat its players are ranked by.
+
+
 ```sql
 INSERT INTO pulsestats_games (name, short_name) VALUES ('Counter-Strike: Source', 'css');
 
@@ -24,7 +29,7 @@ kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat h
 arbitrary answer to a question a pack author has an opinion about. The resolution order is:
 
 1. for players, the server's `main_player_stat`;
-2. for players, `config.MainPlayerStat` — **the game pack's own choice** (#207), which every shipped pack sets to
+2. for players, `config.MainPlayerStat` — **the game pack's own choice**, which every shipped pack sets to
    `skill`. A pack's `server_config` becomes the game's defaults, so one line in the pack ranks the players of
    every server of that game, without touching a server row; an admin still overrides it per server with the
    column above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
@@ -50,5 +55,5 @@ A new server starts with only the built-in types and events. Give it a schema in
 - or import the pack into the game's defaults and clone them into the server: [Game packs and
   defaults](game-packs.md#game-packs-and-defaults).
 
-The game plugins do not register a pack themselves (they stopped in #83): a file copied to the game server's
+The game plugins do not register a pack themselves: a file copied to the game server's
 `configs/pulsestats/` is not read by anything.

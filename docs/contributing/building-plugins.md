@@ -1,5 +1,9 @@
 # Building the plugins
 
+!!! abstract "In short"
+    - How to compile the SourceMod plugins yourself, and which includes you need. You do not need this to install them.
+
+
 ## Build
 
 CI compiles them on every pull request (workflow *SourceMod plugins*, a warning fails the build: `spcomp -E`); the `.smx` files are in the run's `pulsestats-plugins` artifact.

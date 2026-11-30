@@ -16,7 +16,7 @@ import type { Health } from "../api/types";
 import { IconGithub } from "./icons";
 
 /** Where this build's source lives, when the daemon has not said. Kept in step with `pulsestats/__init__.py`. */
-const FALLBACK_REPOSITORY = "https://github.com/Dolly132/PulseStats-Dev";
+const FALLBACK_REPOSITORY = "https://github.com/PulseStats/PulseStats";
 
 export default function Footer() {
   const { site } = useSite();

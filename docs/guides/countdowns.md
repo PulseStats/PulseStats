@@ -1,5 +1,9 @@
 # Countdowns
 
+!!! abstract "In short"
+    - **Countdowns** show on a server's page what it is counting down to: the next reset, the end of the week, a date you set.
+
+
 `pulsestats_countdowns` is "what is this server counting down to", shown on its overview page and managed from
 the panel's **Countdowns** tab (`countdowns.view` to read, `countdowns.manage` to edit; reading is public, the
 way the rest of the stats are).

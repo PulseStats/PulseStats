@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the [FAQ](https://pulsestats.github.io/PulseStats-docs/help/faq/) and [Troubleshooting](https://pulsestats.github.io/PulseStats-docs/help/troubleshooting/) first.
+        **Remove server tokens, passwords, API keys and players' IPs** from anything you paste.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Installation (Docker, installer, manual)
+        - The daemon (stats, rules, periods, awards)
+        - The website / admin panel
+        - A SourceMod plugin
+        - A game pack
+        - The documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker compose logs --tail 100 pulsestats`, the game server console, or the browser console."
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: PulseStats version
+      description: The website's footer, or the `version` of `/api/health`.
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      placeholder: "Docker on Ubuntu 24.04, SourceMod 1.12, CS:S Zombie Escape"

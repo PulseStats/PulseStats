@@ -1,5 +1,11 @@
 # Concepts
 
+!!! abstract "In short"
+    - The vocabulary of PulseStats: **entity types**, **entities**, **stats**, **infos** and **events**.
+    - Read this first if you want to change what is counted. To just run the shipped packs, you can skip it.
+    - Short definitions of every term are in the [Glossary](../help/glossary.md).
+
+
 Everything belongs to **one server**: two servers never share definitions or entities, even when they run the same game.
 
 | | |

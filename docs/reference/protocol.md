@@ -1,5 +1,10 @@
 # Protocol
 
+!!! abstract "In short"
+    - How a game server talks to the daemon over TCP: the handshake, requests, events and replies.
+    - You only need this to write a plugin for another game or a tool that pretends to be a game server.
+
+
 TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at most 1 MB). Bytes that are not valid
 UTF-8 (a player name cut in the middle of a character) and lone surrogate escapes (`"\ud800"`) are read as U+FFFD;
 `NaN`, `Infinity` and numbers too large for a double are read as `null`. An event `seq` is at most 2^63 - 1.
@@ -39,7 +44,7 @@ the other one it sends by itself: `MinPlayers` and whether anything is being cou
 | | `{"type": "rank", "entity_type": "player", "target_name": "7656..."}` | `position` and `total` in the stat's leaderboard, with `value` and `hidden`. Without `stat_key` it is the stat the server ranks by, so it is the same ranking `!top` and the website show. `position` is null for somebody who hides their rank and for an entity whose stat has no value: both mean "no position", which is not 0th |
 | | `{"type": "awards", "entity_type": "player", "target_name": "7656...", "limit": 10}` | `rows`: the awards they have won, newest first, each with its `rank_position`, `value`, the `period_kind` and the `scope_target` it was won on (the map), and `won_at` as unix seconds; plus `total`. An award whose definition was deleted keeps its key as its name |
 | | `{"type": "period", "kind": "map", "target_name": "7656..."}` | the period running **now**, from the daemon's memory: how long it has been open, how many players, `gained` (what that entity has gained since it opened) and `awards` (what it would give if it closed here, from the same `compute_awards` that really gives them). `open_kinds` lists every window that is open, so a menu can offer "today" too. Without `kind`, the finest open period — the map |
-| | `{"type": "session", "target_name": "7656..."}` | what that player has done **since they connected** (#209), from the session in memory: `seconds` (total / active / afk / spec) and `team_seconds`, `changes` (every stored, visible stat that moved, biggest movement first, each with `old`, `new`, `gain` and the printed `display` / `display_gain`), and `rank` - the stat the server ranks players by, their `position` and `total` now, the `start` they connected on and `moved`, **positive for places gained**. `counted_from` is `connect`, or `resume` when the daemon was restarted mid-visit and the numbers count from there. A player who is not connected is an error, not an empty answer: a period is a map, a day or a week, and a visit is none of those |
+| | `{"type": "session", "target_name": "7656..."}` | what that player has done **since they connected**, from the session in memory: `seconds` (total / active / afk / spec) and `team_seconds`, `changes` (every stored, visible stat that moved, biggest movement first, each with `old`, `new`, `gain` and the printed `display` / `display_gain`), and `rank` - the stat the server ranks players by, their `position` and `total` now, the `start` they connected on and `moved`, **positive for places gained**. `counted_from` is `connect`, or `resume` when the daemon was restarted mid-visit and the numbers count from there. A player who is not connected is an error, not an empty answer: a period is a map, a day or a week, and a visit is none of those |
 | `trigger` | `{"event": "player_death", "data": {...}, "report": [...]}`: process one event now (no `seq`) | `changes`: old and new value of each stat (only the `report` stats when it is given) |
 | `edit` | change part of a definition or set values, see below | `id` and `fields` / the values |
 | `ping` | none | `{"pong": <time>}` |
@@ -137,7 +142,7 @@ and checks that the daemon tracks it.
 
 Below `MinPlayers` the daemon runs no stat rules, so a kill, an infection or a batch of hits pushed on a nearly
 empty server is a frame, a request and a round trip for a change that is never made. The plugins are told, and
-stop sending them (#254).
+stop sending them.
 
 The handshake carries a `counting` object, and the daemon sends `{"method": "counting", "success": true,
 "counting": {...}}` on its own whenever the answer changes:

@@ -1,5 +1,10 @@
 # Configuration
 
+!!! abstract "In short"
+    - Every daemon setting, its default and what it does. Edit them on the website's **Settings** page.
+    - Settings marked *restart needed* apply after `docker compose restart pulsestats`. The `Steam.*` and `Website.*` ones apply at once.
+
+
 There is no configuration file.
 
 | Where | What |

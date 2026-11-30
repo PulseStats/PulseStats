@@ -50,7 +50,7 @@ public Plugin myinfo =
 	author      = "Dolly",
 	description = "Zombie-mod events for PulseStats (zombiereloaded)",
 	version     = "1.2.1",
-	url         = "https://github.com/Dolly132/PulseStats"
+	url         = "https://github.com/PulseStats/PulseStats"
 };
 
 ConVar g_cvSuperInfectWindow;

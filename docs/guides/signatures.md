@@ -1,5 +1,9 @@
 # Player signatures
 
+!!! abstract "In short"
+    - **Signatures** are pictures of a player's stats (an SVG drawn by the web API) to paste on a forum or a clan page. A player's profile has a **Share these stats** card that gives the code to paste.
+
+
 `GET /api/servers/{ref}/players/{target}/signature.svg` draws one player's stats as a picture, for a forum
 signature or a clan page, and a **Share these stats** card on their profile hands over the HTML, BBCode and
 Markdown to paste it.
@@ -7,11 +11,11 @@ Markdown to paste it.
 | Parameter | |
 |---|---|
 | `?theme=dark\|light` | Which palette to draw it in, so it suits wherever it is embedded. |
-| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to **sixteen** (#245). The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
+| `?stats=kills,deaths` | Which stats it shows and **in which order** — up to **sixteen**. The profile's card is a picker for it, and the number on a chosen stat is its place. Empty means the columns a listing of players leads with, this server's ranked stat first. |
 | `?activity=1`, `?activity_days=14` | A bar per day under the stats: how long they played each day, scaled to **their own** busiest day, over 7 to 31 days. "Do they still play here" is what a signature on a clan page is really asked, and no column of totals answers it — a player with 400 hours who stopped in March looks exactly like one who is there every night. A session counts on the day it started, and the sitting somebody is in right now is not in it (its seconds are written when they disconnect). |
 
 **The card is as tall as what it carries.** Four stats is one row and the 150 units every signature was drawn
-at, so a snippet pasted before #245 keeps drawing the same picture; the fifth stat starts a second row of four
+at, so an older snippet keeps drawing the same picture; the fifth stat starts a second row of four
 and the card grows by 52 units, the chart adds 50 more. Nothing is rescaled to fit — a figure is the same size
 on a card with sixteen stats as on one with two, because the alternative is sixteen figures nobody can read.
 Sixteen is where it stops: past that the thing being asked for is a profile page, which exists and is one

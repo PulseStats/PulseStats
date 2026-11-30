@@ -89,7 +89,7 @@ public Plugin myinfo =
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
 	version     = "1.0.5",
-	url         = "https://github.com/Dolly132/PulseStats"
+	url         = "https://github.com/PulseStats/PulseStats"
 };
 
 ConVar g_cvHost;

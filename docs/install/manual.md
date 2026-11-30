@@ -34,7 +34,7 @@ GRANT ALL PRIVILEGES ON pulsestats.* TO 'pulsestats'@'localhost';
 sudo useradd --system --create-home --home-dir /opt/pulsestats pulsestats
 sudo -u pulsestats -H bash
 cd /opt/pulsestats
-git clone https://github.com/Dolly132/PulseStats-Dev.git app
+git clone https://github.com/PulseStats/PulseStats.git app
 cd app
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt

@@ -28,13 +28,13 @@ serves a **website** where everybody can browse them and you can run everything.
 
     [:octicons-arrow-right-24: Your first server](getting-started/first-server.md)
 
--   :material-book-open-variant:{ .lg .middle } **Learn how it works**
+-   :material-tune-variant:{ .lg .middle } **Make it yours**
 
     ---
 
-    Entities, stats, events, rules, periods and awards, explained one at a time.
+    Change the points, add a stat, give weekly awards, run seasons: ready-made recipes.
 
-    [:octicons-arrow-right-24: Concepts](guides/concepts.md)
+    [:octicons-arrow-right-24: Common tasks](guides/recipes.md)
 
 -   :material-help-circle:{ .lg .middle } **Stuck?**
 
@@ -42,7 +42,7 @@ serves a **website** where everybody can browse them and you can run everything.
 
     Answers to the questions everybody asks, and a guide for when something does not work.
 
-    [:octicons-arrow-right-24: FAQ](help/faq.md) · [Troubleshooting](help/troubleshooting.md)
+    [:octicons-arrow-right-24: FAQ](help/faq.md) · [Troubleshooting](help/troubleshooting.md) · [Community](help/community.md)
 
 </div>
 
@@ -90,7 +90,8 @@ Read [How it works](getting-started/how-it-works.md) for the details.
 | install it without Docker | [Manual installation](install/manual.md) |
 | put it behind HTTPS and a domain name | [HTTPS and a domain](install/reverse-proxy.md) |
 | install the plugins on my game server | [Install the plugins](game-servers/install.md) |
-| change what is counted, or how many points a kill gives | [Rules and expressions](guides/rules.md), [Game packs](guides/game-packs.md) |
+| change what is counted, or how many points a kill gives | [Common tasks](guides/recipes.md), then [Rules and expressions](guides/rules.md) |
 | upgrade, back up or move PulseStats | [Upgrading](install/upgrading.md), [Backups](install/backup.md) |
 | look up a setting | [Settings reference](reference/settings.md) |
 | write a plugin or a website on top of it | [Web API](reference/web-api.md), [Protocol](reference/protocol.md) |
+| ask a question, report a bug, contribute | [Community and support](help/community.md) |

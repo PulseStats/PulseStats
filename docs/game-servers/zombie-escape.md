@@ -1,5 +1,10 @@
 # Zombie Escape
 
+!!! abstract "In short"
+    - Zombie Escape stats need three extra plugins: our builds of **BossHP**, **TopDefenders** and **TopInfectors**. They send boss fights and the round's podiums.
+    - Install them over the original ones; see [Install the plugins](install.md).
+
+
 `pulsestats_zombie` is the zombie half of a ZE server. The escape half comes from the three plugins that
 already own it — **BossHP, TopDefenders and TopInfectors, copied here with the pushes added**
 ([`scripting/FORKS.md`](../contributing/plugin-forks.md)): install our `.smx` over theirs, load `games/css_ze.json`, and

@@ -1,5 +1,9 @@
 # Schedules
 
+!!! abstract "In short"
+    - **Schedules** are maintenance jobs that run on their own: delete players inactive for a month, reset stats for a new season, clear per-map totals.
+
+
 `pulsestats_schedules` is periodic entity maintenance an operator sets up as rows (insert/edit them directly,
 there is no pack or protocol support for them yet, the same way games and servers are managed today).
 `ScheduleManager.run_due()` checks every `ScheduleCheckIntervalSeconds` (default 300) whether a schedule's own
@@ -19,7 +23,7 @@ INSERT INTO pulsestats_schedules (server_id, name, entity_type, action, stat_key
 VALUES (1, 'weekly skill reset', 'player', 'reset_stats', '["skill"]', 168);
 ```
 
-**Once, now, without a schedule** (#252): `POST /api/servers/{ref}/schedules/action` with a schedule's fields and no
+**Once, now, without a schedule**: `POST /api/servers/{ref}/schedules/action` with a schedule's fields and no
 name or interval - `{"entity_type": "player", "action": "reset_stats", "target_name": "<steamid>", "stat_keys":
 ["kills"]}` - runs that action right away, with the code and the lock a schedule uses, and answers how many rows it
 touched (`affected`). What a schedule would silently skip is an error here: a type, a stat, or an entity this server
