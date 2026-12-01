@@ -188,6 +188,21 @@ async def attach_players_stats(context: WebContext, repository: WebRepository, l
                                                    totals.get(str(item["target_name"]), {}), inputs)
 
 
+async def group_members(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
+                        target_name: str) -> tuple[Any, list[int]] | None:
+    """
+    (the members' type, their ids) when `entity_type` is a group of another type's entities (#319) - a country,
+    a clan - so its page can show what they did together: their favourites, their charts, their days, their
+    stat changes (#385). None for a type that is no group.
+    """
+    link = ser.group_link(server.entity_manager, entity_type)
+    if link is None:
+        return None
+    members_type, definition = link
+    ids = await context.run(repository.info_holder_ids, definition.id, target_name)
+    return members_type, ids
+
+
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:
     """What the listing's `stats` columns are, so the page can render a header without guessing."""
     return [{"stat_key": definition.stat_key, "display_name": definition.display_name,

@@ -470,6 +470,16 @@ async def list_player_stat_changes(
     profile = await context.run(repository.get_player, int(row["id"]))
     if profile and profile["hide_profile"] and not _sensitive(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
+    return await stat_changes_payload(context, repository, server, player_type, int(row["id"]), reason, paging)
+
+
+async def stat_changes_payload(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
+                               subject: int | list[int], reason: str | None, paging: Paging,
+                               viewer: Viewer | None = None) -> dict:
+    """
+    The stat changes of one player (`subject` an id), or of a group's members together (#385, a list of ids):
+    then each change also says whose it was (`player`), null for a member who hid their profile from `viewer`.
+    """
     main = server.main_stat(player_type)
     if main is None or main.id is None:
         return {"stat": None, "reasons": [], "items": [], "total": 0, "limit": paging.limit, "offset": paging.offset}
@@ -480,18 +490,32 @@ async def list_player_stat_changes(
             return event.event_displayname
         return "Pushed by a plugin" if key == "push" else key
 
-    rows, total = await context.run(repository.player_stat_changes, server.id, int(row["id"]), int(main.id),
+    rows, total = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
                                     paging.limit, paging.offset, reason or None)
-    reasons = await context.run(repository.player_stat_change_reasons, server.id, int(row["id"]), int(main.id))
+    reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id))
+    items = [{"id": int(change["id"]), "reason": change["reason"], "name": reason_name(change["reason"]),
+              "delta": float(change["delta"]), "value": float(change["value"]),
+              "changed_at": ser.iso(change["changed_at"])} for change in rows]
+    if not isinstance(subject, int):
+        ids = sorted({int(change["entity_id"]) for change in rows})
+        names = await context.run(repository.entity_rows_by_ids, ids)
+        hidden: set[int] = set()
+        if viewer is None or not _sensitive(viewer):
+            for entity_id in ids:
+                profile = await context.run(repository.get_player, entity_id)
+                if profile and profile.get("hide_profile"):
+                    hidden.add(entity_id)
+        for item, change in zip(items, rows, strict=True):
+            entity_id = int(change["entity_id"])
+            found = names.get(entity_id)
+            item["player"] = None if found is None or entity_id in hidden else {
+                "target_name": found["target_name"], "name": found.get("current_name") or found["target_name"]}
     return {
         "stat": {"stat_key": main.stat_key, "display_name": main.display_name},
         "reasons": [{"reason": entry["reason"], "name": reason_name(entry["reason"]),
                      "total": float(entry["total"] or 0), "changes": int(entry["changes"] or 0),
                      "gained": float(entry["gained"] or 0), "lost": float(entry["lost"] or 0)} for entry in reasons],
-        **ser.page([{"id": int(change["id"]), "reason": change["reason"], "name": reason_name(change["reason"]),
-                     "delta": float(change["delta"]), "value": float(change["value"]),
-                     "changed_at": ser.iso(change["changed_at"])} for change in rows],
-                   total, paging.limit, paging.offset),
+        **ser.page(items, total, paging.limit, paging.offset),
     }
 
 

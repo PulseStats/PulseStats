@@ -18,6 +18,11 @@ from typing import Any, Collection, Sequence
 from pulsestats.utils.common import utcnow
 
 
+def _ids(entity_id: Any) -> set[int]:
+    """One entity id, or a group's members' (#385)."""
+    return {int(entity_id)} if isinstance(entity_id, int) else {int(one) for one in entity_id}
+
+
 class MemoryWebRepository:
     def __init__(self, repository: Any):
         self.repository = repository                 # the MemoryRepository of the same test
@@ -599,6 +604,10 @@ class MemoryWebRepository:
                             values: Any = None) -> dict[str, dict[int, dict]]:
         return self.repository.holders_stat_totals(info_id, stat_ids, values)
 
+    def info_holder_ids(self, info_id: int, value: str) -> list[int]:
+        return sorted(entity_id for (entity_id, held_info), held in self.repository.info_values.items()
+                      if held_info == int(info_id) and isinstance(held, str) and held == str(value))
+
     def get_player(self, entity_id: int) -> dict | None:
         profile = self.repository.players.get(int(entity_id))
         if profile is None:
@@ -616,9 +625,10 @@ class MemoryWebRepository:
         rows.sort(key=lambda session: session["connected_at"], reverse=True)
         return rows[offset:offset + limit]
 
-    def _stat_changes(self, server_id: int, player_id: int, stat_id: int) -> list[dict]:
+    def _stat_changes(self, server_id: int, player_id: Any, stat_id: int) -> list[dict]:
+        ids = _ids(player_id)
         return [row for row in self.repository.stat_changes
-                if (row["server_id"], row["entity_id"], row["stat_id"]) == (int(server_id), int(player_id), int(stat_id))]
+                if row["server_id"] == int(server_id) and row["entity_id"] in ids and row["stat_id"] == int(stat_id)]
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
                             reason: str | None = None) -> tuple[list[dict], int]:
@@ -810,11 +820,10 @@ class MemoryWebRepository:
             counts[key] = counts.get(key, 0) + 1
         return [{"hour": hour, "players": players} for hour, players in sorted(counts.items())]
 
-    def entity_periods(self, server_id: int, entity_id: int, kind: str, limit: int = 30) -> list[dict]:
-        played = {period_id for (period_id, player_id) in self.repository.period_players
-                  if player_id == int(entity_id)}
-        played |= {period_id for (period_id, row_entity, _stat) in self.repository.period_stats
-                   if row_entity == int(entity_id)}
+    def entity_periods(self, server_id: int, entity_id: Any, kind: str, limit: int = 30) -> list[dict]:
+        ids = _ids(entity_id)
+        played = {period_id for (period_id, player_id) in self.repository.period_players if player_id in ids}
+        played |= {period_id for (period_id, row_entity, _stat) in self.repository.period_stats if row_entity in ids}
         rows = [{**period, "data": period.get("data") or {}, "scope_target_name": None}
                 for period in self.repository.periods.values()
                 if period.get("server_id") == int(server_id) and period.get("kind") == kind
@@ -822,12 +831,15 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: row["id"], reverse=True)
         return rows[:int(limit)]
 
-    def entity_period_stats(self, entity_id: int, period_ids: Collection[int]) -> list[dict]:
+    def entity_period_stats(self, entity_id: Any, period_ids: Collection[int]) -> list[dict]:
         wanted = {int(period_id) for period_id in period_ids}
-        return [{"period_id": period_id, "stat_id": stat_id, "value": value,
-                 "start_value": None, "end_value": None}
-                for (period_id, row_entity, stat_id), value in self.repository.period_stats.items()
-                if row_entity == int(entity_id) and period_id in wanted]
+        ids = _ids(entity_id)
+        summed: dict[tuple[int, int], float] = {}
+        for (period_id, row_entity, stat_id), value in self.repository.period_stats.items():
+            if row_entity in ids and period_id in wanted:
+                summed[(period_id, stat_id)] = summed.get((period_id, stat_id), 0) + value
+        return [{"period_id": period_id, "stat_id": stat_id, "value": value, "start_value": None, "end_value": None}
+                for (period_id, stat_id), value in summed.items()]
 
     def period_ranking(self, period_ids: Collection[int], stat_id: int, type_id: int, limit: int = 50,
                        offset: int = 0, exclude_hidden_players: bool = True,
@@ -874,28 +886,33 @@ class MemoryWebRepository:
                 per_entity[stat_id] = per_entity.get(stat_id, 0.0) + float(value)
         return gains
 
-    def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
+    def entity_history_kinds(self, entity_id: Any, stat_ids: Collection[int]) -> dict[str, int]:
         wanted = {int(stat_id) for stat_id in stat_ids}
+        ids = _ids(entity_id)
         counts: dict[str, int] = {}
         for (period_id, row_entity, stat_id), _value in self.repository.period_stats.items():
-            if row_entity != int(entity_id) or stat_id not in wanted:
+            if row_entity not in ids or stat_id not in wanted:
                 continue
             kind = (self.repository.periods.get(period_id) or {}).get("kind")
             if kind:
                 counts[kind] = counts.get(kind, 0) + 1
         return counts
 
-    def entity_stat_history(self, entity_id: int, stat_ids: Collection[int], kind: str,
+    def entity_stat_history(self, entity_id: Any, stat_ids: Collection[int], kind: str,
                             limit: int = 30) -> list[dict]:
         wanted = {int(stat_id) for stat_id in stat_ids}
-        rows = []
+        ids = _ids(entity_id)
+        summed: dict[tuple[int, int], dict] = {}
         for (period_id, row_entity, stat_id), value in self.repository.period_stats.items():
             period = self.repository.periods.get(period_id) or {}
-            if row_entity != int(entity_id) or stat_id not in wanted or period.get("kind") != kind:
+            if row_entity not in ids or stat_id not in wanted or period.get("kind") != kind:
                 continue
-            rows.append({"stat_id": stat_id, "value": value, "start_value": None, "end_value": None,
-                         "period_id": period_id, "started_at": period.get("started_at"),
-                         "ended_at": period.get("ended_at"), "scope_target_name": None})
+            entry = summed.setdefault((period_id, stat_id), {
+                "stat_id": stat_id, "value": 0, "start_value": None, "end_value": None,
+                "period_id": period_id, "started_at": period.get("started_at"),
+                "ended_at": period.get("ended_at"), "scope_target_name": None})
+            entry["value"] += value
+        rows = list(summed.values())
         rows.sort(key=lambda row: row["period_id"])
         return rows[-int(limit) * max(1, len(wanted)):]
 
