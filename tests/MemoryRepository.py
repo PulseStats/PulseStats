@@ -438,7 +438,8 @@ class MemoryRepository:
             for row in batch.stat_changes:
                 self.stat_changes.append({"id": len(self.stat_changes) + 1, "server_id": row.server_id,
                                           "entity_id": row.entity_id, "stat_id": row.stat_id, "reason": row.reason,
-                                          "delta": row.delta, "value": row.value, "changed_at": row.changed_at})
+                                          "delta": row.delta, "value": row.value, "changed_at": row.changed_at,
+                                          "period_id": row.period_id})
             for server_id, seq in batch.server_seqs.items():
                 for server in self.servers:
                     if server["id"] == server_id:

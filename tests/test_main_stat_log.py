@@ -95,6 +95,42 @@ class MainStatLogTests(WebBase):
         missing = await self.web.get("/api/servers/test1/entities/weapon/no_such_weapon/stat-changes")
         self.assertEqual(missing.status, 404)
 
+    async def test_a_change_says_the_period_it_happened_in(self):
+        """The finest period open then: the map rather than the day (#363)."""
+        await self.game.push_events(death(1, A, B))
+        await self.server.flush()
+        finest = self.server.period_manager.finest_open()
+        rows = self.logged(A)
+        self.assertEqual(rows[0]["period_id"], finest.id if finest is not None else None)
+        payload = (await self.web.get(f"/api/servers/test1/players/{A}/stat-changes")).json()
+        period = payload["items"][0]["period"]
+        if finest is None:
+            self.assertIsNone(period)
+        else:
+            self.assertEqual((period["id"], period["kind"]), (finest.id, finest.kind))
+
+    async def test_a_reason_has_a_leaderboard(self):
+        """Who got the most skill from a kill, and who lost the most to them."""
+        self.server.config.set_override("SkillMode", 1)       # the victim loses 3/4 of what the killer gains
+        await self.game.push_events(death(1, A, B), death(2, A, B), death(3, B, A))
+        await self.server.flush()
+        url = "/api/servers/test1/entity-types/player/stat-change-ranking"
+        payload = (await self.web.get(url, reason="player_death")).json()
+        self.assertEqual(payload["name"], self.server.event_manager.get_event_by_name("player_death").event_displayname)
+        rows = {row["target_name"]: row for row in payload["items"]}
+        self.assertEqual(payload["items"][0]["target_name"], A)        # two kills: the most gained
+        self.assertEqual(rows[A]["changes"], 3)                        # two kills, one death
+        self.assertGreater(rows[A]["gained"], rows[B]["gained"])
+        lost = (await self.web.get(url, reason="player_death", order="lost")).json()
+        self.assertEqual(lost["items"][0]["target_name"], B)           # died twice
+        none = (await self.web.get(url, reason="nothing_like_it")).json()
+        self.assertEqual(none["total"], 0)
+        weapon = (await self.web.get("/api/servers/test1/entity-types/weapon/stat-change-ranking",
+                                     reason="player_death")).json()
+        self.assertGreaterEqual(weapon["total"], 1)                    # the weapon's kills, from the same kills
+        bad = await self.web.get(url, reason="player_death", order="nope")
+        self.assertEqual(bad.status, 422)
+
     async def test_old_rows_go_with_the_cleanup(self):
         await self.game.push_events(death(1, A, B))
         await self.server.flush()

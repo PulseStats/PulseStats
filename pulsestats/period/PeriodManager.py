@@ -441,6 +441,20 @@ class PeriodManager:
     # ----------------------------------------------------------------------------------------------
     # Counting
     # ----------------------------------------------------------------------------------------------
+    def finest_open(self) -> Period | None:
+        """
+        The finest period open right now - the map rather than the day it is in: the lowest `level` (a type with no
+        level after those with one), then the shortest window (a period bound to an event has none), then the one
+        that opened last. What a stat change is said to have happened in (#363).
+        """
+        def fineness(period: Period) -> tuple[Any, ...]:
+            ptype = self.types.get(period.kind)
+            level = ptype.level if ptype is not None else None
+            interval = getattr(ptype, "interval_days", None) or 0
+            return (level is None, level or 0, interval, -period.started_at.timestamp())
+
+        return min(self.open.values(), key=fineness, default=None)
+
     def count_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
         """
         Called for every gameplay stat change (event rules and plugin pushes; not admin edits). Every open period gets it:

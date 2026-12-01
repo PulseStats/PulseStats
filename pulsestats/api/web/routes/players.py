@@ -473,6 +473,25 @@ async def list_player_stat_changes(
     return await stat_changes_payload(context, repository, server, player_type, int(row["id"]), reason, paging)
 
 
+def reason_label(server: Any, key: str) -> str:
+    """What a stat change's reason is called: its event's display name, or what a plugin's push said."""
+    event = server.event_manager.get_event_by_name(key)
+    if event is not None:
+        return event.event_displayname
+    return "Pushed by a plugin" if key == "push" else key
+
+
+def period_summary(row: dict[str, Any] | None, kinds: dict[str, str]) -> dict[str, Any] | None:
+    """{id, kind, kind_name, label, started_at, ended_at} of the period a stat change happened in, or None."""
+    if row is None:
+        return None
+    started = row.get("started_at")
+    label = row.get("scope_target_name") or (
+        started.strftime("%Y-%m-%d %H:%M") if isinstance(started, datetime) else str(row.get("kind")))
+    return {"id": int(row["id"]), "kind": row.get("kind"), "kind_name": kinds.get(row.get("kind"), row.get("kind")),
+            "label": label, "started_at": ser.iso(started), "ended_at": ser.iso(row.get("ended_at"))}
+
+
 async def stat_changes_payload(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
                                subject: int | list[int], reason: str | None, paging: Paging,
                                viewer: Viewer | None = None) -> dict:
@@ -486,17 +505,20 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
         return {"stat": None, "reasons": [], "items": [], "total": 0, "limit": paging.limit, "offset": paging.offset}
 
     def reason_name(key: str) -> str:
-        event = server.event_manager.get_event_by_name(key)
-        if event is not None:
-            return event.event_displayname
-        return "Pushed by a plugin" if key == "push" else key
+        return reason_label(server, key)
 
     rows, total = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
                                     paging.limit, paging.offset, reason or None)
     reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id))
+    # where each happened: the finest period open then - the map it was played on - with a link to it
+    periods = await context.run(repository.periods_by_ids, [change.get("period_id") for change in rows])
+    kinds = {entry["kind"]: entry["display_name"] for entry in ser.period_kinds(server)}
     items = [{"id": int(change["id"]), "reason": change["reason"], "name": reason_name(change["reason"]),
               "delta": float(change["delta"]), "value": float(change["value"]),
-              "changed_at": ser.iso(change["changed_at"])} for change in rows]
+              "changed_at": ser.iso(change["changed_at"]),
+              "period": period_summary(periods.get(int(change["period_id"])) if change.get("period_id") else None,
+                                       kinds)}
+             for change in rows]
     if not isinstance(subject, int):
         ids = sorted({int(change["entity_id"]) for change in rows})
         names = await context.run(repository.entity_rows_by_ids, ids)
