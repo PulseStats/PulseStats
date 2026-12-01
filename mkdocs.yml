@@ -105,6 +105,7 @@ nav:
       - HTTPS and a domain: install/reverse-proxy.md
       - Updating: install/upgrading.md
       - Backups and moving: install/backup.md
+      - Coming from HLstatsX: install/from-hlstats.md
   - Use PulseStats:
       - The website:
           - A tour of the website: website/index.md

@@ -466,6 +466,36 @@ class Repository:
             (entity_id, name, ip, now, now),
         )
 
+    def import_player_profile(self, entity_id: int, name: str, ip: str, first_joined: Any, last_seen: Any,
+                              hide_rank: bool) -> None:
+        """
+        A player brought in from another stats system (tools/import_hlstats.py): their own dates rather than now.
+        Merged into a profile that exists: the earliest first join, the latest visit (and the name and IP of
+        whichever is more recent), and a hidden rank stays hidden.
+        """
+        self.db.execute(
+            "INSERT INTO pulsestats_players (entity_id, current_name, current_ip, first_joined, last_seen, hide_rank) "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE "
+            "current_name = IF(VALUES(last_seen) > last_seen, VALUES(current_name), current_name), "
+            "current_ip = IF(VALUES(last_seen) > last_seen, VALUES(current_ip), current_ip), "
+            "first_joined = LEAST(first_joined, VALUES(first_joined)), "
+            "last_seen = GREATEST(last_seen, VALUES(last_seen)), "
+            "hide_rank = GREATEST(hide_rank, VALUES(hide_rank))",
+            (entity_id, name, ip, first_joined, last_seen, int(bool(hide_rank))),
+        )
+
+    def import_player_change(self, entity_id: int, key: str, value: str, first_seen: Any, last_seen: Any,
+                             times_used: int) -> None:
+        """One name or IP of an imported player's history, with its own dates and how often it was used."""
+        self.db.execute(
+            "INSERT INTO pulsestats_player_changes (player_id, changed_key, changed_value, first_seen, last_seen, "
+            "times_used) VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE times_used = times_used + VALUES(times_used), "
+            "first_seen = LEAST(first_seen, VALUES(first_seen)), last_seen = GREATEST(last_seen, VALUES(last_seen))",
+            (entity_id, key, value, first_seen, last_seen, int(times_used)),
+        )
+
     def touch_player(self, entity_id: int) -> None:
         self.db.execute("UPDATE pulsestats_players SET last_seen = %s WHERE entity_id = %s", (utcnow(), entity_id))
 
