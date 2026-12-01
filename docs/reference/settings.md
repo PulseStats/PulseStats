@@ -26,7 +26,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](../guides/periods-and-awards.md)). A reconnection sooner keeps them open, and keeps the server's **uptime** (`uptime_seconds` on every server the API answers with): a network blink is not a restart. `0` closes them at the next flush tick, a daemon restart included. |
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |
 | `Logging.level` / `.output` / `.format` / `.datefmt` | `INFO` / console | `output` is `default` (console) or a file path. |
-| `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them), and the main stat's log (`pulsestats_stat_changes`, #363) with them. |
+| `CleanupTimeDays` | `28` | Raw events older than this are deleted (0 = keep them), and the main stats' log (`pulsestats_stat_changes`, #363: every entity's main stat, a player's and a weapon's alike) with them. |
 | `PeriodCleanupTimeDays` | `90` | The stats, infos and players of periods that ended longer ago than this are deleted (0 = keep them). The periods, their summary and their awards stay. |
 | `ScheduleCheckIntervalSeconds` | `300` | How often `pulsestats_schedules` is checked for schedules due to run ([Schedules](../guides/schedules.md#schedules); each schedule's own `interval_hours` decides whether it actually runs). |
 | `ServerConfig_Default.Disable` | `false` | Ignore every event of a server. |

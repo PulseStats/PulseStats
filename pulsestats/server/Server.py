@@ -367,11 +367,12 @@ class Server:
     def count_stat_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
         """
         A gameplay stat change (an event's rules, a rule's `set_entity_stat`, a plugin's push; not an admin's edit):
-        the open periods count it, and a change of a player's MAIN stat is logged with its reason (#363), so a
-        profile can say where the 1,100 skill points came from and not only that there are 1,100 of them.
+        the open periods count it, and a change of an entity's MAIN stat is logged with its reason (#363), so a
+        profile can say where the 1,100 skill points came from and not only that there are 1,100 of them. Every
+        type's main stat (`main_stat`: a weapon's kills, a map's rounds), not only the players'.
         """
         self.period_manager.count_change(entity, stat_key, old, new)
-        if not entity.is_player() or entity.id is None:
+        if entity.id is None:
             return
         main = self.main_stat(entity.type)
         if main is None or main.stat_key != stat_key or main.id is None:
@@ -385,9 +386,11 @@ class Server:
             return
         if len(self.stat_change_buffer) >= MAX_BUFFERED_EVENTS:
             del self.stat_change_buffer[0]
+        period = self.period_manager.finest_open()
         self.stat_change_buffer.append(StatChangeRow(
             server_id=self.id, entity_id=int(entity.id), stat_id=int(main.id),
-            reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after))
+            reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after,
+            period_id=period.id if period is not None else None))
 
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)

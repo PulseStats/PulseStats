@@ -991,11 +991,103 @@ class GetRequest(Request):
         if position is None:
             raise RequestError("Unknown target_name")
         entry = await self._group_entry(group_type, stat, rows[position - 1])
+        members_limit = get.get("members_limit", 50)
+        if not isinstance(members_limit, int) or isinstance(members_limit, bool) or not 0 <= members_limit <= 100:
+            raise RequestError("'members_limit' must be 0-100")
+        viewer_id, _admin = self._viewer(get)
+        members_type, _link = self.server.entity_manager.subtype_link(group_type)
+        members = await self._group_members(group_type, target, members_limit, viewer_id)
         return self.ok({"entity_type": group_type.code, "group": True, "type_name": group_type.display_name,
                         **entry, "position": position, "total": len(rows),
                         "stat_key": stat.stat_key if stat else None,
                         "display_name": stat.display_name if stat else "Members",
-                        "stats": await self._group_stats(group_type, target, entry["members"])})
+                        # what the members are, named the way their own type is ("Players"), so a plugin labels
+                        # a group of any type's entities without knowing it (#319)
+                        "members_type": {"code": members_type.code, "display_name": members_type.display_name},
+                        **members,
+                        "stats": await self._group_stats(group_type, target, entry["members"]),
+                        "favourites": await self._group_favourites(group_type, target, entry["members"]),
+                        "infos": await self._group_infos(group_type, target)})
+
+    async def _group_members(self, group_type: Any, target: str, limit: int,
+                             viewer_id: str | None) -> dict[str, Any]:
+        """
+        The members of one group, best first by their own type's main stat (what their ranking list shows): the
+        "Players" tab of a country's page. Players who hide their rank are left out, as on every leaderboard.
+        """
+        em = self.server.entity_manager
+        members_type, link = em.subtype_link(group_type)
+        main = self.server.main_stat(members_type)
+        if main is None or main.is_derived or limit == 0:
+            return {"members_stat": None, "members_list": []}
+        rows = await asyncio.to_thread(self.handler.repository.get_leaderboard, main.id, main.stat_type, limit, 0,
+                                       viewer_id, members_type.is_player, (link.id, target))
+        listed = []
+        for row in rows:
+            name = row.get("name")
+            if not name:
+                cached = members_type.get_entity_by_targetname(row["target_name"])
+                name = cached.display_name if cached is not None else row["target_name"]
+            listed.append({"target_name": row["target_name"], "name": name, "value": row["value"],
+                           "text": _plain(main.stat_type, row["value"])})
+        return {"members_stat": {"stat_key": main.stat_key, "display_name": main.display_name},
+                "members_list": listed}
+
+    async def _group_favourites(self, group_type: Any, target: str, members: int) -> list[dict[str, Any]]:
+        """
+        What the members prefer together (#385): their favourite team and weapon from their categorised stats added
+        up, and - players - their favourite map from their breakdowns folded into one. As the website shows them.
+        """
+        em = self.server.entity_manager
+        members_type, link = em.subtype_link(group_type)
+        repository = self.handler.repository
+        rows: list[dict[str, Any]] = []
+        if members_type.favourites_available:
+            definitions = [definition for definition in members_type.stats.values()
+                           if combined.combined_aggregate(definition) == "sum"]
+            totals = await asyncio.to_thread(repository.holders_stat_totals, link.id,
+                                             [definition.id for definition in definitions], [target])
+            values = {row["stat_key"]: row["value"] for row in combined.combined_stats(
+                members_type, definitions, members, totals.get(target, {}))}
+            rows += members_type.favourites(lambda definition: values.get(definition.stat_key))
+        if members_type.is_player:
+            ids = await asyncio.to_thread(repository.info_holder_ids, link.id, target)
+            now = utcnow()
+            for scope_type, spec in breakdown.favourite_specs(members_type, em):
+                presence, stats = await asyncio.to_thread(breakdown.read_players, repository, self.server.id,
+                                                          scope_type.id, scope_type.breakdown_period, ids, now)
+                totals_by_scope = breakdown.describe(members_type, presence, stats, include_hidden=True)
+                rows.append(breakdown.favourite(scope_type, totals_by_scope, spec, members_type))
+            rows = breakdown.order_favourites(members_type, rows)
+        result = []
+        for row in rows:
+            if row.get("target_name") is None:
+                continue                                 # nothing yet: no favourite rather than an arbitrary one
+            category_type = em.get_entity_type(code=row["entity_type"])
+            label = row.get("display_name") or (category_type.display_name if category_type is not None
+                                                 else row["group"])
+            result.append({"group": row["group"], "label": label, "entity_type": row["entity_type"],
+                           "target_name": row["target_name"],
+                           "name": self._category_name(em, row["entity_type"], row["target_name"])})
+        return result
+
+    async def _group_infos(self, group_type: Any, target: str) -> list[dict[str, Any]]:
+        """The group's own infos the website shows (a clan's tag, name, headline, link): the visible, set ones."""
+        entity = await self.server.entity_manager.get_or_create_entity(group_type, target, create=False)
+        if entity is None:
+            return []
+        result = []
+        for key, definition in group_type.infos.items():
+            if definition.is_hidden:
+                continue
+            value = entity.get_info_value(key)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                continue
+            if definition.value_entity_type is not None:
+                value = self._category_name(self.server.entity_manager, definition.value_entity_type.code, value)
+            result.append({"info_key": key, "display_name": definition.display_name,
+                           "text": _plain(definition.value_type, value)})
+        return result
 
     async def _group_stats(self, group_type: Any, target: str, members: int) -> list[dict[str, Any]]:
         """
@@ -1015,8 +1107,13 @@ class GetRequest(Request):
         rows.sort(key=lambda row: (row["stat_key"] != (main.stat_key if main else None), not row["is_main"]))
         result = []
         for row in rows:
-            value_type = player_type.stats[row["stat_key"]].stat_type
+            definition = player_type.stats[row["stat_key"]]
+            value_type = definition.stat_type
+            # the pack's own answer to what a stat is about (value_config.category): the sections of the website's
+            # Stats tab, so a plugin can show them the same way
+            group = definition.category.group if definition.category is not None else None
             result.append({"stat_key": row["stat_key"], "display_name": row["display_name"],
+                           "category": group.replace("_", " ").title() if group else None,
                            "value": row["value"], "average": row["average"],
                            "text": _plain(value_type, row["value"]),
                            "average_text": _plain(value_type, row["average"]) if row["average"] is not None else None})

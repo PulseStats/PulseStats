@@ -341,7 +341,10 @@ export default function EntityPage() {
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
     // a group of players: why their main stat is what it is, all of them together (#385)
-    ...(data.group_of === "player" ? [{ value: "changes" as Tab, label: "Stat changes" }] : []),
+    // why its main stat is what it is (#363): the type's own main stat, or a group's members' (#385)
+    ...(data.group_of === "player" || (!data.group_of && data.rank)
+      ? [{ value: "changes" as Tab, label: "Stat changes" }]
+      : []),
     { value: "infos", label: "Infos", count: data.infos.length },
     { value: "about", label: "About" },
   ];
@@ -748,11 +751,13 @@ export default function EntityPage() {
 
       {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
 
-      {tab === "changes" && data.group_of === "player" && (
+      {tab === "changes" && (data.group_of === "player" || (!data.group_of && data.rank)) && (
         <StatChanges
           serverRef={serverRef}
           targetName={targetName}
           path={`/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/stat-changes`}
+          code={data.group_of ?? code}
+          group={data.group_of ? { type: code, target: targetName } : undefined}
         />
       )}
 

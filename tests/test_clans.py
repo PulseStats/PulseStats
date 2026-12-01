@@ -113,6 +113,34 @@ class ClanTests(WebBase):
         self.assertEqual(data["name"], f"Group {GID[-4:]}")
         self.assertTrue(data["url"].startswith("https://"))
 
+    async def test_get_group_has_everything_the_website_shows(self):
+        """
+        The members by their main stat (named after their type, "Players"), the stats in their categories, the
+        favourites of the members together and the group's own infos: what !clan shows in its sections.
+        """
+        reply = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": A}})
+        self.assertTrue(reply["success"], reply)
+        data = reply["data"]
+        player_type = self.server.entity_manager.player_entity_type
+        self.assertEqual(data["members_type"], {"code": "player", "display_name": player_type.display_name})
+        main = self.server.main_stat(player_type)
+        self.assertEqual(data["members_stat"]["stat_key"], main.stat_key)
+        listed = [row["target_name"] for row in data["members_list"]]
+        self.assertEqual(sorted(listed), sorted([A, B]))              # Carol is in the other clan
+        self.assertEqual(listed[0], A)                                # Alice killed twice: the best of the two
+        self.assertEqual(data["members_list"][0]["name"], "Alice")
+        self.assertTrue(all("category" in row for row in data["stats"]))
+        self.assertTrue(any(row["category"] for row in data["stats"]))   # the pack tags its stats (Weapon, Team...)
+        weapon = next(row for row in data["favourites"] if row["entity_type"] == "weapon")
+        self.assertTrue(weapon["target_name"] and weapon["label"])
+        infos = {row["info_key"]: row["text"] for row in data["infos"]}
+        self.assertEqual(infos.get("name"), f"Group {GID[-4:]}")
+
+        few = await self.game_client.request({"method": "get", "get": {
+            "type": "group", "entity_type": "clan", "player": A, "members_limit": 1}})
+        self.assertEqual(len(few["data"]["members_list"]), 1)
+
     async def test_get_groups_is_a_leaderboard_of_clans(self):
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "groups", "entity_type": "clan", "limit": 10}})

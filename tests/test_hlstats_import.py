@@ -1,14 +1,19 @@
 """
-Importing an HLstatsX:CE database (#hlstats): tools/import_hlstats.py, pulsestats/importers/hlstats.py.
+Importing an HLstats database: pulsestats/importers/hlstats.py, the panel's api/web/routes/hlstats.py and
+tools/import_hlstats.py.
 
-The HLstats side is a fake source with the rows its queries answer; the PulseStats side is a server running
-games/css_default.json, whose stat keys are HLstats' CS:S ones.
+The HLstats side is a fake source with the rows its queries answer (or a fake database answering
+information_schema, for the schema detection); the PulseStats side is a server running games/css_default.json,
+whose stat keys are HLstats' CS:S ones.
 """
+import asyncio
 import unittest
 from datetime import datetime
 
-from pulsestats.importers.hlstats import HLstatsImporter, ImportOptions, steam64
+from pulsestats.api.web.routes import hlstats as hlstats_routes
+from pulsestats.importers.hlstats import HLstatsImporter, HLstatsSource, ImportOptions, list_servers, steam64
 from tests.test_integration import IntegrationBase
+from tests.test_web_api import WebBase
 
 ALICE = "76561197960265733"          # 0:1:2 -> base + 2 * 2 + 1
 BOB = "76561197960265748"            # [U:1:20]
@@ -43,10 +48,12 @@ class FakeSource:
             "player_ips": [],
             "weapons": [{"code": "ak47", "name": "AK-47", "kills": 500, "headshots": 100}],
             "maps": [{"map": "de_dust2", "kills": 900, "headshots": 200}],
-            "servers": [{"serverId": 1, "name": "x", "kills": 1000, "rounds": 50, "suicides": 3, "headshots": 300,
-                         "bombs_planted": 7, "bombs_defused": 2, "ct_wins": 20, "ts_wins": 30, "ct_shots": 0,
-                         "ct_hits": 0, "ts_shots": 0, "ts_hits": 0, "map_changes": 9}],
         }
+        self.game = "css"
+
+    def server_totals(self):
+        return {"kills": 1000, "rounds": 50, "suicides": 3, "headshots": 300, "bombs_planted": 7, "ct_wins": 20,
+                "ts_wins": 30, "map_changes": 9}
 
     def __getattr__(self, name):
         if name in self.rows:
@@ -125,3 +132,147 @@ class HLstatsImportTests(IntegrationBase):
         report = self.run_import(dry_run=True)
         self.assertEqual(report.players_created, 2)
         self.assertIsNone(self.repo.find_entity(self.type_id("player"), ALICE))
+
+
+# ---- every kind of HLstats: the queries only name the columns this database has --------------------------
+OLD_HLSTATS = {          # an HLstats 1.x: no last_event / connection_time / flag / headshots, no Maps_Counts
+    "hlstats_Players": ["playerId", "lastName", "kills", "deaths", "suicides", "skill", "game", "hideranking"],
+    "hlstats_PlayerUniqueIds": ["playerId", "uniqueId", "game"],
+    "hlstats_Servers": ["serverId", "address", "port", "name", "game"],
+    "hlstats_Games": ["code", "name"],
+    "hlstats_Weapons": ["weaponId", "game", "code", "name", "modifier"],
+    "hlstats_Events_Frags": ["id", "eventTime", "serverId", "map", "killerId", "victimId", "weapon"],
+    "hlstats_Events_Connects": ["id", "eventTime", "serverId", "map", "playerId", "ipAddress"],
+}
+
+
+class FakeDatabase:
+    """Answers information_schema from a table -> columns dict; records every other query."""
+
+    def __init__(self, tables, lower=False):
+        self.tables = tables
+        self.lower = lower
+        self.queries = []
+
+    def fetch_all(self, sql, params=()):
+        if "information_schema" in sql:
+            return [{"t": table.lower() if self.lower else table, "c": column}
+                    for table, columns in self.tables.items() for column in columns]
+        self.queries.append(sql)
+        if "FROM `hlstats_servers`" in sql.lower().replace("`", "`") or " s left join" in sql.lower():
+            return [{"serverId": 3, "name": "My CS:S", "address": "203.0.113.10", "port": 27015,
+                     "publicaddress": "", "game": "css", "kills": 0, "players": 0, "game_name": "CS:S",
+                     "realgame": ""}]
+        return []
+
+    def fetch_one(self, sql, params=()):
+        self.queries.append(sql)
+        if "serverId, game FROM" in sql:
+            return {"serverId": 3, "game": "css"}
+        return None
+
+
+class HLstatsSchemaTests(unittest.TestCase):
+    def test_an_old_hlstats_is_read_with_the_columns_it_has(self):
+        db = FakeDatabase(OLD_HLSTATS)
+        source = HLstatsSource(db, 3)
+        self.assertEqual(source.game, "css")
+        self.assertEqual(source.schema.version(), "HLstats 1.x")
+        source.players()
+        players = next(query for query in db.queries if "FROM `hlstats_Players`" in query)
+        self.assertIn("0 AS `last_event`", players)            # missing: its default, not the column
+        self.assertIn("'' AS `flag`", players)
+        self.assertIn("`kills` AS `kills`", players)
+        source.maps()                                          # no Maps_Counts: counted from the frags
+        self.assertTrue(any("FROM `hlstats_Events_Frags`" in query and "GROUP BY map" in query
+                            for query in db.queries))
+        self.assertEqual(source.hitgroups(), [])               # no Statsme2 table: nothing, no error
+
+    def test_lower_case_table_names_are_found(self):
+        db = FakeDatabase(OLD_HLSTATS, lower=True)
+        source = HLstatsSource(db, 3)
+        self.assertEqual(source.schema.t("Players"), "`hlstats_players`")
+
+    def test_a_database_that_is_no_hlstats_is_refused(self):
+        with self.assertRaises(ValueError):
+            HLstatsSource(FakeDatabase({"other_Table": ["id"]}), 3)
+
+    def test_the_servers_are_listed_with_their_game(self):
+        found = list_servers(FakeDatabase(OLD_HLSTATS))
+        self.assertEqual(found["servers"][0]["id"], 3)
+        self.assertEqual(found["servers"][0]["game_servers"], 1)
+
+
+# ---- the panel ---------------------------------------------------------------------------------------------
+class FakeSchema:
+    def version(self):
+        return "HLstatsX:CE 1.7.0"
+
+
+class HLstatsWebTests(WebBase):
+    CONNECTION = {"host": "127.0.0.1", "user": "hlstats", "password": "x", "database": "hlstats"}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        originals = (hlstats_routes.connect, hlstats_routes.HLstatsSource, hlstats_routes._servers)
+        hlstats_routes.connect = lambda connection: object()
+
+        def source(db, server_id, prefix, scope):
+            fake = FakeSource()
+            fake.schema = FakeSchema()
+            return fake
+
+        hlstats_routes.HLstatsSource = source
+        hlstats_routes._servers = lambda connection: {"version": "HLstatsX:CE 1.7.0", "servers": [
+            {"id": 3, "name": "My CS:S", "address": "203.0.113.10", "port": 27015, "game": "css"}]}
+
+        def restore():
+            hlstats_routes.connect, hlstats_routes.HLstatsSource, hlstats_routes._servers = originals
+            hlstats_routes.JOBS.clear()
+
+        self.addCleanup(restore)
+
+    async def wait(self, job_id):
+        for _ in range(200):
+            job = (await self.web.get(f"/api/hlstats/imports/{job_id}")).json()
+            if job["status"] != "running":
+                return job
+            await asyncio.sleep(0.02)
+        self.fail("the import did not finish")
+
+    async def test_list_then_import_into_a_running_server(self):
+        weapon = await self.server.entity_manager.get_or_create_entity("weapon", "ak47")   # in the daemon's memory
+        admin = await self.as_admin()
+        listed = await admin.post("/api/hlstats/servers", self.CONNECTION)
+        self.assertEqual(listed.status, 200, listed.text)
+        self.assertEqual(listed.json()["servers"][0]["id"], 3)
+        self.assertIn("test1", [target["short_name"] for target in listed.json()["targets"]])
+
+        started = await admin.post("/api/hlstats/imports", {**self.CONNECTION, "hlstats_server_id": 3,
+                                                            "server": "test1"})
+        self.assertEqual(started.status, 202, started.text)
+        job = await self.wait(started.json()["id"])
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual(job["report"]["players_created"], 2)
+
+        # the weapon is in the daemon's memory: it got the value there, for the next flush to write
+        self.assertEqual(weapon.get_stat_value("kills"), 500)
+        self.assertIn("kills", weapon.dirty_stats)
+        self.assertEqual(self.stat("server", "test1", "ct_wins"), 20)
+        # a player nobody loaded went straight to the database
+        player_type = self.server.entity_manager.player_entity_type
+        self.assertIsNotNone(self.repo.find_entity(player_type.id, ALICE))
+        self.assertIsNone(player_type.get_entity_by_targetname(ALICE))
+
+    async def test_a_dry_run_from_the_panel_writes_nothing(self):
+        admin = await self.as_admin()
+        started = await admin.post("/api/hlstats/imports", {**self.CONNECTION, "hlstats_server_id": 3,
+                                                            "server": "test1", "dry_run": True})
+        job = await self.wait(started.json()["id"])
+        self.assertEqual(job["status"], "done", job)
+        player_type = self.server.entity_manager.player_entity_type
+        self.assertIsNone(self.repo.find_entity(player_type.id, ALICE))
+
+    async def test_it_needs_an_admin(self):
+        response = await self.web.post("/api/hlstats/servers", self.CONNECTION)
+        self.assertIn(response.status, (401, 403))

@@ -637,6 +637,37 @@ class MemoryWebRepository:
         rows.sort(key=lambda row: (row["changed_at"], row["id"]), reverse=True)
         return rows[offset:offset + limit], len(rows)
 
+    def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict]:
+        wanted = {int(one) for one in ids if one is not None}
+        return {pid: {"id": pid, "kind": period.get("kind"), "started_at": period.get("started_at"),
+                      "ended_at": period.get("ended_at"), "scope_target_name": None}
+                for pid, period in self.repository.periods.items() if pid in wanted}
+
+    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
+                            limit: int = 50, offset: int = 0, entity_ids: Any = None,
+                            exclude_hidden_players: bool = True) -> tuple[list[dict], int]:
+        if order not in ("total", "gained", "lost", "changes"):
+            raise ValueError(f"Cannot rank by {order!r}")
+        names = self._entity_ids()
+        wanted = None if entity_ids is None else {int(one) for one in entity_ids}
+        totals: dict[int, dict] = {}
+        for row in self.repository.stat_changes:
+            if (row["server_id"], row["stat_id"], row["reason"]) != (int(server_id), int(stat_id), reason):
+                continue
+            entity_id = row["entity_id"]
+            if names.get(entity_id, (None, None))[0] != int(type_id) or (wanted is not None and entity_id not in wanted):
+                continue
+            profile = self.repository.players.get(entity_id) or {}
+            if exclude_hidden_players and (profile.get("hide_rank") or profile.get("hide_profile")):
+                continue
+            entry = totals.setdefault(entity_id, {"entity_id": entity_id, "total": 0.0, "gained": 0.0, "lost": 0.0,
+                                                  "changes": 0})
+            entry["total"] += row["delta"]
+            entry["changes"] += 1
+            entry["gained" if row["delta"] > 0 else "lost"] += abs(row["delta"])
+        rows = sorted(totals.values(), key=lambda entry: (-entry[order], entry["entity_id"]))
+        return rows[offset:offset + limit], len(rows)
+
     def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict]:
         totals: dict[str, dict] = {}
         for row in self._stat_changes(server_id, player_id, stat_id):

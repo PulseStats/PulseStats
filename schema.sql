@@ -246,9 +246,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
 
 
 -- ============================================================================
--- Why a player's MAIN stat moved (#363): one row per gameplay change of it (the stat the server ranks players by,
--- Server.main_stat), with the event that caused it. "+2 for an infection, +2 for a zombie kill" - so a profile can
--- say where the 1,100 skill points came from. Admin edits are not logged here (they are in the panel's audit).
+-- Why an entity's MAIN stat moved (#363): one row per gameplay change of it (the stat its type is ranked by,
+-- Server.main_stat: a player's skill, a weapon's kills), with the event that caused it. "+2 for an infection, +2 for
+-- a zombie kill" - so a profile can say where the 1,100 skill points came from. Admin edits are not logged here
+-- (they are in the panel's audit).
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_stat_changes (
     id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -259,9 +260,13 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_changes (
     delta      DOUBLE NOT NULL,
     value      DOUBLE NOT NULL,                              -- the stat after this change
     changed_at DATETIME(3) NOT NULL,
+    -- the finest period open then (the map it was on). No foreign key: pulsestats_periods is created below this
+    -- table, and a period that is gone leaves a change without a link, not a change that cannot be written.
+    period_id  BIGINT UNSIGNED NULL,
 
     INDEX idx_stat_changes_player (entity_id, stat_id, changed_at),
     INDEX idx_stat_changes_time (changed_at),                -- cleanup (CleanupTimeDays, like the events)
+    INDEX idx_stat_changes_reason (server_id, stat_id, reason), -- the leaderboard of one reason
 
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE,
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,

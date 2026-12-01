@@ -626,6 +626,13 @@ class Repository:
         """See holders_stat_totals() above: what `get group` says a clan or a country did together (#381)."""
         return holders_stat_totals(self.db, info_id, stat_ids, values)
 
+    def info_holder_ids(self, info_id: int, value: str) -> list[int]:
+        """The ids of the entities holding `value` in one info: a group's members (a country's players, #385)."""
+        rows = self.db.fetch_all(
+            "SELECT iv.entity_id FROM pulsestats_info_values iv "
+            "WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s", (int(info_id), str(value)))
+        return [int(row["entity_id"]) for row in rows]
+
     def group_totals(self, info_id: int, stat_id: int | None, value_type: ValueType | None,
                      aggregate: str = "sum") -> list[dict[str, Any]]:
         """
@@ -715,9 +722,9 @@ class Repository:
             if batch.stat_changes:
                 cur.executemany(
                     "INSERT INTO pulsestats_stat_changes (server_id, entity_id, stat_id, reason, delta, value, "
-                    "changed_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                    [(row.server_id, row.entity_id, row.stat_id, row.reason, row.delta, row.value, row.changed_at)
-                     for row in batch.stat_changes],
+                    "changed_at, period_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    [(row.server_id, row.entity_id, row.stat_id, row.reason, row.delta, row.value, row.changed_at,
+                      row.period_id) for row in batch.stat_changes],
                 )
 
             for server_id, seq in batch.server_seqs.items():

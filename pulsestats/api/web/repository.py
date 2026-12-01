@@ -936,10 +936,53 @@ class WebRepository:
             condition += " AND reason = %s"
             params.append(reason)
         rows = self.db.fetch_all(
-            f"SELECT id, entity_id, reason, delta, value, changed_at FROM pulsestats_stat_changes WHERE {condition} "
+            f"SELECT id, entity_id, reason, delta, value, changed_at, period_id FROM pulsestats_stat_changes "
+            f"WHERE {condition} "
             "ORDER BY changed_at DESC, id DESC LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
         row = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM pulsestats_stat_changes WHERE {condition}", tuple(params))
         return rows, int(row["n"]) if row else 0
+
+    def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict[str, Any]]:
+        """period id -> {id, kind, started_at, ended_at, scope_target_name}: the periods a page of stat changes names."""
+        wanted = sorted({int(one) for one in ids if one is not None})
+        if not wanted:
+            return {}
+        rows = self.db.fetch_all(
+            f"SELECT p.id, p.kind, p.started_at, p.ended_at, e.target_name AS scope_target_name "
+            f"FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+            f"WHERE p.id IN ({_placeholders(wanted)})", tuple(wanted))
+        return {int(row["id"]): row for row in rows}
+
+    def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
+                            limit: int = 50, offset: int = 0, entity_ids: Collection[int] | None = None,
+                            exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
+        """
+        The entities of one type ranked by what one reason did to their main stat (#363): who got the most skill
+        from a kill, which weapon the most kills from a headshot. `order` is total, gained, lost or changes;
+        `entity_ids` narrows it to a group's members.
+        """
+        if order not in ("total", "gained", "lost", "changes"):
+            raise ValueError(f"Cannot rank by {order!r}")
+        if entity_ids is not None and not entity_ids:
+            return [], 0
+        conditions = "sc.server_id = %s AND sc.stat_id = %s AND sc.reason = %s AND e.type_id = %s"
+        params: list[Any] = [int(server_id), int(stat_id), reason, int(type_id)]
+        if entity_ids is not None:
+            ids = [int(one) for one in entity_ids]
+            conditions += f" AND sc.entity_id IN ({_placeholders(ids)})"
+            params += ids
+        visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
+        grouped = (
+            "SELECT sc.entity_id, SUM(sc.delta) AS total, "
+            "SUM(CASE WHEN sc.delta > 0 THEN sc.delta ELSE 0 END) AS gained, "
+            "SUM(CASE WHEN sc.delta < 0 THEN -sc.delta ELSE 0 END) AS lost, COUNT(*) AS changes "
+            "FROM pulsestats_stat_changes sc JOIN pulsestats_entities e ON e.id = sc.entity_id "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE {conditions} {visibility}"
+            "GROUP BY sc.entity_id")
+        total = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM ({grouped}) g", tuple(params))
+        rows = self.db.fetch_all(f"{grouped} ORDER BY {order} DESC, sc.entity_id LIMIT %s OFFSET %s",
+                                 (*params, int(limit), int(offset)))
+        return rows, int(total["n"]) if total else 0
 
     def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict[str, Any]]:
         """What each reason added up to, for one player's main stat (#363) - or a group's members' (#385)."""

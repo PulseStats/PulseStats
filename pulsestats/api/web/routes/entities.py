@@ -930,7 +930,7 @@ async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> No
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}/stat-changes")
-async def group_stat_changes(
+async def entity_stat_changes(
     code: str,
     target_name: str,
     reason: str | None = Query(None, description="Only the changes of this reason (an event's name)"),
@@ -941,17 +941,91 @@ async def group_stat_changes(
     paging: Paging = Depends(get_paging),
 ) -> dict:
     """
-    Why a group's members' main stat is what it is (#385): every change of it of any of them, newest first, each
-    saying whose it was, and what each event added up to - a player profile's "Stat changes", for a country or
-    a clan. Only a group has this: a player's own is `GET .../players/{id}/stat-changes`.
+    Why an entity's main stat is what it is: every gameplay change of it, newest first, with the event that
+    caused it, and what each event added up to - a player profile's "Stat changes" (#363), for any type: a
+    weapon's kills, a map's rounds, whatever `main_stat` ranks the type by.
+
+    A group of players (a country, a clan) counts nothing of its own: its answer is its members' changes together,
+    each saying whose it was (#385).
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
-    _require(viewer, perms.PERM_PLAYERS_VIEW)
     group = await listings.group_members(context, repository, server, entity_type, target_name)
-    if group is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
-    members_type, ids = group
-    if not members_type.is_player:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
-    return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason, paging, viewer)
+    if group is not None:
+        _require(viewer, perms.PERM_PLAYERS_VIEW)
+        members_type, ids = group
+        if not members_type.is_player:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
+        return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason,
+                                                        paging, viewer)
+
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    # the same privacy as the profile: a hidden player is a 404, not a 403 that confirms they exist
+    if entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+        profile = await context.run(repository.get_player, int(row["id"]))
+        if profile and profile.get("hide_profile"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    return await player_routes.stat_changes_payload(context, repository, server, entity_type, int(row["id"]), reason,
+                                                    paging)
+
+
+STAT_CHANGE_ORDERS = ("total", "gained", "lost", "changes")
+
+
+@router.get("/{server_ref}/entity-types/{code}/stat-change-ranking")
+async def stat_change_ranking(
+    code: str,
+    reason: str = Query(min_length=1, max_length=64, description="The reason: an event's name, or a plugin's push"),
+    order: str = Query("total", pattern="^(total|gained|lost|changes)$",
+                       description="What to rank by: the net change, what was gained, what was lost, how often"),
+    group_type: str | None = Query(None, max_length=64, description="Only the members of one group: its type..."),
+    group: str | None = Query(None, max_length=128, description="...and its target name (a country's code)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    The entities of a type ranked by what one reason did to their main stat: who got the most skill from a kill,
+    who lost the most to deaths, which weapon got the most kills from headshots - the leaderboard behind a reason
+    of a "Stat changes" tab (#363). `group_type` + `group` narrow it to a clan's or a country's members.
+    Players who hide their rank are left out, as on every leaderboard.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    main = server.main_stat(entity_type)
+    if main is None or main.id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is ranked by no stat")
+    entity_ids = None
+    group_payload = None
+    if group_type or group:
+        group_entity_type = get_entity_type(server, group_type or "", viewer)
+        found = await listings.group_members(context, repository, server, group_entity_type, group or "")
+        if found is None or found[0] is not entity_type:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{group_type}' is no group of '{code}'")
+        entity_ids = found[1]
+        group_payload = {"entity_type": group_entity_type.code, "type_name": group_entity_type.display_name,
+                         "target_name": group}
+    hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
+    rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
+                                    order, paging.limit, paging.offset, entity_ids, hide)
+    names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
+    items = []
+    for index, row in enumerate(rows):
+        found_row = names.get(int(row["entity_id"])) or {}
+        target = found_row.get("target_name") or str(row["entity_id"])
+        data = found_row.get("data") or {}
+        cached = entity_type.get_entity_by_targetname(target)
+        name = (found_row.get("current_name") or data.get("display_name")
+                or (cached.display_name if cached is not None else None) or target)
+        items.append({"rank": paging.offset + index + 1, "target_name": target, "name": name,
+                      "image": data.get("image"), "total": float(row["total"] or 0),
+                      "gained": float(row["gained"] or 0), "lost": float(row["lost"] or 0),
+                      "changes": int(row["changes"] or 0)})
+    return {"entity_type": entity_type.code, "type_name": entity_type.display_name, "is_player": entity_type.is_player,
+            "stat": {"stat_key": main.stat_key, "display_name": main.display_name},
+            "reason": reason, "name": player_routes.reason_label(server, reason), "order": order,
+            "group": group_payload, **ser.page(items, total, paging.limit, paging.offset)}

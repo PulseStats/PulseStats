@@ -4,9 +4,11 @@
  * "1,100 skill" says how good somebody is and nothing about why. The daemon logs each change of the stat the
  * server ranks players by (`GET .../players/{id}/stat-changes`), so this tab answers it twice: the reasons
  * first, each with what it added up to (an infection +2, three hundred times), then the changes themselves,
- * newest first. Picking a reason narrows the log to it.
+ * newest first, each with the period it happened in (the map it was on). A reason's name opens its leaderboard -
+ * who got the most from it - and "Only these" narrows the log to it.
  *
- * A group of players (a clan, a country) has the same tab (#385): its members' changes together, each row
+ * Every entity page has it too, for its type's main stat (a weapon's kills, a map's rounds). A group of players
+ * (a clan, a country) has the same tab (#385): its members' changes together, each row
  * saying whose it was.
  */
 import { useState } from "react";
@@ -32,6 +34,8 @@ interface Change {
   delta: number;
   value: number;
   changed_at: string;
+  /** the finest period open when it happened: the map it was on (null when none was open) */
+  period?: { id: number; kind: string; kind_name: string; label: string } | null;
   /** a group's changes only: whose it was, null for a player who hid their profile */
   player?: { target_name: string; name: string } | null;
 }
@@ -61,12 +65,26 @@ export default function StatChanges({
   serverRef,
   targetName,
   path,
+  code = "player",
+  group,
 }: {
   serverRef: string;
   targetName: string;
   /** another endpoint of the same shape: a group's, `/entities/{type}/{name}/stat-changes` (#385) */
   path?: string;
+  /** the type whose entities a reason's leaderboard ranks: this entity's, or a group's members' */
+  code?: string;
+  /** a group page: its leaderboards are of its members only */
+  group?: { type: string; target: string };
 }) {
+  const rankingOf = (reason: string) => {
+    const query = new URLSearchParams({ reason });
+    if (group) {
+      query.set("group_type", group.type);
+      query.set("group", group.target);
+    }
+    return `/servers/${serverRef}/types/${encodeURIComponent(code)}/reasons?${query}`;
+  };
   const [offset, setOffset] = useState(0);
   const [reason, setReason] = useState("");
   const page = useApi<Payload>(serverPath(serverRef, path ?? `/players/${encodeURIComponent(targetName)}/stat-changes`), {
@@ -81,7 +99,7 @@ export default function StatChanges({
   if (!stat) {
     return (
       <Card title="Stat changes">
-        <p className="muted flush">This server ranks players by no stat, so there is nothing to explain.</p>
+        <p className="muted flush">This server ranks these by no stat, so there is nothing to explain.</p>
       </Card>
     );
   }
@@ -95,28 +113,32 @@ export default function StatChanges({
     <>
       <Card title={`Where the ${stat.display_name.toLowerCase()} came from`} bodyClassName="flush">
         <Table
-          head={["Reason", "Times", "Gained", "Lost", "Total"]}
-          align={[undefined, "right", "right", "right", "right"]}
+          head={["Reason", "Times", "Gained", "Lost", "Total", ""]}
+          align={[undefined, "right", "right", "right", "right", "right"]}
           empty={reasons.length === 0}
         >
           {reasons.map((entry) => (
             <tr key={entry.reason} className={entry.reason === reason ? "stat-change-chosen" : undefined}>
               <td>
-                <button
-                  type="button"
-                  className="link-button"
-                  title={entry.reason === reason ? "Show every reason" : `Only the changes from ${entry.name}`}
-                  aria-pressed={entry.reason === reason}
-                  onClick={() => choose(entry.reason)}
-                >
+                <Link to={rankingOf(entry.reason)} title={`Who got the most from ${entry.name}`}>
                   {entry.name}
-                </button>
+                </Link>
               </td>
               <td className="numeric">{entry.changes.toLocaleString()}</td>
               <td className="numeric">{entry.gained ? <Signed value={entry.gained} /> : "—"}</td>
               <td className="numeric">{entry.lost ? <Signed value={-entry.lost} /> : "—"}</td>
               <td className="numeric">
                 <Signed value={entry.total} />
+              </td>
+              <td className="numeric">
+                <button
+                  type="button"
+                  className="button ghost small"
+                  aria-pressed={entry.reason === reason}
+                  onClick={() => choose(entry.reason)}
+                >
+                  {entry.reason === reason ? "Every reason" : "Only these"}
+                </button>
               </td>
             </tr>
           ))}
@@ -135,8 +157,8 @@ export default function StatChanges({
         bodyClassName="flush"
       >
         <Table
-          head={["When", ...(ofGroup ? ["Player"] : []), "Reason", "Change", stat.display_name]}
-          align={[undefined, ...(ofGroup ? [undefined] : []), undefined, "right", "right"]}
+          head={["When", ...(ofGroup ? ["Player"] : []), "Reason", "Where", "Change", stat.display_name]}
+          align={[undefined, ...(ofGroup ? [undefined] : []), undefined, undefined, "right", "right"]}
           empty={items.length === 0}
         >
           {items.map((change) => (
@@ -155,7 +177,18 @@ export default function StatChanges({
                   )}
                 </td>
               )}
-              <td>{change.name}</td>
+              <td>
+                <Link to={rankingOf(change.reason)}>{change.name}</Link>
+              </td>
+              <td className="wrap">
+                {change.period ? (
+                  <Link to={`/servers/${serverRef}/periods/${change.period.id}`} title={change.period.kind_name}>
+                    <span className="muted">{change.period.kind_name}:</span> {change.period.label}
+                  </Link>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </td>
               <td className="numeric">
                 <Signed value={change.delta} />
               </td>

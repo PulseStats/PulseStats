@@ -33,6 +33,27 @@ class PasswordChangeBody(Body):
     logout_other_sessions: bool = True
 
 
+# ---- import from HLstats ----------------------------------------------------------------------------
+class HLstatsConnectionBody(Body):
+    """Where the HLstats database is. Used for this request only: nothing of it is stored."""
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(3306, ge=1, le=65535)
+    user: str = Field(min_length=1, max_length=128)
+    password: str = Field("", max_length=256)
+    database: str = Field(min_length=1, max_length=64)
+    prefix: str = Field("hlstats", min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_]+$")
+
+
+class HLstatsImportBody(HLstatsConnectionBody):
+    hlstats_server_id: int = Field(ge=1, description="hlstats_Servers.serverId of the server being moved")
+    server: str | int = Field(description="The PulseStats server to import into: its id or short name")
+    existing: str = Field("skip", pattern="^(skip|add|replace)$")
+    player_scope: str = Field("game", pattern="^(game|server)$")
+    with_ips: bool = False
+    with_events: bool = True
+    dry_run: bool = False
+
+
 # ---- users and roles --------------------------------------------------------------------------------
 class UserCreateBody(Body):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$")
