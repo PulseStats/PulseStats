@@ -9,7 +9,9 @@
                 "type_image": "/api/images/types/player.svg",
                 "auto_create": true,
                 "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
-                "dashboard": ["kills", "headshots"],
+"dashboard": ["kills", "headshots"],
+                "_comment_ranking_columns": "ranking_columns: the columns of the players' ranking table, in order; an admin changes them from the panel (the type's page, Ranking table)",
+                "ranking_columns": ["skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"],
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
                     "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
@@ -835,6 +837,17 @@
                         "increment": 1
                     }
                 }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kpd",
+            "display_name": "KPD",
+            "description": "DERIVED: kills per death (the kills themselves while there is no death yet).",
+            "value_config": {
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.kills / stats.deaths, 2) if stats.deaths else stats.kills"
             }
         },
         {

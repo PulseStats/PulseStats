@@ -59,6 +59,10 @@
             },
             {
                 "entity_type": "player",
+                "stat_key": "kpd"
+            },
+            {
+                "entity_type": "player",
                 "stat_key": "headshots"
             },
             {
@@ -938,6 +942,7 @@
             "code": "player",
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zombie.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
             "data": {
+                "ranking_columns": null,
                 "favourites": {
                     "team": {
                         "score": {

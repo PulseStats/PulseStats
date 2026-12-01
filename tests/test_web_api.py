@@ -1509,6 +1509,10 @@ class SchemaEditorTests(WebBase):
         self.assertTrue([key for key in self.repo.stat_values if key[1] == definition.id])
 
         admin = await self.as_admin()
+        # a derived stat reading it goes first (css_default's KPD): deleting kills under it is refused
+        refused = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
+        self.assertEqual(refused.status, 409, refused.text)
+        self.assertEqual((await admin.delete("/api/servers/test1/entity-types/player/stats/kpd")).status, 200)
         response = await admin.delete("/api/servers/test1/entity-types/player/stats/kills")
         self.assertEqual(response.status, 200, response.text)
         self.assertNotIn("kills", self.type_of("player").stats)

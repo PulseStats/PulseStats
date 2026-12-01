@@ -292,6 +292,9 @@ class EntityTypeCreateBody(Body):
 
 class EntityTypeUpdateBody(Body):
     display_name: str | None = Field(None, min_length=1, max_length=128)
+    ranking_columns: list[str] | None = Field(
+        None, max_length=24, description='The columns of its ranking tables, in order: stat keys, "info:<key>", and for '
+                                         'players "@playtime" / "@activity" / "@last_seen". [] goes back to the defaults')
     auto_create: bool | None = None
     keep_in_memory: bool | None = None
     hidden: bool | None = None

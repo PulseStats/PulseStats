@@ -31,6 +31,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
+import { RankingColumnsEditor, orderedColumns, type ColumnRef } from "../components/RankingColumns";
 import { useRuleReference } from "../components/RuleBuilder";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
@@ -192,6 +193,8 @@ export default function EntityTypePage() {
   const [editingInfo, setEditingInfo] = useState<InfoDefinition | null>(null);
   const [addingInfo, setAddingInfo] = useState(false);
   const [addingEntity, setAddingEntity] = useState(false);
+  // the admin's editor of the ranking tables' columns (data.ranking_columns)
+  const [editingColumns, setEditingColumns] = useState(false);
   // the row being renamed, from the entities tab: a listing is where somebody notices a wrong name
   const [editingEntity, setEditingEntity] = useState<EntityRow | null>(null);
   const [confirmDialog, confirm] = useConfirm();
@@ -240,7 +243,13 @@ export default function EntityTypePage() {
   );
 
   const ranking = useApi<
-    Page<LeaderboardRow> & { stat: StatDefinition; stats?: StatColumn[]; infos?: InfoColumn[]; trend?: TrendMeta }
+    Page<LeaderboardRow> & {
+      stat: StatDefinition;
+      stats?: StatColumn[];
+      infos?: InfoColumn[];
+      columns?: ColumnRef[];
+      trend?: TrendMeta;
+    }
   >(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
     { stat: stat || undefined, subtype: subtypeFilter || undefined, limit: 50, offset },
@@ -249,6 +258,7 @@ export default function EntityTypePage() {
     Page<EntityRow> & {
       stats?: StatColumn[];
       infos?: InfoColumn[];
+      columns?: ColumnRef[];
       trend?: TrendMeta;
       players_stats?: StatColumn[];
       /** The player stat the countries are ranked by, chosen or defaulted by the daemon (#208). */
@@ -435,6 +445,9 @@ export default function EntityTypePage() {
 
   // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
   const infoColumns = entities.data?.infos ?? [];
+  // the columns of the two ranking tables, in the order the admin chose (data.ranking_columns) or the defaults
+  const listingColumns = orderedColumns(entities.data);
+  const rankingColumns = orderedColumns(ranking.data);
   /**
    * Can this listing be edited from its rows?
    *
@@ -600,6 +613,11 @@ export default function EntityTypePage() {
           </div>
         </div>
         <div className="row">
+          {schemaEditor && !part && !isLog && (
+            <button type="button" className="button ghost" onClick={() => setEditingColumns(true)}>
+              Ranking table
+            </button>
+          )}
           {!part && !detail.is_player && !detail.is_server && !isLog && (
             <Can permission="entities.manage">
               <button type="button" className="button" onClick={() => setAddingEntity(true)}>
@@ -609,6 +627,26 @@ export default function EntityTypePage() {
           )}
         </div>
       </header>
+
+      {editingColumns && (
+        <RankingColumnsEditor
+          open
+          onClose={() => setEditingColumns(false)}
+          onSaved={() => {
+            type.reload();
+            entities.reload();
+            ranking.reload();
+          }}
+          serverRef={serverRef}
+          code={code}
+          typeName={detail.display_name}
+          isPlayer={detail.is_player}
+          stats={detail.stats}
+          infos={detail.infos}
+          current={(entities.data?.columns ?? ranking.data?.columns ?? []).map(({ kind, key }) => ({ kind, key }))}
+          chosen={Array.isArray(detail.data?.ranking_columns)}
+        />
+      )}
 
       <div className="toolbar">
         <Tabs
@@ -833,16 +871,17 @@ export default function EntityTypePage() {
                     "right",
                     undefined,
                     "right",
-                    ...(ranking.data?.stats ?? []).map(() => "right" as const),
-                    ...(ranking.data?.infos ?? []).map(() => undefined),
+                    ...rankingColumns.map((column) => (column.kind === "stat" ? ("right" as const) : undefined)),
                   ]}
                   head={[
                     "#",
                     detail.display_name,
                     ranking.data?.stat.display_name ?? "Value",
-                    ...(ranking.data?.stats ?? []).map((column) => column.display_name),
-                    // the infos the pack put in the ranking (#274): a map's level beside its rounds played
-                    ...(ranking.data?.infos ?? []).map((column) => column.display_name),
+                    // the table's other columns, in the admin's order (data.ranking_columns), else the main stats
+                    // and the infos the pack put in the ranking (#274): a map's level beside its rounds played
+                    ...rankingColumns.map((column) =>
+                      column.kind === "stat" ? column.stat.display_name : column.kind === "info" ? column.info.display_name : column.key,
+                    ),
                     "Last seen",
                   ]}
                   empty={(ranking.data?.items ?? []).length === 0}
@@ -871,15 +910,17 @@ export default function EntityTypePage() {
                           <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
                         </span>
                       </td>
-                      {(ranking.data?.stats ?? []).map((column) => {
-                        const value = statOf(row, column.stat_key);
-                        return (
-                          <td key={column.stat_key} className="numeric">
-                            {value ? <StatCell stat={value} trend={ranking.data?.trend} /> : "—"}
-                          </td>
-                        );
-                      })}
-                      {(ranking.data?.infos ?? []).map((column) => {
+                      {rankingColumns.map((ordered) => {
+                        if (ordered.kind === "builtin") return <td key={ordered.key} />;
+                        if (ordered.kind === "stat") {
+                          const value = statOf(row, ordered.key);
+                          return (
+                            <td key={ordered.key} className="numeric">
+                              {value ? <StatCell stat={value} trend={ranking.data?.trend} /> : "—"}
+                            </td>
+                          );
+                        }
+                        const column = ordered.info;
                         const info = (row.infos ?? []).find((one) => one.info_key === column.info_key);
                         const href = infoHref(column, info?.value);
                         const blank = info?.value === null || info?.value === undefined || info.value === "";
@@ -1015,13 +1056,17 @@ export default function EntityTypePage() {
                       // noise on a page that is not about SteamIDs (their profile carries it, and the search
                       // above matches it). Every other type is browsed *by* its target names.
                       ...(detail.is_player ? [] : [{ label: "Target name" }]),
-                      ...(entities.data?.stats ?? []).map((column) => ({
-                        label: column.display_name,
-                        align: "right" as const,
-                        // a derived stat is computed from the others: there is no stored column to order by
-                        sort: column.is_derived ? undefined : column.stat_key,
-                      })),
-                      ...infoColumns.map((column) => ({ label: column.display_name })),
+                      // the admin's columns in their order (data.ranking_columns), or the main stats then the infos
+                      ...listingColumns.map((column) =>
+                        column.kind === "stat"
+                          ? {
+                              label: column.stat.display_name,
+                              align: "right" as const,
+                              // a derived stat is computed from the others: there is no stored column to order by
+                              sort: column.stat.is_derived ? undefined : column.key,
+                            }
+                          : { label: column.kind === "info" ? column.info.display_name : column.key },
+                      ),
                       // A country counts no stat of its own, so its people are what it has (#152). The head
                       // count is a column and a sort of its own; the page's default order is what those people
                       // did together in the server's main player stat (#208).
@@ -1083,15 +1128,17 @@ export default function EntityTypePage() {
                             </Link>
                           </td>
                         )}
-                        {(entities.data?.stats ?? []).map((column) => {
-                          const value = statOf(row, column.stat_key);
-                          return (
-                            <td key={column.stat_key} className="numeric">
-                              {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
-                            </td>
-                          );
-                        })}
-                        {infoColumns.map((column) => {
+                        {listingColumns.map((ordered) => {
+                          if (ordered.kind === "builtin") return <td key={ordered.key} />;
+                          if (ordered.kind === "stat") {
+                            const value = statOf(row, ordered.key);
+                            return (
+                              <td key={ordered.key} className="numeric">
+                                {value ? <StatCell stat={value} trend={entities.data?.trend} /> : "—"}
+                              </td>
+                            );
+                          }
+                          const column = ordered.info;
                           const info = infoOf(row, column.info_key);
                           const href = infoHref(column, info?.value);
                           const blank = info?.value === null || info?.value === undefined || info.value === "";
