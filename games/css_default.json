@@ -986,15 +986,24 @@
                     ],
                     "planted_the_bomb": {
                         "role": "attacker",
-                        "increment": 10
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "defused_the_bomb": {
                         "role": "attacker",
-                        "increment": 10
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "rescued_a_hostage": {
                         "role": "attacker",
-                        "increment": 5
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "killed_a_hostage": {
                         "role": "attacker",
@@ -1005,11 +1014,17 @@
                     },
                     "spawned_with_the_bomb": {
                         "role": "attacker",
-                        "increment": 2
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "got_the_bomb": {
                         "role": "attacker",
-                        "increment": 2
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "dropped_the_bomb": {
                         "role": "attacker",
@@ -1020,63 +1035,108 @@
                     },
                     "became_vip": {
                         "role": "attacker",
-                        "increment": 1
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming the VIP ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "headshot": {
                         "role": "attacker",
-                        "increment": 1
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_2": {
                         "role": "attacker",
-                        "increment": 1
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_3": {
                         "role": "attacker",
-                        "increment": 2
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_4": {
                         "role": "attacker",
-                        "increment": 3
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 4-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_5": {
                         "role": "attacker",
-                        "increment": 4
+                        "increment": 4,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 5-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_6": {
                         "role": "attacker",
-                        "increment": 5
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 6-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_7": {
                         "role": "attacker",
-                        "increment": 6
+                        "increment": 6,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 7-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_8": {
                         "role": "attacker",
-                        "increment": 7
+                        "increment": 7,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 8-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_9": {
                         "role": "attacker",
-                        "increment": 8
+                        "increment": 8,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 9-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_10": {
                         "role": "attacker",
-                        "increment": 9
+                        "increment": 9,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 10-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_11": {
                         "role": "attacker",
-                        "increment": 10
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 11-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "kill_streak_12": {
                         "role": "attacker",
-                        "increment": 11
+                        "increment": 11,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 12+-kill streak ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "domination": {
                         "role": "attacker",
-                        "increment": 5
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for dominating a player ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "revenge": {
                         "role": "attacker",
-                        "increment": 3
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for getting revenge ({format_num(attacker.stats.skill)})."
+                        }
                     },
                     "award_given": {
                         "role": "player",
@@ -1374,7 +1434,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team won the round: you got {olive}2 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1386,7 +1446,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team won the round: you got {olive}2 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1398,7 +1458,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team rescued all the hostages: you got {olive}10 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1410,7 +1470,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team bombed the target: you got {olive}5 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1422,7 +1482,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team defused the bomb: you got {olive}5 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1434,7 +1494,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your VIP escaped: you got {olive}10 point(s){default}')) or 1)"
                                 }
                             ]
                         }
@@ -1446,7 +1506,7 @@
                             "do": [
                                 {
                                     "if": "player.infos.current_team.target_name == team.target_name",
-                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 6)"
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 6) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team assassinated the VIP: you got {olive}6 point(s){default}')) or 1)"
                                 }
                             ]
                         }
