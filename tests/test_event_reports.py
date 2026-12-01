@@ -52,15 +52,17 @@ class EventReportTests(ReportBase):
         entry = reported(reply)[1]
         self.assertEqual(changed(entry)[(A, "skill")], (1000, 1005))
         self.assertEqual(changed(entry)[(B, "skill")], (1000, 997))
-        # games/css_default.json tells both players the same line: the skills after the kill and what the attacker
-        # gained (Alice has no team yet, so her name gets the default color)
-        message = ("{green}[PulseStats]{default} {default}Alice{default} (1,005) got {olive}5 point(s){default} "
-                   "for killing {lightgreen}Bob{default} (997).")
+        # games/css_default.json tells the attacker what they gained and the victim what they lost (#383)
+        # (Alice has no team yet, so her name gets the default color)
+        attacker_message = ("{green}[PulseStats]{default} {default}Alice{default} (1,005) got {olive}5 point(s){default} "
+                            "for killing {lightgreen}Bob{default} (997).")
+        victim_message = ("{green}[PulseStats]{default} You lost {red}3 point(s){default} (997): "
+                          "{default}Alice{default} (1,005) got {olive}5 point(s){default} for killing you.")
         self.assertEqual(
             entry["notifications"],
             [
-                {"recipient": "attacker", "target_name": A, "message": message},
-                {"recipient": "victim", "target_name": B, "message": message},
+                {"recipient": "attacker", "target_name": A, "message": attacker_message},
+                {"recipient": "victim", "target_name": B, "message": victim_message},
             ],
         )
 
