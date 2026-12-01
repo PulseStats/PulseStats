@@ -161,7 +161,7 @@ export default function PlayerPage() {
                   <span key={info.info_key}>
                     {" · "}
                     {flag && <span aria-hidden="true">{flag} </span>}
-                    {formatTypedValue(info.value, info.type)}
+                    <InfoValue info={info} serverRef={serverRef} />
                   </span>
                 );
               })}
@@ -584,7 +584,7 @@ export default function PlayerPage() {
                     value={
                       <>
                         {flag && <span aria-hidden="true">{flag} </span>}
-                        {formatTypedValue(info.value, info.type)}
+                        <InfoValue info={info} serverRef={serverRef} />
                       </>
                     }
                   />
@@ -657,6 +657,24 @@ export default function PlayerPage() {
         </>
       )}
     </>
+  );
+}
+
+/**
+ * An info as a profile shows it: an info that points at another entity (their clan, their country) by that
+ * entity's name, linking to its page - not by the Steam group's id or the code it stores.
+ */
+function InfoValue({ info, serverRef }: { info: EntityDetail["infos"][number]; serverRef: string }) {
+  const text = info.display ?? formatTypedValue(info.value, info.type);
+  if (!info.entity_type || typeof info.value !== "string" || !info.value) return <>{text}</>;
+  const to =
+    info.entity_type === "player"
+      ? `/servers/${serverRef}/players/${encodeURIComponent(info.value)}`
+      : `/servers/${serverRef}/types/${encodeURIComponent(info.entity_type)}/${encodeURIComponent(info.value)}`;
+  return (
+    <Link to={to} title={info.value}>
+      {text}
+    </Link>
   );
 }
 

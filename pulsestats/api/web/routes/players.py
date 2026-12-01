@@ -686,6 +686,8 @@ async def get_player(
     }
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = int(row["id"])
+    # their clan and their country by name, not by the Steam group's id or a code
+    await listings.name_entity_infos(context, repository, player_type, payload.get("infos") or [])
     return payload
 
 
