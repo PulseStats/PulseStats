@@ -171,20 +171,30 @@ and in which order, is the type's `data.ranking_columns`: a list of
 
 - a stat key (`"kills"`, or `"stat:kills"`), a **derived** one included (`"kpd"`);
 - an info, `"info:country"`;
-- for players, the page's own columns: `"@playtime"`, `"@activity"`, `"@last_seen"`.
+- the row's own columns: `"@rank"` (the # while ranked), `"@image"` (its picture), `"@name"`, `"@target_name"`
+  (its id: a player's SteamID, a map's name as the game says it), `"@created"` (first seen / first joined),
+  `"@updated"` (last change, the Entities tab) and `"@last_seen"`; and the players page's `"@playtime"`,
+  `"@activity"`, `"@sessions"` and `"@ip"` (staff only).
+
+Each table shows the ones it has (a leaderboard has no "last change"); a picture right before the name shares its
+cell, anywhere else it is a column of its own. On the **Ranking** tab the stat it ranks by is its value column, where
+the choice puts that stat (right after the name otherwise). A choice that names none of the picture, the name or the
+target name - one saved before those could be chosen - gets them back in front, and the columns the table always
+closed with (sessions and IP, first seen and last change, last seen) at the end.
 
 ```json
-{"code": "player", "data": {"ranking_columns": ["skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"]}}
+{"code": "player", "data": {"ranking_columns": ["@rank", "@image", "@name", "skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen", "@sessions", "@ip"]}}
 ```
 
 A pack sets it on its entity types (games/css_default.json does for its players, with **KPD** after the kills and
 deaths), and an admin changes it from the panel: **Ranking table** on the players page or on the type's page (it
-needs `definitions.manage`) adds, removes and reorders the columns, and **Back to the defaults** clears the choice.
+needs `definitions.manage`), or **Columns** on the table itself, adds, removes and reorders the columns - stats,
+infos and the row's own - and **Back to the defaults** clears the choice.
 Without one, a table shows what it always did: the type's main stats, the infos flagged with `ranking` (above),
 and for players the ranked stat, playtime, activity, the other stats, last seen.
 
 The columns are only what a table *shows*: the ranking itself is still by the stat the type is ranked by
-(`main_stat`, the server's main player stat), and a column header still sorts by its stat when it is a stored one
-(a derived stat has no stored value to sort by). A clan's or a country's page leads with the same columns of its
+(`main_stat`, the server's main player stat), and a column header sorts by its stat - a derived one too, computed
+for the whole listing. A clan's or a country's page leads with the same columns of its
 players, added up. A stat or an info that is deleted later is simply left out. A child pack that does not want its
 parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).

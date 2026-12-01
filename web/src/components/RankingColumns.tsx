@@ -49,12 +49,59 @@ export function orderedColumns(payload?: {
   return ordered;
 }
 
-/** The players page's own columns, which a players' ranking table can place among its stats. */
+/** A row's own columns, which a ranking table places among its stats and infos like any other. */
 export const BUILTIN_COLUMNS: Record<string, string> = {
+  rank: "Rank (#)",
+  image: "Picture",
+  name: "Name",
+  target_name: "Target name (its ID)",
+  created: "First seen",
+  updated: "Last change",
+  last_seen: "Last seen",
   playtime: "Playtime",
   activity: "Activity",
-  last_seen: "Last seen",
+  sessions: "Sessions",
+  ip: "IP (staff only)",
 };
+
+/** Which of them a type's tables have: every one for players, the entity ones for the rest. */
+export function builtinsOf(isPlayer: boolean): string[] {
+  return isPlayer
+    ? ["rank", "image", "name", "target_name", "created", "last_seen", "playtime", "activity", "sessions", "ip"]
+    : ["rank", "image", "name", "target_name", "created", "updated", "last_seen"];
+}
+
+/** Where a row's own column shows, for the editor: not every table has every one. */
+const BUILTIN_NOTES: Record<string, string> = {
+  rank: "when ranked",
+  updated: "Entities tab",
+  last_seen: "",
+  playtime: "players page",
+  activity: "players page",
+  sessions: "players page",
+  ip: "players page, staff",
+};
+
+export type PlannedColumn = OrderedColumn & { withImage?: boolean };
+
+/**
+ * The columns as cells: a picture right before the name shares its cell (the usual look: the avatar beside the
+ * name), anywhere else it is a cell of its own.
+ */
+export function withPictures(columns: OrderedColumn[]): PlannedColumn[] {
+  const planned: PlannedColumn[] = [];
+  columns.forEach((column, index) => {
+    const next = columns[index + 1];
+    if (column.kind === "builtin" && column.key === "image" && next?.kind === "builtin" && next.key === "name") return;
+    const previous = columns[index - 1];
+    planned.push(
+      column.kind === "builtin" && column.key === "name" && previous?.kind === "builtin" && previous.key === "image"
+        ? { ...column, withImage: true }
+        : column,
+    );
+  });
+  return planned;
+}
 
 /** A column as `data.ranking_columns` writes it: "kills", "info:country", "@playtime". */
 function encode(ref: ColumnRef): string {
@@ -133,9 +180,11 @@ export function RankingColumnsEditor({
       label: info.display_name,
       note: info.is_hidden ? "hidden" : "",
     })),
-    ...(isPlayer
-      ? Object.entries(BUILTIN_COLUMNS).map(([key, label]) => ({ ref: { kind: "builtin" as const, key }, label }))
-      : []),
+    ...builtinsOf(isPlayer).map((key) => ({
+      ref: { kind: "builtin" as const, key },
+      label: BUILTIN_COLUMNS[key],
+      note: BUILTIN_NOTES[key] ?? "",
+    })),
   ];
   const labelOf = (ref: ColumnRef) =>
     choices.find((choice) => choice.ref.kind === ref.kind && choice.ref.key === ref.key)?.label ?? ref.key;
@@ -191,7 +240,8 @@ export function RankingColumnsEditor({
     >
       <p className="muted">
         The columns of the {typeName.toLowerCase()}'s ranking tables, left to right. Any stat (computed ones too) or
-        info can be one{isPlayer ? ", and so can the page's own playtime, activity and last seen" : ""}.
+        info can be one, and so can the row's own: its picture, its name, its target name, its rank, when it was
+        first seen{isPlayer ? ", and the players page's playtime, activity, sessions and IP" : ""}.
         {!chosen && " These are the defaults: change them and they become this server's choice."}
       </p>
       <ol className="ranking-columns">
@@ -224,7 +274,7 @@ export function RankingColumnsEditor({
             const options = addable.filter((choice) => choice.ref.kind === kind);
             if (options.length === 0) return null;
             return (
-              <optgroup key={kind} label={kind === "stat" ? "Stats" : kind === "info" ? "Infos" : "The page's own"}>
+              <optgroup key={kind} label={kind === "stat" ? "Stats" : kind === "info" ? "Infos" : "The row itself"}>
                 {options.map((choice) => (
                   <option key={encode(choice.ref)} value={encode(choice.ref)}>
                     {choice.label}

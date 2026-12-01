@@ -29,7 +29,14 @@ import type {
   StatColumn,
   TrendMeta,
 } from "../api/types";
-import { RankingColumnsEditor, orderedColumns, type ColumnRef, type OrderedColumn } from "../components/RankingColumns";
+import {
+  RankingColumnsEditor,
+  orderedColumns,
+  withPictures,
+  type ColumnRef,
+  type OrderedColumn,
+  type PlannedColumn,
+} from "../components/RankingColumns";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
@@ -324,25 +331,56 @@ export default function PlayersPage({
    */
   const statKeys = new Set(columns.map((column) => column.stat_key));
 
-  // the table's columns, in the order the admin chose (data.ranking_columns) or the defaults: the ranked stat,
-  // playtime, activity, the other stats, last seen. An API that does not say lays them out that way itself.
-  const tableColumns: OrderedColumn[] = data?.columns
+  // the table's columns, in the order the admin chose (data.ranking_columns) or the defaults: the rank, the
+  // player, the ranked stat, playtime, activity, the other stats, last seen, sessions, IP. An API that does not
+  // say lays them out that way itself. The rank only means something while the list is ranked, and an IP is staff's.
+  const builtinRef = (key: string) => ({ kind: "builtin" as const, key });
+  const allColumns: OrderedColumn[] = data?.columns
     ? orderedColumns(data)
     : [
+        builtinRef("rank"),
+        builtinRef("image"),
+        builtinRef("name"),
         ...columns.slice(0, 1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
-        { kind: "builtin" as const, key: "playtime" },
-        { kind: "builtin" as const, key: "activity" },
+        builtinRef("playtime"),
+        builtinRef("activity"),
         ...columns.slice(1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
-        { kind: "builtin" as const, key: "last_seen" },
+        builtinRef("last_seen"),
+        builtinRef("sessions"),
+        builtinRef("ip"),
       ];
-  const headOf = (column: OrderedColumn) => {
+  const tableColumns = allColumns.filter(
+    (column) =>
+      !(column.kind === "builtin" && ((column.key === "rank" && sort !== "stat") || (column.key === "ip" && !sensitive))),
+  );
+  const planned = withPictures(tableColumns);
+  const headOf = (column: PlannedColumn) => {
     if (column.kind === "stat") return statColumn(column.stat);
     if (column.kind === "info") return { label: column.info.display_name };
-    if (column.key === "playtime") return { label: "Playtime", align: "right" as const, sort: "playtime" };
-    if (column.key === "activity") return { label: "Activity", sort: "activity" };
-    return { label: "Last seen", sort: "last_seen" };
+    switch (column.key) {
+      case "rank":
+        return { label: "#", align: "right" as const };
+      case "name":
+        return { label: "Player", sort: "name", numeric: false };
+      case "image":
+        return { label: "" };
+      case "target_name":
+        return { label: "SteamID" };
+      case "created":
+        return { label: "First joined", sort: "first_joined" };
+      case "playtime":
+        return { label: "Playtime", align: "right" as const, sort: "playtime" };
+      case "activity":
+        return { label: "Activity", sort: "activity" };
+      case "sessions":
+        return { label: "Sessions", align: "right" as const };
+      case "ip":
+        return { label: "IP" };
+      default:
+        return { label: "Last seen", sort: "last_seen" };
+    }
   };
-  const cellOf = (player: PlayerRow, column: OrderedColumn) => {
+  const cellOf = (player: PlayerRow, column: PlannedColumn, index: number) => {
     if (column.kind === "stat") return statCell(player, column.stat);
     if (column.kind === "info") {
       const info = (player.infos ?? []).find((one) => one.info_key === column.key);
@@ -359,23 +397,92 @@ export default function PlayersPage({
         </td>
       );
     }
-    if (column.key === "playtime")
-      return (
-        <td key="playtime" className="numeric nowrap">
-          {formatDuration(player.playtime)}
-        </td>
-      );
-    if (column.key === "activity")
-      return (
-        <td key="activity">
-          <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
-        </td>
-      );
-    return (
-      <td key="last_seen" className="muted">
-        {formatAgo(player.last_seen)}
-      </td>
-    );
+    const profile = `/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`;
+    switch (column.key) {
+      case "rank":
+        return (
+          <td key="rank" className="numeric muted">
+            {shownOffset + index + 1}
+          </td>
+        );
+      case "image":
+        return (
+          <td key="image" className="shrink">
+            <Link to={profile} title={player.name}>
+              <Thumb src={player.image} name={player.name} size="xs" rounded />
+            </Link>
+          </td>
+        );
+      case "name":
+        return (
+          <td key="name">
+            <span className="cell-main">
+              {column.withImage && <Thumb src={player.image} name={player.name} size="xs" rounded />}
+              <Link to={profile} className="truncate" title={player.target_name}>
+                {player.name}
+              </Link>
+              {player.is_online && <OnlineDot online label="" />}
+              {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
+              {player.hide_rank && <Badge>unranked</Badge>}
+              {/* a search's row, read among its neighbours in the whole ranking (#342) */}
+              {searching && (
+                <button
+                  type="button"
+                  className="button ghost small"
+                  title="Open the ranking at the page they are on"
+                  onClick={() => goToPage(player.target_name)}
+                >
+                  Go to page
+                </button>
+              )}
+            </span>
+          </td>
+        );
+      case "target_name":
+        return (
+          <td key="target_name" className="mono">
+            <Link to={profile} className="muted">
+              {player.target_name}
+            </Link>
+          </td>
+        );
+      case "created":
+        return (
+          <td key="created" className="muted">
+            {formatAgo(player.first_joined)}
+          </td>
+        );
+      case "playtime":
+        return (
+          <td key="playtime" className="numeric nowrap">
+            {formatDuration(player.playtime)}
+          </td>
+        );
+      case "activity":
+        return (
+          <td key="activity">
+            <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+          </td>
+        );
+      case "sessions":
+        return (
+          <td key="sessions" className="numeric">
+            {player.sessions_count}
+          </td>
+        );
+      case "ip":
+        return (
+          <td key="ip" className="muted mono">
+            {player.ip || "—"}
+          </td>
+        );
+      default:
+        return (
+          <td key="last_seen" className="muted">
+            {formatAgo(player.last_seen)}
+          </td>
+        );
+    }
   };
   const sortState: SortState = {
     by: sort === "stat" ? statKey || ranked : sort,
@@ -453,7 +560,7 @@ export default function PlayersPage({
           isPlayer
           stats={playerType.data.stats}
           infos={playerType.data.infos}
-          current={tableColumns.map(({ kind, key }) => ({ kind, key }))}
+          current={allColumns.map(({ kind, key }) => ({ kind, key }))}
           chosen={Array.isArray(playerType.data.data?.ranking_columns)}
         />
       )}
@@ -664,15 +771,8 @@ export default function PlayersPage({
           ) : (
             <>
               <Table
-                columns={[
-                  ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
-                  { label: "Player", sort: "name", numeric: false },
-                  // the admin's columns in their order, or the defaults: the main stat (skill) first, then how
-                  // much and how often they play (#296), then the rest, then when they were last here
-                  ...tableColumns.map(headOf),
-                  { label: "Sessions", align: "right" as const },
-                  ...(sensitive ? [{ label: "IP" }] : []),
-                ]}
+                // every column in the admin's order (Columns), or the defaults - the player's own included
+                columns={planned.map(headOf)}
                 sort={sortState}
                 empty={(data?.items ?? []).length === 0}
               >
@@ -682,36 +782,7 @@ export default function PlayersPage({
                     id={`player-row-${player.target_name}`}
                     className={around && player.target_name === around ? "row-target" : undefined}
                   >
-                    {sort === "stat" && <td className="numeric muted">{shownOffset + index + 1}</td>}
-                    <td>
-                      <span className="cell-main">
-                        <Thumb src={player.image} name={player.name} size="xs" rounded />
-                        <Link
-                          to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
-                          className="truncate"
-                          title={player.target_name}
-                        >
-                          {player.name}
-                        </Link>
-                        {player.is_online && <OnlineDot online label="" />}
-                        {player.hide_profile && <Badge tone="warn">hidden profile</Badge>}
-                        {player.hide_rank && <Badge>unranked</Badge>}
-                        {/* a search's row, read among its neighbours in the whole ranking (#342) */}
-                        {searching && (
-                          <button
-                            type="button"
-                            className="button ghost small"
-                            title="Open the ranking at the page they are on"
-                            onClick={() => goToPage(player.target_name)}
-                          >
-                            Go to page
-                          </button>
-                        )}
-                      </span>
-                    </td>
-                    {tableColumns.map((column) => cellOf(player, column))}
-                    <td className="numeric">{player.sessions_count}</td>
-                    {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
+                    {planned.map((column) => cellOf(player, column, index))}
                   </tr>
                 ))}
               </Table>

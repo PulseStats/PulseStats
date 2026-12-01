@@ -444,7 +444,8 @@ async def list_entities(
     # the columns: the admin's choice (data.ranking_columns), else the main stats and the infos the pack put in
     # the ranking (value_config.ranking, #274); the search above still looks inside the same infos it always did,
     # so choosing a column never narrows what a search finds
-    definitions, shown_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer))
+    definitions, shown_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer),
+                                                            table="entities")
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
     await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
@@ -626,8 +627,15 @@ async def leaderboard(
     # choice (data.ranking_columns), else the main stats and the infos the pack put in the ranking (#274)
     listed, ranked_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer), leaderboard=True)
     others = [other for other in listed if other.stat_key != definition.stat_key]
-    columns = [column for column in columns
-               if not (column["kind"] == "stat" and column["key"] == definition.stat_key) and column["kind"] != "builtin"]
+    # the ranked stat is the row's "value" column: where the choice put that stat, else right after the name
+    ranked_ref = {"kind": "stat", "key": definition.stat_key}
+    if ranked_ref in columns:
+        columns = [{"kind": "builtin", "key": "value"} if column == ranked_ref else column for column in columns]
+    else:
+        names = [index for index, column in enumerate(columns)
+                 if column["kind"] == "builtin" and column["key"] in ("rank", "image", "name", "target_name")]
+        at = names[-1] + 1 if names else 0
+        columns = [*columns[:at], {"kind": "builtin", "key": "value"}, *columns[at:]]
     trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
                                         items, trend_days)
     await listings.attach_infos(context, repository, server, entity_type, ranked_infos, rows, items)

@@ -10,8 +10,8 @@
                 "auto_create": true,
                 "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
 "dashboard": ["kills", "headshots"],
-                "_comment_ranking_columns": "ranking_columns: the columns of the players' ranking table, in order; an admin changes them from the panel (the type's page, Ranking table)",
-                "ranking_columns": ["skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"],
+                "_comment_ranking_columns": "ranking_columns: the columns of the players' ranking tables, in order - stats, infos (info:<key>) and the row's own (@rank, @image, @name, @target_name, @created, @last_seen, @playtime, @activity, @sessions, @ip); an admin changes them from the panel (Columns on the table)",
+                "ranking_columns": ["@rank", "@image", "@name", "skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen", "@sessions", "@ip"],
                 "favourites": {
                     "team": {"group": "playtime", "display_name": "Favourite team", "score": {"ct_time": 1, "t_time": 1}},
                     "weapon": {"group": "weapon", "display_name": "Favourite weapon"},
