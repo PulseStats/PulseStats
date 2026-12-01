@@ -24,6 +24,7 @@ import EntityTypesPage from "./pages/EntityTypesPage";
 import FavouritePage from "./pages/FavouritePage";
 import EventsPage from "./pages/EventsPage";
 import GamesPage from "./pages/GamesPage";
+import HlstatsImportPage from "./pages/HlstatsImportPage";
 import LoginPage from "./pages/LoginPage";
 import PacksPage from "./pages/PacksPage";
 import PeriodPage from "./pages/PeriodPage";
@@ -79,6 +80,7 @@ export default function App() {
         <Route path="servers/:serverRef/config" element={guarded(["servers.manage"], <ConfigPage />)} />
 
         <Route path="packs" element={guarded(["definitions.manage"], <PacksPage />)} />
+        <Route path="hlstats" element={guarded(["servers.manage"], <HlstatsImportPage />)} />
         <Route path="website" element={guarded(["settings.view"], <WebsitePage />)} />
         <Route path="settings" element={guarded(["settings.view"], <SettingsPage />)} />
         <Route path="users" element={guarded(["users.view"], <UsersPage />)} />
