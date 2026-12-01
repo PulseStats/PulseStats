@@ -51,33 +51,6 @@ jobs:
           # shellcheck disable=SC2016
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }'
 
-  test:
-    name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - run: pip install -r requirements.txt -r requirements-dev.txt
-      - name: Byte-compile everything
-        run: python -m compileall -q pulsestats tools tests
-      - name: Unit and end-to-end tests (in-memory database), plugin/daemon contract, coverage
-        run: python -m coverage run -m unittest discover -s tests -t . -v
-      - name: Coverage in the run summary
-        if: matrix.python-version == '3.12'
-        run: |
-          {
-            echo "## Coverage (Python ${{ matrix.python-version }})"
-            python -m coverage report --format=markdown
-          } >> "$GITHUB_STEP_SUMMARY"
-
   panel:
     name: Panel (type-check and build)
     runs-on: ubuntu-latest
@@ -130,7 +103,7 @@ jobs:
 
   docker:
     name: Docker image
-    needs: [lint, test, panel, mysql-integration]
+    needs: [lint, panel, mysql-integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read

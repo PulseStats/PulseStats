@@ -1,0 +1,46 @@
+name: Tests
+
+# The test suite (Python 3.13 only) runs on demand, never on every push, to save Actions minutes:
+#   - a PR review that APPROVES it, on any branch;
+#   - the `run-tests` label added to a PR (GitHub does not let you approve your own PR);
+#   - by hand: Actions -> Tests -> Run workflow.
+on:
+  pull_request_review:
+    types: [submitted]
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Python 3.13)
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request_review' && github.event.review.state == 'approved')
+      || (github.event_name == 'pull_request' && github.event.label.name == 'run-tests')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Byte-compile everything
+        run: python -m compileall -q pulsestats tools tests
+      - name: Unit and end-to-end tests (in-memory database), plugin/daemon contract, coverage
+        run: python -m coverage run -m unittest discover -s tests -t . -v
+      - name: Coverage in the run summary
+        run: |
+          {
+            echo "## Coverage (Python 3.13)"
+            python -m coverage report --format=markdown
+          } >> "$GITHUB_STEP_SUMMARY"
