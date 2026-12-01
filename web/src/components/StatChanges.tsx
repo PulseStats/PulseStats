@@ -5,8 +5,12 @@
  * server ranks players by (`GET .../players/{id}/stat-changes`), so this tab answers it twice: the reasons
  * first, each with what it added up to (an infection +2, three hundred times), then the changes themselves,
  * newest first. Picking a reason narrows the log to it.
+ *
+ * A group of players (a clan, a country) has the same tab (#385): its members' changes together, each row
+ * saying whose it was.
  */
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import { useApi } from "../hooks/useApi";
@@ -28,6 +32,8 @@ interface Change {
   delta: number;
   value: number;
   changed_at: string;
+  /** a group's changes only: whose it was, null for a player who hid their profile */
+  player?: { target_name: string; name: string } | null;
 }
 
 interface Payload {
@@ -51,10 +57,19 @@ function Signed({ value }: { value: number }) {
   );
 }
 
-export default function StatChanges({ serverRef, targetName }: { serverRef: string; targetName: string }) {
+export default function StatChanges({
+  serverRef,
+  targetName,
+  path,
+}: {
+  serverRef: string;
+  targetName: string;
+  /** another endpoint of the same shape: a group's, `/entities/{type}/{name}/stat-changes` (#385) */
+  path?: string;
+}) {
   const [offset, setOffset] = useState(0);
   const [reason, setReason] = useState("");
-  const page = useApi<Payload>(serverPath(serverRef, `/players/${encodeURIComponent(targetName)}/stat-changes`), {
+  const page = useApi<Payload>(serverPath(serverRef, path ?? `/players/${encodeURIComponent(targetName)}/stat-changes`), {
     limit: 50,
     offset,
     reason: reason || undefined,
@@ -70,6 +85,7 @@ export default function StatChanges({ serverRef, targetName }: { serverRef: stri
       </Card>
     );
   }
+  const ofGroup = items.some((change) => change.player !== undefined);
   const choose = (next: string) => {
     setReason(next === reason ? "" : next);
     setOffset(0);
@@ -119,8 +135,8 @@ export default function StatChanges({ serverRef, targetName }: { serverRef: stri
         bodyClassName="flush"
       >
         <Table
-          head={["When", "Reason", "Change", stat.display_name]}
-          align={[undefined, undefined, "right", "right"]}
+          head={["When", ...(ofGroup ? ["Player"] : []), "Reason", "Change", stat.display_name]}
+          align={[undefined, ...(ofGroup ? [undefined] : []), undefined, "right", "right"]}
           empty={items.length === 0}
         >
           {items.map((change) => (
@@ -128,6 +144,17 @@ export default function StatChanges({ serverRef, targetName }: { serverRef: stri
               <td className="muted nowrap" title={formatDate(change.changed_at)}>
                 {formatAgo(change.changed_at)}
               </td>
+              {ofGroup && (
+                <td>
+                  {change.player ? (
+                    <Link to={`/servers/${serverRef}/players/${encodeURIComponent(change.player.target_name)}`}>
+                      {change.player.name}
+                    </Link>
+                  ) : (
+                    <span className="muted">a hidden player</span>
+                  )}
+                </td>
+              )}
               <td>{change.name}</td>
               <td className="numeric">
                 <Signed value={change.delta} />

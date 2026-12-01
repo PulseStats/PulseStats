@@ -48,6 +48,33 @@ def read_player(repository: Any, server_id: int, scope_type_id: int, kind: str, 
             repository.breakdown_stats(server_id, kind, scope_type_id, player_ids=[player_id]))
 
 
+def read_players(repository: Any, server_id: int, scope_type_id: int, kind: str, player_ids: list[int],
+                 now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    (presence rows, stat rows) of a group's members over every entity of one scope type (#385), folded into
+    one: what they did together on each map, as if they were one player. Blocking: a worker thread.
+    """
+    if not player_ids:
+        return [], []
+    presence = repository.breakdown_presence(server_id, kind, scope_type_id, now, player_ids=player_ids)
+    stats = repository.breakdown_stats(server_id, kind, scope_type_id, player_ids=player_ids)
+    folded: dict[int, dict[str, Any]] = {}
+    for row in presence:
+        entry = folded.setdefault(row["scope_entity_id"], {**row, "player_id": None, "periods": 0, "seconds": 0,
+                                                           "last_at": None})
+        entry["periods"] += int(row["periods"] or 0)
+        entry["seconds"] += int(row["seconds"] or 0)
+        if row["last_at"] is not None and (entry["last_at"] is None or row["last_at"] > entry["last_at"]):
+            entry["last_at"] = row["last_at"]
+    summed: dict[tuple[int, int], float] = {}
+    for row in stats:
+        key = (row["scope_entity_id"], row["stat_id"])
+        summed[key] = summed.get(key, 0.0) + float(row["value"])
+    return (list(folded.values()),
+            [{"scope_entity_id": scope, "player_id": None, "stat_id": stat_id, "value": value}
+             for (scope, stat_id), value in summed.items()])
+
+
 def read_scope(repository: Any, server_id: int, scope_type_id: int, kind: str, scope_entity_id: int,
                player_ids: list[int], now: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(presence rows, stat rows) of some players on one scope entity: a page of its ranking. Blocking."""

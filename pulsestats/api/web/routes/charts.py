@@ -26,7 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from pulsestats.api.web import permissions as perms
-from pulsestats.api.web import serializers as ser
+from pulsestats.api.web import listings, serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     get_context,
@@ -234,13 +234,18 @@ async def entity_history(
         if profile and profile.get("hide_profile"):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
 
+    # a group counts nothing of its own: its charts are its members' main stats, gained together (#385)
+    group = await listings.group_members(context, repository, server, entity_type, row["target_name"])
+    stats_type = group[0] if group is not None else entity_type
+    subject: int | list[int] = group[1] if group is not None else int(row["id"])
+
     if stat:
-        definition = entity_type.stats.get(stat)
+        definition = stats_type.stats.get(stat)
         if definition is None or (definition.is_hidden and not include_hidden):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of '{code}'")
         definitions = [definition]
     else:
-        definitions = ser.main_stat_definitions(entity_type, server, include_hidden)
+        definitions = ser.main_stat_definitions(stats_type, server, include_hidden)
     definitions = [definition for definition in definitions if not definition.is_derived]
     if not definitions:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -252,7 +257,7 @@ async def entity_history(
     # and hoping drew three empty charts for everybody whose history happens to sit under another one. So the
     # kinds this entity actually has rows under are read first, and the caller's choice is honoured only when
     # it is one of them.
-    available = await context.run(repository.entity_history_kinds, int(row["id"]), list(by_id))
+    available = await context.run(repository.entity_history_kinds, subject, list(by_id))
     order = [entry["kind"] for entry in period_kinds(server)]
     with_rows = [name for name in order if available.get(name)] +                 [name for name in available if name not in order]
     if kind:
@@ -260,7 +265,7 @@ async def entity_history(
     else:
         chosen = with_rows[0] if with_rows else resolve_kind(server, None)
 
-    rows = await context.run(repository.entity_stat_history, int(row["id"]), list(by_id), chosen, limit)
+    rows = await context.run(repository.entity_stat_history, subject, list(by_id), chosen, limit)
 
     series: dict[int, list[dict[str, Any]]] = {stat_id: [] for stat_id in by_id}
     for entry in rows:

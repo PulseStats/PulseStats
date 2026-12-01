@@ -50,6 +50,13 @@ def _placeholders(values: Collection[Any]) -> str:
     return ", ".join(["%s"] * len(values))
 
 
+def _entity_ids(entity_id: int | Collection[int]) -> list[int]:
+    """One entity id, or a group's members' (#385), as the list an `IN (...)` reads."""
+    if isinstance(entity_id, int):
+        return [entity_id]
+    return [int(one) for one in entity_id]
+
+
 # How a text search reads what was typed (#216): `contains` is the text as typed, anywhere in the value (a phrase,
 # in order); `words` is every word of it, anywhere and in any order; `exact` is the whole value and nothing else.
 TEXT_MATCHES = ("contains", "words", "exact")
@@ -886,6 +893,16 @@ class WebRepository:
         """What the players holding each value of one info did together (core.Repository.holders_stat_totals)."""
         return holders_stat_totals(self.db, info_id, stat_ids, values)
 
+    def info_holder_ids(self, info_id: int, value: str) -> list[int]:
+        """
+        The ids of the entities holding `value` in one info: the members of a group (#385), a country's players.
+        What a group's page reads its members' history, days and stat changes with, as one entity of them all.
+        """
+        rows = self.db.fetch_all(
+            "SELECT iv.entity_id FROM pulsestats_info_values iv "
+            "WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s", (int(info_id), str(value)))
+        return [int(row["entity_id"]) for row in rows]
+
     def get_player(self, entity_id: int) -> dict[str, Any] | None:
         return self.db.fetch_one(
             "SELECT e.id, e.target_name, e.server_id, e.created_at, e.updated_at, p.current_name, p.current_ip, "
@@ -906,26 +923,35 @@ class WebRepository:
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
                             reason: str | None = None) -> tuple[list[dict[str, Any]], int]:
-        """The main stat's log of one player (#363), newest first, optionally of one reason."""
-        condition = "server_id = %s AND entity_id = %s AND stat_id = %s"
-        params: list[Any] = [int(server_id), int(player_id), int(stat_id)]
+        """
+        The main stat's log of one player (#363), newest first, optionally of one reason. `player_id` may be a
+        list of them: the members of a group (#385), every row then saying whose it is (`entity_id`).
+        """
+        ids = _entity_ids(player_id)
+        if not ids:
+            return [], 0
+        condition = f"server_id = %s AND entity_id IN ({_placeholders(ids)}) AND stat_id = %s"
+        params: list[Any] = [int(server_id), *ids, int(stat_id)]
         if reason:
             condition += " AND reason = %s"
             params.append(reason)
         rows = self.db.fetch_all(
-            f"SELECT id, reason, delta, value, changed_at FROM pulsestats_stat_changes WHERE {condition} "
+            f"SELECT id, entity_id, reason, delta, value, changed_at FROM pulsestats_stat_changes WHERE {condition} "
             "ORDER BY changed_at DESC, id DESC LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
         row = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM pulsestats_stat_changes WHERE {condition}", tuple(params))
         return rows, int(row["n"]) if row else 0
 
     def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict[str, Any]]:
-        """What each reason added up to, for one player's main stat (#363): the "where did it come from"."""
+        """What each reason added up to, for one player's main stat (#363) - or a group's members' (#385)."""
+        ids = _entity_ids(player_id)
+        if not ids:
+            return []
         return self.db.fetch_all(
             "SELECT reason, SUM(delta) AS total, COUNT(*) AS changes, "
             "SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS gained, "
             "SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS lost "
-            "FROM pulsestats_stat_changes WHERE server_id = %s AND entity_id = %s AND stat_id = %s "
-            "GROUP BY reason ORDER BY SUM(delta) DESC", (int(server_id), int(player_id), int(stat_id)))
+            f"FROM pulsestats_stat_changes WHERE server_id = %s AND entity_id IN ({_placeholders(ids)}) "
+            "AND stat_id = %s GROUP BY reason ORDER BY SUM(delta) DESC", (int(server_id), *ids, int(stat_id)))
 
     def count_player_sessions(self, player_id: int) -> int:
         row = self.db.fetch_one("SELECT COUNT(*) AS n FROM pulsestats_player_sessions WHERE player_id = %s",
@@ -2020,36 +2046,55 @@ class WebRepository:
             (server_id, int(hours)),
         )
 
-    def entity_periods(self, server_id: int, entity_id: int, kind: str, limit: int = 30) -> list[dict[str, Any]]:
+    def entity_periods(self, server_id: int, entity_id: int | Collection[int], kind: str,
+                       limit: int = 30) -> list[dict[str, Any]]:
         """
         The last `limit` periods of a kind this entity was part of, newest first.
 
         Part of, not "changed a stat in": a day somebody played and gained nothing is a day they played, and
         leaving it out would make the list say they were away. For a player that is `period_players`; every
         other entity type only ever appears through a stat it moved, so the second EXISTS never matches for one
-        and costs nothing.
+        and costs nothing. A list of ids is a group's members (#385): the periods any of them was part of.
         """
+        ids = _entity_ids(entity_id)
+        if not ids:
+            return []
+        marks = _placeholders(ids)
         return self.db.fetch_all(
             "SELECT p.id, p.started_at, p.ended_at, p.data, e.target_name AS scope_target_name "
             "FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             "WHERE p.server_id = %s AND p.kind = %s AND ("
-            "  EXISTS (SELECT 1 FROM pulsestats_period_stats ps WHERE ps.period_id = p.id AND ps.entity_id = %s)"
+            f"  EXISTS (SELECT 1 FROM pulsestats_period_stats ps WHERE ps.period_id = p.id AND ps.entity_id IN ({marks}))"
             "  OR EXISTS (SELECT 1 FROM pulsestats_period_players pp "
-            "             WHERE pp.period_id = p.id AND pp.player_id = %s)) "
+            f"             WHERE pp.period_id = p.id AND pp.player_id IN ({marks}))) "
             "ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
-            (server_id, kind, entity_id, entity_id, int(limit)),
+            (server_id, kind, *ids, *ids, int(limit)),
         )
 
-    def entity_period_stats(self, entity_id: int, period_ids: Collection[int]) -> list[dict[str, Any]]:
+    def entity_period_stats(self, entity_id: int | Collection[int],
+                            period_ids: Collection[int]) -> list[dict[str, Any]]:
         """
         Every stat this entity moved in those periods - all of them, not a chosen few.
 
         `entity_stat_history` asks for named stats because a chart draws named lines. A day is read the other
         way round: the days are picked first (`entity_periods`) and then whatever moved in them, because which
         stats a day is about is the answer, not the question.
+
+        A list of ids is a group's members (#385): what they gained together, summed, with no `end_value` - the
+        members of one period are not all of the group, so the sum of where they stood is nobody's total.
         """
         if not period_ids:
             return []
+        if not isinstance(entity_id, int):
+            ids = _entity_ids(entity_id)
+            if not ids:
+                return []
+            return self.db.fetch_all(
+                f"SELECT ps.period_id, ps.stat_id, SUM(ps.value) AS value, NULL AS start_value, NULL AS end_value "
+                f"FROM pulsestats_period_stats ps WHERE ps.entity_id IN ({_placeholders(ids)}) "
+                f"AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.period_id, ps.stat_id",
+                (*ids, *(int(period_id) for period_id in period_ids)),
+            )
         rows = self.db.fetch_all(
             f"SELECT ps.period_id, ps.stat_id, ps.value, ps.start_value, ps.end_value "
             f"FROM pulsestats_period_stats ps "
@@ -2125,7 +2170,7 @@ class WebRepository:
             gains.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["value"] or 0.0)
         return gains
 
-    def entity_history_kinds(self, entity_id: int, stat_ids: Collection[int]) -> dict[str, int]:
+    def entity_history_kinds(self, entity_id: int | Collection[int], stat_ids: Collection[int]) -> dict[str, int]:
         """
         period kind -> how many rows this entity has under it.
 
@@ -2133,27 +2178,46 @@ class WebRepository:
         and weeks, but a given player may only have ever been counted in one of them. Asking first is what keeps
         a profile from drawing three empty charts and calling it "no history".
         """
-        if not stat_ids:
+        ids = _entity_ids(entity_id)
+        if not stat_ids or not ids:
             return {}
         rows = self.db.fetch_all(
             f"SELECT p.kind, COUNT(*) AS total "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
-            f"WHERE ps.entity_id = %s AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+            f"WHERE ps.entity_id IN ({_placeholders(ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)}) "
             f"GROUP BY p.kind",
-            (entity_id, *(int(stat_id) for stat_id in stat_ids)),
+            (*ids, *(int(stat_id) for stat_id in stat_ids)),
         )
         return {str(row["kind"]): int(row["total"]) for row in rows}
 
-    def entity_stat_history(self, entity_id: int, stat_ids: Collection[int], kind: str,
+    def entity_stat_history(self, entity_id: int | Collection[int], stat_ids: Collection[int], kind: str,
                             limit: int = 30) -> list[dict[str, Any]]:
         """
         One entity's stats over the last `limit` periods of a kind, oldest first.
 
         `end_value` is what the stat stood at when the period closed and `value` is what it gained during it, so
         the same rows draw either "how far they have come" or "what they did that map".
+
+        A list of ids is a group's members (#385): what they gained together in each period, summed, and no
+        `end_value` (see entity_period_stats).
         """
         if not stat_ids:
             return []
+        if not isinstance(entity_id, int):
+            ids = _entity_ids(entity_id)
+            if not ids:
+                return []
+            rows = self.db.fetch_all(
+                f"SELECT ps.stat_id, SUM(ps.value) AS value, NULL AS start_value, NULL AS end_value, "
+                f"p.id AS period_id, p.started_at, p.ended_at, e.target_name AS scope_target_name "
+                f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
+                f"LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
+                f"WHERE ps.entity_id IN ({_placeholders(ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)}) "
+                f"AND p.kind = %s GROUP BY ps.stat_id, p.id, p.started_at, p.ended_at, e.target_name "
+                f"ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
+                (*ids, *(int(stat_id) for stat_id in stat_ids), kind, int(limit) * max(1, len(stat_ids))),
+            )
+            return list(reversed(rows))
         rows = self.db.fetch_all(
             f"SELECT ps.stat_id, ps.value, ps.start_value, ps.end_value, p.id AS period_id, p.started_at, "
             f"p.ended_at, e.target_name AS scope_target_name "
