@@ -34,7 +34,10 @@ import {
   type ThemeDefinition,
 } from "./themes";
 
-export const DEFAULT_SITE: WebsiteSettings = {
+export /** The tab's icon when the site has none of its own: the PulseStats logo (web/public/favicon.svg). */
+const DEFAULT_ICON = "/favicon.svg";
+
+const DEFAULT_SITE: WebsiteSettings = {
   title: "PulseStats",
   tagline: "",
   logo: "",
@@ -144,15 +147,13 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     document.title = site.title || DEFAULT_SITE.title;
   }, [site.title]);
 
-  // the tab's icon: the <link> is created on demand, because index.html ships without one
+  // the tab's icon: the site's own (Website -> Icon), or the PulseStats one index.html ships with (public/favicon.svg)
   useEffect(() => {
-    const href = imageSource(site.icon);
-    const existing = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!href) {
-      existing?.remove();
-      return;
-    }
-    const link = existing ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+    const href = imageSource(site.icon) || DEFAULT_ICON;
+    const link =
+      document.querySelector<HTMLLinkElement>('link[rel="icon"]') ??
+      document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+    link.type = href.endsWith(".svg") ? "image/svg+xml" : "";
     link.href = href;
   }, [site.icon]);
 
