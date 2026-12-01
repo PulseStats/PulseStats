@@ -72,6 +72,26 @@ class RankingColumnsTests(WebBase):
         self.assertEqual(detached.data, {"display_name": "Carol"})
         self.assertEqual(detached.get_stat_value("kills"), 6)
 
+    async def test_a_computed_stat_ranks_like_a_stored_one(self):
+        """KPD has no stored value: the API computes it for the whole listing, best first, and pages that."""
+        await self.game.push_events(death(4, B, A), death(5, B, A), death(6, B, A))   # Bob: 4 kills, 2 deaths
+        await self.server.flush()
+        best = (await self.web.get(PLAYERS, sort="stat", stat="kpd")).json()
+        self.assertEqual(best["ranked_by"], "kpd")
+        self.assertEqual([row["target_name"] for row in best["items"]][:2], [B, A])
+        worst = (await self.web.get(PLAYERS, sort="stat", stat="kpd", order="asc")).json()
+        self.assertEqual(worst["items"][0]["target_name"], A)
+        page = (await self.web.get(PLAYERS, sort="stat", stat="kpd", limit=1, offset=1)).json()
+        self.assertEqual([row["target_name"] for row in page["items"]], [A])
+
+        board = (await self.web.get("/api/servers/test1/entity-types/player/leaderboard", stat="kpd")).json()
+        self.assertEqual([row["target_name"] for row in board["items"]][:2], [B, A])
+        self.assertEqual(board["items"][0]["value"], 2.0)
+        listing = (await self.web.get("/api/servers/test1/entity-types/player/entities", stat="kpd")).json()
+        self.assertEqual([row["target_name"] for row in listing["items"]][:2], [B, A])
+        narrowed = await self.web.get("/api/servers/test1/entity-types/player/entities", stat="kpd", min_value=1)
+        self.assertEqual(narrowed.status, 400)
+
     async def test_a_wrong_column_is_refused(self):
         admin = await self.as_admin()
         for wrong in (["@nope"], ["info:"], ["kills; drop"]):
