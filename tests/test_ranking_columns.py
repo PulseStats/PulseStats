@@ -5,6 +5,7 @@ Without a choice a listing shows what it always did: the main stats, the infos t
 players the ranked stat, playtime, activity, the other stats, last seen. With one, exactly those columns in that
 order: stats (derived ones too), infos, and the players page's own @playtime / @activity / @last_seen.
 """
+from pulsestats.api.web import serializers as ser
 from tests.test_integration import A, B, death
 from tests.test_web_api import WebBase
 
@@ -58,6 +59,18 @@ class RankingColumnsTests(WebBase):
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(payload["infos"], [])
         self.assertFalse([column for column in payload["columns"] if column["kind"] == "info"])
+
+    async def test_a_computed_column_reads_the_data_column_as_mysql_hands_it_over(self):
+        """
+        mysql.connector gives a JSON column as text: a computed column (KPD) of an offline player builds an entity
+        from the row, and `dict('{"..."}')` was "dictionary update sequence element #0 has length 1".
+        """
+        player_type = self.server.entity_manager.player_entity_type
+        kills, deaths = player_type.stats["kills"], player_type.stats["deaths"]
+        detached = ser.detached_entity(player_type, 99, "76561198000000099", '{"display_name": "Carol"}',
+                                       {kills.id: {"value_int": 6}, deaths.id: {"value_int": 3}})
+        self.assertEqual(detached.data, {"display_name": "Carol"})
+        self.assertEqual(detached.get_stat_value("kills"), 6)
 
     async def test_a_wrong_column_is_refused(self):
         admin = await self.as_admin()
