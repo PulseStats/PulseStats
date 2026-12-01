@@ -78,6 +78,19 @@ async def player_favourites(context: WebContext, server: Any, player_id: int, wi
     return ser.describe_favourites(rows, server.entity_manager, with_stats, hidden)
 
 
+async def group_favourites(context: WebContext, server: Any, player_ids: list[int]) -> list[dict[str, Any]]:
+    """The breakdown favourites of a group's players together (#385): the map a clan or a country plays most."""
+    player_type = server.entity_manager.player_entity_type
+    rows = []
+    now = utcnow()
+    for scope_type, spec in breakdown.favourite_specs(player_type, server.entity_manager):
+        presence, stats = await context.run(breakdown.read_players, context.repository, server.id, scope_type.id,
+                                            scope_type.breakdown_period, player_ids, now)
+        totals = breakdown.describe(player_type, presence, stats, include_hidden=True)
+        rows.append(breakdown.favourite(scope_type, totals, spec, player_type))
+    return ser.describe_favourites(rows, server.entity_manager)
+
+
 def _scope_row(scope_type: Any, row: dict[str, Any]) -> dict[str, Any]:
     """One map of a player's table: the map as a page names it, and the player's totals there."""
     cached = scope_type.get_entity_by_id(row["scope_entity_id"])

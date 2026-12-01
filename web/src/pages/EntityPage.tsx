@@ -32,6 +32,7 @@ import { useApi } from "../hooks/useApi";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import StatChanges from "../components/StatChanges";
 import PlayersPage from "./PlayersPage";
 import { Chart, type ChartPoint } from "../components/Chart";
 import { EntityMediaDialog } from "../components/SchemaForms";
@@ -59,7 +60,7 @@ import {
 } from "../components/ui";
 import { useUrlState } from "../hooks/useUrlState";
 
-type Tab = "overview" | "players" | "together" | "stats" | "daily" | "infos" | "about";
+type Tab = "overview" | "players" | "together" | "stats" | "daily" | "changes" | "infos" | "about";
 
 /** The value to send for a stat, or why the text cannot be one (a blank, "1e999", "2.5" for an int stat...). */
 function parseStat(type: string, raw: string): { value: unknown } | { error: string } {
@@ -339,6 +340,8 @@ export default function EntityPage() {
     ...(!isCountry && data.breakdown ? [{ value: "players" as Tab, label: "Players" }] : []),
     { value: "stats", label: "Stats", count: data.stats.length },
     { value: "daily", label: "Daily" },
+    // a group of players: why their main stat is what it is, all of them together (#385)
+    ...(data.group_of === "player" ? [{ value: "changes" as Tab, label: "Stat changes" }] : []),
     { value: "infos", label: "Infos", count: data.infos.length },
     { value: "about", label: "About" },
   ];
@@ -435,13 +438,15 @@ export default function EntityPage() {
             </div>
           )}
 
+          {/* a group's are its members' together (#385): what a clan or a country plays */}
           <Favourites
             favourites={data.favourites ?? []}
             serverRef={serverRef}
+            title={isCountry ? "What they play" : undefined}
             player={data.type === "player" ? data.target_name : undefined}
           />
           <Card
-            title="How it has been going"
+            title={isCountry ? "How its players have been doing" : "How it has been going"}
             action={
               <div className="row">
                 {(history.data?.kinds ?? []).length > 1 && (
@@ -742,6 +747,14 @@ export default function EntityPage() {
       )}
 
       {tab === "daily" && <DailyStats serverRef={serverRef} code={code} targetName={targetName} active />}
+
+      {tab === "changes" && data.group_of === "player" && (
+        <StatChanges
+          serverRef={serverRef}
+          targetName={targetName}
+          path={`/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/stat-changes`}
+        />
+      )}
 
       {tab === "infos" && (
         <Card bodyClassName="flush">

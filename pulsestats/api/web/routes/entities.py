@@ -44,7 +44,7 @@ from pulsestats.api.web.dependencies import (
     web_repository,
 )
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
-from pulsestats.api.web.routes import breakdowns
+from pulsestats.api.web.routes import breakdowns, players as player_routes
 from pulsestats.entity import breakdown
 from pulsestats.api.web.schemas import EntityCreateBody, EntityValuesBody
 from pulsestats.Constants import ValueType
@@ -129,6 +129,33 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
             if isinstance(held, str) and held.strip() == code:
                 playtime += int(live.totals(now).get("total") or 0)
         payload["players_playtime"] = playtime
+
+
+async def _group_favourites(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
+                            code: str, players: int) -> list[dict[str, Any]]:
+    """
+    What a group's members prefer together (#385): their favourite team and weapon from the sum of their
+    categorised stats (the way `players_stats` adds them up), and - for players - their favourite map from
+    their breakdowns folded into one.
+    """
+    link = ser.group_link(server.entity_manager, entity_type)
+    if link is None:
+        return []
+    members_type, definition = link
+    favourites: list[dict[str, Any]] = []
+    if members_type.favourites_available:
+        definitions = [stat for stat in members_type.stats.values() if ser.combined_aggregate(stat) == "sum"]
+        totals = await context.run(repository.holders_stat_totals, definition.id,
+                                   [stat.id for stat in definitions], [code])
+        values = {stat["stat_key"]: stat["value"]
+                  for stat in ser.combined_stats(members_type, definitions, players, totals.get(code, {}))}
+        favourites = ser.describe_favourites(members_type.favourites(lambda stat: values.get(stat.stat_key)),
+                                             server.entity_manager)
+    if members_type.is_player:
+        ids = await context.run(repository.info_holder_ids, definition.id, code)
+        favourites = breakdown.order_favourites(
+            members_type, favourites + await breakdowns.group_favourites(context, server, ids))
+    return favourites
 
 
 def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[tuple[int, str] | None,
@@ -656,6 +683,10 @@ async def get_entity(
                             else {"period": entity_type.breakdown_period})
     # a country's content is its people: how many, and what they did together, before listing them (?country=)
     await _attach_players(context, repository, server, entity_type, payload, include_hidden)
+    if payload.get("group_of"):
+        # a group counts nothing of its own: its favourites are its members', added up (#385)
+        payload["favourites"] = await _group_favourites(context, repository, server, entity_type,
+                                                        str(payload["target_name"]), int(payload["players_count"]))
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     return payload
@@ -715,16 +746,20 @@ async def entity_daily_stats(
         chosen = daily
     entity_payload = {"type": entity_type.code, "target_name": target_name, "name": name,
                       "entity_id": entity_id}
+    # a group's days are its members' together (#385): what they gained, in their own stats
+    group = await listings.group_members(context, repository, server, entity_type, target_name)
+    stats_type = group[0] if group is not None else entity_type
+    subject: int | list[int] = group[1] if group is not None else entity_id
     if chosen is None:
         # no daily period type: the rows do not exist, and saying so is the answer. A pack can add one.
         return {"entity": entity_payload, "kind": None, "daily_kind": None, "kinds": kinds,
                 "stats": [], "days": [], "totals": {}}
 
-    period_rows = await context.run(repository.entity_periods, server.id, entity_id, chosen["kind"], days)
-    stat_rows = await context.run(repository.entity_period_stats, entity_id,
+    period_rows = await context.run(repository.entity_periods, server.id, subject, chosen["kind"], days)
+    stat_rows = await context.run(repository.entity_period_stats, subject,
                                   [int(period["id"]) for period in period_rows])
 
-    by_id = {definition.id: definition for definition in entity_type.stats.values()
+    by_id = {definition.id: definition for definition in stats_type.stats.values()
              if not definition.is_derived and (include_hidden or not definition.is_hidden)}
     gained: dict[int, dict[int, dict[str, Any]]] = {}
     totals: dict[str, float] = {}
@@ -889,3 +924,31 @@ async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> No
              if type_id == entity_type.id and name == target_name]
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@router.get("/{server_ref}/entities/{code}/{target_name}/stat-changes")
+async def group_stat_changes(
+    code: str,
+    target_name: str,
+    reason: str | None = Query(None, description="Only the changes of this reason (an event's name)"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    Why a group's members' main stat is what it is (#385): every change of it of any of them, newest first, each
+    saying whose it was, and what each event added up to - a player profile's "Stat changes", for a country or
+    a clan. Only a group has this: a player's own is `GET .../players/{id}/stat-changes`.
+    """
+    entity_type = get_entity_type(server, code, viewer)
+    _require(viewer, _read_permission(entity_type))
+    _require(viewer, perms.PERM_PLAYERS_VIEW)
+    group = await listings.group_members(context, repository, server, entity_type, target_name)
+    if group is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
+    members_type, ids = group
+    if not members_type.is_player:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
+    return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason, paging, viewer)

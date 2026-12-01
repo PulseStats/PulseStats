@@ -2,6 +2,7 @@
 A country's page leads with what its players' own ranking list shows, added up, and their playtime (#330).
 """
 from tests.test_country_combined_stats import CountryCombinedStatsTests
+from tests.test_integration import A, B
 
 
 class GroupOverviewTests(CountryCombinedStatsTests):
@@ -11,6 +12,33 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         self.assertEqual(france["players_main"], [column["stat_key"] for column in everybody["stats"]])
         self.assertIsInstance(france["players_playtime"], int)
         self.assertGreaterEqual(france["players_playtime"], 0)
+
+
+    async def test_a_group_shows_what_its_members_did_like_a_profile(self):
+        """Favourites, charts, days and stat changes of a country are its players' together (#385)."""
+        france = (await self.web.get("/api/servers/test1/entities/country/FR")).json()
+        self.assertIsInstance(france["favourites"], list)
+
+        # the players' main stats, not the country's own (it has none); this fixture defines no period to chart
+        charts = await self.web.get("/api/servers/test1/charts/entities/country/FR")
+        if charts.status != 404:
+            self.assertEqual(charts.status, 200, charts.text)
+            everybody = (await self.web.get("/api/servers/test1/players")).json()
+            main = {column["stat_key"] for column in everybody["stats"]}
+            self.assertTrue({series["stat_key"] for series in charts.json()["series"]} <= main)
+        else:
+            self.assertIn("no periods", charts.text)
+
+        daily = await self.web.get("/api/servers/test1/entities/country/FR/daily")
+        self.assertEqual(daily.status, 200, daily.text)
+
+        changes = await self.web.get("/api/servers/test1/entities/country/FR/stat-changes")
+        self.assertEqual(changes.status, 200, changes.text)
+        for item in changes.json()["items"]:
+            self.assertIn(item["player"]["target_name"] if item["player"] else None, (A, B, None))
+        # only a group has one: a player's own is /players/{id}/stat-changes
+        player = await self.web.get(f"/api/servers/test1/entities/player/{A}/stat-changes")
+        self.assertEqual(player.status, 404)
 
 
 # only the new test runs from this module
