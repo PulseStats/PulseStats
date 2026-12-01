@@ -1083,6 +1083,52 @@ def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, 
 
 
 # ======================================================================================
+# The columns of a ranking table
+# ======================================================================================
+def listing_columns(entity_type: EntityType, server: Server | None = None, include_hidden: bool = False,
+                    leaderboard: bool = False) -> tuple[list[EntityStatDefinition], list[EntityInfoDefinition],
+                                                        list[dict[str, Any]]]:
+    """
+    (stats, infos, columns) of a type's ranking table: its listing (`leaderboard` False) or its leaderboard.
+
+    `data.ranking_columns` is the admin's choice (EntityType.ranking_columns): exactly those, in that order, stats
+    (derived ones too), infos and - for players - the page's own playtime / activity / last seen. Without it, the
+    defaults every page had: the main stats (main_stat_definitions), the infos the pack flagged (#274), and for
+    players the ranked stat, playtime, activity, the other stats, last seen.
+
+    `columns` is the order, [{"kind": "stat" | "info" | "builtin", "key"}], for the page to lay them out by; a stat
+    or an info that is gone, or hidden from this viewer, is left out of it.
+    """
+    chosen = entity_type.ranking_columns
+    if chosen is None:
+        stats = main_stat_definitions(entity_type, server, include_hidden)
+        infos = (ranking_info_definitions(entity_type, include_hidden) if leaderboard
+                 else shown_info_definitions(entity_type, include_hidden))
+        columns = [{"kind": "stat", "key": definition.stat_key} for definition in stats]
+        columns += [{"kind": "info", "key": definition.info_key} for definition in infos]
+        if entity_type.is_player:
+            columns[1:1] = [{"kind": "builtin", "key": "playtime"}, {"kind": "builtin", "key": "activity"}]
+            columns.append({"kind": "builtin", "key": "last_seen"})
+        return stats, infos, columns
+    stats, infos, columns = [], [], []
+    for kind, key in chosen:
+        if kind == "stat":
+            stat = entity_type.stats.get(key)
+            if stat is None or (stat.is_hidden and not include_hidden):
+                continue
+            stats.append(stat)
+        elif kind == "info":
+            info = entity_type.infos.get(key)
+            if info is None or (info.is_hidden and not include_hidden):
+                continue
+            infos.append(info)
+        elif not entity_type.is_player:
+            continue
+        columns.append({"kind": kind, "key": key})
+    return stats, infos, columns
+
+
+# ======================================================================================
 # The stats a listing shows
 # ======================================================================================
 def main_stat_definitions(entity_type: EntityType, server: Server | None = None,

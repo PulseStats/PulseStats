@@ -24,6 +24,9 @@ from pulsestats.utils.common import VersionedDict, is_identifier
 
 
 MAX_FAVOURITES = 32           # favourites a type can declare: each one is a block of a profile
+MAX_RANKING_COLUMNS = 24      # columns of a type's ranking table an admin can choose
+# the players page's own columns, not stats or infos: what `data.ranking_columns` names them with ("@playtime")
+RANKING_BUILTINS = ("playtime", "activity", "last_seen")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -51,6 +54,40 @@ class FavouriteSpec:
     breakdown: str | None = None
     score: dict[str, float] | None = None
     display_name: str | None = None
+
+
+def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
+    """
+    `data.ranking_columns`: the columns of the type's ranking tables, in their order - its listing and its
+    leaderboard on the website. Each entry is a stat key (`"kills"`, or `"stat:kills"`; a derived one too), an
+    info (`"info:country"`) or, for players, one of the players page's own columns (`"@playtime"`,
+    `"@activity"`, `"@last_seen"`). Returns [(kind, key)] with kind stat / info / builtin; ValueError says what
+    is wrong. Whether the stats and infos exist is checked where they are shown: one deleted later is skipped.
+    """
+    if not isinstance(raw, list) or len(raw) > MAX_RANKING_COLUMNS:
+        raise ValueError(f'data.ranking_columns must be a list of at most {MAX_RANKING_COLUMNS} columns: '
+                         '["skill", "kills", "info:country", "@playtime"]')
+    columns: list[tuple[str, str]] = []
+    for entry in raw:
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError("data.ranking_columns: every column is a string")
+        text = entry.strip()
+        if text.startswith("@"):
+            kind, key = "builtin", text[1:]
+            if key not in RANKING_BUILTINS:
+                raise ValueError(f"data.ranking_columns: '{text}' is none of "
+                                 + ", ".join(f"@{name}" for name in RANKING_BUILTINS))
+        elif text.startswith("info:"):
+            kind, key = "info", text[5:]
+        elif text.startswith("stat:"):
+            kind, key = "stat", text[5:]
+        else:
+            kind, key = "stat", text
+        if not is_identifier(key):
+            raise ValueError(f"data.ranking_columns: '{text}' does not name a stat or an info")
+        if (kind, key) not in columns:
+            columns.append((kind, key))
+    return columns
 
 
 def parse_favourites(raw: Any) -> list[FavouriteSpec]:
@@ -179,6 +216,20 @@ class EntityType:
         return any(definition.value_type is ValueType.ENTITY for definition in self.infos.values())
 
     @property
+    def ranking_columns(self) -> list[tuple[str, str]] | None:
+        """
+        The columns an admin (or the pack) chose for this type's ranking tables, `data.ranking_columns` parsed;
+        None when nobody chose, and then the listing shows its own defaults (serializers.listing_columns).
+        """
+        raw = self.data.get("ranking_columns")
+        if raw is None:
+            return None
+        try:
+            return parse_ranking_columns(raw)
+        except ValueError:
+            return None
+
+    @property
     def main_stat_key(self) -> str | None:
         """
         The stat this type is ranked by, when somebody has chosen one: `{"main_stat": "kills"}` in `data`.
@@ -244,6 +295,8 @@ class EntityType:
                 raise ValueError('data.breakdown must be {"period": "<period kind>"}')
         if "favourites" in data:
             parse_favourites(data["favourites"])
+        if data.get("ranking_columns") is not None:
+            parse_ranking_columns(data["ranking_columns"])
         # the stats a pack puts on the dashboard, what was gained in each over the last day (#341)
         if "dashboard" in data and (not isinstance(data["dashboard"], list) or len(data["dashboard"]) > 8
                                     or not all(isinstance(key, str) and is_identifier(key) for key in data["dashboard"])):

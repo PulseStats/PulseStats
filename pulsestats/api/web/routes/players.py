@@ -148,14 +148,16 @@ async def list_players(
     """
     player_type = server.entity_manager.player_entity_type
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    definitions = ser.main_stat_definitions(player_type, server, include_hidden)
+    # the columns: the admin's choice for the players' ranking table (data.ranking_columns), or the defaults
+    definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
 
     group_id, group_value = _group_filter(server, country, clan, group_type, group)
 
     ranked = None
     if sort == "stat":
-        ranked = player_type.stats.get(stat) if stat else next(
-            (definition for definition in definitions if not definition.is_derived), None)
+        main = server.main_stat(player_type)
+        ranked = player_type.stats.get(stat) if stat else (main if main is not None and not main.is_derived else next(
+            (definition for definition in definitions if not definition.is_derived), None))
         if ranked is None or ranked.is_derived:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{stat}' is not a stored stat of this server's players" if stat
@@ -210,8 +212,11 @@ async def list_players(
 
     trend = await listings.attach_stats(context, repository, server, player_type, definitions, rows, items,
                                         trend_days)
+    await listings.attach_infos(context, repository, server, player_type, shown_infos, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
     payload["stats"] = listings.stat_columns(definitions)
+    payload["infos"] = ser.info_columns(shown_infos)
+    payload["columns"] = columns
     payload["ranked_by"] = ranked.stat_key if ranked else None
     payload["country"] = country
     payload["clan"] = clan

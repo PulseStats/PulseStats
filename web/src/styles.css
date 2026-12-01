@@ -4996,3 +4996,14 @@ td.pack-holds {
 .activity-bar.low > span {
   background: #da3633;
 }
+
+/* the ranking table editor: one line per column, in the table's order */
+.ranking-columns {
+  list-style: decimal inside;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+.ranking-columns li {
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-2) 0;
+}
