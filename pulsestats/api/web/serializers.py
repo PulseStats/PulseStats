@@ -1203,8 +1203,10 @@ def detached_entity(entity_type: EntityType, entity_id: int, target_name: str, d
     A throw-away entity of a type, filled with the stored values of one row: the shape a listing needs when the
     daemon has nothing cached for it, and the only way a derived stat can be computed for an offline player.
     """
+    # the `data` column as a query hands it over: JSON text from mysql.connector, a dict from anywhere else
+    parsed = json_loads_maybe(data, {})
     detached = entity_type.entity_class(id=int(entity_id), type=entity_type, target_name=str(target_name),
-                                        data=data or {})
+                                        data=parsed if isinstance(parsed, dict) else {})
     for definition in entity_type.stats.values():
         if definition.is_derived:
             continue
