@@ -4,7 +4,7 @@ This runs the daemon directly with Python, as a systemd service, and lets it ser
 
 ## Requirements
 
-- **Python 3.11** or newer, with `venv`
+- **Python 3**, a recent version (no specific one is required; the tests run on 3.13), with `venv`
 - **MySQL 8** or **MariaDB 10.6+**
 - **Node.js 22** (only to build the website; not needed at runtime)
 - git
