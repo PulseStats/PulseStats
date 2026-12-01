@@ -141,6 +141,13 @@ class ClanTests(WebBase):
             "type": "group", "entity_type": "clan", "player": A, "members_limit": 1}})
         self.assertEqual(len(few["data"]["members_list"]), 1)
 
+    async def test_a_reason_leaderboard_of_a_clan_names_the_clan(self):
+        """Its Steam group's name, not its SteamID64."""
+        payload = (await self.web.get("/api/servers/test1/entity-types/player/stat-change-ranking",
+                                      reason="player_death", group_type="clan", group=GID)).json()
+        self.assertEqual(payload["group"]["target_name"], GID)
+        self.assertEqual(payload["group"]["name"], f"Group {GID[-4:]}")
+
     async def test_get_groups_is_a_leaderboard_of_clans(self):
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "groups", "entity_type": "clan", "limit": 10}})

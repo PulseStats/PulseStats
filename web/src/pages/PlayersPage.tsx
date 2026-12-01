@@ -642,7 +642,21 @@ export default function PlayersPage({
           )}
         </Card>
       ) : (
-        <Card bodyClassName="flush">
+        <Card
+          bodyClassName="flush"
+          action={
+            can("definitions.manage") ? (
+              <button
+                type="button"
+                className="button ghost small"
+                title="Choose this table's columns and their order"
+                onClick={() => setEditingColumns(true)}
+              >
+                Columns
+              </button>
+            ) : undefined
+          }
+        >
           {error ? (
             <ErrorBox error={error} onRetry={reload} />
           ) : loading && !data ? (

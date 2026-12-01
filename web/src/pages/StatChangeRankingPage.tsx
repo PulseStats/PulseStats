@@ -34,7 +34,7 @@ interface Payload {
   reason: string;
   name: string;
   order: Order;
-  group: { entity_type: string; type_name: string; target_name: string } | null;
+  group: { entity_type: string; type_name: string; target_name: string; name?: string } | null;
   items: Row[];
   total: number;
   limit: number;
@@ -101,7 +101,7 @@ export default function StatChangeRankingPage() {
                 <Link
                   to={`/servers/${serverRef}/types/${encodeURIComponent(data.group.entity_type)}/${encodeURIComponent(data.group.target_name)}`}
                 >
-                  {data.group.target_name}
+                  {data.group.name || data.group.target_name}
                 </Link>
               </>
             )}
