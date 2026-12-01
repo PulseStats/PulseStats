@@ -66,6 +66,13 @@ class EventReportTests(ReportBase):
             ],
         )
 
+    async def test_every_skill_change_of_css_default_tells_the_player(self):
+        """A headshot, a bomb plant, a kill streak...: "You got N point(s) for ..." with the skill after it."""
+        reply = await self.c.push_events({"name": "headshot", "seq": 1, "data": {"attacker": A}})
+        notifications = reported(reply)[1]["notifications"]
+        self.assertEqual(notifications[0]["recipient"], "attacker")
+        self.assertIn("You got {olive}1 point(s){default} for a headshot (1,001).", notifications[0]["message"])
+
     async def test_broadcast_notification_renders_event_payload(self):
         registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
             "entity_type": "team",
