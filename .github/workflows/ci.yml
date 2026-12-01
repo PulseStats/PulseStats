@@ -47,6 +47,8 @@ jobs:
       - name: The installers (shellcheck, PowerShell parser)
         run: |
           shellcheck install.sh
+          # the single quotes are on purpose: $e is PowerShell's variable, not one for bash to expand
+          # shellcheck disable=SC2016
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }'
 
   test:
