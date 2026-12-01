@@ -29,8 +29,9 @@
  * moved from and by, and the places they have gained in the ranking. The period and what it would give out is
  * `!periods`, which is what that command is for.
  *
- * A clan and a country (any grouping sub-type, #319) open as the website's "Their stats" tab: every stat of
- * their players added up, and what that is per player (#381). `sm_getstats country` is `!countries`, and
+ * A clan and a country (any grouping sub-type, #319) open as what their page on the website shows, in sections:
+ * the members (named after their own type, "Players"), what they did together and per member in the stats'
+ * categories (#381), their favourites together, and the group's own infos and link. `sm_getstats country` is `!countries`, and
  * `sm_getstats <sub-type>` - `sm_getstats nemesis_maps` - ranks the entities its rule holds.
  *
  * Each command is one request to the daemon (a leaderboard also writes the unsaved stats first), so a player waits
@@ -52,7 +53,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.1.0",
+	version     = "1.1.1",
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 
@@ -365,11 +366,13 @@ void RequestLeaderboard(int client, const char[] type, const char[] stat, bool e
 }
 
 /**
- * get group: one clan or country (#304, #381). `player` asks for that player's own, `target` names one; the
- * reply carries every stat of its members together and per member. `player` is who the menu says it is of.
+ * get group: one clan or country (#304, #381), or a group of any type's entities (#319). `player` asks for that
+ * player's own, `target` names one; the reply carries its members, what they did together, their favourites and
+ * the group's infos. `player` is who the menu says it is of; `section` is the part of the menu to show ("" for
+ * the menu of sections, see ShowGroup).
  */
 void RequestGroup(int client, const char[] type, const char[] player, const char[] target, const char[] playerName,
-	bool enforceCooldown = true)
+	bool enforceCooldown = true, const char[] section = "")
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
@@ -380,8 +383,11 @@ void RequestGroup(int client, const char[] type, const char[] player, const char
 		get.SetString("player", player);
 	if (target[0] != '\0')
 		get.SetString("target_name", target);
+	get.SetInt("members_limit", 100);
+	AddViewer(get, client);
 	DataPack pack = NewReply(client);
 	pack.WriteString(playerName);
+	pack.WriteString(section);
 	Send(client, get, OnGroup, pack);
 }
 
@@ -581,7 +587,13 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	if (result == null)
 		ReplyError(client, reply);
 	else if (IsGroup(result))
-		ShowGroup(client, result, "");          // `sm_getstats country FR`: a country is its people (#381)
+	{
+		// `sm_getstats country FR`: a country is its people (#381)
+		if (client == 0)
+			PrintGroup(client, result, "");
+		else
+			ShowGroup(client, result, "", "");
+	}
 	else
 	{
 		JSON_Object names = result.GetObject("display_names");
@@ -724,7 +736,9 @@ public void OnGroup(int request_id, bool success, const char[] response, any dat
 	ReplySource source;
 	int client = ReadReplyTarget(pack, source);
 	char player[MAX_NAME_LENGTH];
+	char section[32];
 	pack.ReadString(player, sizeof(player));
+	pack.ReadString(section, sizeof(section));
 	delete pack;
 	if (client == -1)
 		return;
@@ -734,8 +748,10 @@ public void OnGroup(int request_id, bool success, const char[] response, any dat
 	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
+	else if (client == 0)
+		PrintGroup(client, result, player);
 	else
-		ShowGroup(client, result, player);
+		ShowGroup(client, result, player, section);
 	if (reply != null)
 		json_cleanup_and_delete(reply);
 	SetCmdReplySource(previous);
@@ -762,7 +778,7 @@ void GroupPlace(JSON_Object result, char[] buffer, int maxlen)
 		buffer[0] = '\0';
 }
 
-/** "Kills: 1234 (56.5 per player)" - a total, and what it is for one of them when it adds up (a sum). */
+/** "Kills: 1234  (56.5 each)" - a total, and what it is for one member when it adds up (a sum). */
 void GroupStatLine(JSON_Object row, char[] buffer, int maxlen)
 {
 	char label[128];
@@ -772,68 +788,351 @@ void GroupStatLine(JSON_Object row, char[] buffer, int maxlen)
 	GetJsonString(row, "text", text, sizeof(text));
 	if (row.GetType("average_text") == JSON_Type_String && row.GetString("average_text", average, sizeof(average))
 		&& average[0] != '\0')
-		FormatEx(buffer, maxlen, "%s: %s  (%s per player)", label, text, average);
+		FormatEx(buffer, maxlen, "%s: %s  (%s each)", label, text, average);
 	else
 		FormatEx(buffer, maxlen, "%s: %s", label, text);
 }
 
-void ShowGroup(int client, JSON_Object result, const char[] player)
+/** "Players" - what the members are, as their own type names itself (a group of any type's entities, #319). */
+void GroupMembersName(JSON_Object result, char[] buffer, int maxlen)
 {
-	char name[MAX_NAME_LENGTH * 2];
-	char place[192];
-	char url[192];
-	char line[PS_MENU_ITEM_LENGTH];
-	GetJsonString(result, "name", name, sizeof(name));
-	GroupPlace(result, place, sizeof(place));
-	int members = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
-	bool hasUrl = result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0';
-	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
+	JSON_Object type = result.GetObject("members_type");
+	if (type == null || !type.GetString("display_name", buffer, maxlen) || buffer[0] == '\0')
+		strcopy(buffer, maxlen, "Members");
+}
 
-	if (client == 0)
-	{
-		if (player[0] != '\0')
-			Reply(client, "%s (of %s): %d player(s)%s%s", name, player, members, place[0] != '\0' ? " - " : "", place);
-		else
-			Reply(client, "%s: %d player(s)%s%s", name, members, place[0] != '\0' ? " - " : "", place);
-		if (hasUrl)
-			Reply(client, "%s", url);
-		for (int i = 0; stats != null && i < stats.Length; i++)
-		{
-			JSON_Object row = stats.GetObject(i);
-			if (row == null)
-				continue;
-			GroupStatLine(row, line, sizeof(line));
-			Reply(client, "  %s", line);
-		}
-		return;
-	}
+/** A stat's section in the group's stats: the pack's category of it ("Weapon", "Team"), "Other" without one. */
+void GroupStatCategory(JSON_Object row, char[] buffer, int maxlen)
+{
+	if (row.GetType("category") != JSON_Type_String || !row.GetString("category", buffer, maxlen) || buffer[0] == '\0')
+		strcopy(buffer, maxlen, "Other");
+}
 
-	Menu menu = new Menu(MenuHandler_ReadOnly);
-	if (player[0] != '\0')
-		FormatEx(line, sizeof(line), "%s  (%s)", name, player);
-	else
-		strcopy(line, sizeof(line), name);
-	MenuTitle(menu, line, place);
-	FormatEx(line, sizeof(line), "Players:  %d", members);
-	MenuLine(menu, line);
-	if (hasUrl)
-		MenuLine(menu, url);
-	MenuSection(menu, "Together  (and per player)");
-	int shown = 0;
+/** The categories of the group's stats, in the order their first stat comes (the server's main stat first). */
+ArrayList GroupCategories(JSON_Array stats)
+{
+	ArrayList categories = new ArrayList(ByteCountToCells(64));
+	char category[64];
 	for (int i = 0; stats != null && i < stats.Length; i++)
 	{
 		JSON_Object row = stats.GetObject(i);
 		if (row == null)
 			continue;
-		char text[PS_MENU_ITEM_LENGTH];
-		GroupStatLine(row, text, sizeof(text));
-		FormatEx(line, sizeof(line), "• %s", text);
-		MenuLine(menu, line);
-		shown++;
+		GroupStatCategory(row, category, sizeof(category));
+		if (categories.FindString(category) == -1)
+			categories.PushString(category);
 	}
-	if (shown == 0)
-		MenuLine(menu, "Nothing yet.");
+	return categories;
+}
+
+/**
+ * The group's menus (#381, and everything the website shows of it since): a menu of sections, and each section a
+ * menu of its own with Back. Every line is an item, so a long list pages instead of overflowing the one page a
+ * menu of raw lines has - which is what left a country of forty stats showing nothing at all.
+ *
+ *   ""            Members (N) / Their stats / Favourites / About
+ *   "members"     the members, best first by their own main stat; one opens them
+ *   "stats"       the stats' categories (straight to the lines when there is one); "stats:N" one category
+ *   "favourites"  their favourite team, weapon, map... together; one opens it
+ *   "about"       its place, how many members, its link, its infos
+ *
+ * The item of each section carries "<section>\t<type>\t<target>", and every sub-menu keeps its way back in a
+ * hidden first item, so nothing is stored per client: a choice asks the daemon again (CanRun's cooldown skipped).
+ */
+void ShowGroup(int client, JSON_Object result, const char[] player, const char[] section)
+{
+	char type[64];
+	char target[128];
+	char name[MAX_NAME_LENGTH * 2];
+	char place[192];
+	char members[64];
+	char title[PS_MENU_ITEM_LENGTH];
+	char line[PS_MENU_ITEM_LENGTH];
+	char info[PS_MENU_ITEM_LENGTH];
+	GetJsonString(result, "entity_type", type, sizeof(type));
+	GetJsonString(result, "target_name", target, sizeof(target));
+	GetJsonString(result, "name", name, sizeof(name));
+	GroupPlace(result, place, sizeof(place));
+	GroupMembersName(result, members, sizeof(members));
+	int count = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
+	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
+	JSON_Array favourites = view_as<JSON_Array>(result.GetObject("favourites"));
+
+	if (player[0] != '\0')
+		FormatEx(title, sizeof(title), "%s  (%s)", name, player);
+	else
+		strcopy(title, sizeof(title), name);
+
+	Menu menu = new Menu(MenuHandler_Group);
+	if (section[0] == '\0')
+	{
+		MenuTitle(menu, title, place);
+		FormatEx(info, sizeof(info), "members\t%s\t%s", type, target);
+		FormatEx(line, sizeof(line), "%s  (%d)", members, count);
+		menu.AddItem(info, line);
+		FormatEx(info, sizeof(info), "stats\t%s\t%s", type, target);
+		menu.AddItem(info, "Their stats");
+		if (favourites != null && favourites.Length > 0)
+		{
+			FormatEx(info, sizeof(info), "favourites\t%s\t%s", type, target);
+			FormatEx(line, sizeof(line), "Favourites  (%d)", favourites.Length);
+			menu.AddItem(info, line);
+		}
+		FormatEx(info, sizeof(info), "about\t%s\t%s", type, target);
+		menu.AddItem(info, "About");
+		DisplayPulseMenu(client, menu);
+		return;
+	}
+
+	// the way back: a hidden first item, read when Back is pressed
+	bool inCategory = StrContains(section, "stats:") == 0;
+	FormatEx(info, sizeof(info), "back\t%s\t%s\t%s", inCategory ? "stats" : "", type, target);
+	menu.AddItem(info, "", ITEMDRAW_IGNORE);
+	menu.ExitBackButton = true;
+
+	if (StrEqual(section, "members"))
+	{
+		char statName[128];
+		JSON_Object stat = result.GetObject("members_stat");
+		if (stat != null)
+			stat.GetString("display_name", statName, sizeof(statName));
+		FormatEx(line, sizeof(line), "%s of %s", members, name);
+		if (statName[0] != '\0')
+			Format(statName, sizeof(statName), "by %s", statName);
+		MenuTitle(menu, line, statName);
+		JSON_Object memberType = result.GetObject("members_type");
+		char code[64] = "player";
+		if (memberType != null)
+			memberType.GetString("code", code, sizeof(code));
+		JSON_Array listed = view_as<JSON_Array>(result.GetObject("members_list"));
+		char memberName[MAX_NAME_LENGTH];
+		char memberTarget[128];
+		char value[64];
+		for (int i = 0; listed != null && i < listed.Length; i++)
+		{
+			JSON_Object row = listed.GetObject(i);
+			if (row == null)
+				continue;
+			GetJsonString(row, "name", memberName, sizeof(memberName));
+			GetJsonString(row, "target_name", memberTarget, sizeof(memberTarget));
+			GetJsonString(row, "text", value, sizeof(value));
+			FormatEx(info, sizeof(info), "%s\t%s", code, memberTarget);
+			FormatEx(line, sizeof(line), "#%d  %s — %s", i + 1, memberName[0] != '\0' ? memberName : memberTarget, value);
+			menu.AddItem(info, line);
+		}
+		int hidden = count - (listed != null ? listed.Length : 0);
+		if (listed == null || listed.Length == 0)
+			menu.AddItem("", "Nobody is ranked yet.", ITEMDRAW_DISABLED);
+		else if (hidden > 0)
+		{
+			FormatEx(line, sizeof(line), "…and %d more", hidden);
+			menu.AddItem("", line, ITEMDRAW_DISABLED);
+		}
+	}
+	else if (StrEqual(section, "stats") || inCategory)
+	{
+		ArrayList categories = GroupCategories(stats);
+		int chosen = inCategory ? StringToInt(section[6]) : (categories.Length == 1 ? 0 : -1);
+		char category[64];
+		if (chosen < 0 || chosen >= categories.Length)
+		{
+			FormatEx(line, sizeof(line), "Their stats  (%d %s)", count, members);
+			MenuTitle(menu, title, line);
+			for (int i = 0; i < categories.Length; i++)
+			{
+				categories.GetString(i, category, sizeof(category));
+				FormatEx(info, sizeof(info), "stats:%d\t%s\t%s", i, type, target);
+				menu.AddItem(info, category);
+			}
+			if (categories.Length == 0)
+				menu.AddItem("", "Nothing yet.", ITEMDRAW_DISABLED);
+		}
+		else
+		{
+			categories.GetString(chosen, category, sizeof(category));
+			FormatEx(line, sizeof(line), "Their stats » %s", category);
+			MenuTitle(menu, title, line);
+			char rowCategory[64];
+			char text[PS_MENU_ITEM_LENGTH];
+			for (int i = 0; stats != null && i < stats.Length; i++)
+			{
+				JSON_Object row = stats.GetObject(i);
+				if (row == null)
+					continue;
+				GroupStatCategory(row, rowCategory, sizeof(rowCategory));
+				if (!StrEqual(rowCategory, category))
+					continue;
+				GroupStatLine(row, text, sizeof(text));
+				menu.AddItem("", text, ITEMDRAW_DISABLED);
+			}
+		}
+		delete categories;
+	}
+	else if (StrEqual(section, "favourites"))
+	{
+		MenuTitle(menu, title, "Favourites  (of them all)");
+		char label[128];
+		char favourite[128];
+		char favType[64];
+		char favTarget[128];
+		for (int i = 0; favourites != null && i < favourites.Length; i++)
+		{
+			JSON_Object row = favourites.GetObject(i);
+			if (row == null)
+				continue;
+			GetJsonString(row, "label", label, sizeof(label));
+			GetJsonString(row, "name", favourite, sizeof(favourite));
+			GetJsonString(row, "entity_type", favType, sizeof(favType));
+			GetJsonString(row, "target_name", favTarget, sizeof(favTarget));
+			FormatEx(info, sizeof(info), "%s\t%s", favType, favTarget);
+			FormatEx(line, sizeof(line), "%s:  %s", label, favourite);
+			menu.AddItem(info, line);
+		}
+	}
+	else
+	{
+		MenuTitle(menu, title, "About");
+		char url[192];
+		if (place[0] != '\0')
+			menu.AddItem("", place, ITEMDRAW_DISABLED);
+		FormatEx(line, sizeof(line), "%s:  %d", members, count);
+		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
+			menu.AddItem("", url, ITEMDRAW_DISABLED);
+		JSON_Array infos = view_as<JSON_Array>(result.GetObject("infos"));
+		char label[128];
+		char text[192];
+		for (int i = 0; infos != null && i < infos.Length; i++)
+		{
+			JSON_Object row = infos.GetObject(i);
+			if (row == null)
+				continue;
+			GetJsonString(row, "display_name", label, sizeof(label));
+			GetJsonString(row, "text", text, sizeof(text));
+			if (StrEqual(text, url) || StrEqual(text, name))
+				continue;                            // already the link, or the title
+			FormatEx(line, sizeof(line), "%s:  %s", label, text);
+			menu.AddItem("", line, ITEMDRAW_DISABLED);
+		}
+	}
 	DisplayPulseMenu(client, menu);
+}
+
+/** The server console: every section of the group, one line each. */
+void PrintGroup(int client, JSON_Object result, const char[] player)
+{
+	char name[MAX_NAME_LENGTH * 2];
+	char place[192];
+	char members[64];
+	char url[192];
+	char line[PS_MENU_ITEM_LENGTH];
+	GetJsonString(result, "name", name, sizeof(name));
+	GroupPlace(result, place, sizeof(place));
+	GroupMembersName(result, members, sizeof(members));
+	int count = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
+	if (player[0] != '\0')
+		Reply(client, "%s (of %s): %d %s%s%s", name, player, count, members, place[0] != '\0' ? " - " : "", place);
+	else
+		Reply(client, "%s: %d %s%s%s", name, count, members, place[0] != '\0' ? " - " : "", place);
+	if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
+		Reply(client, "%s", url);
+
+	JSON_Array listed = view_as<JSON_Array>(result.GetObject("members_list"));
+	char memberName[MAX_NAME_LENGTH];
+	char value[64];
+	if (listed != null && listed.Length > 0)
+		Reply(client, "%s:", members);
+	for (int i = 0; listed != null && i < listed.Length; i++)
+	{
+		JSON_Object row = listed.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "name", memberName, sizeof(memberName));
+		GetJsonString(row, "text", value, sizeof(value));
+		Reply(client, "  #%d %s - %s", i + 1, memberName, value);
+	}
+
+	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
+	ArrayList categories = GroupCategories(stats);
+	char category[64];
+	char rowCategory[64];
+	for (int c = 0; c < categories.Length; c++)
+	{
+		categories.GetString(c, category, sizeof(category));
+		Reply(client, "Their stats - %s:", category);
+		for (int i = 0; stats != null && i < stats.Length; i++)
+		{
+			JSON_Object row = stats.GetObject(i);
+			if (row == null)
+				continue;
+			GroupStatCategory(row, rowCategory, sizeof(rowCategory));
+			if (!StrEqual(rowCategory, category))
+				continue;
+			GroupStatLine(row, line, sizeof(line));
+			Reply(client, "  %s", line);
+		}
+	}
+	delete categories;
+
+	JSON_Array favourites = view_as<JSON_Array>(result.GetObject("favourites"));
+	char label[128];
+	char favourite[128];
+	for (int i = 0; favourites != null && i < favourites.Length; i++)
+	{
+		JSON_Object row = favourites.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "label", label, sizeof(label));
+		GetJsonString(row, "name", favourite, sizeof(favourite));
+		Reply(client, "%s: %s", label, favourite);
+	}
+	JSON_Array infos = view_as<JSON_Array>(result.GetObject("infos"));
+	char text[192];
+	for (int i = 0; infos != null && i < infos.Length; i++)
+	{
+		JSON_Object row = infos.GetObject(i);
+		if (row == null)
+			continue;
+		GetJsonString(row, "display_name", label, sizeof(label));
+		GetJsonString(row, "text", text, sizeof(text));
+		Reply(client, "%s: %s", label, text);
+	}
+}
+
+/**
+ * A choice in a group's menus: a section ("<section>\t<type>\t<target>") asks for the group again and shows that
+ * section; anything else is an entity ("<type>\t<target>": a member, a favourite) and opens it. Back reads the
+ * hidden first item ("back\t<section>\t<type>\t<target>").
+ */
+public int MenuHandler_Group(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	char info[PS_MENU_ITEM_LENGTH];
+	char title[PS_MENU_ITEM_LENGTH];
+	char parts[4][128];
+	int style;
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack && client > 0)
+	{
+		menu.GetItem(0, info, sizeof(info), style);
+		if (ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[])) == 4 && StrEqual(parts[0], "back"))
+			RequestGroup(client, parts[2], "", parts[3], "", false, parts[1]);
+		return 0;
+	}
+	if (action != MenuAction_Select || client < 1)
+		return 0;
+	menu.GetItem(item, info, sizeof(info), style, title, sizeof(title));
+	if (style == ITEMDRAW_DISABLED || info[0] == '\0')
+		return 0;
+	int found = ExplodeString(info, "\t", parts, sizeof(parts), sizeof(parts[]));
+	if (found == 3)
+		RequestGroup(client, parts[1], "", parts[2], "", false, parts[0]);
+	else if (found == 2)
+		RequestEntity(client, parts[0], parts[1], title, false);
+	return 0;
 }
 
 public void OnAwards(int request_id, bool success, const char[] response, any data)

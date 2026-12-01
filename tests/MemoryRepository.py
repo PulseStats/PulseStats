@@ -384,6 +384,11 @@ class MemoryRepository:
             rows.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0), -r["members"]))
             return rows
 
+    def info_holder_ids(self, info_id, value):
+        with self._lock:
+            return sorted(entity_id for (entity_id, held_info), held in self.info_values.items()
+                          if held_info == int(info_id) and isinstance(held, str) and held == str(value))
+
     def holders_stat_totals(self, info_id, stat_ids,
                             values=None):
         """Like the SQL GROUP BY: per value of the info and per stat, the holders' rows counted, summed, maxed."""
