@@ -148,6 +148,14 @@ class ClanTests(WebBase):
         self.assertEqual(payload["group"]["target_name"], GID)
         self.assertEqual(payload["group"]["name"], f"Group {GID[-4:]}")
 
+    async def test_a_profile_names_the_clan_rather_than_its_id(self):
+        """The `clan` info stores the Steam group's SteamID64: the profile says its name and which type it is."""
+        for path in (f"/api/servers/test1/players/{A}", f"/api/servers/test1/entities/player/{A}"):
+            payload = (await self.web.get(path)).json()
+            clan = next(info for info in payload["infos"] if info["info_key"] == "clan")
+            self.assertEqual(clan["value"], GID)
+            self.assertEqual((clan["entity_type"], clan["display"]), ("clan", f"Group {GID[-4:]}"))
+
     async def test_get_groups_is_a_leaderboard_of_clans(self):
         reply = await self.game_client.request({"method": "get", "get": {
             "type": "groups", "entity_type": "clan", "limit": 10}})

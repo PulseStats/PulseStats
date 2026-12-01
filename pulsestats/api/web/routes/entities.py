@@ -733,6 +733,8 @@ async def get_entity(
                                                         str(payload["target_name"]), int(payload["players_count"]))
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
+    # an info that points at another entity (a clan, a country, a map) by name, not by its target name
+    await listings.name_entity_infos(context, repository, entity_type, payload.get("infos") or [])
     return payload
 
 
