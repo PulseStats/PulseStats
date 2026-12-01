@@ -27,8 +27,10 @@ class RankingColumnsTests(WebBase):
 
     async def test_css_default_puts_kpd_after_kills_and_deaths(self):
         payload = (await self.web.get(PLAYERS)).json()
-        self.assertEqual(keys(payload), ["stat:skill", "builtin:playtime", "builtin:activity", "stat:kills",
-                                         "stat:deaths", "stat:kpd", "stat:headshots", "builtin:last_seen"])
+        self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
+                                         "builtin:playtime", "builtin:activity", "stat:kills", "stat:deaths",
+                                         "stat:kpd", "stat:headshots", "builtin:last_seen", "builtin:sessions",
+                                         "builtin:ip"])
         alice = next(row for row in payload["items"] if row["target_name"] == A)
         kpd = next(stat for stat in alice["stats"] if stat["stat_key"] == "kpd")
         self.assertEqual(kpd["value"], 2.0)                        # two kills, one death
@@ -39,7 +41,10 @@ class RankingColumnsTests(WebBase):
                                     {"ranking_columns": ["kpd", "info:country", "@last_seen", "kills"]})
         self.assertEqual(changed.status, 200, changed.text)
         payload = (await self.web.get(PLAYERS, sort="stat")).json()
-        self.assertEqual(keys(payload), ["stat:kpd", "info:country", "builtin:last_seen", "stat:kills"])
+        # a choice that names none of the row's own columns (saved before they could be chosen) keeps them
+        self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "stat:kpd",
+                                         "info:country", "builtin:last_seen", "stat:kills", "builtin:sessions",
+                                         "builtin:ip"])
         self.assertEqual([column["info_key"] for column in payload["infos"]], ["country"])
         self.assertTrue(all("infos" in row for row in payload["items"]))
         # the ranking is still by the server's main stat: a column choice is not a ranking choice
@@ -50,7 +55,8 @@ class RankingColumnsTests(WebBase):
         self.assertEqual(cleared.status, 200, cleared.text)
         self.assertNotIn("ranking_columns", cleared.json()["data"])
         payload = (await self.web.get(PLAYERS)).json()
-        self.assertEqual(keys(payload)[:3], ["stat:skill", "builtin:playtime", "builtin:activity"])
+        self.assertEqual(keys(payload)[:6], ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
+                                             "builtin:playtime", "builtin:activity"])
 
     async def test_players_show_no_infos_unless_chosen(self):
         """A player's infos are their profile: no default column (only a pack's `ranking` flag, or a choice)."""
@@ -104,6 +110,27 @@ class RankingColumnsTests(WebBase):
                                     {"ranking_columns": ["info:slot", "kills", "@playtime"]})
         self.assertEqual(changed.status, 200, changed.text)
         listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
-        self.assertEqual(keys(listing), ["info:slot", "stat:kills"])  # @playtime is the players page's own
+        # @playtime is the players page's own; the picture, the name and the target name come back in front
+        self.assertEqual(keys(listing), ["builtin:image", "builtin:name", "builtin:target_name", "info:slot",
+                                         "stat:kills", "builtin:created", "builtin:updated"])
         board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
-        self.assertEqual(keys(board), ["info:slot"])                 # the ranked stat (kills) leads the row itself
+        # the ranked stat (kills) is the row's "value", where the choice put it
+        self.assertEqual(keys(board), ["builtin:rank", "builtin:image", "builtin:name", "info:slot",
+                                       "builtin:value", "builtin:last_seen"])
+
+    async def test_the_row_itself_is_columns_too(self):
+        """The picture, the name, the target name, the rank: placed, or left out, like any column."""
+        admin = await self.as_admin()
+        changed = await admin.patch("/api/servers/test1/entity-types/weapon",
+                                    {"ranking_columns": ["@target_name", "kills", "@name", "@created"]})
+        self.assertEqual(changed.status, 200, changed.text)
+        listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
+        self.assertEqual(keys(listing), ["builtin:target_name", "stat:kills", "builtin:name", "builtin:created"])
+        board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
+        # no picture, no rank: the leaderboard shows what was chosen (its own "@created" is not one of its columns)
+        self.assertEqual(keys(board), ["builtin:target_name", "builtin:value", "builtin:name"])
+        players = await admin.patch("/api/servers/test1/entity-types/player",
+                                    {"ranking_columns": ["@name", "@image", "kpd", "@ip"]})
+        self.assertEqual(players.status, 200, players.text)
+        payload = (await self.web.get(PLAYERS)).json()
+        self.assertEqual(keys(payload), ["builtin:name", "builtin:image", "stat:kpd", "builtin:ip"])

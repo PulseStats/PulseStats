@@ -25,8 +25,11 @@ from pulsestats.utils.common import VersionedDict, is_identifier
 
 MAX_FAVOURITES = 32           # favourites a type can declare: each one is a block of a profile
 MAX_RANKING_COLUMNS = 24      # columns of a type's ranking table an admin can choose
-# the players page's own columns, not stats or infos: what `data.ranking_columns` names them with ("@playtime")
-RANKING_BUILTINS = ("playtime", "activity", "last_seen")
+# a row's own columns, not stats or infos: what `data.ranking_columns` names them with ("@image", "@playtime").
+# The picture, the name, the target name, the rank number and the dates are every table's; playtime, activity,
+# sessions and IP are the players page's.
+RANKING_BUILTINS = ("rank", "image", "name", "target_name", "created", "updated", "last_seen",
+                    "playtime", "activity", "sessions", "ip")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
@@ -60,8 +63,9 @@ def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
     """
     `data.ranking_columns`: the columns of the type's ranking tables, in their order - its listing and its
     leaderboard on the website. Each entry is a stat key (`"kills"`, or `"stat:kills"`; a derived one too), an
-    info (`"info:country"`) or, for players, one of the players page's own columns (`"@playtime"`,
-    `"@activity"`, `"@last_seen"`). Returns [(kind, key)] with kind stat / info / builtin; ValueError says what
+    info (`"info:country"`) or one of the row's own columns: `"@rank"`, `"@image"`, `"@name"`,
+    `"@target_name"`, `"@created"`, `"@updated"`, `"@last_seen"`, and the players page's `"@playtime"`,
+    `"@activity"`, `"@sessions"`, `"@ip"`. Returns [(kind, key)] with kind stat / info / builtin; ValueError says what
     is wrong. Whether the stats and infos exist is checked where they are shown: one deleted later is skipped.
     """
     if not isinstance(raw, list) or len(raw) > MAX_RANKING_COLUMNS:

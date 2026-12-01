@@ -1085,32 +1085,56 @@ def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, 
 # ======================================================================================
 # The columns of a ranking table
 # ======================================================================================
+# The row's own columns each table can show (EntityType.RANKING_BUILTINS); a choice keeps the ones its table has.
+TABLE_BUILTINS = {
+    "players": ("rank", "image", "name", "target_name", "created", "last_seen", "playtime", "activity", "sessions", "ip"),
+    "entities": ("image", "name", "target_name", "created", "updated"),
+    "leaderboard": ("rank", "image", "name", "target_name", "last_seen"),
+}
+_IDENTITY = ("image", "name", "target_name")
+
+
 def listing_columns(entity_type: EntityType, server: Server | None = None, include_hidden: bool = False,
-                    leaderboard: bool = False) -> tuple[list[EntityStatDefinition], list[EntityInfoDefinition],
-                                                        list[dict[str, Any]]]:
+                    leaderboard: bool = False, table: str | None = None,
+                    ) -> tuple[list[EntityStatDefinition], list[EntityInfoDefinition], list[dict[str, Any]]]:
     """
-    (stats, infos, columns) of a type's ranking table: its listing (`leaderboard` False) or its leaderboard.
+    (stats, infos, columns) of a type's ranking table: `table` is "players" (the players page), "entities" (a
+    type's listing) or "leaderboard" (its Ranking tab; `leaderboard` says the same).
 
-    `data.ranking_columns` is the admin's choice (EntityType.ranking_columns): exactly those, in that order, stats
-    (derived ones too), infos and - for players - the page's own playtime / activity / last seen. Without it, the
-    defaults every page had: the main stats (main_stat_definitions), the infos the pack flagged (#274), and for
-    players the ranked stat, playtime, activity, the other stats, last seen.
+    `data.ranking_columns` is the admin's choice (EntityType.ranking_columns): exactly those, in that order -
+    stats (derived ones too), infos and the row's own columns (its picture, name, target name, rank, dates, and the
+    players page's playtime / activity / sessions / IP), each table keeping the ones it has. A choice that names
+    none of the picture, the name or the target name (one saved before those could be chosen) gets the table's
+    default ones in front, so a row always says what it is. Without a choice, the defaults every table had.
 
-    `columns` is the order, [{"kind": "stat" | "info" | "builtin", "key"}], for the page to lay them out by; a stat
-    or an info that is gone, or hidden from this viewer, is left out of it.
+    `columns` is the order, [{"kind": "stat" | "info" | "builtin", "key"}], for the page to lay the row out by; a
+    stat or an info that is gone, or hidden from this viewer, is left out of it.
     """
+    table = table or ("leaderboard" if leaderboard else "players" if entity_type.is_player else "entities")
+    allowed = TABLE_BUILTINS[table]
+    player = entity_type.is_player
+
+    def builtin(*keys: str) -> list[dict[str, Any]]:
+        return [{"kind": "builtin", "key": key} for key in keys if key in allowed]
+
+    identity = builtin("rank", "image", "name") if table != "entities" else builtin(
+        "image", "name", *(() if player else ("target_name",)))
     chosen = entity_type.ranking_columns
     if chosen is None:
         stats = main_stat_definitions(entity_type, server, include_hidden)
-        # a player's infos are their profile (team, score, country...), never ranking columns of their own: only the
-        # ones a pack flagged with `ranking` (#274) - what the players page always showed, which is none
-        infos = (ranking_info_definitions(entity_type, include_hidden) if leaderboard or entity_type.is_player
+        # a player's infos are their profile (team, score, country...), never ranking columns of their own: only
+        # the ones a pack flagged with `ranking` (#274) - what the players page always showed, which is none
+        infos = (ranking_info_definitions(entity_type, include_hidden) if table == "leaderboard" or player
                  else shown_info_definitions(entity_type, include_hidden))
-        columns = [{"kind": "stat", "key": definition.stat_key} for definition in stats]
-        columns += [{"kind": "info", "key": definition.info_key} for definition in infos]
-        if entity_type.is_player:
-            columns[1:1] = [{"kind": "builtin", "key": "playtime"}, {"kind": "builtin", "key": "activity"}]
-            columns.append({"kind": "builtin", "key": "last_seen"})
+        stat_refs = [{"kind": "stat", "key": definition.stat_key} for definition in stats]
+        info_refs = [{"kind": "info", "key": definition.info_key} for definition in infos]
+        if table == "players":
+            columns = [*identity, *stat_refs[:1], *builtin("playtime", "activity"), *stat_refs[1:], *info_refs,
+                       *builtin("last_seen", "sessions", "ip")]
+        elif table == "leaderboard":
+            columns = [*identity, *stat_refs, *info_refs, *builtin("last_seen")]
+        else:
+            columns = [*identity, *stat_refs, *info_refs, *builtin("created", "updated")]
         return stats, infos, columns
     stats, infos, columns = [], [], []
     for kind, key in chosen:
@@ -1124,9 +1148,17 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
             if info is None or (info.is_hidden and not include_hidden):
                 continue
             infos.append(info)
-        elif not entity_type.is_player:
+        elif key not in allowed:
             continue
         columns.append({"kind": kind, "key": key})
+    if not any(column["kind"] == "builtin" and column["key"] in _IDENTITY for column in columns):
+        # a choice made before the row's own columns could be chosen: the ones the table always had stay, the
+        # picture and the name in front, and what used to close the row after it
+        chosen_builtins = {column["key"] for column in columns if column["kind"] == "builtin"}
+        tail = {"players": ("sessions", "ip"), "entities": ("created", "updated"), "leaderboard": ("last_seen",)}
+        front = [column for column in identity if column["key"] not in chosen_builtins]
+        back = [column for column in builtin(*tail[table]) if column["key"] not in chosen_builtins]
+        columns = [*front, *columns, *back]
     return stats, infos, columns
 
 
