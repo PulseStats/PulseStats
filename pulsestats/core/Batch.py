@@ -46,6 +46,7 @@ class StatChangeRow:
     delta: float
     value: float
     changed_at: datetime = field(default_factory=utcnow)
+    period_id: int | None = None        # the finest period open when it happened: the map it was on
 
 
 @dataclass

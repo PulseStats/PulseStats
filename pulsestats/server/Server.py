@@ -386,9 +386,11 @@ class Server:
             return
         if len(self.stat_change_buffer) >= MAX_BUFFERED_EVENTS:
             del self.stat_change_buffer[0]
+        period = self.period_manager.finest_open()
         self.stat_change_buffer.append(StatChangeRow(
             server_id=self.id, entity_id=int(entity.id), stat_id=int(main.id),
-            reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after))
+            reason=STAT_CHANGE_REASON.get() or "unknown", delta=after - before, value=after,
+            period_id=period.id if period is not None else None))
 
     def take_buffered_events(self) -> list[BufferedEvent]:
         events = list(self.event_buffer)

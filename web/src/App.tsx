@@ -36,6 +36,7 @@ import CountdownsPage from "./pages/CountdownsPage";
 import SchedulesPage from "./pages/SchedulesPage";
 import ServerPage from "./pages/ServerPage";
 import SettingsPage from "./pages/SettingsPage";
+import StatChangeRankingPage from "./pages/StatChangeRankingPage";
 import UsersPage from "./pages/UsersPage";
 import WebsitePage from "./pages/WebsitePage";
 
@@ -62,6 +63,10 @@ export default function App() {
         />
         <Route path="servers/:serverRef/types" element={guarded(["definitions.view"], <EntityTypesPage />)} />
         <Route path="servers/:serverRef/types/:code" element={guarded(["definitions.view"], <EntityTypePage />)} />
+        <Route
+          path="servers/:serverRef/types/:code/reasons"
+          element={guarded(["players.view", "entities.view"], <StatChangeRankingPage />)}
+        />
         <Route
           path="servers/:serverRef/types/:code/:targetName"
           element={guarded(["entities.view", "players.view"], <EntityPage />)}

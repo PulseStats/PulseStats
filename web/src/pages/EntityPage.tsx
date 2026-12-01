@@ -756,6 +756,8 @@ export default function EntityPage() {
           serverRef={serverRef}
           targetName={targetName}
           path={`/entities/${encodeURIComponent(code)}/${encodeURIComponent(targetName)}/stat-changes`}
+          code={data.group_of ?? code}
+          group={data.group_of ? { type: code, target: targetName } : undefined}
         />
       )}
 

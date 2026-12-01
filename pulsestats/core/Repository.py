@@ -715,9 +715,9 @@ class Repository:
             if batch.stat_changes:
                 cur.executemany(
                     "INSERT INTO pulsestats_stat_changes (server_id, entity_id, stat_id, reason, delta, value, "
-                    "changed_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                    [(row.server_id, row.entity_id, row.stat_id, row.reason, row.delta, row.value, row.changed_at)
-                     for row in batch.stat_changes],
+                    "changed_at, period_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    [(row.server_id, row.entity_id, row.stat_id, row.reason, row.delta, row.value, row.changed_at,
+                      row.period_id) for row in batch.stat_changes],
                 )
 
             for server_id, seq in batch.server_seqs.items():
