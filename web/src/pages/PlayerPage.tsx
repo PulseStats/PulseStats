@@ -529,6 +529,22 @@ export default function PlayerPage() {
                   which is an admin's errand, not something a visitor reading a profile has any use for, so
                   they need players.manage (#224). A bot has no SteamID and gets the plain row alone. */}
               <Fact label="SteamID64" value={<CopyValue value={data.target_name} />} />
+              {/* their Steam profile, for everybody: the SteamID64 is what its address is made of, and a bot,
+                  which has none, gets no link */}
+              {STEAM_ID64.test(data.target_name) && (
+                <Fact
+                  label="Steam profile"
+                  value={
+                    <a
+                      href={`https://steamcommunity.com/profiles/${data.target_name}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      steamcommunity.com/profiles/{data.target_name} ↗
+                    </a>
+                  }
+                />
+              )}
               {profile?.steam_ids && can("players.manage") && (
                 <>
                   <Fact label="SteamID32" value={<CopyValue value={profile.steam_ids.steam32} />} />
@@ -643,6 +659,9 @@ export default function PlayerPage() {
     </>
   );
 }
+
+/** A SteamID64: what a Steam profile's address is made of (a bot's target name is "BOT_..."). */
+const STEAM_ID64 = /^7656\d{13}$/;
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
