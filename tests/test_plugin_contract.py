@@ -659,10 +659,18 @@ class GamePluginTests(unittest.TestCase):
             with self.subTest(event=event_name):
                 # an older plugin's per-player copy must not give the skill a second time
                 self.assertNotIn(event_name, skill_rules)
-                self.assertEqual(rewarded[event_name], {"role": "team", "increment": {
-                    "for": "player in server.online_players", "do": [{
-                        "if": "player.infos.current_team.target_name == team.target_name",
-                        "then": f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', {points})"}]}})
+                rule = rewarded[event_name]
+                self.assertEqual(rule["role"], "team")
+                self.assertEqual(rule["increment"]["for"], "player in server.online_players")
+                step = rule["increment"]["do"][0]
+                self.assertEqual(step["if"], "player.infos.current_team.target_name == team.target_name")
+                # each player of the team gets the points, and a message saying so; the message never changes the
+                # count of players rewarded (a bot gets no message: `or 1` keeps them counted)
+                self.assertTrue(step["then"].startswith(
+                    f"entity_manager.set_entity_stat('player', player, 'skill', 'increment', {points}) and "
+                    f"(player_manager.send_notification(player, "), step["then"])
+                self.assertIn(f"{points} point(s)", step["then"])
+                self.assertTrue(step["then"].endswith(" or 1)"), step["then"])
                 self.assertIn(f'PulseStats_PushTeamReward("{event_name}"', source)
 
     def test_css_pack_defines_requested_server_and_map_counters(self):
