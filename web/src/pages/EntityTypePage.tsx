@@ -225,9 +225,8 @@ export default function EntityTypePage() {
    *
    * It is resolved here rather than next to the markup because the tab decides which requests fire.
    */
-  const canRank = (type.data?.stats ?? []).some(
-    (definition) => definition.is_leaderboard && !definition.is_derived,
-  );
+  // a computed stat ranks too (the API computes it for every candidate): a type ranked only by a KPD has a tab
+  const canRank = (type.data?.stats ?? []).some((definition) => definition.is_leaderboard);
   // a link to a search of the entities (#271) opens on the entities, where that search is
   const linkedSearch = Boolean(
     url.q || url.min || url.max || url.since || url.before || url.info_value || url.period || url.subtype || around,
@@ -438,8 +437,8 @@ export default function EntityTypePage() {
   const isCountry = Boolean(detail.subtype?.groups);
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
-  const rankable = detail.stats.filter((definition) => definition.is_leaderboard && !definition.is_derived);
-  const sortable = detail.stats.filter((definition) => !definition.is_derived);
+  const rankable = detail.stats.filter((definition) => definition.is_leaderboard);
+  const sortable = detail.stats;
   const entityHref = (targetName: string) =>
     `/servers/${serverRef}/types/${code}/${encodeURIComponent(targetName)}`;
 
@@ -1077,7 +1076,7 @@ export default function EntityTypePage() {
                               label: column.stat.display_name,
                               align: "right" as const,
                               // a derived stat is computed from the others: there is no stored column to order by
-                              sort: column.stat.is_derived ? undefined : column.key,
+                              sort: column.key,
                             }
                           : { label: column.kind === "info" ? column.info.display_name : column.key },
                       ),

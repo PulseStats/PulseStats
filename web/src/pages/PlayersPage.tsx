@@ -302,8 +302,8 @@ export default function PlayersPage({
   const statColumn = (column: (typeof columns)[number]) => ({
     label: column.display_name,
     align: "right" as const,
-    // a derived stat is computed, so there is no column to order by in SQL
-    sort: column.is_derived ? undefined : column.stat_key,
+    // a computed stat (a KPD) sorts too: the API computes it for the whole listing and orders by that
+    sort: column.stat_key,
   });
   const statCell = (player: PlayerRow, column: (typeof columns)[number]) => {
     const stat = statOf(player, column.stat_key);
