@@ -340,13 +340,21 @@ async def list_entities(
                 search_info_targets[definition.id] = matches
 
     sort_stat_id, sort_column = None, None
+    derived_sort = None
     if stat:
         definition = entity_type.stats.get(stat)
-        if definition is None or definition.is_derived:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{stat}' is not a stored stat of '{code}'")
+        if definition is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{stat}' is not a stat of '{code}'")
         if definition.is_hidden and not _hidden_allowed(viewer):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of '{code}'")
-        sort_stat_id, sort_column = definition.id, definition.stat_type.column
+        if definition.is_derived:
+            # a computed stat has no column to order by, nor a value to narrow the listing with
+            if min_value is not None or max_value is not None:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                    f"'{stat}' is computed from other stats: it has no stored value to narrow by")
+            derived_sort = definition
+        else:
+            sort_stat_id, sort_column = definition.id, definition.stat_type.column
 
     hide_private = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     # A country counts no stat of its own, so what there is to rank it by is its players: how many are from it
@@ -402,7 +410,7 @@ async def list_entities(
                                              ("created_before", created_before), ("period", period),
                                              ("subtype", subtype))
                     if value not in (None, "")]
-        if narrowed or by_players_count:
+        if narrowed or by_players_count or derived_sort is not None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "?around= opens the whole listing at one entity: send it without "
                                 + ", ".join(f"?{name}=" for name in narrowed or ["by_players_count"]))
@@ -411,14 +419,21 @@ async def list_entities(
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not an entity of '{code}'")
         offset = position // paging.limit * paging.limit
     rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc", paging.limit, offset, hide_private, min_value,
+                                    order == "desc",
+                                    listings.DERIVED_SORT_MAX if derived_sort is not None else paging.limit,
+                                    0 if derived_sort is not None else offset, hide_private, min_value,
                                     max_value, created_since, created_before, searchable_infos,
                                     filter_info_id, info_values, search_info_targets, holders_info_id,
                                     holders_sort, text, text_infos, text_match, stat_filter=stat_filter)
+    if derived_sort is not None:
+        rows = await listings.sort_by_derived(context, repository, entity_type, derived_sort, rows, order == "desc",
+                                              offset, paging.limit)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
-        if sort_stat_id is not None:
+        if derived_sort is not None:
+            item["value"] = row.get("value")
+        elif sort_stat_id is not None:
             cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
             item["value"] = (cached.get_stat_value(stat) if cached is not None
                              else ser.value_from_row(entity_type.stats[stat].stat_type, row))
@@ -562,23 +577,41 @@ async def leaderboard(
     if definition is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             f"'{code}' has no leaderboard stat" if not stat else f"'{stat}' is not a stat of '{code}'")
-    if definition.is_derived:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            f"'{definition.stat_key}' is computed from other stats, it cannot be ranked")
     if definition.is_hidden and not _hidden_allowed(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     by_info, by_stat = _filter_subtype(server, code, subtype) if subtype else (None, None)
-    rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
-                                    paging.limit, paging.offset, hide_privately,
-                                    by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
-                                    {"with": None, "without": False, "only": True}[bots] if entity_type.is_player
-                                    else None)
+    bot_filter = {"with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
+    if definition.is_derived:
+        # a computed stat (a KPD) has no column to rank by: every candidate is read, computed and sorted here
+        if entity_type.is_player:
+            if by_info or by_stat:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                    f"'{definition.stat_key}' is computed: a sub-type's players cannot be ranked by it")
+            candidates, _total = await context.run(repository.list_players, server.id, entity_type.id, None,
+                                                   "last_seen", True, listings.DERIVED_SORT_MAX, 0,
+                                                   not hide_privately, bots=bot_filter)
+            if hide_privately:              # the leaderboard's privacy: a hidden rank is not ranked
+                candidates = [row for row in candidates if not row.get("hide_rank") and not row.get("hide_profile")]
+        else:
+            candidates, _total = await context.run(repository.list_entities, entity_type.id, None, None, None, True,
+                                                   listings.DERIVED_SORT_MAX, 0, hide_privately,
+                                                   info_id=by_info[0] if by_info else None,
+                                                   info_value=by_info[1] if by_info else None, stat_filter=by_stat)
+        total = len(candidates)
+        rows = await listings.sort_by_derived(context, repository, entity_type, definition, candidates, True,
+                                              paging.offset, paging.limit)
+    else:
+        rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
+                                        paging.limit, paging.offset, hide_privately,
+                                        by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
+                                        bot_filter)
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
-        value = cached.get_stat_value(definition.stat_key) if cached is not None else row["value"]
+        value = (row["value"] if definition.is_derived or cached is None
+                 else cached.get_stat_value(definition.stat_key))
         items.append({
             "rank": paging.offset + index + 1,
             "target_name": row["target_name"],

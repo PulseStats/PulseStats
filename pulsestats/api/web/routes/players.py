@@ -158,9 +158,9 @@ async def list_players(
         main = server.main_stat(player_type)
         ranked = player_type.stats.get(stat) if stat else (main if main is not None and not main.is_derived else next(
             (definition for definition in definitions if not definition.is_derived), None))
-        if ranked is None or ranked.is_derived:
+        if ranked is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                f"'{stat}' is not a stored stat of this server's players" if stat
+                                f"'{stat}' is not a stat of this server's players" if stat
                                 else "These players have no stat to rank by")
         if ranked.is_hidden and not include_hidden:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of this server's players")
@@ -173,7 +173,7 @@ async def list_players(
                                              ("joined_before", joined_before)) if value not in (None, "")]
         if bots != "with":
             narrowed.append("bots")
-        if narrowed or ranked is None:
+        if narrowed or ranked is None or ranked.is_derived:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 "?around= opens the ranking at one player: send it with sort=stat and without "
                                 + ", ".join(f"?{name}=" for name in narrowed or ["another sort"]))
@@ -184,14 +184,22 @@ async def list_players(
         if position is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not a player of this listing")
         offset = position // paging.limit * paging.limit
-    rows, total = await context.run(repository.list_players, server.id, player_type.id, search, sort,
-                                    order == "desc", paging.limit, offset, _sensitive(viewer),
+    # a computed stat (a KPD) has no column to order by: the whole listing is read, computed and sorted here
+    by_formula = ranked is not None and ranked.is_derived
+    stored = ranked if ranked is not None and not by_formula else None
+    rows, total = await context.run(repository.list_players, server.id, player_type.id, search,
+                                    "last_seen" if by_formula else sort, order == "desc",
+                                    listings.DERIVED_SORT_MAX if by_formula else paging.limit,
+                                    0 if by_formula else offset, _sensitive(viewer),
                                     seen_since, seen_before, online, min_sessions,
-                                    ranked.id if ranked else None,
-                                    ranked.stat_type.column if ranked else None,
+                                    stored.id if stored else None,
+                                    stored.stat_type.column if stored else None,
                                     group_id, group_value,
                                     {"with": None, "without": False, "only": True}[bots],
                                     joined_since=joined_since, joined_before=joined_before)
+    if by_formula:
+        rows = await listings.sort_by_derived(context, repository, player_type, ranked, rows, order == "desc",
+                                              offset, paging.limit)
     items = [ser.player_row(row, _sensitive(viewer), player_type) for row in rows]
     for item in items:                            # memory knows better than the "is_online" column
         item["is_online"] = server.player_manager.is_online(item["target_name"]) or item["is_online"]
