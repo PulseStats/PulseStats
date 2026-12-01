@@ -829,6 +829,9 @@ class WebRepository:
             f"WHERE {where} ORDER BY {order}, e.id LIMIT %s OFFSET %s",
             (*join_params, *params, int(limit), int(offset)),
         )
+        for row in rows:
+            # a JSON column is text to mysql.connector: a computed column (a KPD) builds an entity from it
+            row["data"] = json_loads_maybe(row["data"], {})
         return rows, int(total["total"]) if total else 0
 
     def player_position(self, server_id: int, player_type_id: int, entity_id: int, stat_id: int, column: str,
