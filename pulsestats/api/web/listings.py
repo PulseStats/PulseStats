@@ -203,6 +203,47 @@ async def group_members(context: WebContext, repository: WebRepository, server: 
     return members_type, ids
 
 
+# How many candidate rows a ranking by a computed stat reads at most: a formula has no column to ORDER BY, so the
+# listing is read whole, computed and sorted here - one query of the stats the formula reads, for all of them.
+DERIVED_SORT_MAX = 20000
+
+
+async def derived_values(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                         rows: Sequence[Any]) -> dict[int, Any]:
+    """entity id -> the value of a derived stat (a KPD) for each row: from memory when cached, else from its stats."""
+    inputs = ser.combined_inputs(entity_type, [definition])
+    ids = [int(row["id"]) for row in rows]
+    stat_rows = await context.run(repository.stat_values_for, ids, [stat.id for stat in inputs]) if inputs and ids else {}
+    values: dict[int, Any] = {}
+    for row in rows:
+        entity_id = int(row["id"])
+        entity = entity_type.get_entity_by_targetname(str(row["target_name"]))
+        if entity is None:
+            entity = ser.detached_entity(entity_type, entity_id, row["target_name"], row.get("data"),
+                                         stat_rows.get(entity_id) or {})
+        values[entity_id] = definition.formula_value(entity.to_context())
+    return values
+
+
+async def sort_by_derived(context: WebContext, repository: WebRepository, entity_type: Any, definition: Any,
+                          rows: Sequence[Any], descending: bool, offset: int, limit: int) -> list[dict[str, Any]]:
+    """
+    One page of `rows` ranked by a derived stat: the best KPD first (or last), a value that is not a number after
+    the ones that are, ties by id - the order a stored stat gets from SQL. Each row gets its `value`.
+    """
+    values = await derived_values(context, repository, entity_type, definition, rows)
+
+    def rank(row: Any) -> tuple[Any, ...]:
+        value = values.get(int(row["id"]))
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        return (not number, (-value if descending else value) if number else 0, int(row["id"]))
+
+    ordered = sorted(rows, key=rank)[offset:offset + limit]
+    for row in ordered:
+        row["value"] = values.get(int(row["id"]))
+    return ordered
+
+
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:
     """What the listing's `stats` columns are, so the page can render a header without guessing."""
     return [{"stat_key": definition.stat_key, "display_name": definition.display_name,
