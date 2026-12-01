@@ -595,6 +595,8 @@ export interface PlayerRow {
   is_online: boolean;
   /** Seconds played, the sitting they are in included (#296). */
   playtime?: number;
+  /** The infos an admin put in the players' ranking table (data.ranking_columns). */
+  infos?: ListedInfo[];
   /** On how many of the last `activity_days` days they connected, and that as a percentage (#296). */
   active_days?: number;
   activity?: number;

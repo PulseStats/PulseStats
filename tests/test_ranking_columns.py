@@ -1,0 +1,68 @@
+"""
+The columns of a type's ranking tables, chosen by an admin (data.ranking_columns) - and KPD in css_default.
+
+Without a choice a listing shows what it always did: the main stats, the infos the pack flagged (#274), and for
+players the ranked stat, playtime, activity, the other stats, last seen. With one, exactly those columns in that
+order: stats (derived ones too), infos, and the players page's own @playtime / @activity / @last_seen.
+"""
+from tests.test_integration import A, B, death
+from tests.test_web_api import WebBase
+
+PLAYERS = "/api/servers/test1/players"
+
+
+def keys(payload):
+    return [f"{column['kind']}:{column['key']}" for column in payload["columns"]]
+
+
+class RankingColumnsTests(WebBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.game = await self.client()
+        await self.game.connect_player(A, "Alice", 1)
+        await self.game.connect_player(B, "Bob", 2)
+        await self.game.push_events(death(1, A, B), death(2, A, B), death(3, B, A))
+        await self.server.flush()
+
+    async def test_css_default_puts_kpd_after_kills_and_deaths(self):
+        payload = (await self.web.get(PLAYERS)).json()
+        self.assertEqual(keys(payload), ["stat:skill", "builtin:playtime", "builtin:activity", "stat:kills",
+                                         "stat:deaths", "stat:kpd", "stat:headshots", "builtin:last_seen"])
+        alice = next(row for row in payload["items"] if row["target_name"] == A)
+        kpd = next(stat for stat in alice["stats"] if stat["stat_key"] == "kpd")
+        self.assertEqual(kpd["value"], 2.0)                        # two kills, one death
+
+    async def test_an_admin_chooses_the_columns_and_their_order(self):
+        admin = await self.as_admin()
+        changed = await admin.patch("/api/servers/test1/entity-types/player",
+                                    {"ranking_columns": ["kpd", "info:country", "@last_seen", "kills"]})
+        self.assertEqual(changed.status, 200, changed.text)
+        payload = (await self.web.get(PLAYERS, sort="stat")).json()
+        self.assertEqual(keys(payload), ["stat:kpd", "info:country", "builtin:last_seen", "stat:kills"])
+        self.assertEqual([column["info_key"] for column in payload["infos"]], ["country"])
+        self.assertTrue(all("infos" in row for row in payload["items"]))
+        # the ranking is still by the server's main stat: a column choice is not a ranking choice
+        self.assertEqual(payload["ranked_by"], "skill")
+
+        # back to the defaults: [] clears the choice (the main stats, as before any pack chose)
+        cleared = await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
+        self.assertEqual(cleared.status, 200, cleared.text)
+        self.assertNotIn("ranking_columns", cleared.json()["data"])
+        payload = (await self.web.get(PLAYERS)).json()
+        self.assertEqual(keys(payload)[:3], ["stat:skill", "builtin:playtime", "builtin:activity"])
+
+    async def test_a_wrong_column_is_refused(self):
+        admin = await self.as_admin()
+        for wrong in (["@nope"], ["info:"], ["kills; drop"]):
+            response = await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": wrong})
+            self.assertEqual(response.status, 400, (wrong, response.text))
+
+    async def test_any_type_and_its_leaderboard(self):
+        admin = await self.as_admin()
+        changed = await admin.patch("/api/servers/test1/entity-types/weapon",
+                                    {"ranking_columns": ["info:slot", "kills", "@playtime"]})
+        self.assertEqual(changed.status, 200, changed.text)
+        listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
+        self.assertEqual(keys(listing), ["info:slot", "stat:kills"])  # @playtime is the players page's own
+        board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
+        self.assertEqual(keys(board), ["info:slot"])                 # the ranked stat (kills) leads the row itself

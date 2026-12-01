@@ -58,6 +58,8 @@ class CountryCombinedStatsTests(WebBase):
 
         rows = {row["target_name"]: row for row in payload["items"]}
         for key in [column["stat_key"] for column in payload["players_stats"]]:
+            if self.combined(rows["FR"]["players_stats"], key)["aggregate"] != "sum":
+                continue        # a ratio (css_default's KPD) is its formula over the totals, not a sum of ratios
             self.assertEqual(self.combined(rows["FR"]["players_stats"], key)["value"], self.together(key, A, B), key)
             self.assertEqual(self.combined(rows["DE"]["players_stats"], key)["value"], self.together(key, C), key)
         kills = self.combined(rows["FR"]["players_stats"], "kills")

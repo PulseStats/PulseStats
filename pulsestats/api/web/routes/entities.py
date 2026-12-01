@@ -118,7 +118,7 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     # The head of its page (#330): what the members' own ranking list shows of each of them - their main stats,
     # in that order - added up, and how long they played together. Not a choice of this page's.
     combined = {stat["stat_key"] for stat in payload["players_stats"]}
-    payload["players_main"] = [stat.stat_key for stat in ser.main_stat_definitions(player_type, server, include_hidden)
+    payload["players_main"] = [stat.stat_key for stat in ser.listing_columns(player_type, server, include_hidden)[0]
                                if stat.stat_key in combined]
     if player_type.is_player:
         playtime = await context.run(repository.holders_playtime, definition.id, code)
@@ -426,12 +426,12 @@ async def list_entities(
             item["players_count"] = int(row["holders"] or 0)
         items.append(item)
 
-    definitions = ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
+    # the columns: the admin's choice (data.ranking_columns), else the main stats and the infos the pack put in
+    # the ranking (value_config.ranking, #274); the search above still looks inside the same infos it always did,
+    # so choosing a column never narrows what a search finds
+    definitions, shown_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer))
     trend = await listings.attach_stats(context, repository, server, entity_type, definitions, rows, items,
                                         trend_days)
-    # the columns are the pack's choice once it made one (value_config.ranking, #274); the search above still looks
-    # inside the same infos it always did, so flagging a column never narrows what a search finds
-    shown_infos = ser.shown_info_definitions(entity_type, _hidden_allowed(viewer))
     await listings.attach_infos(context, repository, server, entity_type, shown_infos, rows, items)
     payload = ser.page(items, total, paging.limit, offset)
     payload["around"] = around
@@ -440,13 +440,14 @@ async def list_entities(
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["stats"] = listings.stat_columns(definitions)
     payload["infos"] = ser.info_columns(shown_infos)
+    payload["columns"] = columns
     payload["sorted_by"] = stat
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     if country_definition is not None:
         # the players' main stats, as the players page shows them, plus the one the page is ranked by
         player_stats = [definition for definition in
-                        ser.main_stat_definitions(player_type, server, _hidden_allowed(viewer))
+                        ser.listing_columns(player_type, server, _hidden_allowed(viewer))[0]
                         if ser.combined_aggregate(definition) is not None]
         if ranked_by_players is not None and ranked_by_players not in player_stats:
             player_stats.append(ranked_by_players)
@@ -588,13 +589,14 @@ async def leaderboard(
             "online": entity_type.is_player and server.player_manager.is_online(str(row["target_name"])),
         })
 
-    # the ranked stat leads every row (it is what the ranking is), the rest of the main stats follow it
-    others = [other for other in ser.main_stat_definitions(entity_type, server, _hidden_allowed(viewer))
-              if other.stat_key != definition.stat_key]
+    # the ranked stat leads every row (it is what the ranking is), the table's other columns follow it: the admin's
+    # choice (data.ranking_columns), else the main stats and the infos the pack put in the ranking (#274)
+    listed, ranked_infos, columns = ser.listing_columns(entity_type, server, _hidden_allowed(viewer), leaderboard=True)
+    others = [other for other in listed if other.stat_key != definition.stat_key]
+    columns = [column for column in columns
+               if not (column["kind"] == "stat" and column["key"] == definition.stat_key) and column["kind"] != "builtin"]
     trend = await listings.attach_stats(context, repository, server, entity_type, [definition, *others], rows,
                                         items, trend_days)
-    # ...and the infos the pack put in the ranking (value_config.ranking, #274): a map's level beside its rounds
-    ranked_infos = ser.ranking_info_definitions(entity_type, _hidden_allowed(viewer))
     await listings.attach_infos(context, repository, server, entity_type, ranked_infos, rows, items)
     for item in items:
         ranked_stat = next((value for value in item["stats"] if value["stat_key"] == definition.stat_key), None)
@@ -604,6 +606,7 @@ async def leaderboard(
     payload["stat"] = ser.stat_definition(definition)
     payload["stats"] = listings.stat_columns(others)
     payload["infos"] = ser.info_columns(ranked_infos)
+    payload["columns"] = columns
     payload["entity_type"] = ser.entity_type_summary(entity_type, total, server)
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]

@@ -163,3 +163,28 @@ there with `value_config.ranking`: a map's `level` beside its rounds played.
 - Any entity type can use it, players included. It is in the `value_config`, so a pack, the definitions API and
   the panel's info editor (an "In the ranking" switch and a column number) all carry it, with no column and no
   migration. A hidden info is a column only for a viewer with `hidden.view`.
+
+## The ranking tables' columns (`ranking_columns`)
+
+The players page, and every type's **Entities** and **Ranking** tabs, are ranking tables. Which columns they show,
+and in which order, is the type's `data.ranking_columns`: a list of
+
+- a stat key (`"kills"`, or `"stat:kills"`), a **derived** one included (`"kpd"`);
+- an info, `"info:country"`;
+- for players, the page's own columns: `"@playtime"`, `"@activity"`, `"@last_seen"`.
+
+```json
+{"code": "player", "data": {"ranking_columns": ["skill", "@playtime", "@activity", "kills", "deaths", "kpd", "headshots", "@last_seen"]}}
+```
+
+A pack sets it on its entity types (games/css_default.json does for its players, with **KPD** after the kills and
+deaths), and an admin changes it from the panel: **Ranking table** on the players page or on the type's page (it
+needs `definitions.manage`) adds, removes and reorders the columns, and **Back to the defaults** clears the choice.
+Without one, a table shows what it always did: the type's main stats, the infos flagged with `ranking` (above),
+and for players the ranked stat, playtime, activity, the other stats, last seen.
+
+The columns are only what a table *shows*: the ranking itself is still by the stat the type is ranked by
+(`main_stat`, the server's main player stat), and a column header still sorts by its stat when it is a stored one
+(a derived stat has no stored value to sort by). A clan's or a country's page leads with the same columns of its
+players, added up. A stat or an info that is deleted later is simply left out. A child pack that does not want its
+parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).

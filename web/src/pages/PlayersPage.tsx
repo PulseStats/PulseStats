@@ -19,7 +19,17 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { DailyRanking, ListedStat, Page, PlayerRow, StatColumn, TrendMeta } from "../api/types";
+import type {
+  DailyRanking,
+  EntityTypeDetail,
+  InfoColumn,
+  ListedStat,
+  Page,
+  PlayerRow,
+  StatColumn,
+  TrendMeta,
+} from "../api/types";
+import { RankingColumnsEditor, orderedColumns, type ColumnRef, type OrderedColumn } from "../components/RankingColumns";
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
@@ -87,6 +97,10 @@ const PLAYERS_SEARCH = {
 /** The page's `stats` columns, and how each trend beside them was measured. */
 interface PlayersPayload extends Page<PlayerRow> {
   stats?: StatColumn[];
+  /** the infos an admin put in the players' ranking table (data.ranking_columns) */
+  infos?: InfoColumn[];
+  /** the order of every column: stats, infos and the page's own playtime / activity / last seen */
+  columns?: ColumnRef[];
   ranked_by?: string | null;
   trend?: TrendMeta;
   trend_days?: number | null;
@@ -214,6 +228,9 @@ export default function PlayersPage({
     limit: 50,
     offset: around ? undefined : offset,
   });
+  // the admin's editor of the table's columns (data.ranking_columns): the player type's stats and infos to pick from
+  const [editingColumns, setEditingColumns] = useState(false);
+  const playerType = useApi<EntityTypeDetail>(editingColumns ? serverPath(serverRef, "/entity-types/player") : null);
 
   const activeFilters = useMemo(
     () =>
@@ -306,6 +323,60 @@ export default function PlayersPage({
    * `columns`, everything else is a plain sort.
    */
   const statKeys = new Set(columns.map((column) => column.stat_key));
+
+  // the table's columns, in the order the admin chose (data.ranking_columns) or the defaults: the ranked stat,
+  // playtime, activity, the other stats, last seen. An API that does not say lays them out that way itself.
+  const tableColumns: OrderedColumn[] = data?.columns
+    ? orderedColumns(data)
+    : [
+        ...columns.slice(0, 1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
+        { kind: "builtin" as const, key: "playtime" },
+        { kind: "builtin" as const, key: "activity" },
+        ...columns.slice(1).map((stat) => ({ kind: "stat" as const, key: stat.stat_key, stat })),
+        { kind: "builtin" as const, key: "last_seen" },
+      ];
+  const headOf = (column: OrderedColumn) => {
+    if (column.kind === "stat") return statColumn(column.stat);
+    if (column.kind === "info") return { label: column.info.display_name };
+    if (column.key === "playtime") return { label: "Playtime", align: "right" as const, sort: "playtime" };
+    if (column.key === "activity") return { label: "Activity", sort: "activity" };
+    return { label: "Last seen", sort: "last_seen" };
+  };
+  const cellOf = (player: PlayerRow, column: OrderedColumn) => {
+    if (column.kind === "stat") return statCell(player, column.stat);
+    if (column.kind === "info") {
+      const info = (player.infos ?? []).find((one) => one.info_key === column.key);
+      const blank = info?.value === null || info?.value === undefined || info.value === "";
+      const target = column.info.entity_type && typeof info?.value === "string" ? info.value : null;
+      const href = target
+        ? column.info.entity_type === "player"
+          ? `/servers/${serverRef}/players/${encodeURIComponent(target)}`
+          : `/servers/${serverRef}/types/${encodeURIComponent(column.info.entity_type ?? "")}/${encodeURIComponent(target)}`
+        : null;
+      return (
+        <td key={`info-${column.key}`} className="muted wrap">
+          {blank ? "—" : href ? <Link to={href}>{info!.display ?? formatValue(info!.value)}</Link> : formatValue(info!.value)}
+        </td>
+      );
+    }
+    if (column.key === "playtime")
+      return (
+        <td key="playtime" className="numeric nowrap">
+          {formatDuration(player.playtime)}
+        </td>
+      );
+    if (column.key === "activity")
+      return (
+        <td key="activity">
+          <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
+        </td>
+      );
+    return (
+      <td key="last_seen" className="muted">
+        {formatAgo(player.last_seen)}
+      </td>
+    );
+  };
   const sortState: SortState = {
     by: sort === "stat" ? statKey || ranked : sort,
     desc: filters.order !== "asc",
@@ -362,7 +433,29 @@ export default function PlayersPage({
               </p>
             )}
           </div>
+          {can("definitions.manage") && !day && (
+            <div className="row">
+              <button type="button" className="button ghost" onClick={() => setEditingColumns(true)}>
+                Ranking table
+              </button>
+            </div>
+          )}
         </header>
+      )}
+      {editingColumns && playerType.data && (
+        <RankingColumnsEditor
+          open
+          onClose={() => setEditingColumns(false)}
+          onSaved={reload}
+          serverRef={serverRef}
+          code="player"
+          typeName={playerType.data.display_name}
+          isPlayer
+          stats={playerType.data.stats}
+          infos={playerType.data.infos}
+          current={tableColumns.map(({ kind, key }) => ({ kind, key }))}
+          chosen={Array.isArray(playerType.data.data?.ranking_columns)}
+        />
       )}
 
       <div className="toolbar">
@@ -560,12 +653,9 @@ export default function PlayersPage({
                 columns={[
                   ...(sort === "stat" ? [{ label: "#", align: "right" as const }] : []),
                   { label: "Player", sort: "name", numeric: false },
-                  // the main stat (skill) first, then how much and how often they play (#296), then the rest
-                  ...columns.slice(0, 1).map(statColumn),
-                  { label: "Playtime", align: "right" as const, sort: "playtime" },
-                  { label: "Activity", sort: "activity" },
-                  ...columns.slice(1).map(statColumn),
-                  { label: "Last seen", sort: "last_seen" },
+                  // the admin's columns in their order, or the defaults: the main stat (skill) first, then how
+                  // much and how often they play (#296), then the rest, then when they were last here
+                  ...tableColumns.map(headOf),
                   { label: "Sessions", align: "right" as const },
                   ...(sensitive ? [{ label: "IP" }] : []),
                 ]}
@@ -605,13 +695,7 @@ export default function PlayersPage({
                         )}
                       </span>
                     </td>
-                    {columns.slice(0, 1).map((column) => statCell(player, column))}
-                    <td className="numeric nowrap">{formatDuration(player.playtime)}</td>
-                    <td>
-                      <ActivityBar percent={player.activity ?? 0} days={player.active_days ?? 0} />
-                    </td>
-                    {columns.slice(1).map((column) => statCell(player, column))}
-                    <td className="muted">{formatAgo(player.last_seen)}</td>
+                    {tableColumns.map((column) => cellOf(player, column))}
                     <td className="numeric">{player.sessions_count}</td>
                     {sensitive && <td className="muted mono">{player.ip || "—"}</td>}
                   </tr>
