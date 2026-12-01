@@ -124,6 +124,13 @@ native bool PulseStats_EventCountsWhenEmpty(const char[] name);
 native int PulseStats_NoteHeldEvent();
 
 /**
+ * True during the warmup at the start of a map (#384), set by `sm_pulsestats_warmup_mode`: -1 none, 0 the first
+ * round (until the round_start after the first round_end), N the first N seconds. Nothing is worth points then,
+ * not even an `ignore_min_players` event: `PulseStats_ShouldPushPoints` already says no.
+ */
+native bool PulseStats_IsWarmup();
+
+/**
  * Should this event be pushed at all? False when the daemon would count nothing of it.
  *
  * Use it for an event whose only purpose is points, and before building its data rather than after: the
@@ -135,7 +142,10 @@ native int PulseStats_NoteHeldEvent();
  */
 stock bool PulseStats_ShouldPushPoints(const char[] name)
 {
-	if (PulseStats_AreStatsCounted() || PulseStats_EventCountsWhenEmpty(name))
+	// the warmup (#384) holds everything back; an older core has no such native and no warmup
+	bool warmup = GetFeatureStatus(FeatureType_Native, "PulseStats_IsWarmup") == FeatureStatus_Available
+		&& PulseStats_IsWarmup();
+	if (!warmup && (PulseStats_AreStatsCounted() || PulseStats_EventCountsWhenEmpty(name)))
 		return true;
 	PulseStats_NoteHeldEvent();
 	return false;
@@ -219,6 +229,13 @@ forward void PulseStats_OnClientStateChanged(int client, const char[] oldState, 
 forward void PulseStats_OnCountingChanged(bool counted, int players, int minPlayers);
 
 /**
+ * The warmup of a map began or ended (#384, `sm_pulsestats_warmup_mode`).
+ *
+ * @param warmup     True while the point events are held back.
+ */
+forward void PulseStats_OnWarmupChanged(bool warmup);
+
+/**
  * A client started or stopped being alive, fired just after the core told the daemon (#181).
  *
  * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
@@ -285,6 +302,7 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_BotsCountWhenInvolved");
 	MarkNativeAsOptional("PulseStats_EventCountsWhenEmpty");
 	MarkNativeAsOptional("PulseStats_NoteHeldEvent");
+	MarkNativeAsOptional("PulseStats_IsWarmup");
 	MarkNativeAsOptional("PulseStats_GetClientState");
 	MarkNativeAsOptional("PulseStats_IsClientAfk");
 	MarkNativeAsOptional("PulseStats_GetClientIdleTime");

@@ -13,10 +13,27 @@
 | `sm_pulsestats_reconnect_delay` | `10` | Seconds before reconnecting (60 after a refused token). |
 | `sm_pulsestats_queue_size` | `5000` | Events kept while the daemon is unreachable, sent when it is back. |
 | `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
+| `sm_pulsestats_warmup_mode` | `0` | The warmup at the start of a map, when no points are counted: `-1` none, `0` the first round, `N` the first N seconds. See **Warmup**. |
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
 state: whether stats are counted, how many players the daemon counts, `MinPlayers`, the bot settings
-and how many events have been held back), `sm_pulsestats_reconnect`.
+and how many events have been held back, and whether the warmup is on), `sm_pulsestats_reconnect`.
+
+## Warmup
+
+Many servers start a map with a warmup (GunGame's first minute, the first round of a match) where kills are not
+fair game. `sm_pulsestats_warmup_mode` tells the core how long it lasts:
+
+- `0` (the default): the first round of the map. It ends at the `round_start` after the first `round_end`, so
+  the warmup round's own winners count nothing either. A game without rounds has no such warmup.
+- `N` above 0: the first `N` seconds after the map started.
+- `-1`: no warmup, everything counts from the first second.
+
+While it lasts the game plugins hold back every event that is only worth points (a kill, a hit, a round's
+reward), exactly as below `MinPlayers`; what carries state (the map, the rounds, teams, connections) still goes
+out. A plugin asks with `PulseStats_IsWarmup()` and hears the start and end through
+`PulseStats_OnWarmupChanged`; `PulseStats_ShouldPushPoints` already says no during the warmup. A plugin loaded
+in the middle of a map does not start one.
 
 ## AFK
 
