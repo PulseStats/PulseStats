@@ -244,6 +244,36 @@ async def sort_by_derived(context: WebContext, repository: WebRepository, entity
     return ordered
 
 
+async def name_entity_infos(context: WebContext, repository: WebRepository, entity_type: Any,
+                            infos: Sequence[dict[str, Any]]) -> None:
+    """
+    An entity's infos that point at another entity (a player's `clan`, their `country`) store its target name: a
+    Steam group's SteamID64, a country code. Each gets the type it points at (`entity_type`) and the name to print
+    (`display`) - from memory when that entity is loaded, else in one query for all of them - so a page shows
+    "Blue Team" linking to the clan rather than 103582791461799180. A plain info gets `display` null.
+    """
+    wanted: list[tuple[int, str]] = []
+    pending: list[tuple[dict[str, Any], Any]] = []
+    for info in infos:
+        definition = entity_type.infos.get(info.get("info_key"))
+        target_type = definition.value_entity_type if definition is not None else None
+        value = info.get("value")
+        info.setdefault("display", None)
+        if target_type is None or not isinstance(value, str) or not value:
+            continue
+        info["entity_type"] = target_type.code
+        cached = target_type.get_entity_by_targetname(value)
+        if cached is not None:
+            info["display"] = cached.display_name
+        else:
+            wanted.append((target_type.id, value))
+            pending.append((info, target_type))
+    if wanted:
+        names = await context.run(repository.entity_names_for, wanted)
+        for info, target_type in pending:
+            info["display"] = names.get((target_type.id, info["value"]), info["value"])
+
+
 def stat_columns(definitions: Sequence[Any]) -> list[dict[str, Any]]:
     """What the listing's `stats` columns are, so the page can render a header without guessing."""
     return [{"stat_key": definition.stat_key, "display_name": definition.display_name,

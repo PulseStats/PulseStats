@@ -341,7 +341,15 @@ export interface EntityDetail {
   cached: boolean;
   online: boolean;
   stats: StatValue[];
-  infos: { info_key: string; display_name: string; type: string; value: unknown }[];
+  infos: {
+    info_key: string;
+    display_name: string;
+    type: string;
+    value: unknown;
+    /** An info pointing at another entity (a clan, a country): the type it points at, and that entity's name. */
+    entity_type?: string;
+    display?: string | null;
+  }[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
   favourites: Favourite[];
   /**
