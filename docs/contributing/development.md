@@ -1,7 +1,7 @@
 # Development setup
 
 !!! abstract "In short"
-    - Python 3.11+ for the daemon, Node.js 22 for the website, a MySQL for running it for real.
+    - A recent Python 3 for the daemon (the tests run on 3.13), Node.js 22 for the website, a MySQL for running it for real.
     - The tests need no database: they run the daemon against an in-memory one.
 
 ## 1. Get the code
