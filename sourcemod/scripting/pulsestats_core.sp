@@ -88,7 +88,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.5",
+	version     = "1.0.6",
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 
@@ -98,6 +98,7 @@ ConVar g_cvToken;
 ConVar g_cvReconnectDelay;
 ConVar g_cvQueueSize;
 ConVar g_cvAfkTime;
+ConVar g_cvWarmupMode;
 
 GlobalForward g_fwdOnStart;
 GlobalForward g_fwdOnStop;
@@ -105,6 +106,7 @@ GlobalForward g_fwdOnNotify;
 GlobalForward g_fwdOnClientState;
 GlobalForward g_fwdOnClientAlive;
 GlobalForward g_fwdOnCounting;
+GlobalForward g_fwdOnWarmup;
 
 Socket g_Socket = null;
 bool g_bConnected;                        // TCP connected
@@ -128,6 +130,14 @@ bool g_bBotsWhenInvolved;
 // plugin holding back its point events keeps sending these, and asks here instead of hard-coding the list
 StringMap g_smCountsWhenEmpty;
 int g_iHeldEvents;                        // what PulseStats_ShouldPushPoints held back, for the status command
+
+// ---- Warmup (#384) ------------------------------------------------------------------------------
+// sm_pulsestats_warmup_mode: -1 none, 0 the first round of a map, N > 0 the first N seconds of a map. While it
+// lasts PulseStats_ShouldPushPoints holds the point events back, exactly as below MinPlayers.
+bool g_bWarmup;
+bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
+bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
+Handle g_hWarmupTimer = null;
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
 
@@ -155,6 +165,7 @@ ClientInfo g_Clients[MAXPLAYERS + 1];
 // ==================================================================================================
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
+	g_bLateLoad = late;
 	CreateNative("RequestManager.Register", Native_Register);
 	CreateNative("RequestManager.Push", Native_Push);
 	CreateNative("RequestManager.Get", Native_Get);
@@ -172,6 +183,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_BotsCountWhenInvolved", Native_BotsCountWhenInvolved);
 	CreateNative("PulseStats_EventCountsWhenEmpty", Native_EventCountsWhenEmpty);
 	CreateNative("PulseStats_NoteHeldEvent", Native_NoteHeldEvent);
+	CreateNative("PulseStats_IsWarmup", Native_IsWarmup);
 	CreateNative("PulseStats_GetClientState", Native_GetClientState);
 	CreateNative("PulseStats_IsClientAfk", Native_IsClientAfk);
 	CreateNative("PulseStats_GetClientIdleTime", Native_GetClientIdleTime);
@@ -186,6 +198,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	                                       Param_Cell, Param_Cell);
 	g_fwdOnCounting = new GlobalForward("PulseStats_OnCountingChanged", ET_Ignore,
 	                                    Param_Cell, Param_Cell, Param_Cell);
+	g_fwdOnWarmup = new GlobalForward("PulseStats_OnWarmupChanged", ET_Ignore, Param_Cell);
 
 	RegPluginLibrary("pulsestats");
 	return APLRes_Success;
@@ -199,6 +212,7 @@ public void OnPluginStart()
 	g_cvReconnectDelay = CreateConVar("sm_pulsestats_reconnect_delay", "10", "Seconds before connecting again after the connection was lost.", _, true, 1.0);
 	g_cvQueueSize = CreateConVar("sm_pulsestats_queue_size", "5000", "Events kept to be sent again after a reconnection.", _, true, 100.0, true, 100000.0);
 	g_cvAfkTime = CreateConVar("sm_pulsestats_afk_time", "120", "Seconds without input before a player counts as AFK (0 = never).", _, true, 0.0);
+	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round, N = the first N seconds.", _, true, -1.0);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
@@ -218,6 +232,9 @@ public void OnPluginStart()
 	// event runs; a death is true the moment it fires, so it needs no frame.
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeathAlive, EventHookMode_Post);
+	// the end of a first-round warmup (#384); a game without rounds has no such warmup
+	HookEventEx("round_end", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
@@ -245,6 +262,75 @@ public void OnMapStart()
 {
 	if (g_bReady)
 		PushServerInfo();
+	StartWarmup();
+}
+
+public void OnMapEnd()
+{
+	g_hWarmupTimer = null;                     // TIMER_FLAG_NO_MAPCHANGE: it is already gone
+	SetWarmup(false);
+}
+
+// ==================================================================================================
+// Warmup (#384)
+// ==================================================================================================
+/** The start of a map: begin the warmup sm_pulsestats_warmup_mode asks for. Not on a late load, mid-map. */
+void StartWarmup()
+{
+	if (g_bLateLoad)
+	{
+		g_bLateLoad = false;
+		return;
+	}
+
+	delete g_hWarmupTimer;
+	g_bWarmupRoundEnded = false;
+	int mode = g_cvWarmupMode.IntValue;
+	if (mode < 0)
+	{
+		SetWarmup(false);
+		return;
+	}
+	if (mode > 0)
+		g_hWarmupTimer = CreateTimer(float(mode), Timer_WarmupEnd, _, TIMER_FLAG_NO_MAPCHANGE);
+	SetWarmup(true);
+}
+
+public Action Timer_WarmupEnd(Handle timer)
+{
+	g_hWarmupTimer = null;
+	SetWarmup(false);
+	return Plugin_Stop;
+}
+
+/**
+ * Mode 0: the warmup is the first round, so it ends at the round_start AFTER the first round_end - not at the
+ * round_end itself, whose own point events (the round's winners) still belong to the warmup round.
+ */
+public void Event_RoundEndWarmup(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bWarmup && g_hWarmupTimer == null && g_cvWarmupMode.IntValue == 0)
+		g_bWarmupRoundEnded = true;
+}
+
+public void Event_RoundStartWarmup(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bWarmupRoundEnded)
+	{
+		g_bWarmupRoundEnded = false;
+		SetWarmup(false);
+	}
+}
+
+void SetWarmup(bool warmup)
+{
+	if (g_bWarmup == warmup)
+		return;
+	g_bWarmup = warmup;
+	LogMessage("PulseStats warmup %s: point events are %s", warmup ? "started" : "over", warmup ? "held back" : "counted again");
+	Call_StartForward(g_fwdOnWarmup);
+	Call_PushCell(warmup);
+	Call_Finish();
 }
 
 public void OnConfigsExecuted()
@@ -295,6 +381,8 @@ public Action Command_Status(int client, int args)
 	ReplyToCommand(client, "[PulseStats] stats %s - %d player(s) counted, MinPlayers %d, bots %s as players / %s when involved, %d event(s) held back",
 		g_bStatsCounted ? "counting" : "NOT counting", g_iCountedPlayers, g_iMinPlayers,
 		g_bBotsAsPlayers ? "count" : "do not count", g_bBotsWhenInvolved ? "count" : "do not count", g_iHeldEvents);
+	ReplyToCommand(client, "[PulseStats] warmup %s (sm_pulsestats_warmup_mode %d)", g_bWarmup ? "ON: point events held back" : "off",
+		g_cvWarmupMode.IntValue);
 	// and what every player is doing, which is the only way to see the AFK tracking from the server console
 	float now = GetEngineTime();
 	for (int target = 1; target <= MaxClients; target++)
@@ -857,6 +945,12 @@ public any Native_EventCountsWhenEmpty(Handle plugin, int numParams)
 
 	bool exempt;
 	return g_smCountsWhenEmpty.GetValue(name, exempt) && exempt;
+}
+
+/** True during the warmup of a map (sm_pulsestats_warmup_mode, #384): no point event is counted. */
+public any Native_IsWarmup(Handle plugin, int numParams)
+{
+	return g_bWarmup;
 }
 
 /** Count one event a game plugin did not send because nothing was being counted (sm_pulsestats_status). */
