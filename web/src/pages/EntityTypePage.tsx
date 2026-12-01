@@ -447,6 +447,17 @@ export default function EntityTypePage() {
   const infoColumns = entities.data?.infos ?? [];
   // the columns of the two ranking tables, in the order the admin chose (data.ranking_columns) or the defaults
   const listingColumns = orderedColumns(entities.data);
+  // where the columns are changed: on the table itself, not in the definitions of the stats and infos
+  const columnsButton = schemaEditor ? (
+    <button
+      type="button"
+      className="button ghost small"
+      title="Choose this table's columns and their order"
+      onClick={() => setEditingColumns(true)}
+    >
+      Columns
+    </button>
+  ) : undefined;
   const rankingColumns = orderedColumns(ranking.data);
   /**
    * Can this listing be edited from its rows?
@@ -858,6 +869,7 @@ export default function EntityTypePage() {
         {tab === "ranking" && (
           <Card
             title={ranking.data ? `Top by ${ranking.data.stat.display_name}` : "Ranking"}
+            action={columnsButton}
             bodyClassName="flush"
           >
             {ranking.error ? (
@@ -981,7 +993,9 @@ export default function EntityTypePage() {
                     Show all
                   </button>
                 </span>
-              ) : undefined
+              ) : (
+                !isLog && columnsButton
+              )
             }
             bodyClassName="flush"
           >

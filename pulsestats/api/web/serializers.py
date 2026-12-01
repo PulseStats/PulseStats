@@ -1102,7 +1102,9 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
     chosen = entity_type.ranking_columns
     if chosen is None:
         stats = main_stat_definitions(entity_type, server, include_hidden)
-        infos = (ranking_info_definitions(entity_type, include_hidden) if leaderboard
+        # a player's infos are their profile (team, score, country...), never ranking columns of their own: only the
+        # ones a pack flagged with `ranking` (#274) - what the players page always showed, which is none
+        infos = (ranking_info_definitions(entity_type, include_hidden) if leaderboard or entity_type.is_player
                  else shown_info_definitions(entity_type, include_hidden))
         columns = [{"kind": "stat", "key": definition.stat_key} for definition in stats]
         columns += [{"kind": "info", "key": definition.info_key} for definition in infos]
