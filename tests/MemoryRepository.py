@@ -249,6 +249,25 @@ class MemoryRepository:
             row.setdefault("hide_profile", False)
             row.update(current_name=name, current_ip=ip, last_seen=now)
 
+    def import_player_profile(self, entity_id, name, ip, first_joined, last_seen, hide_rank):
+        with self._lock:
+            row = self.players.get(entity_id)
+            if row is None:
+                self.players[entity_id] = {"current_name": name, "current_ip": ip, "first_joined": first_joined,
+                                           "last_seen": last_seen, "hide_rank": bool(hide_rank), "hide_profile": False}
+                return
+            if last_seen > row["last_seen"]:
+                row.update(current_name=name, current_ip=ip, last_seen=last_seen)
+            row["first_joined"] = min(row["first_joined"], first_joined)
+            row["hide_rank"] = bool(row.get("hide_rank")) or bool(hide_rank)
+
+    def import_player_change(self, entity_id, key, value, first_seen, last_seen, times_used):
+        with self._lock:
+            if entity_id not in self.players:
+                raise RuntimeError("foreign key violation: player profile does not exist yet")
+            k = (entity_id, key, value)
+            self.changes[k] = self.changes.get(k, 0) + int(times_used)
+
     def update_player_privacy(self, entity_id, hide_rank, hide_profile):
         with self._lock:
             self.players[entity_id].update(hide_rank=bool(hide_rank), hide_profile=bool(hide_profile))
