@@ -739,7 +739,7 @@ function RankingField({
       id={id}
       flag="ranking"
       label="In the ranking"
-      hint="A column of this type's Ranking and Entities tabs. Once any info of the type is in it, the listing shows exactly those infos."
+      hint="The pack's default for this type's Ranking and Entities tabs. To choose the columns yourself - stats and infos, in any order - use Columns on the table instead: that choice wins over this flag."
       value={value}
       onChange={onChange}
     />
