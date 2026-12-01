@@ -1007,8 +1007,11 @@ async def stat_change_ranking(
         if found is None or found[0] is not entity_type:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{group_type}' is no group of '{code}'")
         entity_ids = found[1]
+        # its name, not its id: a clan's target name is its Steam group's SteamID64
+        group_entity = await server.entity_manager.get_or_create_entity(group_entity_type, group or "", create=False)
         group_payload = {"entity_type": group_entity_type.code, "type_name": group_entity_type.display_name,
-                         "target_name": group}
+                         "target_name": group,
+                         "name": group_entity.display_name if group_entity is not None else group}
     hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
     rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
                                     order, paging.limit, paging.offset, entity_ids, hide)

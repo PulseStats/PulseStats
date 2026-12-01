@@ -51,6 +51,14 @@ class RankingColumnsTests(WebBase):
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(keys(payload)[:3], ["stat:skill", "builtin:playtime", "builtin:activity"])
 
+    async def test_players_show_no_infos_unless_chosen(self):
+        """A player's infos are their profile: no default column (only a pack's `ranking` flag, or a choice)."""
+        admin = await self.as_admin()
+        await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
+        payload = (await self.web.get(PLAYERS)).json()
+        self.assertEqual(payload["infos"], [])
+        self.assertFalse([column for column in payload["columns"] if column["kind"] == "info"])
+
     async def test_a_wrong_column_is_refused(self):
         admin = await self.as_admin()
         for wrong in (["@nope"], ["info:"], ["kills; drop"]):
