@@ -1048,12 +1048,18 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("PushPlayerSettings(client, values[0], values[1])", source)
 
     def test_clans_and_countries_open_their_members_stats(self):
-        """#381: a group opens as its members' stats together and per member, from a leaderboard too."""
+        """
+        #381: a group opens as its members' stats together and per member, from a leaderboard too - as a menu of
+        sections (its members, their stats by category, their favourites, about it), the console printing them all.
+        """
         source = read(SCRIPTING / "pulsestats_commands.sp")
         self.assertIn('RequestGroup(client, "country", id, "", name)', source)
         self.assertIn('RequestGroups(client, "country")', source)
         self.assertIn('RequestGroup(client, type[1], "", target, "", false)', source)
-        self.assertIn('ShowGroup(client, result, "")', source)
+        self.assertIn('ShowGroup(client, result, "", "")', source)
+        self.assertIn('PrintGroup(client, result, "")', source)
+        self.assertIn("public int MenuHandler_Group(", source)
+        self.assertIn('"members_list"', source)
         self.assertIn('"average_text"', source)
 
     def test_the_console_is_an_admin_and_entity_infos_show_their_target(self):
