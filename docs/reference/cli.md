@@ -12,7 +12,7 @@ Ctrl+C or SIGTERM disconnect the game servers and write everything in memory bef
 
 | Command | |
 |---|---|
-| `python tools/import_hlstats.py --server <name> --game css` | Copy an HLstatsX:CE database into a server: see [Coming from HLstatsX](../install/from-hlstats.md). `--dry-run` only reports. |
+| `python tools/import_hlstats.py --server <name> --hlstats-server <id>` | Copy one HLstats server into a server (the website's **Import from HLstats** does it too): see [Coming from HLstatsX](../install/from-hlstats.md). `--dry-run` only reports. |
 | `python tools/import_pack_to_defaults.py --pack games/css_ze.json` | Import a pack into its game's **defaults** (the template new servers are cloned from). `--dry-run` only validates it. |
 | `tools/clone_defaults.sql` | Copy a game's defaults into a server. |
 | `python tools/ci_db_smoke.py` | The whole flow against a real MySQL (CI uses it). |

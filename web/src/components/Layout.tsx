@@ -186,6 +186,8 @@ export default function Layout() {
   const adminItems: NavItem[] = [
     // the files of games/ belong to no server (#293)
     { to: "/packs", label: "Game packs", icon: <IconCode />, permission: "definitions.manage" },
+    // an HLstats server's stats into a PulseStats server: the credentials of a database, an admin's errand
+    { to: "/hlstats", label: "Import from HLstats", icon: <IconServer />, permission: "servers.manage" },
     { to: "/website", label: "Website", icon: <IconWebsite />, permission: "settings.view" },
     { to: "/settings", label: "Settings", icon: <IconSettings />, permission: "settings.view" },
     { to: "/users", label: "Panel users", icon: <IconUsers />, permission: "users.view" },
