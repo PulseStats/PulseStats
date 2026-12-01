@@ -367,11 +367,12 @@ class Server:
     def count_stat_change(self, entity: Entity, stat_key: str, old: Any, new: Any) -> None:
         """
         A gameplay stat change (an event's rules, a rule's `set_entity_stat`, a plugin's push; not an admin's edit):
-        the open periods count it, and a change of a player's MAIN stat is logged with its reason (#363), so a
-        profile can say where the 1,100 skill points came from and not only that there are 1,100 of them.
+        the open periods count it, and a change of an entity's MAIN stat is logged with its reason (#363), so a
+        profile can say where the 1,100 skill points came from and not only that there are 1,100 of them. Every
+        type's main stat (`main_stat`: a weapon's kills, a map's rounds), not only the players'.
         """
         self.period_manager.count_change(entity, stat_key, old, new)
-        if not entity.is_player() or entity.id is None:
+        if entity.id is None:
             return
         main = self.main_stat(entity.type)
         if main is None or main.stat_key != stat_key or main.id is None:

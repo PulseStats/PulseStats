@@ -6,7 +6,8 @@
  * first, each with what it added up to (an infection +2, three hundred times), then the changes themselves,
  * newest first. Picking a reason narrows the log to it.
  *
- * A group of players (a clan, a country) has the same tab (#385): its members' changes together, each row
+ * Every entity page has it too, for its type's main stat (a weapon's kills, a map's rounds). A group of players
+ * (a clan, a country) has the same tab (#385): its members' changes together, each row
  * saying whose it was.
  */
 import { useState } from "react";
@@ -81,7 +82,7 @@ export default function StatChanges({
   if (!stat) {
     return (
       <Card title="Stat changes">
-        <p className="muted flush">This server ranks players by no stat, so there is nothing to explain.</p>
+        <p className="muted flush">This server ranks these by no stat, so there is nothing to explain.</p>
       </Card>
     );
   }

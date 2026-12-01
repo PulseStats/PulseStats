@@ -477,7 +477,8 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
                                subject: int | list[int], reason: str | None, paging: Paging,
                                viewer: Viewer | None = None) -> dict:
     """
-    The stat changes of one player (`subject` an id), or of a group's members together (#385, a list of ids):
+    The main stat's changes of one entity of `player_type` (`subject` an id: a player, or since then any type's
+    entity, a weapon or a map), or of a group's members together (#385, a list of ids):
     then each change also says whose it was (`player`), null for a member who hid their profile from `viewer`.
     """
     main = server.main_stat(player_type)
