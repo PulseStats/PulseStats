@@ -36,9 +36,10 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         self.assertEqual(changes.status, 200, changes.text)
         for item in changes.json()["items"]:
             self.assertIn(item["player"]["target_name"] if item["player"] else None, (A, B, None))
-        # only a group has one: a player's own is /players/{id}/stat-changes
+        # any other entity answers with its own main stat's changes, none of them naming a player
         player = await self.web.get(f"/api/servers/test1/entities/player/{A}/stat-changes")
-        self.assertEqual(player.status, 404)
+        self.assertEqual(player.status, 200, player.text)
+        self.assertTrue(all("player" not in item for item in player.json()["items"]))
 
 
 # only the new test runs from this module
