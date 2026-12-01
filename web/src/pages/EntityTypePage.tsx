@@ -31,7 +31,14 @@ import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
-import { RankingColumnsEditor, orderedColumns, type ColumnRef } from "../components/RankingColumns";
+import {
+  RankingColumnsEditor,
+  orderedColumns,
+  withPictures,
+  type ColumnRef,
+  type OrderedColumn,
+  type PlannedColumn,
+} from "../components/RankingColumns";
 import { useRuleReference } from "../components/RuleBuilder";
 import { EntityDialog, EntityMediaDialog, InfoDialog, StatDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
@@ -51,6 +58,7 @@ import {
   StatCell,
   Table,
   Tabs,
+  type Column,
   type SortState,
   Thumb,
   Trend,
@@ -445,7 +453,57 @@ export default function EntityTypePage() {
   // the type's infos as listing columns — the whole content of a chat message, and useful metadata elsewhere
   const infoColumns = entities.data?.infos ?? [];
   // the columns of the two ranking tables, in the order the admin chose (data.ranking_columns) or the defaults
-  const listingColumns = orderedColumns(entities.data);
+  // the Entities tab: its picture, name, target name and dates are columns like the others; an API that does not
+  // send them lays the row out the way it always was
+  const listingColumns: OrderedColumn[] = entities.data?.columns
+    ? orderedColumns(entities.data)
+    : [
+        { kind: "builtin", key: "image" },
+        { kind: "builtin", key: "name" },
+        ...(detail.is_player ? [] : [{ kind: "builtin" as const, key: "target_name" }]),
+        ...orderedColumns({ stats: entities.data?.stats, infos: entities.data?.infos }),
+        { kind: "builtin", key: "created" },
+        { kind: "builtin", key: "updated" },
+      ];
+  // ...and a country's own columns (its head count, its players' stats together) just before the dates
+  const listingPlan = withPictures(listingColumns);
+  const datesAt = listingPlan.findIndex(
+    (column) => column.kind === "builtin" && (column.key === "created" || column.key === "updated"),
+  );
+  const entityPlan: (PlannedColumn | { kind: "group"; key: "group" })[] = [
+    ...listingPlan.slice(0, datesAt < 0 ? listingPlan.length : datesAt),
+    { kind: "group", key: "group" },
+    ...(datesAt < 0 ? [] : listingPlan.slice(datesAt)),
+  ];
+  const entityHeads: Column[] = entityPlan.flatMap((column): Column[] => {
+    if (column.kind === "group")
+      return [
+        // A country counts no stat of its own, so its people are what it has (#152): the head count, and what
+        // they did together, each one a way to rank the countries (#162)
+        ...(isCountry ? [{ label: "Players", align: "right" as const, sort: PLAYERS_COUNT_SORT }] : []),
+        ...(entities.data?.players_stats ?? []).map(
+          (stat): Column => ({
+            label: stat.display_name,
+            align: "right",
+            sort: stat.is_derived ? undefined : `${PLAYERS_SORT}${stat.stat_key}`,
+          }),
+        ),
+      ];
+    if (column.kind === "stat") return [{ label: column.stat.display_name, align: "right", sort: column.key }];
+    if (column.kind === "info") return [{ label: column.info.display_name }];
+    switch (column.key) {
+      case "name":
+        return [{ label: "Name" }];
+      case "image":
+        return [{ label: "" }];
+      case "target_name":
+        return [{ label: "Target name" }];
+      case "created":
+        return [{ label: stat || "First seen", align: "right", sort: "created" }];
+      default:
+        return [{ label: "Last change" }];
+    }
+  });
   // where the columns are changed: on the table itself, not in the definitions of the stats and infos
   const columnsButton = schemaEditor ? (
     <button
@@ -457,7 +515,19 @@ export default function EntityTypePage() {
       Columns
     </button>
   ) : undefined;
-  const rankingColumns = orderedColumns(ranking.data);
+  // the Ranking tab: its rank, picture, name and the ranked stat ("value") are columns like the others; an API that
+  // does not send them lays the row out the way it always was
+  const rankingColumns: OrderedColumn[] = ranking.data?.columns
+    ? orderedColumns(ranking.data)
+    : [
+        { kind: "builtin", key: "rank" },
+        { kind: "builtin", key: "image" },
+        { kind: "builtin", key: "name" },
+        { kind: "builtin", key: "value" },
+        ...orderedColumns({ stats: ranking.data?.stats, infos: ranking.data?.infos }),
+        { kind: "builtin", key: "last_seen" },
+      ];
+  const rankingPlan = withPictures(rankingColumns);
   /**
    * Can this listing be edited from its rows?
    *
@@ -653,7 +723,12 @@ export default function EntityTypePage() {
           isPlayer={detail.is_player}
           stats={detail.stats}
           infos={detail.infos}
-          current={(entities.data?.columns ?? ranking.data?.columns ?? []).map(({ kind, key }) => ({ kind, key }))}
+          // what the table on screen shows; the Ranking tab's "value" is the stat it ranks by, saved as that stat
+          current={(entities.data?.columns ?? ranking.data?.columns ?? []).map(({ kind, key }) =>
+            kind === "builtin" && key === "value" && ranking.data
+              ? { kind: "stat" as const, key: ranking.data.stat.stat_key }
+              : { kind, key },
+          )}
           chosen={Array.isArray(detail.data?.ranking_columns)}
         />
       )}
@@ -878,51 +953,92 @@ export default function EntityTypePage() {
             ) : (
               <>
                 <Table
-                  align={[
-                    "right",
-                    undefined,
-                    "right",
-                    ...rankingColumns.map((column) => (column.kind === "stat" ? ("right" as const) : undefined)),
-                  ]}
-                  head={[
-                    "#",
-                    detail.display_name,
-                    ranking.data?.stat.display_name ?? "Value",
-                    // the table's other columns, in the admin's order (data.ranking_columns), else the main stats
-                    // and the infos the pack put in the ranking (#274): a map's level beside its rounds played
-                    ...rankingColumns.map((column) =>
-                      column.kind === "stat" ? column.stat.display_name : column.kind === "info" ? column.info.display_name : column.key,
-                    ),
-                    "Last seen",
-                  ]}
+                  align={rankingPlan.map((column) =>
+                    column.kind === "stat" || (column.kind === "builtin" && ["rank", "value"].includes(column.key))
+                      ? ("right" as const)
+                      : undefined,
+                  )}
+                  // every column in the admin's order (Columns), or the defaults: the rank, the name, the ranked
+                  // stat, the other main stats, the infos the pack put in the ranking (#274), last seen
+                  head={rankingPlan.map((column) =>
+                    column.kind === "stat"
+                      ? column.stat.display_name
+                      : column.kind === "info"
+                        ? column.info.display_name
+                        : column.key === "rank"
+                          ? "#"
+                          : column.key === "name"
+                            ? detail.display_name
+                            : column.key === "value"
+                              ? (ranking.data?.stat.display_name ?? "Value")
+                              : column.key === "image"
+                                ? ""
+                                : column.key === "target_name"
+                                  ? "Target name"
+                                  : "Last seen",
+                  )}
                   empty={(ranking.data?.items ?? []).length === 0}
                 >
                   {(ranking.data?.items ?? []).map((row) => (
                     <tr key={row.target_name}>
-                      <td className="numeric muted">{row.rank}</td>
-                      <td>
-                        <span className="cell-main">
-                          <Thumb
-                            src={row.image ?? detail.image}
-                            fit={detail.image_fit}
-                            name={row.name}
-                            size="xs"
-                            rounded={detail.is_player}
-                          />
-                          <Link to={entityHref(row.target_name)} className="truncate">
-                            {row.name}
-                          </Link>
-                          {detail.is_player && row.online && <OnlineDot online label="" />}
-                        </span>
-                      </td>
-                      <td className="numeric">
-                        <span className="stat-cell">
-                          <span className="stat-cell-value">{formatTypedValue(row.value, ranking.data?.stat.type)}</span>
-                          <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
-                        </span>
-                      </td>
-                      {rankingColumns.map((ordered) => {
-                        if (ordered.kind === "builtin") return <td key={ordered.key} />;
+                      {rankingPlan.map((ordered) => {
+                        if (ordered.kind === "builtin") {
+                          switch (ordered.key) {
+                            case "rank":
+                              return (
+                                <td key="rank" className="numeric muted">
+                                  {row.rank}
+                                </td>
+                              );
+                            case "image":
+                              return (
+                                <td key="image" className="shrink">
+                                  <Link to={entityHref(row.target_name)} title={row.name}>
+                                    <Thumb src={row.image ?? detail.image} fit={detail.image_fit} name={row.name} size="xs"
+                                      rounded={detail.is_player} />
+                                  </Link>
+                                </td>
+                              );
+                            case "name":
+                              return (
+                                <td key="name">
+                                  <span className="cell-main">
+                                    {ordered.withImage && (
+                                      <Thumb src={row.image ?? detail.image} fit={detail.image_fit} name={row.name}
+                                        size="xs" rounded={detail.is_player} />
+                                    )}
+                                    <Link to={entityHref(row.target_name)} className="truncate">
+                                      {row.name}
+                                    </Link>
+                                    {detail.is_player && row.online && <OnlineDot online label="" />}
+                                  </span>
+                                </td>
+                              );
+                            case "value":
+                              return (
+                                <td key="value" className="numeric">
+                                  <span className="stat-cell">
+                                    <span className="stat-cell-value">{formatTypedValue(row.value, ranking.data?.stat.type)}</span>
+                                    <Trend value={row.trend} days={ranking.data?.trend?.days} basis={ranking.data?.trend?.basis} />
+                                  </span>
+                                </td>
+                              );
+                            case "target_name":
+                              return (
+                                <td key="target_name" className="mono">
+                                  <Link to={entityHref(row.target_name)} className="muted">
+                                    {row.target_name}
+                                  </Link>
+                                </td>
+                              );
+                            default:
+                              return (
+                                <td key={ordered.key} className="muted">
+                                  {row.last_seen ? formatAgo(row.last_seen) : "—"}
+                                </td>
+                              );
+                          }
+                        }
                         if (ordered.kind === "stat") {
                           const value = statOf(row, ordered.key);
                           return (
@@ -949,7 +1065,6 @@ export default function EntityTypePage() {
                           </td>
                         );
                       })}
-                      <td className="muted">{row.last_seen ? formatAgo(row.last_seen) : "—"}</td>
                     </tr>
                   ))}
                 </Table>
@@ -1063,37 +1178,12 @@ export default function EntityTypePage() {
                   </Table>
                 ) : (
                   <Table
+                    // every column in the admin's order (Columns), or the defaults: the picture and the name, the
+                    // target name (not a player's: their SteamID is noise beside their nicknames, the profile has
+                    // it), the main stats, the infos, first seen and last change. A country's own columns (#152,
+                    // #162) come before the dates, and the admin's badge and actions close the row.
                     columns={[
-                      { label: "Name" },
-                      // A player's target name is their SteamID: a column of them beside their nicknames is
-                      // noise on a page that is not about SteamIDs (their profile carries it, and the search
-                      // above matches it). Every other type is browsed *by* its target names.
-                      ...(detail.is_player ? [] : [{ label: "Target name" }]),
-                      // the admin's columns in their order (data.ranking_columns), or the main stats then the infos
-                      ...listingColumns.map((column) =>
-                        column.kind === "stat"
-                          ? {
-                              label: column.stat.display_name,
-                              align: "right" as const,
-                              // a derived stat is computed from the others: there is no stored column to order by
-                              sort: column.key,
-                            }
-                          : { label: column.kind === "info" ? column.info.display_name : column.key },
-                      ),
-                      // A country counts no stat of its own, so its people are what it has (#152). The head
-                      // count is a column and a sort of its own; the page's default order is what those people
-                      // did together in the server's main player stat (#208).
-                      ...(isCountry ? [{ label: "Players", align: "right" as const, sort: PLAYERS_COUNT_SORT }] : []),
-                      // ...and what those players did together: their main stats added up, each one a way to
-                      // rank the countries (#162). A derived one is computed from the totals, so there is no
-                      // stored total to order by.
-                      ...(entities.data?.players_stats ?? []).map((column) => ({
-                        label: column.display_name,
-                        align: "right" as const,
-                        sort: column.is_derived ? undefined : `${PLAYERS_SORT}${column.stat_key}`,
-                      })),
-                      { label: stat || "First seen", align: "right" as const, sort: "created" },
-                      { label: "Last change" },
+                      ...entityHeads,
                       // the "in memory" badge: a schema author's column (#224)
                       ...(schemaEditor ? [{ label: "" }] : []),
                       ...(rowActions ? [{ label: "" }] : []),
@@ -1107,42 +1197,88 @@ export default function EntityTypePage() {
                         id={`entity-row-${row.id}`}
                         className={around && String(row.id) === around ? "row-target" : undefined}
                       >
-                        <td>
-                          <span className="cell-main">
-                            <Thumb
-                              src={row.image ?? detail.image}
-                              fit={detail.image_fit}
-                              name={row.name}
-                              size="xs"
-                              rounded={detail.is_player}
-                            />
-                            <Link to={entityHref(row.target_name)} className="truncate">
-                              {row.name}
-                            </Link>
-                            {/* a search's row, among its neighbours in the whole listing (#342), the way a
-                                log's "Go to message" opens one (#272). A country's listing is ranked by its
-                                players, which ?around= does not open, so it has none. */}
-                            {searchNarrowed && !isCountry && (
-                              <Link
-                                to={`/servers/${serverRef}/types/${encodeURIComponent(code)}?around=${row.id}`}
-                                className="button ghost small"
-                                title="Open the whole listing at the page this one is on"
-                              >
-                                Go to page
-                              </Link>
-                            )}
-                          </span>
-                        </td>
-                        {/* the cell people were copying into the address bar: it is the link itself now */}
-                        {!detail.is_player && (
-                          <td className="mono">
-                            <Link to={entityHref(row.target_name)} className="muted">
-                              {row.target_name}
-                            </Link>
-                          </td>
-                        )}
-                        {listingColumns.map((ordered) => {
-                          if (ordered.kind === "builtin") return <td key={ordered.key} />;
+                        {entityPlan.map((ordered) => {
+                          if (ordered.kind === "group") {
+                            return [
+                              ...(isCountry
+                                ? [
+                                    <td key="players-count" className="numeric">
+                                      <Link to={`${entityHref(row.target_name)}?tab=players`}>
+                                        {(row.players_count ?? 0).toLocaleString()}
+                                      </Link>
+                                    </td>,
+                                  ]
+                                : []),
+                              ...(entities.data?.players_stats ?? []).map((column) => {
+                                const combined = (row.players_stats ?? []).find((one) => one.stat_key === column.stat_key);
+                                return (
+                                  <td key={`players-${column.stat_key}`} className="numeric" title={combinedTitle(combined)}>
+                                    {combined ? formatTypedValue(combined.value, combined.type) : "—"}
+                                  </td>
+                                );
+                              }),
+                            ];
+                          }
+                          if (ordered.kind === "builtin") {
+                            switch (ordered.key) {
+                              case "image":
+                                return (
+                                  <td key="image" className="shrink">
+                                    <Link to={entityHref(row.target_name)} title={row.name}>
+                                      <Thumb src={row.image ?? detail.image} fit={detail.image_fit} name={row.name}
+                                        size="xs" rounded={detail.is_player} />
+                                    </Link>
+                                  </td>
+                                );
+                              case "name":
+                                return (
+                                  <td key="name">
+                                    <span className="cell-main">
+                                      {ordered.withImage && (
+                                        <Thumb src={row.image ?? detail.image} fit={detail.image_fit} name={row.name}
+                                          size="xs" rounded={detail.is_player} />
+                                      )}
+                                      <Link to={entityHref(row.target_name)} className="truncate">
+                                        {row.name}
+                                      </Link>
+                                      {/* a search's row, among its neighbours in the whole listing (#342), the way
+                                          a log's "Go to message" opens one (#272). A country's listing is ranked by
+                                          its players, which ?around= does not open, so it has none. */}
+                                      {searchNarrowed && !isCountry && (
+                                        <Link
+                                          to={`/servers/${serverRef}/types/${encodeURIComponent(code)}?around=${row.id}`}
+                                          className="button ghost small"
+                                          title="Open the whole listing at the page this one is on"
+                                        >
+                                          Go to page
+                                        </Link>
+                                      )}
+                                    </span>
+                                  </td>
+                                );
+                              case "target_name":
+                                // the cell people were copying into the address bar: it is the link itself now
+                                return (
+                                  <td key="target_name" className="mono">
+                                    <Link to={entityHref(row.target_name)} className="muted">
+                                      {row.target_name}
+                                    </Link>
+                                  </td>
+                                );
+                              case "created":
+                                return (
+                                  <td key="created" className="numeric">
+                                    {stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}
+                                  </td>
+                                );
+                              default:
+                                return (
+                                  <td key="updated" className="muted">
+                                    {formatAgo(row.updated_at ?? row.created_at)}
+                                  </td>
+                                );
+                            }
+                          }
                           if (ordered.kind === "stat") {
                             const value = statOf(row, ordered.key);
                             return (
@@ -1169,27 +1305,6 @@ export default function EntityTypePage() {
                             </td>
                           );
                         })}
-                        {isCountry && (
-                          <td className="numeric">
-                            <Link to={`${entityHref(row.target_name)}?tab=players`}>
-                              {(row.players_count ?? 0).toLocaleString()}
-                            </Link>
-                          </td>
-                        )}
-                        {(entities.data?.players_stats ?? []).map((column) => {
-                          const combined = (row.players_stats ?? []).find((one) => one.stat_key === column.stat_key);
-                          return (
-                            <td
-                              key={`players-${column.stat_key}`}
-                              className="numeric"
-                              title={combinedTitle(combined)}
-                            >
-                              {combined ? formatTypedValue(combined.value, combined.type) : "—"}
-                            </td>
-                          );
-                        })}
-                        <td className="numeric">{stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}</td>
-                        <td className="muted">{formatAgo(row.updated_at ?? row.created_at)}</td>
                         {schemaEditor && <td>{row.cached && <Badge tone="info">in memory</Badge>}</td>}
                         {rowActions && (
                           <td className="shrink">
