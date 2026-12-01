@@ -927,7 +927,7 @@ async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> No
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}/stat-changes")
-async def group_stat_changes(
+async def entity_stat_changes(
     code: str,
     target_name: str,
     reason: str | None = Query(None, description="Only the changes of this reason (an event's name)"),
@@ -938,17 +938,31 @@ async def group_stat_changes(
     paging: Paging = Depends(get_paging),
 ) -> dict:
     """
-    Why a group's members' main stat is what it is (#385): every change of it of any of them, newest first, each
-    saying whose it was, and what each event added up to - a player profile's "Stat changes", for a country or
-    a clan. Only a group has this: a player's own is `GET .../players/{id}/stat-changes`.
+    Why an entity's main stat is what it is: every gameplay change of it, newest first, with the event that
+    caused it, and what each event added up to - a player profile's "Stat changes" (#363), for any type: a
+    weapon's kills, a map's rounds, whatever `main_stat` ranks the type by.
+
+    A group of players (a country, a clan) counts nothing of its own: its answer is its members' changes together,
+    each saying whose it was (#385).
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
-    _require(viewer, perms.PERM_PLAYERS_VIEW)
     group = await listings.group_members(context, repository, server, entity_type, target_name)
-    if group is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
-    members_type, ids = group
-    if not members_type.is_player:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
-    return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason, paging, viewer)
+    if group is not None:
+        _require(viewer, perms.PERM_PLAYERS_VIEW)
+        members_type, ids = group
+        if not members_type.is_player:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
+        return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason,
+                                                        paging, viewer)
+
+    row = await context.run(repository.get_entity_row, entity_type.id, target_name)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    # the same privacy as the profile: a hidden player is a 404, not a 403 that confirms they exist
+    if entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+        profile = await context.run(repository.get_player, int(row["id"]))
+        if profile and profile.get("hide_profile"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
+    return await player_routes.stat_changes_payload(context, repository, server, entity_type, int(row["id"]), reason,
+                                                    paging)

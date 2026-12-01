@@ -4,6 +4,7 @@ Why a player's main stat is what it is (#363).
 Every gameplay change of the stat the server ranks players by (`Server.main_stat`, skill in the shipped packs) is
 logged with the event that caused it, so a profile can say where 1,100 points came from: so much from kills, so
 much lost to deaths. Other stats are not logged (the periods already count them), and neither is an admin's edit.
+Every type's main stat is, not only the players': a weapon's kills, a map's rounds.
 """
 import unittest
 
@@ -30,7 +31,7 @@ class MainStatLogTests(WebBase):
         skill = self.server.entity_manager.player_entity_type.stats["skill"]
         self.assertEqual(rows[0]["stat_id"], skill.id)
         # kills moved too, but only the main stat has a log
-        self.assertEqual({row["stat_id"] for row in self.repo.stat_changes}, {skill.id})
+        self.assertEqual({row["stat_id"] for row in rows}, {skill.id})
 
     async def test_a_plugin_push_says_what_it_was_for(self):
         for reason in ("boss_bonus", None):
@@ -76,11 +77,31 @@ class MainStatLogTests(WebBase):
         only = (await self.web.get(f"/api/servers/test1/players/{A}/stat-changes", reason="penalty")).json()
         self.assertEqual(only["total"], 1)
 
+    async def test_every_type_logs_its_own_main_stat(self):
+        await self.game.push_events(death(1, A, B))
+        await self.server.flush()
+        weapon = self.server.entity_manager.get_entity_type(code="weapon")
+        main = self.server.main_stat(weapon)
+        ak = next(entity for entity in weapon.entities.values()
+                  if any(row["entity_id"] == entity.id for row in self.repo.stat_changes))
+        rows = [row for row in self.repo.stat_changes if row["entity_id"] == ak.id]
+        self.assertEqual({row["stat_id"] for row in rows}, {main.id})
+        self.assertEqual(rows[0]["reason"], "player_death")
+
+        payload = (await self.web.get(f"/api/servers/test1/entities/weapon/{ak.target_name}/stat-changes")).json()
+        self.assertEqual(payload["stat"]["stat_key"], main.stat_key)
+        self.assertEqual(payload["total"], 1)
+        self.assertNotIn("player", payload["items"][0])       # its own changes: nobody else's to name
+        missing = await self.web.get("/api/servers/test1/entities/weapon/no_such_weapon/stat-changes")
+        self.assertEqual(missing.status, 404)
+
     async def test_old_rows_go_with_the_cleanup(self):
         await self.game.push_events(death(1, A, B))
         await self.server.flush()
         self.assertEqual(self.repo.cleanup_stat_changes(1), 0)
-        self.assertEqual(self.repo.cleanup_stat_changes(-1), 1)     # a cutoff in the future: everything is old
+        logged = len(self.repo.stat_changes)                        # the killer's skill, the weapon's kills...
+        self.assertGreaterEqual(logged, 1)
+        self.assertEqual(self.repo.cleanup_stat_changes(-1), logged)  # a cutoff in the future: everything is old
 
 
 if __name__ == "__main__":

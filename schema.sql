@@ -246,9 +246,10 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_values (
 
 
 -- ============================================================================
--- Why a player's MAIN stat moved (#363): one row per gameplay change of it (the stat the server ranks players by,
--- Server.main_stat), with the event that caused it. "+2 for an infection, +2 for a zombie kill" - so a profile can
--- say where the 1,100 skill points came from. Admin edits are not logged here (they are in the panel's audit).
+-- Why an entity's MAIN stat moved (#363): one row per gameplay change of it (the stat its type is ranked by,
+-- Server.main_stat: a player's skill, a weapon's kills), with the event that caused it. "+2 for an infection, +2 for
+-- a zombie kill" - so a profile can say where the 1,100 skill points came from. Admin edits are not logged here
+-- (they are in the panel's audit).
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_stat_changes (
     id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
