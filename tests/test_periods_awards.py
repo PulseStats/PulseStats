@@ -238,5 +238,39 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(window_start(datetime(2026, 10, 30, 0, 0), 1), datetime(2026, 10, 30))
 
 
+class CloseWritesOnlyUnflushedRowsTests(PeriodBase):
+    async def test_a_close_writes_only_what_no_flush_wrote_and_the_table_holds_it_all(self):
+        """
+        The rows a flush wrote are in the table with the same values: a close rewriting every one of them (players
+        x tracked stats, for a week) held the server's flush lock for nothing.
+        """
+        pid = await self.play_a_map()                       # Alice kills Carl twice, Bob kills him once
+        await self.server.flush()
+        written = {}
+        close = self.repo.close_period
+
+        def spy(period_id, ended_at, data, stats, infos, players, awards, breakdown_type_id=None):
+            written[period_id] = (stats, infos, players)
+            return close(period_id, ended_at, data, stats, infos, players, awards, breakdown_type_id)
+
+        self.repo.close_period = spy
+        await self.c.push_events(death(None, B, C))         # after the flush: Alice does not move
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+
+        player_type = self.server.entity_manager.player_entity_type
+        ids = {uid: player_type.get_entity_by_targetname(uid).id for uid in (A, B, C)}
+        stats, _infos, players = written[pid]
+        self.assertTrue(stats)
+        moved = {row[1] for row in stats}
+        self.assertTrue({ids[B], ids[C]} <= moved)          # and the weapon's own kills
+        self.assertNotIn(ids[A], moved)
+        self.assertEqual(players, [])                       # all three were written by the flush already
+        kills = player_type.stats["kills"].id
+        self.assertEqual((self.repo.period_stats[(pid, ids[A], kills)], self.repo.period_stats[(pid, ids[B], kills)]),
+                         (2.0, 2.0))
+        self.assertEqual(self.awards(pid, "best_killer"), [("best_killer", A, 1, 2.0), ("best_killer", B, 2, 2.0)])
+        self.assertEqual({player for p, player in self.repo.period_players if p == pid}, set(ids.values()))
+
+
 if __name__ == "__main__":
     unittest.main()

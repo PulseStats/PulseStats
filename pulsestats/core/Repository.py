@@ -149,6 +149,68 @@ _BREAKDOWN_PLAYERS_ROLLUP = (
     "last_at = GREATEST(pulsestats_breakdown_players.last_at, VALUES(last_at))")
 
 
+_EVENTS_INSERT = ("INSERT IGNORE INTO pulsestats_events "
+                  "(server_id, event_type_id, server_seq, event_data, occurred_at, received_at) VALUES (%s, %s, %s, %s, %s, %s)")
+_EVENTS_CHUNK = 500       # rows per multi-row statement: well under max_allowed_packet with a few KB of payload each
+
+
+def _write_events(cur: Any, events: list[Any]) -> None:
+    """
+    The raw events of a flush and their participants, in a few statements whatever their number.
+
+    One INSERT per event (and one more for its participants) was 2N round trips inside the flush transaction. Now:
+    the seqs already stored are read first (a replayed (server_id, server_seq) is skipped, as INSERT IGNORE did,
+    and so are its participants: a "poison row" must not fail the batch forever), the new events go in as
+    multi-row INSERTs (executemany), their ids are read back by that same unique key, and every participant goes
+    in with one executemany. An event without a seq (the daemon's own) has no key to find it by, so it is still
+    inserted alone and read by lastrowid.
+    """
+    keyed: dict[tuple[int, int], Any] = {}
+    unkeyed: list[Any] = []
+    for event in events:
+        if event.seq is None:
+            unkeyed.append(event)
+        else:
+            keyed.setdefault((event.server_id, event.seq), event)    # twice in one batch: the first one counts
+    participants: list[tuple[int, str, int]] = []
+    if keyed:
+        for stored in _stored_events(cur, keyed, "server_seq"):
+            del keyed[(stored["server_id"], int(stored["server_seq"]))]
+        fresh = list(keyed.values())
+        for start in range(0, len(fresh), _EVENTS_CHUNK):
+            cur.executemany(_EVENTS_INSERT, [_event_row(event) for event in fresh[start:start + _EVENTS_CHUNK]])
+        if any(event.participants for event in fresh):
+            for stored in _stored_events(cur, keyed, "id, server_seq"):
+                event = keyed[(stored["server_id"], int(stored["server_seq"]))]
+                participants += [(int(stored["id"]), role, entity_id) for role, entity_id in event.participants.items()]
+    for event in unkeyed:
+        cur.execute(_EVENTS_INSERT, _event_row(event))
+        if cur.rowcount and event.participants:
+            participants += [(cur.lastrowid, role, entity_id) for role, entity_id in event.participants.items()]
+    for start in range(0, len(participants), _EVENTS_CHUNK):
+        cur.executemany("INSERT INTO pulsestats_event_participants (event_id, role_key, entity_id) VALUES (%s, %s, %s)",
+                        participants[start:start + _EVENTS_CHUNK])
+
+
+def _event_row(event: Any) -> tuple:
+    return (event.server_id, event.event_type_id, event.seq, json.dumps(event.data), event.occurred_at, event.received_at)
+
+
+def _stored_events(cur: Any, keys: Collection[tuple[int, int]], columns: str) -> list[dict[str, Any]]:
+    """The stored events among these (server_id, seq) keys, by the unique key uq_event_seq, each with its server_id."""
+    by_server: dict[int, list[int]] = {}
+    for server_id, seq in keys:
+        by_server.setdefault(server_id, []).append(seq)
+    rows: list[dict[str, Any]] = []
+    for server_id, seqs in by_server.items():
+        for start in range(0, len(seqs), _EVENTS_CHUNK):
+            chunk = seqs[start:start + _EVENTS_CHUNK]
+            cur.execute(f"SELECT {columns} FROM pulsestats_events WHERE server_id = %s "
+                        f"AND server_seq IN ({_placeholders(chunk)})", (server_id, *chunk))
+            rows += [{**row, "server_id": server_id} for row in cur.fetchall()]
+    return rows
+
+
 def _write_period_rows(cur: Any, stats: list[tuple], infos: list[tuple], players: list[tuple]) -> None:
     """The rows of pulsestats_period_stats / _infos / _players (a flush and a period close write the same way)."""
     if stats:
@@ -671,6 +733,10 @@ class Repository:
     def write_batch(self, batch: FlushBatch) -> None:
         """Write a FlushBatch in ONE transaction (all or nothing)."""
         with self.db.transaction() as cur:
+            # ---- raw events + participants, first: their rows are new, so they wait on no lock, and the row
+            # locks the stat upserts below take are held for less time --------------------------------
+            _write_events(cur, batch.events)
+
             # ---- stat values: one executemany per typed column ------------------------------
             for column in ("value_int", "value_real", "value_text"):
                 rows = [
@@ -702,24 +768,6 @@ class Repository:
                     f"UPDATE pulsestats_entities SET updated_at = %s WHERE id IN ({_placeholders(ids)})",
                     (utcnow(), *ids),
                 )
-
-            # ---- raw events + participants ------------------------------------------------------
-            for event in batch.events:
-                # INSERT IGNORE: a replayed (server_id, server_seq) is skipped instead of failing
-                # the whole batch forever ("poison row").
-                cur.execute(
-                    "INSERT IGNORE INTO pulsestats_events "
-                    "(server_id, event_type_id, server_seq, event_data, occurred_at, received_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (event.server_id, event.event_type_id, event.seq, json.dumps(event.data), event.occurred_at,
-                     event.received_at),
-                )
-                if cur.rowcount and event.participants:
-                    event_id = cur.lastrowid
-                    cur.executemany(
-                        "INSERT INTO pulsestats_event_participants (event_id, role_key, entity_id) VALUES (%s, %s, %s)",
-                        [(event_id, role, entity_id) for role, entity_id in event.participants.items()],
-                    )
 
             _write_period_rows(cur, batch.period_stats, batch.period_infos, batch.period_players)
 

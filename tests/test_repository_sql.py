@@ -3,7 +3,10 @@ The statements core.Repository sends, for the maintenance and flush paths whose 
 round trips, which rows a DELETE reaches). tools/ci_db_smoke.py checks MySQL accepts them.
 """
 import unittest
+from contextlib import contextmanager
+from datetime import datetime
 
+from pulsestats.core.Batch import BufferedEvent, FlushBatch
 from pulsestats.core.Repository import Repository
 
 
@@ -52,6 +55,92 @@ class PeriodCleanupTests(unittest.TestCase):
         self.assertEqual(len(db.statements), 1)
         self.assertEqual(Repository(db).cleanup_period_details(0), 0)                 # 0 keeps everything
         self.assertEqual(len(db.statements), 1)
+
+
+class EventsTable:
+    """A cursor over a pretend pulsestats_events: ids by (server_id, server_seq), and every round trip counted."""
+
+    def __init__(self, stored=()):
+        self.ids = dict(stored)                       # (server_id, seq) -> id
+        self.next_id = 100
+        self.participants: list[tuple] = []
+        self.unkeyed: list[int] = []                  # the ids of the events stored without a seq
+        self.round_trips: list[str] = []
+        self.rowcount, self.lastrowid, self._rows = 0, None, []
+
+    def _insert(self, params):
+        server_id, _type, seq = params[:3]
+        if seq is not None and (server_id, seq) in self.ids:
+            return 0                                  # INSERT IGNORE: a replayed seq is skipped
+        self.next_id += 1
+        if seq is not None:
+            self.ids[(server_id, seq)] = self.next_id
+        else:
+            self.unkeyed.append(self.next_id)
+        self.lastrowid = self.next_id
+        return 1
+
+    def execute(self, sql, params=()):
+        self.round_trips.append(sql.split()[0])
+        if sql.startswith("SELECT"):
+            server_id, *seqs = params
+            self._rows = [{"id": self.ids[(server_id, seq)], "server_seq": seq}
+                          for seq in seqs if (server_id, seq) in self.ids]
+        elif "pulsestats_events" in sql:
+            self.rowcount = self._insert(params)
+
+    def executemany(self, sql, rows):
+        self.round_trips.append("MANY " + sql.split()[2 if sql.startswith("INSERT INTO") else 3])
+        if "pulsestats_events" in sql:
+            self.rowcount = sum(self._insert(row) for row in rows)
+        elif "pulsestats_event_participants" in sql:
+            self.participants += rows
+
+    def fetchall(self):
+        return self._rows
+
+
+class TransactionDb:
+    def __init__(self, cursor):
+        self.cursor = cursor
+
+    @contextmanager
+    def transaction(self):
+        yield self.cursor
+
+
+class FlushEventsTests(unittest.TestCase):
+    @staticmethod
+    def event(seq, **participants):
+        return BufferedEvent(server_id=1, event_type_id=7, seq=seq, data={"n": seq}, occurred_at=datetime(2026, 12, 1),
+                             participants=participants)
+
+    def test_a_flush_inserts_its_events_and_participants_in_a_few_statements(self):
+        """One INSERT per event and one per event's participants was 2N round trips inside the flush transaction."""
+        table = EventsTable(stored={(1, 3): 50})      # seq 3 was stored by an earlier flush (a replay)
+        batch = FlushBatch(events=[self.event(seq, attacker=1000 + seq, victim=2000 + seq) for seq in range(1, 201)])
+        batch.events.append(self.event(5, attacker=1))                   # the same seq twice: the first one counts
+        Repository(TransactionDb(table)).write_batch(batch)
+
+        self.assertEqual(table.round_trips, ["SELECT", "MANY pulsestats_events", "SELECT",
+                                             "MANY pulsestats_event_participants"])
+        self.assertEqual(len(table.ids), 200)
+        by_event = {}
+        for event_id, role, entity_id in table.participants:
+            by_event.setdefault(event_id, {})[role] = entity_id
+        self.assertNotIn(50, by_event)                                   # the replay adds nothing to the stored one
+        self.assertEqual(len(by_event), 199)
+        for seq in (1, 5, 200):
+            self.assertEqual(by_event[table.ids[(1, seq)]], {"attacker": 1000 + seq, "victim": 2000 + seq})
+
+    def test_an_event_without_a_seq_is_found_by_its_insert_id(self):
+        table = EventsTable()
+        batch = FlushBatch(events=[self.event(None, player=9), self.event(None), self.event(4, player=8)])
+        Repository(TransactionDb(table)).write_batch(batch)
+
+        self.assertEqual(len(table.unkeyed), 2)
+        self.assertIn((table.unkeyed[0], "player", 9), table.participants)      # the first one has the participant
+        self.assertEqual(sorted(table.participants), sorted([(table.ids[(1, 4)], "player", 8), (table.unkeyed[0], "player", 9)]))
 
 
 if __name__ == "__main__":
