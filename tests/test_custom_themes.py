@@ -93,10 +93,43 @@ class CompilerTests(unittest.TestCase):
             "behavior": ".a { behavior: url(/x.htc); }",
             "a closing style tag": '.a { content: "</style><script>"; }',
             "a url the check cannot read": ".a { background: url(\n'/x.png'); }",
+            # the browser's URL parser reads a \ as a /, drops tabs and newlines and leading controls
+            "a backslash after the slash": '.a { background: url("/\\\\evil.example/x.png"); }',
+            "an escaped backslash": ".a { background: url(/\\5c evil.example/x.png); }",
+            "an escaped tab": '.a { background: url("/\\9 /evil.example/x.png"); }',
+            "a leading control": '.a { background: url("\\1 //evil.example/x.png"); }',
+            "a scheme split by a tab": '.a { background: url("ht\\9 tps://evil.example/x.png"); }',
         }
         for name, css in refused.items():
             with self.subTest(name), self.assertRaises(themes.ThemeError):
                 themes.compile_theme(css)
+
+    def test_a_bracket_that_is_never_closed_is_refused(self):
+        """An unclosed ( makes the browser read every theme after this one as part of one value."""
+        cases = {
+            ":root {\n  --pad: calc(1px + 2px;\n}": "Line 2",
+            ":root { --x: (} ) a{}": "Line 1",
+            ".a[data-x { color: red; }": "Line 1",
+            ".a { color: red; )": "Line 1",
+        }
+        for css, line in cases.items():
+            with self.subTest(css=css):
+                with self.assertRaises(themes.ThemeError) as caught:
+                    themes.compile_theme(css)
+                self.assertIn(line, str(caught.exception))
+
+    def test_an_escaped_bracket_is_part_of_a_name(self):
+        css = compiled(".w-\\(2\\) { color: red; } :root { --bg: #000; }")
+        self.assertIn(".w-\\(2\\) {", css)
+        self.assertIn("--bg: #000;", css)
+
+    def test_a_theme_with_an_unclosed_bracket_does_not_reach_the_next_one(self):
+        stored = [{"id": "custom-bad", "label": "Bad", "css": ":root { --pad: calc(1px + 2px; }"},
+                  {"id": "custom-ok", "label": "OK", "css": OCEAN}]
+        css = themes.full_stylesheet(themes.stored_themes(stored))
+        self.assertIn("custom-bad skipped", css)
+        self.assertNotIn("calc(", css)
+        self.assertIn('[data-theme="custom-ok"][data-theme] {\n  --bg: #04121f;', css)
 
     def test_at_rules_that_would_reach_every_theme_are_refused(self):
         for css in ('@property --x { syntax: "*"; inherits: false; }', "@page { margin: 0; }",

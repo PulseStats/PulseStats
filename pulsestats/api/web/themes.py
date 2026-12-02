@@ -19,7 +19,11 @@ reach outside the site or run something:
   * no `image-set()` or `src()` (they take a URL as a plain string), `expression()`, `javascript:`,
     `-moz-binding` or `behavior` (old browsers ran script through those), and no `<` at all: the text never goes
     into a `<style>` tag on the daemon's side, but the panel's preview puts it in one;
-  * the checks run on the text with its CSS escapes decoded, so `\\75 rl(` is a `url(` like any other.
+  * the checks run on the text with its CSS escapes decoded, so `\\75 rl(` is a `url(` like any other, and a url()
+    target is read the way the browser's URL parser reads it (`_url_as_browsed`): `/\\host` and `/<tab>/host`
+    are `//host` to a browser, so they are another site here too;
+  * every ( [ and { is closed, in order: an unclosed `calc(` would make the browser read the rest of
+    `themes.css` - the closing } and every theme after it - as part of one value.
 
 HOW IT IS SCOPED. A theme `custom-ocean` compiles to:
 
@@ -83,6 +87,10 @@ _URL_OPEN = re.compile(r"\burl\s*\(", re.IGNORECASE)
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 _DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]", re.IGNORECASE)
 _ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\(.)", re.DOTALL)
+# what the WHATWG URL parser drops before it reads anything: C0 controls and spaces at either end, and a tab or a
+# newline anywhere (so "/\t/host" is "//host")
+_URL_IGNORED = re.compile(r"^[\x00-\x20]+|[\x00-\x20]+$|[\t\n\r]")
+_CLOSERS = {")": "(", "]": "[", "}": "{"}
 
 
 class ThemeError(ValueError):
@@ -150,6 +158,12 @@ def _decoded(css: str) -> str:
     return _ESCAPE.sub(replace, css).lower()
 
 
+def _url_as_browsed(target: str) -> str:
+    """A url() target as the browser's URL parser sees it: what it ignores dropped, and a \\ read as a / (on http and
+    https, the only schemes a relative URL here can inherit, the parser treats both the same)."""
+    return _URL_IGNORED.sub("", target).replace("\\", "/")
+
+
 def _check_safe(css: str) -> None:
     """Refuse what would reach outside the site or run something (see the module's docstring)."""
     for raw_line_number, raw_line in enumerate(css.split("\n"), start=1):
@@ -162,14 +176,46 @@ def _check_safe(css: str) -> None:
         if opened != len(found):
             raise ThemeError(f"Line {raw_line_number}: a url() this check cannot read; write it as url(\"/path\")")
         for groups in found:
-            target = next((part for part in groups if part), "").strip()
+            target = _url_as_browsed(next((part for part in groups if part), ""))
             if _DATA_IMAGE.match(target):
                 continue
-            if target.startswith(("//", "\\")) or _SCHEME.match(target):
+            if target.startswith("//") or _SCHEME.match(target):
                 raise ThemeError(
                     f"Line {raw_line_number}: url({target[:60]}) points at another site. Upload the picture on the "
                     "Website page and use its path (/api/images/uploads/...), or inline it as data:image/..."
                 )
+
+
+def _check_balanced(source: _Source) -> None:
+    """
+    Refuse a ( [ or { that is never closed, or closed by the wrong bracket. The browser's tokenizer reads up to
+    the matching ) whatever is in between, so `calc(1px + 2px; }` would swallow the rest of themes.css, and
+    `_parse` and `_matching_brace` would disagree about where a block ends. Strings and escapes are skipped,
+    as the browser does.
+    """
+    css, opened = source.css, []
+    index = 0
+    while index < len(css):
+        character = css[index]
+        if character == "\\":
+            index += 2
+            continue
+        if character in "\"'":
+            index = _string_end(source, index)
+            continue
+        if character in "([{":
+            opened.append((character, index))
+        elif character in _CLOSERS:
+            if not opened:
+                raise ThemeError(f"Line {source.line(index)}: a {character} that closes nothing")
+            bracket, where = opened.pop()
+            if bracket != _CLOSERS[character]:
+                raise ThemeError(f"Line {source.line(where)}: a {bracket} is never closed (found {character} on "
+                                 f"line {source.line(index)} first)")
+        index += 1
+    if opened:
+        bracket, where = opened[-1]
+        raise ThemeError(f"Line {source.line(where)}: a {bracket} is never closed")
 
 
 class _Source:
@@ -199,6 +245,9 @@ def _parse(source: _Source, start: int = 0, end: int | None = None) -> list[_Nod
     buffer_start, index, depth = start, start, 0
     while index < end:
         character = css[index]
+        if character == "\\":
+            index += 2                      # an escaped character is never a bracket or a separator
+            continue
         if character in "\"'":
             index = _string_end(source, index)
             continue
@@ -246,16 +295,23 @@ def _string_end(source: _Source, index: int) -> int:
 
 
 def _matching_brace(source: _Source, index: int) -> int:
-    """The index of the } that closes the { at `index`."""
-    css, depth, position = source.css, 0, index
+    """The index of the } that closes the { at `index`. Braces inside ( ) are skipped, as `_parse` skips them."""
+    css, depth, parens, position = source.css, 0, 0, index
     while position < len(css):
         character = css[position]
+        if character == "\\":
+            position += 2
+            continue
         if character in "\"'":
             position = _string_end(source, position)
             continue
-        if character == "{":
+        if character == "(":
+            parens += 1
+        elif character == ")":
+            parens = max(0, parens - 1)
+        elif parens == 0 and character == "{":
             depth += 1
-        elif character == "}":
+        elif parens == 0 and character == "}":
             depth -= 1
             if depth == 0:
                 return position
@@ -340,11 +396,13 @@ def compile_theme(css: str) -> CompiledTheme:
         raise ThemeError("The file is not text")
     text = _without_comments(css)
     _check_safe(text)
+    source = _Source(text)
+    _check_balanced(source)
 
     compiled = CompiledTheme()
     page_declarations: list[_Node] = []
     scoped: list[_Node] = []
-    for node in _parse(_Source(text)):
+    for node in _parse(source):
         name = _at_rule_name(node.text)
         if not node.is_block:
             if name == "charset":
