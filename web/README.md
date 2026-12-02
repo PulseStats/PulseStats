@@ -36,10 +36,11 @@ origin and the session cookie works with no CORS setup. Point it elsewhere with 
 
 Then start the daemon (`python -m pulsestats` in the repository root) and sign in. The first administrator is
 created on the daemon's first start: its username is `WebAPI.BootstrapAdminUsername` (default `admin`) and its
-password comes from `PULSESTATS_WEB_ADMIN_PASSWORD`, or is generated and written to the log **once**:
+password comes from `PULSESTATS_WEB_ADMIN_PASSWORD`, or is generated and written to `updates/admin-password.txt`
+(readable by the daemon's user only; the log says where, never the password itself):
 
 ```
-Panel: administrator 'admin' created with the password  k7Qf…  (shown once; change it after signing in)
+Panel: administrator 'admin' created with a generated password, written to /…/updates/admin-password.txt (…)
 ```
 
 Other scripts:
@@ -55,7 +56,9 @@ npm run typecheck    # tsc --noEmit
 **With Docker.** The root `Dockerfile` builds the panel and the daemon serves it itself (`WebAPI.PanelPath`), on
 the same port as the API: `./install.sh` at the root sets up that image with MySQL, see the
 [installation docs](https://pulsestats.github.io/PulseStats-docs/install/docker/). `web/Dockerfile` is the panel alone behind Caddy, forwarding `/api/` to
-the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`), for a setup that keeps them apart.
+the daemon named by `PULSESTATS_API` (`host:port`, default `daemon:5000`), for a setup that keeps them apart. It
+runs as `nobody` on `:8080`, and believes `X-Forwarded-For` only from the proxies in
+`PULSESTATS_WEB_TRUSTED_PROXIES` (space separated, e.g. `172.17.0.1`; none by default).
 
 **From the daemon, without Docker.** `npm run build`, then set `WebAPI.PanelPath` to `web/dist` (or
 `PULSESTATS__WebAPI__PanelPath=web/dist` in the environment) and restart: the daemon serves the panel on

@@ -72,6 +72,10 @@ else
         behind_proxy="$(ask 'Will a reverse proxy (nginx, Caddy...) on this machine serve the website over HTTPS? y/N' n)"
         case "$behind_proxy" in [yY]*) WEB_BIND="127.0.0.1" ;; *) WEB_BIND="0.0.0.0" ;; esac
     fi
+    # no reverse proxy in front: believe nobody's X-Forwarded-For. The compose default also trusts the network's
+    # gateway, where a proxy on this machine comes from, but on Docker Desktop or rootless Docker every client does
+    TRUSTED_PROXIES=""
+    if [ "$WEB_BIND" != "127.0.0.1" ]; then TRUSTED_PROXIES="'[\"127.0.0.1\"]'"; fi
     ADMIN_PASSWORD="$(random_password)"
     umask 077                                   # the .env holds passwords: readable by its owner only
     sed -e "s/^PULSESTATS_DB_PASSWORD=.*/PULSESTATS_DB_PASSWORD=$(random_password)/" \
@@ -79,6 +83,7 @@ else
         -e "s/^PULSESTATS_WEB_ADMIN_PASSWORD=.*/PULSESTATS_WEB_ADMIN_PASSWORD=$ADMIN_PASSWORD/" \
         -e "s/^PULSESTATS_WEB_PORT=.*/PULSESTATS_WEB_PORT=$WEB_PORT/" \
         -e "s/^PULSESTATS_WEB_BIND=.*/PULSESTATS_WEB_BIND=$WEB_BIND/" \
+        -e "s/^PULSESTATS_TRUSTED_PROXIES=.*/PULSESTATS_TRUSTED_PROXIES=$TRUSTED_PROXIES/" \
         -e "s/^PULSESTATS_PORT=.*/PULSESTATS_PORT=$GAME_PORT/" \
         .env.example > .env
     info "wrote .env with random passwords (keep it safe, never commit it)"
@@ -126,7 +131,7 @@ fi
 if [ -n "$ADMIN_PASSWORD" ]; then
     echo "  Sign in        admin / $ADMIN_PASSWORD   (change it after signing in)"
 else
-    echo "  Sign in        admin / the password printed once in: docker compose logs pulsestats | grep -i administrator"
+    echo "  Sign in        admin / the generated password: docker compose exec pulsestats cat /app/updates/admin-password.txt"
 fi
 echo "  Game servers   connect to $HOST_IP:$GAME_PORT"
 echo

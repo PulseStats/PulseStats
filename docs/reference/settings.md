@@ -40,9 +40,9 @@ Settings (`pulsestats_settings`):
 | `WebAPI.Enabled` | `true` | Serve the website's API with the daemon ([Web API and panel](web-api.md)). |
 | `WebAPI.host` / `WebAPI.port` | `127.0.0.1` / `5000` | Where the web API listens (keep it on loopback behind a reverse proxy). |
 | `WebAPI.CORSOrigins` | `["http://localhost:5173"]` | Origins the panel may call the API from; not needed when both are served from one host name. |
-| `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. Set `SessionCookieSecure` once the panel is on HTTPS. |
+| `WebAPI.SessionTTLHours` / `.SessionCookieName` / `.SessionCookieSecure` | `72` / `pulsestats_session` / `false` | Panel sessions. The cookie is `Secure` by itself on a request that came over HTTPS (directly, or with `X-Forwarded-Proto: https` from a trusted proxy); `SessionCookieSecure` forces it for a proxy that does not send that header. |
 | `WebAPI.AnonymousRole` | `Viewer` | Role given to visitors who are not signed in (`""` = everything needs a login). |
-| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and printed once on stderr, never in the log). |
+| `WebAPI.BootstrapAdminUsername` | `admin` | Administrator created when the panel has no user yet (password from `PULSESTATS_WEB_ADMIN_PASSWORD`, else generated and written to `PULSESTATS_WEB_ADMIN_PASSWORD_FILE`, `updates/admin-password.txt`, never to the log). |
 | `WebAPI.MaxLoginAttemptsPerMinute` / `.DefaultPageSize` / `.MaxPageSize` | `10` / `50` / `500` | Login throttle per address (an IPv6 /64) and per address and username (a username is never locked for everybody), and the paging limits of the API. |
 | `WebAPI.TrustedProxies` | `["127.0.0.1"]` | Reverse proxies whose `X-Forwarded-For` is believed; from anyone else the header is ignored. Add your proxy's address when it is not on the same host (Docker network). |
 | `WebAPI.DatabasePoolSize` | `4` | MySQL connections of the panel, in a pool of their own: a busy panel never takes the daemon's connections. |

@@ -117,7 +117,7 @@ class Config:
             "DatabasePoolSize": 4,               # the panel's own MySQL connections (separate from the daemon's)
             "SessionTTLHours": 72,               # how long a panel login stays valid
             "SessionCookieName": "pulsestats_session",
-            "SessionCookieSecure": False,        # True once the panel is served over HTTPS
+            "SessionCookieSecure": False,        # True: always Secure (it is anyway on a request that came over HTTPS)
             "AnonymousRole": "Viewer",           # role used for requests without a login ("" = login required)
             "BootstrapAdminUsername": "admin",   # created on the first start when there is no user yet
             "MaxLoginAttemptsPerMinute": 10,     # per address, and per address and username
@@ -192,12 +192,13 @@ class Config:
                                    "daemon's.",
         "WebAPI.SessionTTLHours": "How many hours a panel login stays valid.",
         "WebAPI.SessionCookieName": "Name of the session cookie the panel receives.",
-        "WebAPI.SessionCookieSecure": "Mark the session cookie Secure (set it to true once the panel uses HTTPS).",
+        "WebAPI.SessionCookieSecure": "Always mark the session cookie Secure. It already is on a request that came over "
+                                      "HTTPS, directly or through a trusted proxy sending X-Forwarded-Proto.",
         "WebAPI.AnonymousRole": "Role granted to requests without a login, for the public stats pages "
                                 "(empty = everything requires a login).",
         "WebAPI.BootstrapAdminUsername": "Username created with the Administrator role when the panel has no user yet "
                                          "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated "
-                                         "and printed once on stderr).",
+                                         "and written to updates/admin-password.txt).",
         "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per minute from one address (an IPv6 /64), and "
                                             "from one address for one username, before they are throttled. A "
                                             "username failing ten times as often from many addresses only refuses "

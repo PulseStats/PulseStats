@@ -55,5 +55,10 @@ Then continue with [Your first server](../getting-started/first-server.md).
 - A game server running on **the same Windows machine** connects to `127.0.0.1:27132`, but the daemon sees it
   coming from Docker's network: whitelist `["172.16.0.0/12", "192.168.65.0/24"]` (see the
   [FAQ](../help/faq.md#the-game-server-is-on-the-same-machine-as-pulsestats-what-do-i-whitelist)).
+- Published on `0.0.0.0` (no reverse proxy), every visitor reaches the container from Docker Desktop's own address,
+  so nobody's `X-Forwarded-For` is believed (`.\install.ps1` writes `PULSESTATS_TRUSTED_PROXIES='["127.0.0.1"]'`)
+  and the website sees one address for everybody. With a reverse proxy on this machine, if every sign-in comes
+  from the same address (`docker compose logs pulsestats | findstr "signed in from"`), add that address to `PULSESTATS_TRUSTED_PROXIES` in `.env`
+  ([Which client IP](reverse-proxy.md#which-client-ip-the-website-sees)).
 - Without Docker, the [manual installation](manual.md) works on Windows too: use `py -m venv .venv`,
   `.venv\Scripts\pip install -r requirements.txt` and `.venv\Scripts\python -m pulsestats`, with MySQL for Windows.

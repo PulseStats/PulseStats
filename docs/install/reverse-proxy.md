@@ -8,8 +8,10 @@ Before you start:
 1. Point the domain's DNS (`A` / `AAAA` record) at your server.
 2. With Docker, publish the website on `127.0.0.1` only, so it is reachable only through the proxy: in `.env`,
    `PULSESTATS_WEB_BIND=127.0.0.1`, then `docker compose up -d`.
-3. After HTTPS works, set **Settings → `WebAPI.SessionCookieSecure`** to `true` and restart
-   (`docker compose restart pulsestats`): the login cookie is then never sent over plain HTTP.
+3. The login cookie is marked `Secure` (never sent over plain HTTP) by itself when the proxy says the browser used
+   HTTPS (`X-Forwarded-Proto: https`, which Caddy always sends and the nginx example below sets) and is a trusted
+   proxy (see [Which client IP the website sees](#which-client-ip-the-website-sees)). A proxy that does not send
+   it: set **Settings → `WebAPI.SessionCookieSecure`** to `true` and restart (`docker compose restart pulsestats`).
 
 The game port (`27132`) is **not** HTTP and does not go through the proxy.
 
@@ -59,10 +61,23 @@ route.
 
 ## Which client IP the website sees
 
-The website believes `X-Forwarded-For` only from **trusted proxies** (`WebAPI.TrustedProxies`). The Docker compose
-files already trust `127.0.0.1` and the private ranges, which covers a proxy on the same machine or in the same
-Docker network. A proxy elsewhere: add its address in **Settings → `WebAPI.TrustedProxies`** (or in the compose
-file, which overrides the setting).
+The website believes `X-Forwarded-For` and `X-Forwarded-Proto` only from **trusted proxies**
+(`WebAPI.TrustedProxies`): from anybody else they could pick their own IP, and the login throttle and the audit log
+would believe it. The Docker compose files trust `127.0.0.1` and `172.30.27.1`, the gateway of their network
+(a fixed subnet, `172.30.27.0/24`), which is where a proxy on the same machine comes from. `./install.sh` and
+`.\install.ps1` trust only `127.0.0.1` when you answer that no proxy is in front.
+
+A proxy elsewhere, or in another container: set `PULSESTATS_TRUSTED_PROXIES` in `.env` to a JSON list of its
+addresses, then `docker compose up -d`:
+
+```bash
+PULSESTATS_TRUSTED_PROXIES='["127.0.0.1", "172.30.27.1", "192.0.2.10"]'
+```
+
+The variable wins over **Settings → `WebAPI.TrustedProxies`** (the page shows it as overridden). Trust the proxy's
+own address, never a whole private range: on Docker Desktop, rootless Docker or behind NAT, every visitor can come
+from a private address. The subnet is taken on your network or VPN already: set `PULSESTATS_SUBNET` to another one
+and `PULSESTATS_TRUSTED_PROXIES` to its `.1`.
 
 ## nginx serving the website files itself
 

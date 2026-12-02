@@ -29,8 +29,9 @@ Start with the logs: `docker compose logs --tail 100 pulsestats` (Docker) or `jo
 
 ## I cannot sign in
 
-- The first password is `PULSESTATS_WEB_ADMIN_PASSWORD` from `.env`. If it was empty, the generated one was printed
-  once: `docker compose logs pulsestats | grep -i administrator`.
+- The first password is `PULSESTATS_WEB_ADMIN_PASSWORD` from `.env`. If it was empty, the generated one is in a file:
+  `docker compose exec pulsestats cat /app/updates/admin-password.txt` (`updates/admin-password.txt` of a manual
+  installation; the log line `administrator 'admin' created` names it).
 - Changing `PULSESTATS_WEB_ADMIN_PASSWORD` later does nothing: it is only used when the website has no user. See
   [I forgot the admin password](faq.md#i-forgot-the-admin-password).
 - Signed in, but every click signs you out: you set `WebAPI.SessionCookieSecure` to `true` while using plain

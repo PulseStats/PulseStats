@@ -13,17 +13,20 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence, TYPE_CHECKING
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.avatar_data import AvatarData
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.security import MIN_PASSWORD_LENGTH, LoginThrottle, generate_password, hash_password
+from pulsestats.updater import updates_dir
 from pulsestats.utils.common import utcnow
 
 if TYPE_CHECKING:
@@ -33,6 +36,25 @@ logger = logging.getLogger("pulsestats.webapi")
 
 # The environment variable that gives the bootstrap administrator its password (instead of a generated one).
 ADMIN_PASSWORD_ENV = "PULSESTATS_WEB_ADMIN_PASSWORD"
+ADMIN_PASSWORD_FILE_ENV = "PULSESTATS_WEB_ADMIN_PASSWORD_FILE"
+
+
+def admin_password_file() -> Path:
+    """
+    Where a generated first password is written. By default in updates/, the one folder every installation already
+    keeps writable by the daemon and across a recreated container (a volume in Docker, /app/updates); the updater
+    only ever reads the folders in it that hold a VERSION file.
+    """
+    return Path(os.environ.get(ADMIN_PASSWORD_FILE_ENV) or updates_dir() / "admin-password.txt")
+
+
+def _write_private(path: Path, text: str) -> None:
+    """`text` in `path`, readable and writable by this user only (0600) from the moment it exists."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)                     # O_CREAT keeps the mode of a file that is already there
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as out:
+        out.write(text)
 
 
 @dataclass
@@ -187,8 +209,8 @@ class WebContext:
     async def bootstrap(self, admin_password: str | None = None) -> None:
         """
         Make sure the panel is usable: the built-in roles exist, expired sessions are gone and there is at least
-        one administrator. The password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or one is generated and logged
-        once (it cannot be read again: the hash is all that is stored).
+        one administrator. The password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or one is generated and written to
+        a file only the daemon's user can read (admin_password_file()): the hash is all the database stores.
         """
         if self.web_repository is None:
             return
@@ -214,12 +236,21 @@ class WebContext:
         if admin_password:
             logger.warning("Panel: administrator '%s' created with the password from %s", username, ADMIN_PASSWORD_ENV)
         else:
-            # Never through `logger`: log files, `docker logs` and log shippers keep it. stderr of the first start
-            # only, and the operator is told to change it.
-            logger.warning("Panel: administrator '%s' created with a generated password, printed once on stderr "
-                           "(set %s to choose it); change it after signing in", username, ADMIN_PASSWORD_ENV)
-            print(f"\n  PulseStats panel: administrator '{username}', password: {password}\n"
-                  f"  (shown once, change it after signing in)\n", file=sys.stderr, flush=True)
+            # Never in the log, nor on stderr: in Docker stderr IS the log (`docker logs`, Portainer, any log driver
+            # or shipper keeps it as long as the container exists). A 0600 file the log names instead.
+            path = admin_password_file()
+            try:
+                await self.run(_write_private, path, f"{password}\n")
+            except OSError as e:
+                # without it nobody could ever sign in: the old way, stderr once, is still better than that
+                logger.error("Panel: could not write the generated password to %s (%s): printed once on stderr",
+                             path, e)
+                print(f"\n  PulseStats panel: administrator '{username}', password: {password}\n"
+                      f"  (shown once, change it after signing in)\n", file=sys.stderr, flush=True)
+            else:
+                logger.warning("Panel: administrator '%s' created with a generated password, written to %s (readable "
+                               "by the daemon's user only; set %s to choose it): sign in, change it and delete the "
+                               "file", username, path, ADMIN_PASSWORD_ENV)
 
     # ---- sessions -------------------------------------------------------------------------------
     async def viewer_for_token(self, token_hash: str) -> Viewer | None:

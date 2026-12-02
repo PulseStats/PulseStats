@@ -44,11 +44,14 @@ services:
       PULSESTATS_DB_NAME: ${PULSESTATS_DB_NAME:-pulsestats}
       PULSESTATS_DB_USER: ${PULSESTATS_DB_USER:-pulsestats}
       PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
-      # the first administrator of the website (`admin`); empty = a password generated and printed once in the logs
+      # the first administrator of the website (`admin`); empty = a password generated into /app/updates/admin-password.txt
       PULSESTATS_WEB_ADMIN_PASSWORD: ${PULSESTATS_WEB_ADMIN_PASSWORD:-}
       TZ: ${TZ:-UTC}
-      # a reverse proxy on this machine reaches the container through Docker's network: believe its X-Forwarded-For
-      PULSESTATS__WebAPI__TrustedProxies: '["127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]'
+      # X-Forwarded-For (the client's IP, for the login throttle and the audit log) is believed from these peers
+      # only. A reverse proxy on this machine reaches the container from the gateway of this project's network
+      # (172.30.27.1, the subnet below); nothing else may set it, or any client could pick its own IP. install.sh
+      # sets ["127.0.0.1"] when no reverse proxy is in front (on Docker Desktop every client comes from the gateway).
+      PULSESTATS__WebAPI__TrustedProxies: '${PULSESTATS_TRUSTED_PROXIES:-["127.0.0.1", "172.30.27.1"]}'
     volumes:
       # pictures uploaded in the website (logos, avatars, map pictures): kept across upgrades
       - uploads:/app/pulsestats_images/uploads
@@ -61,6 +64,14 @@ services:
     ports:
       - "${PULSESTATS_PORT:-27132}:27132"              # game servers
       - "${PULSESTATS_WEB_BIND:-0.0.0.0}:${PULSESTATS_WEB_PORT:-8080}:5000"   # the website
+
+networks:
+  default:
+    ipam:
+      config:
+        # a fixed subnet, so that TrustedProxies can name its gateway. Taken on your network or VPN already: pick
+        # another one in .env, and set PULSESTATS_TRUSTED_PROXIES to its .1 too
+        - subnet: ${PULSESTATS_SUBNET:-172.30.27.0/24}
 
 volumes:
   db:

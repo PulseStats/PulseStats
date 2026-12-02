@@ -16,7 +16,8 @@ to the container).
 | `PULSESTATS_DB_PASSWORD` | empty | |
 | `PULSESTATS_DB_NAME` | `pulsestats` | |
 | `PULSESTATS_DB_POOL_SIZE` | `5` | MySQL connections of the daemon (the website has its own pool: `WebAPI.DatabasePoolSize`). |
-| `PULSESTATS_WEB_ADMIN_PASSWORD` | empty | Password of the first website administrator, created when there is no user yet. Empty: generated and printed **once** on stderr. |
+| `PULSESTATS_WEB_ADMIN_PASSWORD` | empty | Password of the first website administrator, created when there is no user yet. Empty: generated and written to `PULSESTATS_WEB_ADMIN_PASSWORD_FILE` (never to the log nor to stderr, which Docker keeps as its log). |
+| `PULSESTATS_WEB_ADMIN_PASSWORD_FILE` | `updates/admin-password.txt` | Where a generated first password is written, readable by the daemon's user only (`/app/updates/admin-password.txt` in Docker, a volume). Delete it once the password is changed. Only when it cannot be written is the password printed once on stderr. |
 | `PULSESTATS_LOG_LEVEL` | `INFO` | Log level until the `Logging.*` settings are read. |
 | `PULSESTATS_SCHEMA` | `schema.sql` | Path of the schema file. Set by the Docker image. |
 | `PULSESTATS_MIGRATIONS` | `migrations/` | Path of the migrations folder. Set by the Docker image. |
@@ -44,10 +45,11 @@ plain text. Names are matched case-insensitively (Windows upper-cases environmen
 | `PULSESTATS__PulseStats__host` | `0.0.0.0` | Accept game servers from outside the container. |
 | `PULSESTATS__WebAPI__host` | `0.0.0.0` | Serve the website outside the container. |
 | `PULSESTATS__WebAPI__PanelPath` | `/app/web/dist` | The built website inside the image. |
-| `PULSESTATS__WebAPI__TrustedProxies` | `127.0.0.1` and the private ranges | A reverse proxy on the host reaches the container through Docker's network. |
+| `PULSESTATS__WebAPI__TrustedProxies` | `PULSESTATS_TRUSTED_PROXIES`, else `["127.0.0.1", "172.30.27.1"]` | A reverse proxy on the host reaches the container from the gateway of the compose network (a fixed subnet, `PULSESTATS_SUBNET`). |
 
 ## Docker Compose only
 
 These are read by `docker-compose.yml` / `docker-compose.external-db.yml`, not by the daemon:
-`MYSQL_ROOT_PASSWORD`, `PULSESTATS_PORT`, `PULSESTATS_WEB_PORT`, `PULSESTATS_WEB_BIND`, `PULSESTATS_IMAGE`, `TZ`.
+`MYSQL_ROOT_PASSWORD`, `PULSESTATS_PORT`, `PULSESTATS_WEB_PORT`, `PULSESTATS_WEB_BIND`, `PULSESTATS_TRUSTED_PROXIES`,
+`PULSESTATS_SUBNET`, `PULSESTATS_IMAGE`, `TZ`.
 See [Docker](../install/docker.md#the-env-file).
