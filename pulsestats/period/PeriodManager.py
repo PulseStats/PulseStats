@@ -783,9 +783,12 @@ class PeriodManager:
     def _close_rows(self, period: Period, ended_at: datetime, replaced: bool) -> tuple[dict, list[tuple], list[tuple], list[tuple], list[tuple]]:
         """(data, stats, infos, players, awards), the arguments of Repository.close_period after the period id and end time."""
         awards = self.compute_awards(period)
-        stats = [self._stat_row(period, key) for key in {*period.counters, *period.values}]
-        infos = [(period.id, e, i, start, end) for (e, i), (start, end) in period.infos.items()]
-        players = [(period.id, player_id) for player_id in period.players]
+        # Only what no flush has written yet. Every other row is in the table already with the same value: a flush
+        # takes the dirty keys and puts them back if its write fails, and the close holds the flush lock. Rewriting
+        # them all made a week's close re-upsert players x tracked stats rows while that server's flushes waited.
+        stats = [self._stat_row(period, key) for key in period.dirty if key in period.counters or key in period.values]
+        infos = [(period.id, *key, *period.infos[key]) for key in period.dirty_infos if key in period.infos]
+        players = [(period.id, player_id) for player_id in period.dirty_players if player_id in period.players]
         data = {"duration_seconds": max(0, int((ended_at - period.started_at).total_seconds())),
                 "participants": len(period.meta), "players": len(period.players), "scope": period.scope_target,
                 "replaced": replaced, "offline": period.offline}
@@ -817,7 +820,7 @@ class PeriodManager:
                                       self.server.short_name, period.id, period.kind)
                 self._closing.append((period, ended_at, replaced))
                 return False
-            period.dirty.clear()                   # the close wrote every counter, value and player
+            period.dirty.clear()                   # the close wrote the last unflushed counters, values and players
             period.dirty_infos.clear()
             period.dirty_players.clear()
         await self._announce_close(period, ended_at, rows[0], rows[4])     # outside the lock: the events change stats
