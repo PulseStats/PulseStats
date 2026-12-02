@@ -100,6 +100,19 @@ class ServerManager:
         server.token_hash = token_hash
         self._by_token_hash[token_hash] = server
 
+    async def drop_connection(self, server: Server, reason: str) -> None:
+        """
+        Close the live connection of `server`: its token was replaced or the server was disabled. Without this, a
+        connection made with a leaked token kept every right until it dropped by itself (a ping every 40 s is
+        enough). The connection's own cleanup (StatsServer -> disconnect) ends the sessions; the plugin reconnects
+        and gets in again only with the token it has now, and not at all while the server is disabled.
+        """
+        connection = server.connection
+        if connection is None or connection.closed:
+            return
+        self.logger.warning("Closing the connection of server %s: %s", server, reason)
+        await connection.close()
+
     async def prepare_servers(self) -> None:
         """
         Create the 'server' entity of every server (needs the event loop because entities load lazily).

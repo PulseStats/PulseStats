@@ -383,12 +383,14 @@ async def rotate_token(
 ) -> dict:
     """
     Generate a new token for the game server. It is returned ONCE (only its SHA-256 is stored): put it in the
-    plugin's `sm_pulsestats_token`. The running connection keeps working until it reconnects.
+    plugin's `sm_pulsestats_token`. A game server connected with the old token is disconnected: a leaked token
+    must not keep its connection, and the plugin gets back in once it has the new one.
     """
     token, token_hash = new_server_token()
     await context.run(repository.set_server_token, server.id, token_hash)
     # re-key the manager's token index, so the next handshake accepts the new token (and only it) without a restart
     context.handler.server_manager.set_token_hash(server, token_hash)
+    await context.handler.server_manager.drop_connection(server, "its token was replaced")
     await context.audit(viewer, "server.token", f"server:{server.short_name}", ip=client_ip(request))
     return {"token": token, "note": "Shown once. Set it as sm_pulsestats_token on the game server."}
 

@@ -876,6 +876,23 @@ class WriteRoutesTests(WebBase):
         self.assertIsNone(self.handler.server_manager.authenticate("secret-token"))
         self.assertIs(self.handler.server_manager.authenticate(token), self.server)
 
+    async def test_rotating_the_token_or_disabling_the_server_closes_its_connection(self):
+        admin = await self.as_admin()
+        game = await self.client()
+        response = await admin.post("/api/servers/test1/token")
+        self.assertEqual(response.status, 200, response.text)
+        with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+            await game.recv()                         # the connection made with the old token is gone
+        token = response.json()["token"]
+        game = await self.client(token=token)
+        self.assertTrue(game.hello["success"], game.hello)
+        response = await admin.patch("/api/servers/test1/settings", {"disabled": True})
+        self.assertEqual(response.status, 200, response.text)
+        with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+            await game.recv()
+        await asyncio.sleep(0.1)                      # the connection's own cleanup
+        self.assertFalse(self.server.is_online)
+
     async def test_schedules_crud(self):
         admin = await self.as_admin()
         created = await admin.post("/api/servers/test1/schedules", {

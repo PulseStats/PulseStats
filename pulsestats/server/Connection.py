@@ -99,6 +99,10 @@ class Connection:
         self.peer_ip = peer_ip
         self.connected_at = time.time()
         self.closed = False
+        # The handshake reply went out. The plugin reads the first frame it gets as that reply, so a notification
+        # must not be sent before it: on a reconnect, connect() ends the old sessions while this connection is
+        # already the server's, and their player_disconnect notifications came first.
+        self.handshake_sent = False
         self.limiter = RateLimiter(max_per_second)
         self._write_lock = asyncio.Lock()   # frames must never interleave on the wire
 
