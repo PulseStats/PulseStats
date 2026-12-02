@@ -8,8 +8,8 @@ yet: insert/edit them directly, the same way games and servers are managed today
 
   * delete_entities: entities of `entity_type` not touched (pulsestats_entities.updated_at, or created_at if it
     was never touched) for more than `older_than_days` are deleted. A candidate that is currently cached AND
-    dirty (just created or changed this tick, before its first flush) is left for a later run instead of
-    deleting data that was not written yet.
+    dirty (just created or changed this tick, before its first flush), an online player, or one an open period
+    holds is left for a later run instead (see _delete_entities).
   * reset_stats: `stat_keys` (or every resettable, non-derived stat of the type when it is NULL) of
     `target_name` (or every entity of the type when it is NULL) go back to their value_config.initial. The
     database is always reset directly (an offline player or anything else not currently cached is covered
@@ -116,10 +116,19 @@ class ScheduleManager:
 
     # ----------------------------------------------------------------------------------
     async def _delete_entities(self, entity_type: EntityType, older_than_days: int) -> int:
+        """
+        The same safeguards as the web API's delete of one entity (routes/entities.py delete_entity), for a batch.
+
+        Not touched for N days says nothing about now: a player can reconnect below MinPlayers (no stat moves, so
+        updated_at stays old), or be in this week's counters. Deleting one of those left the session or the open
+        period holding its id, and the next flush or period close wrote rows for a missing entity (MySQL 1452):
+        every flush of the server then failed until a restart. So a candidate that is online, dirty or held by an
+        open period is left for a later run, and the rest is deleted under the flush lock (no flush in between),
+        the cached copy forgotten before and, once the loads a game event started meanwhile are settled, after.
+        """
         if older_than_days <= 0:
             return 0
         cutoff = utcnow() - timedelta(days=older_than_days)
-        em = self.server.entity_manager
         total = 0
         while True:
             candidates = await asyncio.to_thread(
@@ -127,26 +136,49 @@ class ScheduleManager:
             )
             if not candidates:
                 break
-            safe = [entity_id for entity_id in candidates if self._safe_to_delete(em, entity_type, entity_id)]
-            if safe:
-                await asyncio.to_thread(self.repository.delete_entities_by_id, safe)
-                for entity_id in safe:
-                    cached = entity_type.get_entity_by_id(entity_id)
-                    if cached is not None:
-                        entity_type.remove_entity(cached)
-                total += len(safe)
-            if len(candidates) < DELETE_BATCH_SIZE:
+            async with self.server._flush_lock:
+                held = self.server.period_manager.held_entity_ids()
+                safe = [entity_id for entity_id in candidates if entity_id not in held
+                        and self._safe_to_delete(self.server, entity_type, entity_id)]
+                if safe:
+                    self._forget(entity_type, safe)
+                    await asyncio.to_thread(self.repository.delete_entities_by_id, safe)
+                    await self._settle_loading(entity_type)
+                    self._forget(entity_type, safe)
+                    for entity_id in set(safe) & self.server.period_manager.held_entity_ids():
+                        self.server.period_manager.forget_entity(entity_id)
+            total += len(safe)
+            # a full batch of candidates that must all wait would come back as the same batch: stop for this run
+            if len(candidates) < DELETE_BATCH_SIZE or not safe:
                 break
         if total:
             self.logger.info("[%s] schedule deleted %d stale '%s' entities", self.server.short_name, total, entity_type.code)
         return total
 
     @staticmethod
-    def _safe_to_delete(entity_manager: Any, entity_type: EntityType, entity_id: int) -> bool:
+    def _safe_to_delete(server: Any, entity_type: EntityType, entity_id: int) -> bool:
         cached = entity_type.get_entity_by_id(entity_id)
         if cached is None:
-            return True
+            return True                        # an online player is always cached: this one is offline
+        if entity_type.is_player and server.player_manager.is_online(cached.target_name):
+            return False
+        entity_manager = server.entity_manager
         return cached not in entity_manager.dirty_entities and not cached.dirty_stats and not cached.dirty_infos
+
+    def _forget(self, entity_type: EntityType, entity_ids: list[int]) -> None:
+        """Drop the cached objects of deleted ids, so no flush writes them again."""
+        for entity_id in entity_ids:
+            cached = entity_type.get_entity_by_id(entity_id)
+            if cached is not None:
+                self.server.entity_manager.dirty_entities.discard(cached)
+                entity_type.remove_entity(cached)
+
+    async def _settle_loading(self, entity_type: EntityType) -> None:
+        """Wait for the loads of this type a game event started while the rows were being deleted."""
+        loading = self.server.entity_manager._loading
+        tasks = [task for (type_id, _name, _create), task in list(loading.items()) if type_id == entity_type.id]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # ----------------------------------------------------------------------------------
     async def _reset_breakdowns(self, entity_type: EntityType, target_name: str | None) -> int:
