@@ -18,7 +18,8 @@ minutes. Other games work the same way with their own plugin and game pack.
 
     !!! warning "Copy the token now"
         Only its fingerprint is stored, so it can never be shown again. If you lose it, open the server's
-        **Configuration** page and click **New token**: the old one stops working at once.
+        **Configuration** page and click **New token**: the old one stops working at once, and a game server still
+        connected with it is disconnected.
 
 The daemon loads the new server immediately: no restart.
 

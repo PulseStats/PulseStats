@@ -92,6 +92,8 @@ class PlayerSession:
     # the snapshot was taken on a resume (a daemon restart mid-visit), so it covers from there, not from the
     # moment they sat down - `get session` says so rather than overstating what it knows
     start_is_resume: bool = False
+    # remove_player() is ending this visit: a second call must not fire its player_disconnect again
+    closing: bool = False
 
     def team_totals(self, now: float) -> dict[str, int]:
         """Seconds per team INCLUDING the one they are on right now, which is the whole point while they play."""
@@ -792,7 +794,36 @@ class PlayerManager:
         session = self.sessions.get(unique_id) if unique_id is not None else None
         if session is None:
             return None
+        if session.closing:
+            # Another call is already ending this visit and waits for its events (a disconnect push while a
+            # reconnection clears the old sessions). Both used to fire player_disconnect and player_team_time, so
+            # the playtime and every counter of the visit were counted twice.
+            return session
+        session.closing = True       # claimed before the first await
+        try:
+            totals = await self._fire_disconnect(session)
+        except BaseException:
+            session.closing = False      # nothing was removed: a later call may still end the visit
+            raise
+        if self.sessions.get(session.unique_id) is not session:
+            return session    # replaced while the event was processed (the player connected again)
+        del self.sessions[session.unique_id]
+        self._bots_without_entity.discard(session.unique_id)
+        if session.userid is not None and self._by_userid.get(session.userid) == session.unique_id:
+            del self._by_userid[session.userid]
+        if session.player is not None:
+            player_id = session.player.id
+            try:
+                await asyncio.to_thread(self.server.repository.touch_player, player_id)
+                if session.db_id is not None:
+                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
+            except Exception:
+                self.logger.exception("Could not close the session of player %s", unique_id)
+        await self.server.notify_counting()              # #254: one fewer player may be one too few to count
+        return session
 
+    async def _fire_disconnect(self, session: PlayerSession) -> dict:
+        """The events that end a visit (player_team_time, player_disconnect). Returns the session's totals."""
         # the built-in player_disconnect event, fired while the session still exists. `playtime` is the
         # length of this session in seconds, so a "playtime" stat is just `increment: event.playtime`.
         now = time.monotonic()
@@ -811,22 +842,7 @@ class PlayerManager:
              # line. The per-team totals leave as player_team_time events, one per team they were on.
              "team": last_team, "team_time": team_totals.get(last_team, 0)},
         )
-        if self.sessions.get(session.unique_id) is not session:
-            return session    # already removed by a concurrent call while the event was processed
-        del self.sessions[session.unique_id]
-        self._bots_without_entity.discard(session.unique_id)
-        if session.userid is not None and self._by_userid.get(session.userid) == session.unique_id:
-            del self._by_userid[session.userid]
-        if session.player is not None:
-            player_id = session.player.id
-            try:
-                await asyncio.to_thread(self.server.repository.touch_player, player_id)
-                if session.db_id is not None:
-                    await asyncio.to_thread(self.server.repository.close_player_session, session.db_id, utcnow(), totals)
-            except Exception:
-                self.logger.exception("Could not close the session of player %s", unique_id)
-        await self.server.notify_counting()              # #254: one fewer player may be one too few to count
-        return session
+        return totals
 
     async def set_state(self, unique_id: Any = None, userid: Any = None, state: str = "active") -> bool:
         """

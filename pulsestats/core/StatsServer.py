@@ -184,20 +184,30 @@ class StatsServer:
             await self._send_quietly(connection, {"success": False, "error": f"Unsupported protocol version {version}"})
             return None
 
-        await server_manager.connect(server, connection)
-        await connection.send({
-            "success": True,
-            "id": server.id,
-            "version": PROTOCOL_VERSION,
-            "last_seq": server.last_seq,                       # resend events with seq > last_seq
-            "heartbeat": max(1.0, self.idle_timeout / 3),      # send {"method":"ping"} at least this often (seconds)
-            "config_count": server.config.count(),
-            "config": server.config.to_flat(),
-            "main_player_stat": server.main_player_stat or "",
-            # #254: MinPlayers and who counts as a player, so the plugin stops sending what would be dropped.
-            # Sent again as {"method": "counting"} whenever it changes (Server.notify_counting).
-            "counting": server.counting_state(),
-        })
+        try:
+            await server_manager.connect(server, connection)
+            await connection.send({
+                "success": True,
+                "id": server.id,
+                "version": PROTOCOL_VERSION,
+                "last_seq": server.last_seq,                       # resend events with seq > last_seq
+                "heartbeat": max(1.0, self.idle_timeout / 3),      # send {"method":"ping"} at least this often (seconds)
+                "config_count": server.config.count(),
+                "config": server.config.to_flat(),
+                "main_player_stat": server.main_player_stat or "",
+                # #254: MinPlayers and who counts as a player, so the plugin stops sending what would be dropped.
+                # Sent again as {"method": "counting"} whenever it changes (Server.notify_counting).
+                "counting": server.counting_state(),
+            })
+        except BaseException:
+            # connect() has already made this connection the server's (online, offline_since cleared, is_online=1
+            # written). A reply that cannot be sent (the peer reset right after its hello) or a server entity that
+            # cannot be loaded must still run the disconnect cleanup: _on_client only does it for a server this
+            # method returned, and without it the server stayed half-connected, its event periods never closed.
+            await server_manager.disconnect(server, connection)
+            raise
+        # from now on the plugin reads a frame as a reply or a notice, no longer as its handshake reply
+        connection.handshake_sent = True
         self.logger.info("Server %s authenticated successfully.", server)
         # the handshake IS the state the plugin now has: remember it so the first change is what gets sent
         server.remember_counting()

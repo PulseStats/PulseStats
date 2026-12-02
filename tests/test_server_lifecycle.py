@@ -63,6 +63,72 @@ class ReconnectTests(IntegrationBase):
         self.assertTrue(self.server.is_online)
 
 
+class HandshakeFailureTests(IntegrationBase):
+    async def test_a_handshake_that_fails_after_connect_runs_the_disconnect_cleanup(self):
+        manager = self.handler.server_manager
+        original = manager.ensure_server_entity
+
+        async def broken(server):
+            raise RuntimeError("database down")       # connect() has already made the connection the server's
+        manager.ensure_server_entity = broken
+        with self.assertLogs("StatsServer", level="ERROR"):
+            c = await self.client(handshake=False)
+            await c.send({"token": "secret-token"})
+            with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
+                await c.recv()
+            await asyncio.sleep(0.1)
+        manager.ensure_server_entity = original
+        self.assertIsNone(self.server.connection)
+        self.assertIsNotNone(self.server.offline_since)      # its event periods can close
+        self.assertIsNone(self.server.connected_since)
+        self.assertEqual(self.repo.server_runtime[1]["is_online"], 0)
+
+
+class ReconnectOrderTests(IntegrationBase):
+    async def test_the_handshake_reply_is_the_first_frame_of_a_reconnection(self):
+        first = await self.client()
+        await first.connect_player(A, "Alice", 1)
+        events = self.server.event_manager
+        original = events.process_event
+
+        async def with_a_change(event_name, data, **kwargs):
+            changes = await original(event_name, data, **kwargs)
+            return changes or ([object()] if event_name == "player_disconnect" else changes)
+
+        async def render(event_name, data, changes):
+            return [{"recipient": "player", "target_name": A, "message": "bye"}]
+        # a pack with a notification on player_disconnect
+        events.process_event = with_a_change
+        events.render_notifications = render
+        self.server.entity_manager.stat_manager.has_notifications_for_event = lambda name: True
+
+        second = await self.client()         # its connect() ends Alice's session of the first connection
+        self.assertNotIn("method", second.hello)
+        self.assertTrue(second.hello["success"], second.hello)
+        self.assertEqual(second.hello["id"], 1)
+
+
+class ConcurrentRemoveTests(IntegrationBase):
+    async def test_two_removals_of_one_player_fire_one_disconnect(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        events = self.server.event_manager
+        original = events.fire_builtin
+        fired = []
+
+        async def counting(event_name, data, **kwargs):
+            if event_name == "player_disconnect":
+                fired.append(data["player"])
+                await asyncio.sleep(0.05)            # the event takes a while: the second call comes in meanwhile
+            return await original(event_name, data, **kwargs)
+        events.fire_builtin = counting
+        pm = self.server.player_manager
+        first, second = await asyncio.gather(pm.remove_player(A), pm.remove_player(A))
+        self.assertIs(first, second)
+        self.assertEqual(fired, [A])
+        self.assertNotIn(A, pm.sessions)
+
+
 class PlayerCountTests(IntegrationBase):
     def saved_count(self):
         return self.repo.server_runtime.get(1, {}).get("current_players_count")

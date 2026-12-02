@@ -354,7 +354,7 @@ async def update_server(
     """
     Edit the server row (name, address, hidden/disabled, main_player_stat). The in-memory Server is updated too,
     so `main_player_stat` and `disabled` apply without a restart; a changed ip/port only matters for the next
-    connection anyway.
+    connection anyway. Disabling a server also closes its live connection (the next handshake is refused).
     """
     server = context.find_server(server_ref)
     if server is None:
@@ -372,6 +372,8 @@ async def update_server(
     for key, value in fields.items():
         setattr(server, key, value)
     server._main_stat_warned.clear()        # a new choice gets its own warning if it names nothing rankable
+    if fields.get("disabled"):
+        await context.handler.server_manager.drop_connection(server, "it was disabled")
     await context.audit(viewer, "server.update", f"server:{server.short_name}", fields, client_ip(request))
     return ser.server_summary(server)
 

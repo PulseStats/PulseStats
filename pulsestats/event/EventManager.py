@@ -656,7 +656,8 @@ class EventManager:
 
     async def _send_notifications(self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]) -> None:
         server = self.server
-        if not changes or not server.is_online or not server.entity_manager.stat_manager.has_notifications_for_event(event_name):
+        if (not changes or not server.is_online or server.connection is None or not server.connection.handshake_sent
+                or not server.entity_manager.stat_manager.has_notifications_for_event(event_name)):
             return
         try:
             notifications = await self.render_notifications(event_name, data, changes)
@@ -749,7 +750,7 @@ class EventManager:
         events use, so a game plugin shows them with the PulseStats_OnNotify it already has.
         """
         server = self.server
-        if not queue.items or not server.is_online or server.connection is None:
+        if not queue.items or not server.is_online or server.connection is None or not server.connection.handshake_sent:
             return
         try:
             await server.connection.send({"method": "notify", "success": True,
