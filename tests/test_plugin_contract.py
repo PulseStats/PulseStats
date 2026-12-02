@@ -17,7 +17,7 @@ import re
 import unittest
 from pathlib import Path
 
-from pulsestats.Constants import MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
+from pulsestats.Constants import HANDSHAKE_TIMEOUT_SECONDS, MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
 from pulsestats.utils.common import is_identifier
 from tests.packs import plugin_packs
 
@@ -72,6 +72,7 @@ def functions(text: str) -> dict[str, tuple[list[str], str]]:
 
 
 CORE_DEFINES = dict(DEFINE_RE.findall(read(SCRIPTING / "pulsestats_core.sp")))
+CORE = functions(read(SCRIPTING / "pulsestats_core.sp"))
 HELPERS = functions(read(SCRIPTING / "include" / "pulsestats_game.inc"))
 DEFINITION_KEYS = {
     "entity_types": lambda d: d["code"],
@@ -189,6 +190,33 @@ class CoreLimitsTests(unittest.TestCase):
         item = core_int("PS_EVENT_NAME") + core_int("PS_EVENT_DATA") + 64
         largest = core_int("PS_EVENTS_PER_PUSH") * item + 128
         self.assertLessEqual(largest, MAX_PACKET_SIZE)
+
+    def test_the_core_reads_every_frame_the_daemon_would_read(self):
+        # a reply over its buffer is a protocol error to the core: it drops the connection. 256 KiB was reached by
+        # a 500-event push of css_ze player_hurt lines, each with its report in the reply.
+        self.assertGreaterEqual(core_int("PS_RECEIVE_BUFFER") - 1, MAX_PACKET_SIZE)
+        self.assertLessEqual(core_int("PS_EVENTS_PER_PUSH"), 100)
+
+    def test_the_core_sends_one_event_push_at_a_time(self):
+        _, send = CORE["SendQueuedEvents"]
+        self.assertIn("g_iPushInFlight != 0", send.splitlines()[0], "the push must wait before building anything")
+        self.assertIn("g_iPushInFlight = requestId;", send)
+        _, reply = CORE["HandleReply"]
+        self.assertIn("g_iPushInFlight = 0;", reply)
+        # ...and a connection that is gone has no push waiting, or the next one would never send anything
+        self.assertIn("g_iPushInFlight = 0;", CORE["CloseConnection"][1])
+
+    def test_the_core_drops_a_daemon_that_stops_answering(self):
+        self.assertIn("CheckTimeouts();", CORE["Timer_SendEvents"][1])
+        # the daemon gives the token HANDSHAKE_TIMEOUT_SECONDS to arrive: the plugin waits longer than that
+        self.assertGreater(float(CORE_DEFINES["PS_HANDSHAKE_TIMEOUT"]), HANDSHAKE_TIMEOUT_SECONDS)
+        self.assertGreater(float(CORE_DEFINES["PS_REPLY_TIMEOUT"]), float(CORE_DEFINES["PS_HANDSHAKE_TIMEOUT"]))
+        _, check = CORE["CheckTimeouts"]
+        self.assertEqual(check.count("DropConnection();"), 2)
+        # every request is counted, the event pushes too, and every reply settles one
+        self.assertIn("NoteRequestSent();", CORE["SendRequest"][1])
+        self.assertIn("NoteRequestSent();", CORE["SendQueuedEvents"][1])
+        self.assertIn("NoteReplyReceived();", CORE["HandleReply"][1])
 
     def test_the_longest_event_name_the_core_keeps_is_valid(self):
         self.assertTrue(is_identifier("a" * (core_int("PS_EVENT_NAME") - 1)))

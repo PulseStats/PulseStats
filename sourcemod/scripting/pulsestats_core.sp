@@ -20,8 +20,11 @@
  *     "current_map" info, see PulseStats_PushCurrentMap in pulsestats_game.inc). A session begins at the game's
  *     own `player_connect` and ends at its `player_disconnect`, so it covers the whole time somebody was on the
  *     server, the map download and the load included;
- *   - numbers events (seq), sends them in batches, and after a reconnection sends again the ones above the daemon's
- *     last_seq. The queue keeps the most recent events while the daemon is unreachable;
+ *   - numbers events (seq), sends them in batches - one at a time: the next push waits for the reply to the last
+ *     one - and after a reconnection sends again the ones above the daemon's last_seq. The queue keeps the most
+ *     recent events while the daemon is unreachable;
+ *   - drops the connection and reconnects when the daemon stops answering: no handshake reply within
+ *     PS_HANDSHAKE_TIMEOUT, or a request left unanswered for PS_REPLY_TIMEOUT;
  *   - calls the callback of an event (PulseStats_PushEvent) with its result: a push carries many events under one
  *     request id, so the core keeps the seq and callback of each event of a push, and the daemon's reply has one
  *     report per event that asked for one (`reports`, matched by seq).
@@ -44,15 +47,22 @@
 
 #define PS_PROTOCOL_VERSION   1
 #define PS_HEADER_SIZE        4
-#define PS_RECEIVE_BUFFER     262144      // the largest frame payload the daemon may send, + 1 for the NUL
+#define PS_RECEIVE_BUFFER     1000001     // the daemon's MAX_PACKET_SIZE (1,000,000 bytes), + 1 for the NUL
 #define PS_EVENT_NAME         64
 #define PS_EVENT_DATA         768
 #define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
-#define PS_EVENTS_PER_PUSH    500         // the daemon accepts up to 1000 events in one push
+// the daemon accepts up to 1000 events in one push. 100 keeps a reply small: on css_ze every player_hurt line has a
+// notification, so its report (about 600 bytes with its changes) is in the reply, and 500 of them came to 300 KB
+#define PS_EVENTS_PER_PUSH    100
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
 #define PS_CLAN_SIZE          16          // cl_clanid: a Steam group's 32-bit account id, as text
 #define PS_AUTH_RETRY_DELAY   60.0        // a refused token: retry slowly (the daemon blocks an IP after 5 failures/minute)
+// A daemon that keeps the TCP connection but stops answering (its event loop blocked, a firewall that drops the
+// flow without a reset) is noticed by nothing else: keepalive does not fire while data is sent, and TCP gives up
+// after about 15 minutes. These are generous on purpose: a reconnection replays the queue and resumes every session.
+#define PS_HANDSHAKE_TIMEOUT  30.0        // seconds from Connect() to the handshake's reply (the daemon waits 10 s for the token)
+#define PS_REPLY_TIMEOUT      60.0        // seconds the daemon may take to answer the oldest request it was sent
 
 enum struct QueuedEvent
 {
@@ -145,6 +155,11 @@ char g_sReceive[PS_RECEIVE_BUFFER];       // the payload of the frame being rece
 int g_iReceived;                          // its bytes so far
 int g_iHeaderBytes;                       // bytes of its 4-byte header read so far
 int g_iFrameLength;                       // its length, once the header is complete
+
+float g_fConnectStarted;                  // GetEngineTime() of Connect(): the handshake timeout counts from it
+int g_iAwaitedReplies;                    // requests sent on this connection whose reply has not come back
+float g_fWaitingSince;                    // GetEngineTime() since which the daemon owes a reply (see NoteRequestSent)
+int g_iPushInFlight;                      // request id of the event push waiting for its reply, 0 = none
 
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
@@ -374,9 +389,10 @@ public Action Command_Status(int client, int args)
 {
 	char host[128];
 	g_cvHost.GetString(host, sizeof(host));
-	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection, %d pending request(s), %d event callback(s)",
+	ReplyToCommand(client, "[PulseStats] %s:%d - %s, server id %d, %d queued event(s), %d sent on this connection%s, %d pending request(s), %d event callback(s), %d reply(ies) awaited",
 		host, g_cvPort.IntValue, g_bReady ? "ready" : (g_bConnected ? "authenticating" : "disconnected"),
-		g_iServerId, g_alEvents.Length, g_iSentEvents, g_smCallbacks.Size, g_smEventCallbacks.Size);
+		g_iServerId, g_alEvents.Length, g_iSentEvents, g_iPushInFlight != 0 ? " (a push waits for its reply)" : "",
+		g_smCallbacks.Size, g_smEventCallbacks.Size, g_iAwaitedReplies);
 	// MinPlayers (#254): why the point events are or are not going out right now
 	ReplyToCommand(client, "[PulseStats] stats %s - %d player(s) counted, MinPlayers %d, bots %s as players / %s when involved, %d event(s) held back",
 		g_bStatsCounted ? "counting" : "NOT counting", g_iCountedPlayers, g_iMinPlayers,
@@ -421,6 +437,7 @@ void Connect()
 	g_cvHost.GetString(host, sizeof(host));
 
 	ResetReceive();
+	g_fConnectStarted = GetEngineTime();
 	g_Socket = new Socket(SOCKET_TCP, OnSocketError);
 	g_Socket.SetOption(SocketKeepAlive, 1);
 	g_Socket.Connect(OnSocketConnected, OnSocketReceive, OnSocketDisconnected, host, g_cvPort.IntValue);
@@ -453,6 +470,8 @@ void CloseConnection()
 	g_iServerId = -1;
 	ResetReceive();
 	g_iSentEvents = 0;          // everything still queued is sent again on the next connection
+	g_iAwaitedReplies = 0;
+	g_iPushInFlight = 0;
 	delete g_hPingTimer;
 
 	for (int client = 1; client <= MaxClients; client++)
@@ -505,6 +524,43 @@ public Action Timer_Ping(Handle timer)
 {
 	SendRequest("ping", "");
 	return Plugin_Continue;
+}
+
+/** A request went out: the daemon owes one more reply. The wait starts now unless it already owed one. */
+void NoteRequestSent()
+{
+	if (g_iAwaitedReplies++ == 0)
+		g_fWaitingSince = GetEngineTime();
+}
+
+/** A reply came back. The daemon answers in order, so what it still owes is waited for from this moment. */
+void NoteReplyReceived()
+{
+	if (g_iAwaitedReplies > 0)
+		g_iAwaitedReplies--;
+	g_fWaitingSince = GetEngineTime();
+}
+
+/** Drop a connection that is not going anywhere: no handshake reply, or no reply to a request for too long. */
+void CheckTimeouts()
+{
+	if (g_Socket == null)
+		return;
+	float now = GetEngineTime();
+	if (!g_bReady)
+	{
+		if (now - g_fConnectStarted >= PS_HANDSHAKE_TIMEOUT)
+		{
+			LogError("The PulseStats daemon did not answer the handshake within %.0f s, reconnecting", PS_HANDSHAKE_TIMEOUT);
+			DropConnection();
+		}
+		return;
+	}
+	if (g_iAwaitedReplies > 0 && now - g_fWaitingSince >= PS_REPLY_TIMEOUT)
+	{
+		LogError("The PulseStats daemon answered none of %d request(s) for %.0f s, reconnecting", g_iAwaitedReplies, PS_REPLY_TIMEOUT);
+		DropConnection();
+	}
 }
 
 // ==================================================================================================
@@ -659,6 +715,11 @@ void HandleReply(JSON_Object reply, const char[] message)
 
 	int requestId = reply.GetInt("request_id", -1);
 	bool success = reply.GetBool("success", false);
+	NoteReplyReceived();
+	// the event push that was waiting: the next one may go (SendQueuedEvents sends one at a time)
+	bool pushAnswered = g_iPushInFlight != 0 && requestId == g_iPushInFlight;
+	if (pushAnswered)
+		g_iPushInFlight = 0;
 
 	char key[16];
 	IntToString(requestId, key, sizeof(key));
@@ -699,6 +760,9 @@ void HandleReply(JSON_Object reply, const char[] message)
 	}
 	if (data != null && data.HasKey("stored_seq"))
 		ForgetStoredEvents(data.GetInt("stored_seq", 0));
+	// a backlog (after a reconnection) goes out at the pace the daemon answers, not one batch per timer tick
+	if (pushAnswered && g_alEvents.Length - g_iSentEvents >= PS_EVENTS_PER_PUSH)
+		SendQueuedEvents();
 }
 
 /** {"event": "award_given", "notifications": [{"recipient", "target_name", "message"}, ...]} -> PulseStats_OnNotify */
@@ -801,6 +865,7 @@ int SendRequest(const char[] method, const char[] section, Handle plugin = null,
 		g_smCallbacks.SetValue(key, pack);
 	}
 	SendFrame(request, strlen(request));
+	NoteRequestSent();
 	return id;
 }
 
@@ -1130,13 +1195,23 @@ void ForgetStoredEvents(int storedSeq)
 
 public Action Timer_SendEvents(Handle timer)
 {
+	CheckTimeouts();
 	SendQueuedEvents();
 	return Plugin_Continue;
 }
 
+/**
+ * Send the next batch of queued events, unless a push is still waiting for its reply.
+ *
+ * One push at a time. The daemon processes a push before it reads the next frame, so pushes sent every tick
+ * without waiting piled up unread in the socket buffers whenever a batch took it longer than a tick (a backlog
+ * after a reconnection). Then a send could only be partly written, and the socket extension drops the rest of
+ * a partial send: the next frame's header landed inside a payload, the daemon refused the stream and closed
+ * the connection, and the same backlog was replayed - and refused - on every reconnection.
+ */
 void SendQueuedEvents()
 {
-	if (!g_bReady)
+	if (!g_bReady || g_iPushInFlight != 0)
 		return;
 	int total = g_alEvents.Length;
 	if (g_iSentEvents >= total)
@@ -1185,6 +1260,8 @@ void SendQueuedEvents()
 		g_smEventPushes.SetValue(key, pushed);
 	}
 	SendFrame(request, written);
+	NoteRequestSent();
+	g_iPushInFlight = requestId;
 	g_iSentEvents += count;
 }
 

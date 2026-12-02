@@ -102,8 +102,8 @@ class FakeServer:
         return {"name": name, "seq": self.seq, "time": int(time.time()), "data": data}
 
     async def push(self, events: list[dict]) -> None:
-        for start in range(0, len(events), 500):            # the core's PS_EVENTS_PER_PUSH
-            chunk = events[start:start + 500]
+        for start in range(0, len(events), 100):            # the core's PS_EVENTS_PER_PUSH
+            chunk = events[start:start + 100]
             self.events += len(chunk)
             await self.send({"method": "push", "push": {"type": "event", "events": chunk}})
 
