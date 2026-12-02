@@ -234,6 +234,9 @@ VALUES (1, 'day', 'player_of_the_day', 'Player of the day',
     game server never reconnects to the new daemon, its event periods are closed one grace after the daemon started,
     ended at that start (the daemon does not know when the game server went away while it was down).
   - A server that comes back after the grace has lost its map period: the next `map_start` opens a new one.
+- **A game plugin loaded in the middle of a map** (`sm plugins reload pulsestats_zombie`, an update) does not push
+  `map_start`: SourceMod calls its `OnMapStart` all the same, and pushing it closed the running map period, with its
+  awards given out on half a map, and opened a second one. The map period goes on until the map's `map_end`.
 - Period types and award definitions are read at startup, and the panel can change them while the daemon runs
   (`POST/PUT/DELETE .../period-types` and `.../award-definitions`, below): the write replaces the period
   manager's live copy in the same request, so the next period that opens or closes uses the new definition

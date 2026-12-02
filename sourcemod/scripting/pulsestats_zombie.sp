@@ -56,6 +56,7 @@ public Plugin myinfo =
 ConVar g_cvSuperInfectWindow;
 char g_sMap[PLATFORM_MAX_PATH];
 bool g_bHasStartedMap;
+bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
 
 // who last infected this player, and when, for the super-infection chain (reset every round and on disconnect)
 int g_iInfectedBy[MAXPLAYERS + 1];
@@ -112,9 +113,24 @@ public void PulseStats_OnStart(int server_id)
 	PushScores();
 }
 
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_bLateLoad = late;
+	return APLRes_Success;
+}
+
 public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
+	// SourceMod calls OnMapStart for a plugin loaded in the middle of a map too (a reload, an update): that is not
+	// the start of a map. Pushed, map_start closed the map period that was running - its awards given out on half
+	// a map - and opened a second one. The next map is a change.
+	if (g_bLateLoad)
+	{
+		g_bLateLoad = false;
+		g_bHasStartedMap = true;
+		return;
+	}
 	JSON_Object data = new JSON_Object();
 	data.SetString("map", g_sMap);
 	data.SetBool("is_change", g_bHasStartedMap);
@@ -238,6 +254,10 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (attacker < 1 || attacker > MaxClients || victim < 1 || victim > MaxClients || attacker == victim)
+		return;
+	// ZR answers only for a living client and throws otherwise (#359): a human's grenade can go off after they
+	// died to the map or went to spectators, and its hits have a dead attacker. Nobody's hits: not counted.
+	if (!IsClientInGame(attacker) || !IsPlayerAlive(attacker))
 		return;
 	// only what a human does to a zombie counts (a zombie's hit infects, it is player_infect)
 	if (!ZR_IsClientHuman(attacker) || !ZR_IsClientZombie(victim))

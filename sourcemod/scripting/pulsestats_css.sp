@@ -58,6 +58,7 @@ int g_iKillStreak[MAXPLAYERS + 1];
 int g_iShots[MAXPLAYERS + 1];
 char g_sShooterId[MAXPLAYERS + 1][32];
 bool g_bHasStartedMap;
+bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
 bool g_bTargetBombedRewardSent;
 
 public void OnPluginStart()
@@ -120,9 +121,24 @@ public void PulseStats_OnStart(int server_id)
 	PushScores();
 }
 
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_bLateLoad = late;
+	return APLRes_Success;
+}
+
 public void OnMapStart()
 {
 	GetCurrentMap(g_sMap, sizeof(g_sMap));
+	// SourceMod calls OnMapStart for a plugin loaded in the middle of a map too (a reload, an update): that is not
+	// the start of a map. Pushed, map_start closed the map period that was running - its awards given out on half
+	// a map - and opened a second one. The next map is a change.
+	if (g_bLateLoad)
+	{
+		g_bLateLoad = false;
+		g_bHasStartedMap = true;
+		return;
+	}
 	JSON_Object data = new JSON_Object();
 	data.SetString("map", g_sMap);
 	data.SetBool("is_change", g_bHasStartedMap);

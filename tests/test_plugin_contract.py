@@ -586,6 +586,20 @@ class GamePluginTests(unittest.TestCase):
                     self.assertEqual(config["type"], "int")
                     self.assertEqual(config["events"][event_name], {"role": role, "absolute": source})
 
+    def test_a_plugin_loaded_mid_map_does_not_start_the_map(self):
+        # SourceMod calls OnMapStart for a late load too: map_start there split the running map period in two
+        for plugin in MAIN:
+            with self.subTest(plugin=plugin.name):
+                self.assertIn("g_bLateLoad = late;", plugin.code["AskPluginLoad2"][1])
+                body = plugin.code["OnMapStart"][1]
+                self.assertIn("if (g_bLateLoad)", body)
+                self.assertLess(body.index("if (g_bLateLoad)"), body.index("PulseStats_PushJsonEvent"))
+
+    @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
+    def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
+        body = one("pulsestats_zombie.sp").code["Event_PlayerHurt"][1]
+        self.assertLess(body.index("IsPlayerAlive(attacker)"), body.index("ZR_IsClientHuman(attacker)"))
+
     def test_both_css_plugins_push_player_name_changes(self):
         for plugin in MAIN:
             source = read(SCRIPTING / plugin.name)
