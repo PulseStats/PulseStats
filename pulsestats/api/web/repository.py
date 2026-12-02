@@ -2022,6 +2022,12 @@ class WebRepository:
         """
         The sessions of the last `hours` hours on these servers (#341): how many, by how many players, and the
         seconds of the closed ones (an open session's are written when it ends).
+
+        A session was there during the window when it is still open or ended inside it. One that started inside
+        it is one of those too (a session ends after it starts: the daemon writes both, and a crash closes it at
+        its last heartbeat), so `connected_at` is not asked about: with it, the OR spanned two columns and MySQL
+        read every session the servers ever had. Without it the condition is two ranges of idx_sessions_open
+        (server_id, disconnected_at) per server - the open ones and the last day's - however old the table is.
         """
         ids = [int(server_id) for server_id in server_ids]
         if not ids:
@@ -2031,8 +2037,8 @@ class WebRepository:
             "SELECT COUNT(*) AS sessions, COUNT(DISTINCT player_id) AS players, "
             "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0)) AS playtime "
             f"FROM pulsestats_player_sessions WHERE server_id IN ({_placeholders(ids)}) "
-            "AND (connected_at >= %s OR disconnected_at IS NULL OR disconnected_at >= %s)",
-            (*ids, since, since))
+            "AND (disconnected_at IS NULL OR disconnected_at >= %s)",
+            (*ids, since))
         row = row or {}
         return {key: int(row.get(key) or 0) for key in ("sessions", "players", "playtime")}
 

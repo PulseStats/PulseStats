@@ -120,6 +120,35 @@ class CountryCombinedStatsTests(WebBase):
         payload = (await self.web.get(COUNTRIES, limit=1)).json()
         self.assertEqual(payload["players_sorted_by"], main.stat_key)
 
+    async def test_the_best_of_card_is_the_first_row_of_each_ranking(self):
+        """GET .../best (#305) answers the server page's card in one request, from the rankings it links to."""
+        best = {tile["code"]: tile for tile in (await self.web.get("/api/servers/test1/best")).json()["items"]}
+        top_player = (await self.web.get("/api/servers/test1/entity-types/player/leaderboard", limit=1,
+                                         bots="without")).json()["items"][0]
+        self.assertTrue(best["player"]["is_player"])
+        self.assertEqual((best["player"]["target_name"], best["player"]["value"]),
+                         (top_player["target_name"], top_player["value"]))
+        countries = (await self.web.get(COUNTRIES, limit=1)).json()
+        top_country = countries["items"][0]
+        self.assertEqual(best["country"]["target_name"], top_country["target_name"])
+        self.assertEqual(best["country"]["value"],
+                         self.combined(top_country["players_stats"], countries["players_sorted_by"])["value"])
+        self.assertNotIn("server", best)                    # the server itself is not one of its own bests
+
+    async def test_the_best_of_card_is_kept_for_a_minute(self):
+        calls = []
+        leaderboard = self.web_repo.leaderboard
+        self.web_repo.leaderboard = lambda *args, **kwargs: calls.append(args) or leaderboard(*args, **kwargs)
+        first = (await self.web.get("/api/servers/test1/best")).json()
+        asked = len(calls)
+        self.assertGreater(asked, 0)
+        self.assertEqual((await self.web.get("/api/servers/test1/best")).json(), first)
+        self.assertEqual(len(calls), asked)
+        # what the viewer may see is part of the key: an administrator's card is not a visitor's
+        admin = await self.as_admin()
+        self.assertEqual((await admin.get("/api/servers/test1/best")).status, 200)
+        self.assertGreater(len(calls), asked)
+
     async def test_a_head_count_is_still_the_order_when_asked_for(self):
         """The old default is a column and a sort like any other - the page did not lose it, it stopped being it."""
         payload = (await self.web.get(COUNTRIES, players_stat="kills")).json()

@@ -814,9 +814,9 @@ class MemoryWebRepository:
         if not list(server_ids):
             return {"sessions": 0, "players": 0, "playtime": 0}
         since = utcnow() - timedelta(hours=int(hours))
+        # what the SQL asks: still open, or ended inside the window (one that started in it ended in it too)
         found = [s for s in self.repository.sessions.values()
-                 if (s.get("connected_at") and s["connected_at"] >= since) or s.get("disconnected_at") is None
-                 or s["disconnected_at"] >= since]
+                 if s.get("disconnected_at") is None or s["disconnected_at"] >= since]
         return {"sessions": len(found), "players": len({s["player_id"] for s in found}),
                 "playtime": sum(int((s.get("session_seconds") or {}).get("total") or 0) for s in found)}
 

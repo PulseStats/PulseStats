@@ -39,10 +39,28 @@ export function useApi<T>(path: string | null, query?: Query, options: { refresh
   const [loaded, setLoaded] = useState<Loaded<T>>({ key: null, data: null, error: null });
   const [inFlight, setInFlight] = useState(false);
   const [tick, setTick] = useState(0);
+  // live views (who is online, the open period) poll; everything else does not
+  const refreshMs = options.refreshMs ?? 0;
 
   useEffect(() => {
     if (path === null || key === null) return;
     const controller = new AbortController();
+    // The next poll is planned when this request is over, never on a fixed clock: an interval aborted a request
+    // slower than it and started the same one again, so a loaded API got more copies of its slowest queries and
+    // the page never saw an answer. A hidden tab does not poll at all; it loads once when it is shown again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let due = false;
+    const poll = () => {
+      if (document.hidden) due = true;
+      else setTick((value) => value + 1);
+    };
+    const shown = () => {
+      if (due && !document.hidden) {
+        due = false;
+        setTick((value) => value + 1);
+      }
+    };
+    if (refreshMs) document.addEventListener("visibilitychange", shown);
     setInFlight(true);
     api
       .get<T>(path, JSON.parse(serialized) as Query, controller.signal)
@@ -56,20 +74,18 @@ export function useApi<T>(path: string | null, query?: Query, options: { refresh
         setLoaded((previous) => ({ key, data: previous.key === key ? previous.data : null, error }));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setInFlight(false);
+        if (controller.signal.aborted) return;
+        setInFlight(false);
+        if (refreshMs) timer = setTimeout(poll, refreshMs);
       });
-    return () => controller.abort();
-  }, [path, serialized, key, tick]);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [path, serialized, key, tick, refreshMs]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
-
-  // live views (who is online, the open period) poll; everything else does not
-  const refreshMs = options.refreshMs ?? 0;
-  useEffect(() => {
-    if (!refreshMs || path === null) return;
-    const timer = setInterval(() => setTick((value) => value + 1), refreshMs);
-    return () => clearInterval(timer);
-  }, [refreshMs, path]);
 
   const current = key !== null && loaded.key === key;
   return {
