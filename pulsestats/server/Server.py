@@ -112,6 +112,11 @@ class Server:
 
         # ---- event sequence / dedupe ---------------------------------------------------------
         self.last_seq: int = int(last_event_seq or 0)        # highest seq accepted
+        # Highest seq whose event is completely processed: what a flush writes. An event is accepted (last_seq) before
+        # it is processed, and processing it can wait for the database (a new player, map or weapon to load); a
+        # flush that ran meanwhile wrote last_seq without the event's changes, the plugin was told it was stored
+        # and forgot it, and a crash before the next flush lost it.
+        self.processed_seq: int = self.last_seq
         self.flushed_seq: int = self.last_seq                # highest seq written to the database
         self.event_buffer: deque[BufferedEvent] = deque()
         # the main player stat's changes since the last flush, with why each happened (#363)
@@ -223,8 +228,8 @@ class Server:
             batch.events.extend(events)
             stat_changes, self.stat_change_buffer = self.stat_change_buffer, []
             batch.stat_changes.extend(stat_changes)
-            if self.last_seq > self.flushed_seq:
-                batch.server_seqs[self.id] = self.last_seq
+            if self.processed_seq > self.flushed_seq:
+                batch.server_seqs[self.id] = self.processed_seq
 
             if batch.is_empty:
                 self._evict_after_flush()
@@ -360,6 +365,11 @@ class Server:
             return False
         self.last_seq = seq
         return True
+
+    def seq_processed(self, seq: Any) -> None:
+        """The event `seq` that accept_seq() accepted is done (its changes are in memory): a flush may now write it."""
+        if isinstance(seq, int) and seq > self.processed_seq:
+            self.processed_seq = seq
 
     def buffer_event(self, event: BufferedEvent) -> None:
         if len(self.event_buffer) >= MAX_BUFFERED_EVENTS:

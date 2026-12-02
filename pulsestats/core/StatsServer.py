@@ -35,6 +35,11 @@ _AUTH_FAILURE_WINDOW = 60.0
 _CLEANUP_TIMEOUT_SECONDS = 15.0
 
 
+def _is_event_push(data: dict) -> bool:
+    push = data.get("push")
+    return data.get("method") == "push" and isinstance(push, dict) and push.get("type") == "event"
+
+
 class StatsServer:
     def __init__(self, pulsestats_handler: PulseStatsHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -214,11 +219,18 @@ class StatsServer:
                 return
 
             if not connection.limiter.allow():
-                await self._send_quietly(
-                    connection, {"request_id": data.get("request_id", -1), "success": False,
-                                 "error": {"message": "Rate limit exceeded"}},
-                )
-                continue
+                if _is_event_push(data):
+                    # An event push refused here was lost: the plugin numbered its events and never sends a push
+                    # twice on one connection, so the next push moved last_seq past them. It waits for the next
+                    # second instead, which slows this connection down just the same (the loop reads nothing
+                    # meanwhile) without dropping anything.
+                    await connection.limiter.wait()
+                else:
+                    await self._send_quietly(
+                        connection, {"request_id": data.get("request_id", -1), "success": False,
+                                     "error": {"message": "Rate limit exceeded"}},
+                    )
+                    continue
 
             response = await api.handle_server_request(server, data)
             if response is not None:

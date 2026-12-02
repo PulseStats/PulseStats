@@ -140,7 +140,7 @@ def from_unix(ts: float | int | None) -> datetime:
         return utcnow()
     try:
         return datetime.fromtimestamp(float(ts), tz=timezone.utc).replace(tzinfo=None)
-    except (OverflowError, OSError, ValueError):
+    except (OverflowError, OSError, TypeError, ValueError):     # TypeError: a list or an object, `"time": []`
         return utcnow()
 
 

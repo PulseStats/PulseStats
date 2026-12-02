@@ -84,6 +84,13 @@ class RateLimiter:
         self._count += 1
         return self._count <= self.limit
 
+    async def wait(self) -> None:
+        """Sleep until the next window, and count one message in it (the one allow() refused)."""
+        delay = self._window_start + 1.0 - time.monotonic()
+        if delay > 0:
+            await asyncio.sleep(delay)
+        self._window_start, self._count = time.monotonic(), 1
+
 
 class Connection:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer_ip: str, max_per_second: int):
