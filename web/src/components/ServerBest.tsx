@@ -8,85 +8,56 @@
  *
  * A type with nothing to rank by, a log (chat) and the server itself are left out; a type the viewer may not
  * read, or with nobody ranked yet, simply has no tile.
+ *
+ * All of it is one request (GET .../best), which the API answers from the same rankings and keeps for a minute:
+ * the card used to ask for the types and then one ranking per type on every view of the page.
  */
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import type { CombinedStat, EntityTypeSummary, LeaderboardRow } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { Card, formatValue, imageSource } from "./ui";
 
+/** One tile of GET /api/servers/{ref}/best: the #1 of one type and the value it is #1 by. */
+interface BestTile {
+  code: string;
+  display_name: string;
+  is_player: boolean;
+  target_name: string;
+  name: string;
+  image: string | null;
+  value: unknown;
+  unit: string;
+}
+
 export default function ServerBest({ serverRef }: { serverRef: string }) {
   const { can } = useAuth();
-  const types = useApi<{ items: EntityTypeSummary[] }>(
-    can("definitions.view") || can("players.view") ? serverPath(serverRef, "/entity-types") : null,
+  const best = useApi<{ items: BestTile[] }>(
+    can("players.view") || can("entities.view") ? serverPath(serverRef, "/best") : null,
   );
-  const ranked = (types.data?.items ?? []).filter(
-    (type) =>
-      (type.main_stat || type.players_main_stat) &&
-      !type.is_server &&
-      !type.is_log &&
-      can(type.is_player ? "players.view" : "entities.view"),
-  );
-  if (ranked.length === 0) return null;
+  const tiles = best.data?.items ?? [];
+  if (tiles.length === 0) return null;
   return (
     <Card title="The best of this server">
       <div className="best-grid">
-        {ranked.map((type) =>
-          type.main_stat ? (
-            <BestOf key={type.code} serverRef={serverRef} type={type} />
-          ) : (
-            <BestGroup key={type.code} serverRef={serverRef} type={type} />
-          ),
-        )}
+        {tiles.map((tile) => (
+          <Tile
+            key={tile.code}
+            to={
+              tile.is_player
+                ? `/servers/${serverRef}/players/${encodeURIComponent(tile.target_name)}`
+                : `/servers/${serverRef}/types/${encodeURIComponent(tile.code)}/${encodeURIComponent(tile.target_name)}`
+            }
+            image={tile.image}
+            label={tile.display_name}
+            name={tile.name}
+            value={tile.value}
+            unit={tile.unit}
+          />
+        ))}
       </div>
     </Card>
-  );
-}
-
-/** A country or a clan: the first row of its listing, ranked by its players' main stat added up (#318). */
-function BestGroup({ serverRef, type }: { serverRef: string; type: EntityTypeSummary }) {
-  const top = useApi<{
-    items: (LeaderboardRow & { players_stats?: CombinedStat[] })[];
-    players_sorted_by?: string | null;
-  }>(serverPath(serverRef, `/entity-types/${encodeURIComponent(type.code)}/entities`), { limit: 1 });
-  const row = top.data?.items?.[0];
-  const by = top.data?.players_sorted_by;
-  const value = row?.players_stats?.find((stat) => stat.stat_key === by);
-  if (!row || !value || !value.value) return null;
-  return (
-    <Tile
-      to={`/servers/${serverRef}/types/${encodeURIComponent(type.code)}/${encodeURIComponent(row.target_name)}`}
-      image={row.image}
-      label={type.display_name}
-      name={row.name}
-      value={value.value}
-      unit={value.display_name}
-    />
-  );
-}
-
-function BestOf({ serverRef, type }: { serverRef: string; type: EntityTypeSummary }) {
-  const top = useApi<{ items: LeaderboardRow[] }>(
-    serverPath(serverRef, `/entity-types/${encodeURIComponent(type.code)}/leaderboard`),
-    // the server's best player is a person: a bot topping the ranking is not who the card is about
-    type.is_player ? { limit: 1, bots: "without" } : { limit: 1 },
-  );
-  const row = top.data?.items?.[0];
-  if (!row) return null;
-  const to = type.is_player
-    ? `/servers/${serverRef}/players/${encodeURIComponent(row.target_name)}`
-    : `/servers/${serverRef}/types/${encodeURIComponent(type.code)}/${encodeURIComponent(row.target_name)}`;
-  return (
-    <Tile
-      to={to}
-      image={row.image}
-      label={type.display_name}
-      name={row.name}
-      value={row.value}
-      unit={type.main_stat_display_name ?? type.main_stat ?? ""}
-    />
   );
 }
 

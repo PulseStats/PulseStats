@@ -15,6 +15,7 @@ import asyncio
 import json
 import struct
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +29,7 @@ from pulsestats.core.PulseStatsHandler import PulseStatsHandler               # 
 from pulsestats.api.web.repository import WebRepository                       # noqa: E402
 from pulsestats.api.web.routes.charts import hourly_points                     # noqa: E402
 from pulsestats.core.Repository import Repository                             # noqa: E402
-from pulsestats.utils.common import hash_token                                # noqa: E402
+from pulsestats.utils.common import hash_token, utcnow                        # noqa: E402
 from pulsestats.utils.sql import split_sql_statements                         # noqa: E402
 from tests.test_defaults_import import MINI                                   # noqa: E402
 
@@ -299,6 +300,20 @@ async def main() -> int:
     summed = web.entity_period_stats(members, [period["id"]] if period else [])
     check("a group's day sums its members' rows of those periods",
           [float(r["value"]) for r in summed if int(r["stat_id"]) == kills.id] == [3.0], summed)
+    # the dashboard's last day of play (#341): the sessions still open or ended inside the window, the query
+    # idx_sessions_open answers; one that ended before it is not counted, one that started and ended in it is
+    before = web.activity_since([srv], 24)
+    now = utcnow().replace(microsecond=0)
+    old_and_recent = ((now - timedelta(days=3), now - timedelta(days=2)), (now - timedelta(hours=2), now - timedelta(hours=1)))
+    for connected, disconnected in old_and_recent:
+        db.execute("INSERT INTO pulsestats_player_sessions (server_id, player_id, connected_at, disconnected_at, "
+                   "last_seen, session_seconds) VALUES (%s, %s, %s, %s, %s, %s)",
+                   (srv, alice, connected, disconnected, disconnected, json.dumps({"total": 60})))
+    after = web.activity_since([srv], 24)
+    check("the last day's sessions are the open ones and those that ended in it, not older ones",
+          after["sessions"] == before["sessions"] + 1 and after["playtime"] == before["playtime"] + 60, (before, after))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE server_id = %s AND player_id = %s AND connected_at IN (%s, %s)",
+               (srv, alice, old_and_recent[0][0], old_and_recent[1][0]))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

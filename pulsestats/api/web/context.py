@@ -18,7 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Callable, Sequence, TYPE_CHECKING
+from typing import Any, Awaitable, Callable, Sequence, TYPE_CHECKING
 
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web.avatar_data import AvatarData
@@ -128,11 +128,18 @@ class WebContext:
         run(function, *args), reusing the result for `ttl_seconds`: for the public pages' COUNT(*) totals, which
         anonymous visitors could otherwise trigger on the biggest tables at every request.
         """
+        return await self.cached_async(key, ttl_seconds, lambda: self.run(function, *args))
+
+    async def cached_async(self, key: Any, ttl_seconds: float, make: Callable[[], Awaitable[Any]]) -> Any:
+        """
+        cached() for a payload that is several awaits rather than one call (the dashboard's totals, a server's
+        "best of" card): `make()` is awaited on a miss and its result reused for `ttl_seconds`.
+        """
         now = time.monotonic()
         hit = self._cache.get(key)
         if hit is not None and now - hit[0] < ttl_seconds:
             return hit[1]
-        value = await self.run(function, *args)
+        value = await make()
         if len(self._cache) > 1_000:
             self._cache.clear()
         self._cache[key] = (now, value)

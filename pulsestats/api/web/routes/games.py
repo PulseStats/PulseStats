@@ -2,8 +2,8 @@
 api/web/routes/games.py
 
 The website's entry point: the games and, under each one, its servers — all of it from the daemon's
-`game_manager` / `server_manager`, so a page load costs one query (the new players of the last day; the
-rest is in memory).
+`game_manager` / `server_manager`, so a page load costs no query but the overview's totals (the last day's
+play, cached for 30 seconds); the rest is in memory.
 
 `single_server` on a game is the short_name when that game has exactly one visible server. The UI uses it to skip
 the "pick a server" step and show the server itself, which is what a community with one server wants.
@@ -90,6 +90,23 @@ async def _highlights(context: WebContext, repository: WebRepository, servers: l
     return list(found.values())
 
 
+async def _stored_totals(context: WebContext, repository: WebRepository, server_ids: list[int],
+                         include_hidden: bool) -> dict[str, Any]:
+    """The overview's totals that are queries, not memory: what /api/overview caches."""
+    activity = await context.run(repository.activity_since, server_ids, 24)
+    return {
+        # counted here and not from the new-players chart: the tile is part of the overview, and the chart
+        # is only fetched when the site enables charts and the viewer may see them
+        "new_players_24h": await context.run(repository.new_players_count, server_ids, 24),
+        # what the servers have been doing (#341): everybody they track, and the last day's play
+        "players_tracked": await context.run(repository.players_tracked, server_ids),
+        "sessions_24h": activity["sessions"],
+        "active_players_24h": activity["players"],
+        "playtime_24h": activity["playtime"],
+        "highlights_24h": await _highlights(context, repository, context.servers(include_hidden), include_hidden),
+    }
+
+
 @router.get("/overview")
 async def overview(
     context: WebContext = Depends(get_context),
@@ -112,7 +129,10 @@ async def overview(
     games = [ser.game(game, include_hidden, with_servers=False) for game in context.games(include_hidden)]
     servers = [ser.server_summary(server) for server in context.servers(include_hidden)]
     server_ids = [server["id"] for server in servers]
-    activity = await context.run(repository.activity_since, server_ids, 24)
+    # Every open dashboard polls this, signed in or not: what the database has to say is read at most every
+    # 30 seconds per set of servers (and hidden stats or not), and the live counts above stay live.
+    stored = await context.cached_async(("overview_totals", tuple(server_ids), include_hidden), 30.0,
+                                        lambda: _stored_totals(context, repository, server_ids, include_hidden))
     return {
         "games": games,
         "servers": servers,
@@ -121,15 +141,7 @@ async def overview(
             "servers": len(servers),
             "servers_online": sum(1 for server in servers if server["is_online"]),
             "players_online": sum(server["players_online"] for server in servers),
-            # counted here and not from the new-players chart: the tile is part of the overview, and the chart
-            # is only fetched when the site enables charts and the viewer may see them
-            "new_players_24h": await context.run(repository.new_players_count, server_ids, 24),
-            # what the servers have been doing (#341): everybody they track, and the last day's play
-            "players_tracked": await context.run(repository.players_tracked, server_ids),
-            "sessions_24h": activity["sessions"],
-            "active_players_24h": activity["players"],
-            "playtime_24h": activity["playtime"],
-            "highlights_24h": await _highlights(context, repository, context.servers(include_hidden), include_hidden),
+            **stored,
             **({"entities_cached": sum(s.entity_manager.cached_entity_count for s in context.servers(True))}
                if operator else {}),
         },

@@ -9,6 +9,7 @@ as entities with stats and infos.
     POST /api/servers/{ref}/entity-types/{code}/entities      add one by hand (a weapon, a map, a team...)
     GET  /api/servers/{ref}/entity-types/{code}/leaderboard   the type's main stat unless ?stat= says otherwise
     GET  /api/servers/{ref}/entities/{code}/{target_name}     one entity, every stat and info, with its rank
+    GET  /api/servers/{ref}/best                              the #1 of each type, for the server page's card
     PATCH/DELETE on that last one for the panel's corrections
 
 Reading one entity prefers the cached object (`entity_type.get_entity_by_targetname`): that is the value the game
@@ -652,6 +653,73 @@ async def leaderboard(
     payload["trend"] = trend
     payload["trend_days"] = trend["days"]
     return payload
+
+
+@router.get("/{server_ref}/best")
+async def server_best(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(get_viewer),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """
+    The server page's "best of" card (#305): the first row of each type's own ranking, in one request.
+
+    The card used to ask for the types, then one ranking per type, on every view of the page: six or more
+    rankings for a ZE pack, the group ones (a clan's players added up) the heaviest. It is the same rows as
+    before - each one IS that type's leaderboard (or, for a group, its listing) at limit 1 - kept for a minute
+    per server and per what the viewer may see.
+    """
+    key = ("server_best", server.id, _hidden_allowed(viewer), viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
+           viewer.can(perms.PERM_PLAYERS_VIEW), viewer.can(perms.PERM_ENTITIES_VIEW))
+    return await context.cached_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
+
+
+async def _server_best(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer) -> dict:
+    first = Paging(limit=1, offset=0)
+    items: list[dict[str, Any]] = []
+    for entity_type in ser.sorted_types(server, _hidden_allowed(viewer)):
+        summary = ser.entity_type_summary(entity_type, None, server)
+        if summary["is_server"] or summary["is_log"] or not viewer.can(_read_permission(entity_type)):
+            continue
+        tile = {"code": entity_type.code, "display_name": entity_type.display_name,
+                "is_player": entity_type.is_player}
+        try:
+            if summary["main_stat"]:
+                # the route functions themselves, so the card cannot disagree with the page it links to; every
+                # argument is spelled out, a Query() default is not a value outside of a request
+                payload = await leaderboard(code=entity_type.code, stat=None, subtype=None,
+                                            # the server's best player is a person: not a bot topping the ranking
+                                            bots="without" if entity_type.is_player else "with", trend_days=7,
+                                            context=context, server=server, viewer=viewer, repository=repository,
+                                            paging=first)
+                row = (payload.get("items") or [None])[0]
+                if row is None:
+                    continue
+                value, unit = row["value"], summary["main_stat_display_name"] or summary["main_stat"]
+            elif summary["players_main_stat"]:
+                # a country or a clan has no stat of its own: its #1 is the first row of its listing, ranked by
+                # its players' main stat added up (#318)
+                payload = await list_entities(
+                    code=entity_type.code, search=None, stat=None, info=None, info_value=None, order="desc",
+                    text=None, text_match="contains", min_value=None, max_value=None, created_since=None,
+                    created_before=None, players_stat=None, by_players_count=False, subtype=None, period=None,
+                    around=None, trend_days=7, context=context, server=server, viewer=viewer,
+                    repository=repository, paging=first)
+                row = (payload.get("items") or [None])[0]
+                by = payload.get("players_sorted_by")
+                combined = next((stat for stat in (row or {}).get("players_stats") or []
+                                 if stat.get("stat_key") == by), None)
+                if row is None or combined is None or not combined.get("value"):
+                    continue
+                value, unit = combined["value"], combined.get("display_name") or by
+            else:
+                continue
+        except HTTPException:
+            continue        # nothing to rank it by, or a stat this viewer may not see: no tile, as before
+        items.append({**tile, "target_name": row["target_name"], "name": row["name"], "image": row.get("image"),
+                      "value": value, "unit": unit})
+    return {"items": items}
 
 
 @router.get("/{server_ref}/entities/{code}/{target_name}")

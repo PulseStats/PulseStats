@@ -4,7 +4,7 @@
 #define _pulsestats_included
 
 // The PulseStats version: the daemon, the website and these plugins share it (tools/version.py sets it).
-#define PULSESTATS_VERSION "1.0.12"
+#define PULSESTATS_VERSION "1.0.13"
 
 /**
  * PulseStats core API, for game plugins (pulsestats_css, pulsestats_css_ze...).
