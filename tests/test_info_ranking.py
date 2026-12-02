@@ -4,6 +4,9 @@ An info can be a column of its type's ranking (#274).
 `value_config.ranking` on an info - `true`, or a number for its place - makes it a column of the type's leaderboard
 and of its listing: a map's `level` beside its rounds played. A type whose infos flag nothing keeps the listing it
 always had (its first infos, the entity ones first) and a leaderboard of stats alone.
+
+The flags are the defaults of a type whose columns nobody chose (#394): a choice (`data.ranking_columns`) is exactly
+its columns. css_default chooses the players' ones, so these tests clear that choice first.
 """
 import unittest
 
@@ -30,6 +33,10 @@ class InfoRankingTests(WebBase):
         await self.push(type="info", entity_type="player", target_name=A, info_key="current_score", value=17)
         await self.push(type="info", entity_type="player", target_name=A, info_key="current_deaths", value=4)
         await self.server.flush()
+        # [] clears css_default's choice of the players' columns (#394), so the `ranking` flags are what decides
+        admin = await self.as_admin()
+        cleared = await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
+        self.assertEqual(cleared.status, 200, cleared.text)
 
     async def push(self, **fields):
         reply = await self.game_client.request({"method": "push", "push": fields})
