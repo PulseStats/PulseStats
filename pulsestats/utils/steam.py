@@ -215,6 +215,10 @@ class SteamGroups:
     "this daemon may put Steam's pictures on the website" (PlayerManager.apply_clan_details).
     """
 
+    # a failed lookup is retried after this long, not after cache_seconds: Steam's members list answers 429/503
+    # often enough that six hours without a name would leave a clan shown as its id for no reason
+    FAILURE_CACHE_SECONDS = 600.0
+
     def __init__(self, timeout: float = 5.0, cache_seconds: float = 6 * 3600.0):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.timeout = max(1.0, float(timeout))
@@ -229,7 +233,8 @@ class SteamGroups:
         if not gid.isdigit():
             return None
         cached = self._cache.get(gid)
-        if cached is not None and (not self.cache_seconds or time.monotonic() - cached[0] < self.cache_seconds):
+        ttl = self.cache_seconds if cached is None or cached[1] else min(self.cache_seconds, self.FAILURE_CACHE_SECONDS)
+        if cached is not None and (not ttl or time.monotonic() - cached[0] < ttl):
             return cached[1]
         task = self._running.get(gid)
         if task is None:
@@ -246,6 +251,13 @@ class SteamGroups:
         except Exception as error:
             self._complain(error)
             found = None
+        if not found:
+            # the members list (XML) failed or said nothing: the group's own page has its name, tag and picture
+            try:
+                found = await asyncio.to_thread(self._fetch_page, gid)
+            except Exception as error:
+                self.logger.debug("Steam groups: the page of %s did not answer either: %s", gid, error)
+                found = None
         self._cache[gid] = (time.monotonic(), found)
         return found
 
@@ -280,6 +292,37 @@ class SteamGroups:
             "headline": text(details, "headline")[:255],
             # the tag is not in the XML: it is the abbreviation the group's own page heads with
             "tag": self._tag(url),
+        }
+
+    def _fetch_page(self, gid: str) -> dict[str, str] | None:
+        """
+        The fallback of _fetch: the group's public page (steamcommunity.com/gid/<id>, which redirects to its custom
+        URL). Its title is "Steam Community :: Group :: <name>", its header has the tag, og:image the picture.
+        """
+        import html
+        import re
+
+        request = urllib.request.Request(GROUP_PAGE.format(gid=gid), headers={"User-Agent": "PulseStats"})
+        # steamcommunity.com is often slow rather than down: the last try gets more time than the first
+        with urllib.request.urlopen(request, timeout=max(self.timeout, 20.0)) as response:   # noqa: S310
+            page = response.read(512 * 1024).decode("utf-8", "replace")
+            url = response.geturl()
+        title = re.search(r"<title>\s*Steam Community :: Group :: (.*?)\s*</title>", page, re.S)
+        if not title:
+            return None                                   # "Steam Community :: Error": no such group
+        name = html.unescape(title.group(1)).strip()
+        if not name:
+            return None
+        tag = re.search(r'class="grouppage_header_abbrev"[^>]*>([^<]*)<', page)
+        avatar = re.search(r'<meta property="og:image" content="([^"]+)"', page)
+        avatar_url = html.unescape(avatar.group(1)) if avatar else ""
+        return {
+            "name": name[:128],
+            "url": url if url.startswith("https://steamcommunity.com/") else GROUP_PAGE.format(gid=gid),
+            "avatar": avatar_url if avatar_url.startswith("http") else "",
+            "members": "",
+            "headline": "",
+            "tag": html.unescape(tag.group(1)).strip()[:32] if tag else "",
         }
 
     def _tag(self, url: str) -> str:
