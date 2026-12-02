@@ -75,6 +75,7 @@ anonymous role) are rows in `pulsestats_settings` like everything else.
 | `POST /api/settings` | add a row for a setting that has none: a known key the daemon has not seeded, or a new `ServerConfig_Default.*` knob (the per-server defaults a rule reads as `config.<name>`). Anything else is refused — a typo would become a row nothing ever reads |
 | `/api/users`, `/api/roles`, `/api/audit` | the panel's own administration |
 | `GET /api/health` | liveness for a proxy or a monitor, and the daemon's `version` and `repository`. Public: it is what the website's footer reads, and the footer is the one part of the site a visitor who is not signed in also sees |
+| `GET /api/update`, `POST /api/update` | the running `current` version and the `latest` GitHub release (`update_available`, `can_install`; cached 15 minutes, `?refresh=1` asks again), `settings.view`. `POST` installs the latest release in `updates/<version>/` and restarts the daemon (`restarting`); a full administrator (`*`) only (`pulsestats/updater.py`) |
 
 **Stats on a listing row.** `.../players`, `.../entities` and `.../leaderboard` each carry `stats`: the columns
 the page fills (the stat the daemon ranks by first, then the type's other main stats) and, per row, each stat's

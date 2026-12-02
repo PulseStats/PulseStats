@@ -6,6 +6,7 @@ on:
     paths: ["sourcemod/**", ".github/workflows/sourcemod.yml"]
   pull_request:
     paths: ["sourcemod/**", ".github/workflows/sourcemod.yml"]
+  workflow_call:     # release.yml builds the plugins of a release with it
 
 permissions:
   contents: read

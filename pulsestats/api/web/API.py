@@ -36,6 +36,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from pulsestats import updater
 from pulsestats.api.web.context import ADMIN_PASSWORD_ENV, WebContext
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.routes import ROUTERS
@@ -165,7 +166,7 @@ def _panel_folder(folder: Any) -> Path | None:
     text = str(folder or "").strip()
     if not text:
         return None
-    path = Path(text).expanduser().resolve()
+    path = updater.panel_folder(Path(text).expanduser().resolve())
     if not (path / "index.html").is_file():
         logger.warning("WebAPI.PanelPath %r holds no index.html (run 'npm run build' in web/): the panel is not "
                        "served, only the API", text)

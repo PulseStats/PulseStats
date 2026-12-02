@@ -13,9 +13,13 @@ import logging
 import signal
 import sys
 
-from pulsestats.core.Config import Config, ConfigError
-from pulsestats.core.DatabaseHandler import DatabaseError
-from pulsestats.core.PulseStatsHandler import PulseStatsHandler
+from pulsestats import updater
+
+updater.relaunch()   # a newer release installed from the website (updater.py) runs instead of this code
+
+from pulsestats.core.Config import Config, ConfigError  # noqa: E402
+from pulsestats.core.DatabaseHandler import DatabaseError  # noqa: E402
+from pulsestats.core.PulseStatsHandler import PulseStatsHandler  # noqa: E402
 
 
 def setup_logging(level: str = "INFO", output: str = "default", fmt: str | None = None, datefmt: str | None = None) -> None:
@@ -33,6 +37,7 @@ async def run(config: Config) -> None:
     # SIGTERM (systemd/docker) behaves like Ctrl+C. add_signal_handler does not exist on Windows;
     # there asyncio.run already turns Ctrl+C into a cancellation of this task.
     task = asyncio.current_task()
+    updater.set_main_task(task)
     try:
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)  # type: ignore[union-attr]
     except (NotImplementedError, AttributeError, RuntimeError):
@@ -61,7 +66,8 @@ def main() -> int:
         # a wrong password / missing driver / invalid setting is an operator problem, not a crash with a traceback
         logging.getLogger("pulsestats").error("%s: %s", type(e).__name__, e)
         return 1
-    return 0
+    # an update was installed from the website: a non-zero code makes systemd (Restart=on-failure) start us again
+    return updater.RESTART_EXIT_CODE if updater.restart_requested() else 0
 
 
 if __name__ == "__main__":

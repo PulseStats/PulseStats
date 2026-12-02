@@ -21,6 +21,7 @@ import { api } from "../api/client";
 import type { Setting } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { IconPlus } from "../components/icons";
+import UpdateCard from "../components/UpdateCard";
 import {
   Badge,
   Can,
@@ -138,6 +139,8 @@ export default function SettingsPage() {
           </Can>
         </div>
       </header>
+
+      <UpdateCard />
 
       <div className="toolbar">
         <SearchInput value={filter} onChange={setFilter} placeholder="Search a setting" />
