@@ -27,4 +27,6 @@ open the entity stats menu; console invocations still print their results becaus
 
 Cvars (`cfg/sourcemod/pulsestats_commands.cfg`): `sm_pulsestats_commands_cooldown` (`3`, seconds between two commands
 of a player: each one is a request to the daemon, and a leaderboard writes the unsaved stats first),
+`sm_pulsestats_commands_menu_cooldown` (`1`, seconds between two menu steps that ask the daemon again - an entry of
+a leaderboard, a stat of `!stats` - which do not charge the command's cooldown),
 `sm_pulsestats_top_count` (`10`, entries in a leaderboard menu).

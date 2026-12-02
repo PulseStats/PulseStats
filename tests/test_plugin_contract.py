@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 
 from pulsestats.Constants import HANDSHAKE_TIMEOUT_SECONDS, MAX_EVENTS_PER_PUSH, MAX_PACKET_SIZE, PROTOCOL_VERSION
+from pulsestats.event.EventManager import MAX_RULE_NOTIFICATION_BYTES
 from pulsestats.utils.common import is_identifier
 from tests.packs import plugin_packs
 
@@ -249,6 +250,21 @@ class CoreLimitsTests(unittest.TestCase):
         _, native = CORE["Native_PushEvent"]
         self.assertIn("numParams >= 5", native)
         self.assertIn("IsJsonObject(event.data)", native)
+
+    def test_what_the_core_hands_over_fits_the_heap_of_the_plugin_it_goes_to(self):
+        # Call_PushString copies a frame onto the receiving plugin's heap (#pragma dynamic, in cells of 4 bytes),
+        # which then decodes it: half of the heap for the copy, half for the work
+        forward = core_int("PS_FORWARD_MAX")
+        self.assertLess(forward, core_int("PS_RECEIVE_BUFFER"))
+        for path in (SCRIPTING / "include" / "pulsestats_game.inc", SCRIPTING / "pulsestats_commands.sp"):
+            with self.subTest(path=path.name):
+                cells = re.findall(r"^#pragma dynamic (\d+)", read(path), re.M)
+                self.assertEqual(len(cells), 1)
+                self.assertGreaterEqual(int(cells[0]) * 4, 2 * forward)
+        for function in ("RunCallback", "HandleNotify", "ReportEvents"):
+            self.assertIn("PS_FORWARD_MAX", CORE[function][1], function)
+        # ...and the notifications of one event are well below it
+        self.assertLess(MAX_RULE_NOTIFICATION_BYTES, forward)
 
     def test_the_longest_event_name_the_core_keeps_is_valid(self):
         self.assertTrue(is_identifier("a" * (core_int("PS_EVENT_NAME") - 1)))
@@ -1185,6 +1201,14 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn('RequestAwards(client, parts[1], "", false)', handler)
         self.assertIn('RequestPeriod(client, "", parts[1], "", false)', handler)
         self.assertIn('RequestSession(client, parts[1], "", false)', handler)
+
+    def test_a_menu_step_has_a_cooldown_of_its_own(self):
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        self.assertIn('"sm_pulsestats_commands_menu_cooldown"', source)
+        _, can_run = functions(source)["CanRun"]
+        self.assertIn("g_fNextMenuStep[client] = now + g_cvMenuCooldown.FloatValue;", can_run)
+        # nothing skips it: the only way past is not being a player (the console)
+        self.assertNotIn("&& enforceCooldown", can_run)
 
     def test_default_top_omits_stat_key_so_server_main_player_stat_is_used(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")

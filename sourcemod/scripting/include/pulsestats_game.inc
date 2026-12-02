@@ -3,6 +3,13 @@
 #endif
 #define _pulsestats_game_included
 
+// cells (512 KB). The core hands the daemon's frames to the game plugins with Call_PushString - a notify to
+// PulseStats_OnNotify, a report to an event callback, a reply to a request callback - which copies the string
+// onto the plugin's own heap, where it is then decoded. #83 took away the 1 MB this include gave (the pack is no
+// longer loaded by the plugins), and the default of about 16 KB is less than a notify of a full server's awards:
+// "not enough space on the heap", and nothing was shown. The core forwards at most PS_FORWARD_MAX (256 KB).
+#pragma dynamic 131072
+
 /**
  * Helpers shared by the game plugins (pulsestats_css, pulsestats_css_ze): register the schema, build event data.
  * Needs <json> and <pulsestats>.
