@@ -460,7 +460,6 @@ export default function EntityTypePage() {
     : [
         { kind: "builtin", key: "image" },
         { kind: "builtin", key: "name" },
-        ...(detail.is_player ? [] : [{ kind: "builtin" as const, key: "target_name" }]),
         ...orderedColumns({ stats: entities.data?.stats, infos: entities.data?.infos }),
         { kind: "builtin", key: "created" },
         { kind: "builtin", key: "updated" },

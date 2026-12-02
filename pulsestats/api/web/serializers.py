@@ -1117,8 +1117,9 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
     def builtin(*keys: str) -> list[dict[str, Any]]:
         return [{"kind": "builtin", "key": key} for key in keys if key in allowed]
 
-    identity = builtin("rank", "image", "name") if table != "entities" else builtin(
-        "image", "name", *(() if player else ("target_name",)))
+    # the target name (an entity's id: a weapon's "ak47", a clan's SteamID64) is not shown by default: the name
+    # says what the row is; an admin who wants it picks the column
+    identity = builtin("rank", "image", "name") if table != "entities" else builtin("image", "name")
     chosen = entity_type.ranking_columns
     if chosen is None:
         stats = main_stat_definitions(entity_type, server, include_hidden)
