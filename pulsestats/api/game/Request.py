@@ -1162,8 +1162,14 @@ class GetRequest(Request):
 
     async def _get_server(self, get: dict[str, Any]) -> Response:
         main = self.server.main_stat(self.server.entity_manager.player_entity_type)
-        return self.ok({**self.server.to_context(), "config": self.server.config.to_context(), "time": time.time(),
-                        "main_player_stat": main.stat_key if main is not None else None})
+        # who is on the server, in a line each. The context's own `online_players` is a rule's view of every player
+        # (each one's every stat and info, LazyView objects): json.dumps(default=str) sent each as a Python repr
+        # string no plugin can read, and building them all on every call could take the frame past what the core
+        # plugin accepts (PS_RECEIVE_BUFFER) on a full server.
+        online = [{"target_name": session.unique_id, "name": session.name, "team": session.team}
+                  for session in self.server.player_manager.counted_players()]
+        return self.ok({**self.server.to_context(), "online_players": online, "config": self.server.config.to_context(),
+                        "time": time.time(), "main_player_stat": main.stat_key if main is not None else None})
 
 
 def _display(value_type: Any, value: Any) -> dict[str, str]:

@@ -4,6 +4,7 @@ and the server's runtime data (current map, last connection) reaches the databas
 """
 import asyncio
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 from pulsestats.Constants import COUNTRY_ENTITY_TYPE, PLAYER_ENTITY_TYPE
@@ -240,6 +241,20 @@ class RuntimeTests(IntegrationBase):
         reply = await c.request({"method": "get", "get": {"type": "server"}})
         # setting the info loaded the region entity, so the context expands it (one level)
         self.assertEqual(reply["data"]["infos"]["active_region"]["target_name"], "west")
+
+    async def test_get_server_lists_the_online_players_as_objects(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        await c.connect_player(B, "Bob", 2)
+        built = []
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        original = type(player).to_context
+        with unittest.mock.patch.object(type(player), "to_context", lambda entity: built.append(entity) or original(entity)):
+            reply = await c.request({"method": "get", "get": {"type": "server"}})
+        self.assertEqual(reply["data"]["online_players"], [{"target_name": A, "name": "Alice", "team": ""},
+                                                           {"target_name": B, "name": "Bob", "team": ""}])
+        self.assertEqual(reply["data"]["players"], 2)
+        self.assertNotIn(player, built)              # a summary: no player's whole context is built for it
 
     async def test_invalid_entity_info_target_is_rejected(self):
         await self.register_entity_info()
