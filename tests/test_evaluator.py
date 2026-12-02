@@ -1,9 +1,12 @@
 """Tests for resolvers/Evaluator.py (safe expression evaluation)."""
 import unittest
+from unittest import mock
 
 from pulsestats.resolvers.Evaluator import (
-    MAX_EXPRESSION_LENGTH, MAX_POW_EXPONENT, MAX_ROUND_DIGITS, MAX_SEQUENCE_LENGTH, Evaluator, EvaluationError,
+    MAX_EXPRESSION_DEPTH, MAX_EXPRESSION_LENGTH, MAX_POW_EXPONENT, MAX_ROUND_DIGITS, MAX_SEQUENCE_LENGTH, Evaluator,
+    EvaluationError,
 )
+from pulsestats.resolvers.ValueResolver import ValueResolver
 
 CTX = {
     "event": {"headshot": True, "damage": 25, "weapon": "ak47"},
@@ -240,6 +243,51 @@ class SizeGuardTests(unittest.TestCase):
         self.assertEqual(self.ev(f"round(123, -{MAX_ROUND_DIGITS})"), 0)
         self.assertEqual(self.ev("round(1234, -2)"), 1200)
         self.assertEqual(self.ev("round(2.675, 1)"), 2.7)
+
+    def test_replace_is_size_limited_before_it_builds(self):
+        # used to pass: an empty target goes between every character, so each level multiplied the length by 11 and
+        # eight of them asked for gigabytes (three here: 14,640 characters, small even if the guard breaks)
+        nested = "replace(replace(replace('aaaaaaaaaa', '', 'aaaaaaaaaa'), '', 'aaaaaaaaaa'), '', 'aaaaaaaaaa')"
+        self.refused(nested, "replace('a' * 100, '', 'b' * 100)", "replace('a' * 10000, 'a', 'aa')")
+        self.assertEqual(self.ev("replace('ab', '', '-')"), "-a-b-")                # an empty target is still Python's
+        self.assertEqual(self.ev("replace('ak47', 'ak', 'AK')"), "AK47")
+        self.assertEqual(len(self.ev("replace('a' * 5000, 'a', 'bb')")), MAX_SEQUENCE_LENGTH)
+        self.assertEqual(len(self.ev("replace('a' * 10000, 'a', '')")), 0)
+        self.assertEqual(self.ev("replace(null, 'a', 'b')"), "")
+
+    def test_text_built_with_plus_and_the_functions_is_size_limited(self):
+        self.refused(
+            f"'a' * {MAX_SEQUENCE_LENGTH} + 'b'", "[0] * 10000 + [1]", "concat('a' * 6000, 'a' * 6000)",
+            "str([0] * 5000)", "to_upper(concat('a' * 6000, 'b' * 6000))",
+        )
+        self.assertEqual(len(self.ev("'a' * 5000 + 'b' * 5000")), MAX_SEQUENCE_LENGTH)
+        self.assertEqual(len(self.ev("concat('a' * 5000, 'b' * 5000)")), MAX_SEQUENCE_LENGTH)
+        self.assertEqual(self.ev("concat(event.weapon, ' ', str(event.damage)) + '!'"), "ak47 25!")
+        self.assertEqual(self.ev("1 + 2"), 3)
+
+
+class DepthAndFailureTests(unittest.TestCase):
+    def test_check_syntax_refuses_an_expression_nested_too_deep(self):
+        # used to pass: '-' * 450 + 'event.x' registered, then every evaluation ran out of stack
+        with self.assertRaisesRegex(EvaluationError, "nested more than"):
+            Evaluator.check_syntax("-" * 450 + "event.x")
+        with self.assertRaisesRegex(ValueError, "nested more than"):        # refused when the stat registers
+            ValueResolver({"events": {"player_death": {"increment": "-" * 450 + "event.x"}}}).resolve()
+        Evaluator.check_syntax("-" * (MAX_EXPRESSION_DEPTH // 2) + "event.x")
+        Evaluator.check_syntax("+".join(["config.x"] * 56))                  # as long as a sum gets
+        self.assertEqual(Evaluator.evaluate("-" * (MAX_EXPRESSION_DEPTH - 3) + "1", {}), -1)
+
+    def test_running_out_of_stack_or_memory_is_an_evaluation_error(self):
+        # evaluate() does not run check_syntax: a RecursionError there went past every caller (they catch
+        # EvaluationError / ValueError) and aborted the push batch the event was in
+        with self.assertRaises(EvaluationError):
+            Evaluator.evaluate("-" * 500 + "1", {})
+
+        def out_of_memory(*_args):
+            raise MemoryError
+        with mock.patch.dict(Evaluator.FUNCTIONS, {"len": out_of_memory}):
+            with self.assertRaisesRegex(EvaluationError, "MemoryError"):
+                Evaluator.evaluate("len('x')", {})
 
 
 if __name__ == "__main__":

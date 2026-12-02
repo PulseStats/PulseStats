@@ -3,7 +3,8 @@ resolvers/Evaluator.py
 
 The expression language of the rules (`attacker.stats.kills < 10`, `2 if event.headshot else 1`). Expressions are
 parsed with `ast` and walked by hand: only the syntax and the functions listed below exist, names and attributes
-starting with "_" are refused, and size guards stop huge powers, products (of nested lists too) and round() digits.
+starting with "_" are refused, and size guards stop huge powers, products (of nested lists too) and round() digits,
+strings and lists past MAX_SEQUENCE_LENGTH (`+`, replace(), concat(), str()...) and expressions nested too deep.
 `%` is the modulo of numbers only: string formatting could build a string of any size.
 
 A `config.*` value that is itself an expression is evaluated too, in the rule's context: see `config_formula_names()`.
@@ -15,6 +16,8 @@ from __future__ import annotations
 import ast
 import math
 import operator
+from collections import deque
+from contextvars import ContextVar
 from functools import lru_cache
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -31,10 +34,27 @@ MAX_POW_EXPONENT = 64
 MAX_INT_BITS = 4096
 MAX_SEQUENCE_LENGTH = 10_000
 MAX_ROUND_DIGITS = 64
+# How deep an expression may nest. Compiling and evaluating a node recurse a few Python frames per level, so
+# '-' * 450 + 'x' (short enough, and valid) ran out of stack: a RecursionError, which no caller expected. The
+# deepest expression of the bundled packs is 8 levels (02/12); 100 still lets a sum of 56 `config.x` terms, all
+# that fits in MAX_EXPRESSION_LENGTH, through (each `+` of a chain is one level deeper).
+MAX_EXPRESSION_DEPTH = 100
 # a config formula may read another one (`config.a` = "config.b * 2"): this deep at most, and never itself
 MAX_CONFIG_DEPTH = 8
+# ...and one expression works out this many config formulas at most, all levels together. The depth alone does not
+# bound the work: `config.a` = "config.b + config.b + ..." (56 reads fit in 512 characters), each of them the same
+# again, 8 levels deep, is 56 ** 8 evaluations of a single read, and the event loop never got it back.
+MAX_CONFIG_FORMULAS = 64
 # the config keys being worked out, in the context of the formula of each: "_" so no expression can read or set it
 _CONFIG_STACK = "_config_stack"
+# what is left of MAX_CONFIG_FORMULAS in the evaluation running (Evaluator.evaluate sets it, a one-item list
+# shared by every level); a ContextVar rather than a context key because the top-level context is the caller's
+_CONFIG_BUDGET: ContextVar[list[int] | None] = ContextVar("pulsestats_config_budget", default=None)
+# what a failing expression may raise besides EvaluationError, made one: `None > 5`, `0 ** -1`, `int("abc")`,
+# and the stack or the memory running out on an expression the guards did not see coming
+_RUNTIME_ERRORS = (
+    TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError, RecursionError, MemoryError,
+)
 
 
 def _floor(x: Any) -> int:
@@ -50,6 +70,24 @@ def _round(number: Any, ndigits: Any = None) -> Any:
     if isinstance(ndigits, int) and abs(ndigits) > MAX_ROUND_DIGITS:
         raise EvaluationError(f"round() takes at most {MAX_ROUND_DIGITS} digits")
     return round(number, ndigits)
+
+
+def _replace(x: Any, target: Any, rep: Any) -> str:
+    """
+    replace(x, target, rep), the size of the result checked BEFORE it is built.
+
+    An empty target is found between every character, as in Python (`replace("ab", "", "-")` is "-a-b-"), so
+    each level of replace(replace(..., "", "aaaaaaaaaa"), "", "aaaaaaaaaa") multiplied the length by 11: eight
+    of them, some 210 characters, asked for gigabytes and the daemon was killed. Checking the result afterwards
+    would be too late: the string is already there.
+    """
+    if x is None:
+        return ""
+    text, old, new = str(x), str(target or ""), str(rep or "")
+    count = text.count(old) if old else len(text) + 1
+    if len(text) + count * (len(new) - len(old)) > MAX_SEQUENCE_LENGTH:
+        raise EvaluationError(f"Result of replace() is too large (max {MAX_SEQUENCE_LENGTH} characters)")
+    return text.replace(old, new)
 
 
 def _divide(op: Any, left: Any, right: Any) -> Any:
@@ -86,9 +124,18 @@ def _parse(expression: str) -> ast.expr:
     if len(expression) > MAX_EXPRESSION_LENGTH:
         raise EvaluationError(f"Expression is longer than {MAX_EXPRESSION_LENGTH} characters")
     try:
-        return ast.parse(expression.strip(), mode="eval").body
+        tree = ast.parse(expression.strip(), mode="eval").body
     except SyntaxError as e:
         raise EvaluationError(f"Syntax error in expression {expression!r}: {e.msg}") from None
+    except (RecursionError, MemoryError):
+        # the parser's own limits, on nesting no expression has a reason for
+        raise EvaluationError(f"Expression is nested too deep: {expression[:40]!r}...") from None
+    # whether a config formula can be reached from it, i.e. whether Evaluator.evaluate needs a budget for them
+    tree._ps_reads_config = any(                          # type: ignore[attr-defined]
+        _node_config_key(node) is not None
+        for node in ast.walk(tree) if isinstance(node, (ast.Attribute, ast.Subscript))
+    )
+    return tree
 
 
 class Evaluator:
@@ -144,7 +191,8 @@ class Evaluator:
         "startswith": lambda x, prefix: str(x).startswith(str(prefix)) if x is not None and prefix is not None else False,
         "endswith": lambda x, suffix: str(x).endswith(str(suffix)) if x is not None and suffix is not None else False,
         "contains": lambda x, sub: str(sub) in str(x) if x is not None and sub is not None else False,
-        "replace": lambda x, target, rep: str(x).replace(str(target or ""), str(rep or "")) if x is not None else "",
+        # (every string a function returns is held to MAX_SEQUENCE_LENGTH too, see _build: concat(), str()...)
+        "replace": _replace,
         "concat": lambda *args: "".join(str(arg) for arg in args if arg is not None),
         # Durations and points in time (ValueType.DURATION / ValueType.TIME). `format_duration` is what a chat
         # message wants - `{format_duration(this.stats.humans_time)}` says "3h 12m" rather than 11520 - and
@@ -221,13 +269,19 @@ class Evaluator:
             raise EvaluationError(f"Unsupported expression type: {type(expression).__name__}")
 
         tree = _parse(expression)
+        # only an expression that reads `config` can reach a config formula: the others skip the ContextVar
+        budget = _CONFIG_BUDGET.set([MAX_CONFIG_FORMULAS]) if tree._ps_reads_config else None  # type: ignore[attr-defined]
         try:
             return Evaluator._eval_node(tree, context or {})
         except EvaluationError:
             raise
-        except (TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError) as e:
-            # e.g. `None > 5`, `0 ** -1`, `int("abc")` -> one consistent error type
-            raise EvaluationError(f"Error evaluating {expression!r}: {e}") from e
+        except _RUNTIME_ERRORS as e:
+            # one consistent error type, which every caller handles as "this rule / this value failed": a
+            # RecursionError or a MemoryError used to go past them and abort the whole push batch
+            raise EvaluationError(f"Error evaluating {expression!r}: {str(e) or type(e).__name__}") from e
+        finally:
+            if budget is not None:
+                _CONFIG_BUDGET.reset(budget)
 
     @staticmethod
     def evaluate_condition(expression: Any, context: Mapping[str, Any] | None = None) -> bool:
@@ -246,7 +300,13 @@ class Evaluator:
             raise EvaluationError(f"Unsupported expression type: {type(expression).__name__}")
 
         tree = _parse(expression)
-        for node in ast.walk(tree):
+        # ast.walk's order (breadth first), with the depth of each node
+        todo: deque[tuple[ast.AST, int]] = deque([(tree, 1)])
+        while todo:
+            node, depth = todo.popleft()
+            if depth > MAX_EXPRESSION_DEPTH:
+                raise EvaluationError(f"Expression is nested more than {MAX_EXPRESSION_DEPTH} deep: {expression[:40]!r}...")
+            todo.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
             if not isinstance(node, Evaluator.ALLOWED_NODES):
                 raise EvaluationError(
                     f"Unsupported syntax '{type(node).__name__}' in expression {expression!r}"
@@ -300,14 +360,19 @@ class Evaluator:
             raise EvaluationError(f"config.{key} reads itself: {' -> '.join(f'config.{k}' for k in (*stack, key))}")
         if len(stack) >= MAX_CONFIG_DEPTH:
             raise EvaluationError(f"config.{key}: config formulas read each other at most {MAX_CONFIG_DEPTH} deep")
+        budget = _CONFIG_BUDGET.get()
+        if budget is not None:
+            if budget[0] <= 0:
+                raise EvaluationError(f"config.{key}: one expression works out at most {MAX_CONFIG_FORMULAS} config formulas")
+            budget[0] -= 1
         try:
             return Evaluator._eval_node(_parse(value), {**context, _CONFIG_STACK: (*stack, key)})
         except EvaluationError as e:
             if stack:
                 raise
             raise EvaluationError(f"config.{key} ({value!r}): {e}") from None
-        except (TypeError, ZeroDivisionError, OverflowError, ValueError, KeyError, IndexError) as e:
-            raise EvaluationError(f"config.{key} ({value!r}): {e}") from e
+        except _RUNTIME_ERRORS as e:
+            raise EvaluationError(f"config.{key} ({value!r}): {str(e) or type(e).__name__}") from e
 
     @staticmethod
     def _guard_binop(op_type: type, left: Any, right: Any) -> None:
@@ -329,6 +394,13 @@ class Evaluator:
                     and _size(seq) * max(num, 0) > MAX_SEQUENCE_LENGTH
                 ):
                     raise EvaluationError("Result of * is too large")
+        if (
+            op_type is ast.Add
+            and isinstance(left, (str, list, tuple)) and isinstance(right, (str, list, tuple))
+            and _size(left) + _size(right) > MAX_SEQUENCE_LENGTH
+        ):
+            # the same bound as `*`: text is built with + and concat(), and neither may outgrow it
+            raise EvaluationError("Result of + is too large")
         if op_type is ast.Mod and isinstance(left, str):
             # '%0*d' % (10**9, 1) is a 1 GB string; text is built with + and str()
             raise EvaluationError("% is the modulo of numbers, string formatting is not supported")
@@ -567,7 +639,15 @@ def _build(node: ast.expr) -> Callable[[Mapping[str, Any]], Any]:  # noqa: C901 
         arguments = [_child(arg) for arg in node.args]
         if named:
             function_name = node.func.id                               # type: ignore[union-attr]
-            return lambda context: Evaluator.FUNCTIONS[function_name](*[arg(context) for arg in arguments])
+
+            def call(context: Mapping[str, Any]) -> Any:
+                result = Evaluator.FUNCTIONS[function_name](*[arg(context) for arg in arguments])
+                # concat(), str(), to_upper()... of what the guards let through stay within it too, so no chain
+                # of them grows a string past MAX_SEQUENCE_LENGTH (replace() checks before it builds, _replace)
+                if type(result) is str and len(result) > MAX_SEQUENCE_LENGTH:
+                    raise EvaluationError(f"Result of {function_name}() is too large (max {MAX_SEQUENCE_LENGTH} characters)")
+                return result
+            return call
         namespace, function = namespaced                               # type: ignore[misc]
 
         def namespace_call(context: Mapping[str, Any]) -> Any:
