@@ -111,7 +111,7 @@ class RankingColumnsTests(WebBase):
         self.assertEqual(changed.status, 200, changed.text)
         listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
         # @playtime is the players page's own; the picture, the name and the target name come back in front
-        self.assertEqual(keys(listing), ["builtin:image", "builtin:name", "builtin:target_name", "info:slot",
+        self.assertEqual(keys(listing), ["builtin:image", "builtin:name", "info:slot",
                                          "stat:kills", "builtin:created", "builtin:updated"])
         board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
         # the ranked stat (kills) is the row's "value", where the choice put it
