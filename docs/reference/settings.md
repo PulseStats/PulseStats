@@ -21,7 +21,7 @@ Settings (`pulsestats_settings`):
 | `PulseStats.host` / `PulseStats.port` | `127.0.0.1` / `27132` | Where the daemon listens. |
 | `PulseStats.WhitelistedIPs` | `[]` | IPs or CIDR ranges allowed to connect. Loopback is always allowed. |
 | `PulseStats.FlushIntervalSeconds` | `5` | How often memory is written to the database. |
-| `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. |
+| `PulseStats.MaxMessagesPerSecond` | `500` | Rate limit per game-server connection. A request over it is refused, except an event push, which waits for the next second (its events would be lost otherwise). |
 | `PulseStats.IdleTimeoutSeconds` | `120` | A server that sends nothing for this long is disconnected (the plugin pings every third of it). |
 | `PulseStats.OfflineGraceSeconds` | `120` | A server that stays disconnected this long has the periods its events opened (map, round, event) closed, ended when it went offline ([Periods and awards](../guides/periods-and-awards.md)). A reconnection sooner keeps them open, and keeps the server's **uptime** (`uptime_seconds` on every server the API answers with): a network blink is not a restart. `0` closes them at the next flush tick, a daemon restart included. |
 | `PulseStats.TLS.certfile` / `.keyfile` | empty | TLS for the game-server port (empty = plain TCP). |

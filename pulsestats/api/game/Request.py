@@ -182,7 +182,7 @@ class PushRequest(Request):
             raise RequestError(f"Too many events in one push (max {MAX_EVENTS_PER_PUSH})")
 
         manager = self.server.event_manager
-        processed = duplicates = 0
+        processed = duplicates = crashed = 0
         errors: list[dict[str, Any]] = []
         # one entry per event that has a `report`: what happened to it and the stat changes it asked for. A push carries
         # many events under one request_id, so this is how the plugin finds the result of each one (by its seq).
@@ -193,6 +193,7 @@ class PushRequest(Request):
             has_notification = self.server.entity_manager.stat_manager.has_notifications_for_event(
                 event_name if isinstance(event_name, str) else ""
             )
+            accepted = False
             try:
                 if not isinstance(item, dict) or not isinstance(item.get("name"), str):
                     raise ValueError("every event needs a 'name'")
@@ -200,9 +201,11 @@ class PushRequest(Request):
                     duplicates += 1          # already processed (replay after a reconnect)
                     reports.append({"seq": seq, "status": "duplicate", "changes": []})
                     continue
+                accepted = True
                 changes = await manager.process_event(
                     item["name"], item.get("data") or {}, seq=seq, occurred_at=from_unix(item.get("time"))
                 )
+                self.server.seq_processed(seq)
                 processed += 1
                 if has_notification:
                     report_data = {
@@ -218,8 +221,27 @@ class PushRequest(Request):
             except ValueError as e:
                 # a bad event must not stop the rest of the batch; its seq is consumed on purpose,
                 # otherwise a replay would resend the same broken event forever
+                if accepted:
+                    self.server.seq_processed(seq)
                 errors.append({"seq": seq, "error": str(e)})
                 reports.append({"seq": seq, "status": "error", "error": str(e), "changes": []})
+            except Exception:
+                # Anything else (the database failing while a new player, map or weapon loads, a bug in a rule) used
+                # to abort the whole push: the events after this one were never processed, and since the plugin
+                # never sends a push twice on one connection and the next push moved last_seq past them, they were
+                # lost without a word. This event is reported as failed like a refused one (its seq consumed, for
+                # the same reason) and the rest of the batch goes on. The first traceback of a push is enough.
+                if accepted:
+                    self.server.seq_processed(seq)
+                crashed += 1
+                if crashed == 1:
+                    self.server.logger.exception("[%s] event %r (seq %s) failed", self.server.short_name,
+                                                 event_name, seq)
+                errors.append({"seq": seq, "error": "Internal server error"})
+                reports.append({"seq": seq, "status": "error", "error": "Internal server error", "changes": []})
+        if crashed > 1:
+            self.server.logger.error("[%s] %d events of one push failed (the first one is logged above)",
+                                     self.server.short_name, crashed)
         # every event up to stored_seq is in the database: the plugin can forget it (it keeps the others to send them
         # again after a reconnection, in case the daemon stopped before writing them)
         reply = {"processed": processed, "duplicates": duplicates, "errors": errors, "stored_seq": self.server.flushed_seq}
