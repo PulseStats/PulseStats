@@ -284,6 +284,17 @@ async def main() -> int:
     check("a listing counts the holders of each row and adds up what they did (ak47 holds ze_smoke, 3 kills)",
           listed_total >= 1 and int(by_name["ze_smoke"]["holders"]) == 1 and float(by_name["ze_smoke"]["holders_total"]) == 3.0,
           listed)
+    # the members of a group by their info's value (migration 020): value_key and its index, for `get group(s)`
+    check("value_key is the unquoted value", one(db, "SELECT value_key FROM pulsestats_info_values WHERE entity_id = %s "
+                                                      "AND info_id = %s", (ak47_id, slot_info.id)) == "ze_smoke")
+    check("a group's members by its value", repo.info_holder_ids(slot_info.id, "ze_smoke") == [ak47_id]
+          and web.info_holder_ids(slot_info.id, "ze_smoke") == [ak47_id])
+    groups = {row["target_name"]: row for row in repo.group_totals(slot_info.id, weapon_kills.id, weapon_kills.stat_type)}
+    check("every group with its members and what they did", int(groups["ze_smoke"]["members"]) == 1
+          and float(groups["ze_smoke"]["value"]) == 3.0, groups)
+    together = repo.holders_stat_totals(slot_info.id, [weapon_kills.id], ["ze_smoke"])
+    check("one group's stats together", together.get("ze_smoke", {}).get(weapon_kills.id, {}).get("valued") == 1, together)
+    check("how many hold each value", web.players_per_info_value(slot_info.id, ["ze_smoke"]) == {"ze_smoke": 1})
     db.execute("UPDATE pulsestats_info_values SET info_value = %s WHERE entity_id = %s AND info_id = %s",
                (saved_slot, ak47_id, slot_info.id))
     listed, _ = web.list_entities(map_type.id, holders_info_id=slot_info.id)

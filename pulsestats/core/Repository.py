@@ -68,6 +68,10 @@ def holders_stat_totals(db: DatabaseHandler, info_id: int, stat_ids: Collection[
     One GROUP BY over the player -> country link and the values, never a query per player: this is what a
     country's combined stats, the columns of the listing of countries and `get group` in game are made of.
     `values` narrows it to the codes asked for.
+
+    By `value_key` (migration 020), the unquoted value cut to a target name's length, which is all a group's
+    value is ever matched against: its index finds the holders of one value in a range, and groups them, without
+    reading every row of the info and unquoting its JSON.
     """
     if not stat_ids:
         return {}
@@ -76,16 +80,16 @@ def holders_stat_totals(db: DatabaseHandler, info_id: int, stat_ids: Collection[
     if values is not None:
         if not values:
             return {}
-        conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
+        conditions.append(f"iv.value_key IN ({_placeholders(values)})")
         params += [str(value) for value in values]
     rows = db.fetch_all(
-        "SELECT JSON_UNQUOTE(iv.info_value) AS holder, sv.stat_id, COUNT(*) AS valued, "
+        "SELECT iv.value_key AS holder, sv.stat_id, COUNT(*) AS valued, "
         "SUM(sv.value_int) AS sum_int, SUM(sv.value_real) AS sum_real, "
         "MAX(sv.value_int) AS max_int, MAX(sv.value_real) AS max_real "
         "FROM pulsestats_info_values iv "
         "JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id "
         f"WHERE {' AND '.join(conditions)} "
-        "GROUP BY JSON_UNQUOTE(iv.info_value), sv.stat_id", params)
+        "GROUP BY iv.value_key, sv.stat_id", params)
     totals: dict[str, dict[int, dict[str, Any]]] = {}
     for row in rows:
         if row["holder"] is None:
@@ -630,7 +634,7 @@ class Repository:
         """The ids of the entities holding `value` in one info: a group's members (a country's players, #385)."""
         rows = self.db.fetch_all(
             "SELECT iv.entity_id FROM pulsestats_info_values iv "
-            "WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s", (int(info_id), str(value)))
+            "WHERE iv.info_id = %s AND iv.value_key = %s", (int(info_id), str(value)))   # idx_info_values_key
         return [int(row["entity_id"]) for row in rows]
 
     def group_totals(self, info_id: int, stat_id: int | None, value_type: ValueType | None,
@@ -638,23 +642,24 @@ class Repository:
         """
         Every value of one player info (a clan, a country) with how many players hold it and what they did
         together in one stat - summed, or the latest one for a point in time - best first (#304). What the
-        in-game `get group` / `get groups` read. Never one query per group.
+        in-game `get group` / `get groups` read. Never one query per group. Grouped by `value_key` (see
+        holders_stat_totals): its index walks the info's values in order, without reading the rows.
         """
         if stat_id is None or value_type is None:
             rows = self.db.fetch_all(
-                "SELECT JSON_UNQUOTE(iv.info_value) AS target_name, COUNT(*) AS members, NULL AS value "
-                "FROM pulsestats_info_values iv WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) <> '' "
-                "GROUP BY JSON_UNQUOTE(iv.info_value) ORDER BY members DESC", (int(info_id),))
+                "SELECT iv.value_key AS target_name, COUNT(*) AS members, NULL AS value "
+                "FROM pulsestats_info_values iv WHERE iv.info_id = %s AND iv.value_key <> '' "
+                "GROUP BY iv.value_key ORDER BY members DESC", (int(info_id),))
             return [dict(row) for row in rows]
         column = value_type.column              # from an enum: safe in the statement
         function = "MAX" if aggregate == "max" else "SUM"
         rows = self.db.fetch_all(
-            f"SELECT JSON_UNQUOTE(iv.info_value) AS target_name, COUNT(*) AS members, "
+            f"SELECT iv.value_key AS target_name, COUNT(*) AS members, "
             f"{function}(sv.{column}) AS value "
             f"FROM pulsestats_info_values iv "
             f"LEFT JOIN pulsestats_stat_values sv ON sv.entity_id = iv.entity_id AND sv.stat_id = %s "
-            f"WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) <> '' "
-            f"GROUP BY JSON_UNQUOTE(iv.info_value) "
+            f"WHERE iv.info_id = %s AND iv.value_key <> '' "
+            f"GROUP BY iv.value_key "
             f"ORDER BY {function}(sv.{column}) IS NULL, {function}(sv.{column}) DESC, COUNT(*) DESC",
             (int(stat_id), int(info_id)))
         return [dict(row) for row in rows]
