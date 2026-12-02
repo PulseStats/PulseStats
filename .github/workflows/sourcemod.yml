@@ -76,8 +76,11 @@ jobs:
           # ...and what the three forked plugins themselves are built on. One tarball each, pinned above; the
           # same list their own CI installs, so a copy here compiles exactly as it does upstream.
           deps() {    # repo, commit, folder the includes are in
-            curl -sSfL "https://github.com/srcdslab/$1/archive/$2.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-            cp -R "$RUNNER_TEMP/$1-$2/$3/." "$INC/"
+            # into a folder of its own, without GitHub's top folder: its name follows the repository's case
+            # (sm-plugin-basic is "sm-plugin-Basic-<commit>"), which is not always the case of its URL
+            mkdir -p "$RUNNER_TEMP/dep-$1"
+            curl -sSfL "https://github.com/srcdslab/$1/archive/$2.tar.gz" | tar -xz -C "$RUNNER_TEMP/dep-$1" --strip-components=1
+            cp -R "$RUNNER_TEMP/dep-$1/$3/." "$INC/"
           }
           deps sm-plugin-basic "$BASIC" addons/sourcemod/scripting/include
           deps sm-plugin-smlib "$SMLIB" addons/sourcemod/scripting/include
