@@ -218,6 +218,38 @@ class CoreLimitsTests(unittest.TestCase):
         self.assertIn("NoteRequestSent();", CORE["SendQueuedEvents"][1])
         self.assertIn("NoteReplyReceived();", CORE["HandleReply"][1])
 
+    def test_the_queue_is_never_erased_one_entry_at_a_time(self):
+        # Erase moves the whole tail: erasing the front entry by entry was quadratic, on the game thread
+        source = read(SCRIPTING / "pulsestats_core.sp")
+        self.assertNotIn("g_alEvents.Erase(", source)
+        _, drop = CORE["DropFirstEvents"]
+        self.assertIn("SwapAt(", drop)
+        self.assertIn("Resize(", drop)
+        for caller in ("ForgetStoredEvents", "AcknowledgeEvents", "Native_PushEvent"):
+            self.assertIn("DropFirstEvents(", CORE[caller][1], caller)
+
+    def test_an_event_without_a_notification_gets_no_display_callback(self):
+        _, push = HELPERS["PulseStats_PushJsonEvent"]
+        self.assertIn("PulseStats_EventShowsSomething(name)", push)
+        self.assertIn("callback == PulseStats_ShowConfiguredEvent", push)
+        _, shows = HELPERS["PulseStats_EventShowsSomething"]
+        # an older core has no such native: every event keeps its callback, as before
+        self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_EventHasNotifications")', shows)
+        self.assertIn('MarkNativeAsOptional("PulseStats_EventHasNotifications")',
+                      read(SCRIPTING / "include" / "pulsestats.inc"))
+        # what the core reads it from: the daemon's counting state, in the handshake and after every change
+        self.assertIn('"notify_events"', CORE["ReadCounting"][1])
+        self.assertIn("return true;", CORE["Native_EventHasNotifications"][1].split("char name")[0])
+
+    def test_only_what_sm_json_encoded_skips_the_cores_json_parse(self):
+        _, push = HELPERS["PulseStats_PushJsonEvent"]
+        # a buffer filled to its last byte may be JSON cut short: that one is parsed by the core
+        self.assertIn("strlen(encoded) < sizeof(encoded) - 1", push)
+        self.assertRegex(push, r"PulseStats_PushEvent\(name, encoded, callback, cbdata, whole\)")
+        _, native = CORE["Native_PushEvent"]
+        self.assertIn("numParams >= 5", native)
+        self.assertIn("IsJsonObject(event.data)", native)
+
     def test_the_longest_event_name_the_core_keeps_is_valid(self):
         self.assertTrue(is_identifier("a" * (core_int("PS_EVENT_NAME") - 1)))
 

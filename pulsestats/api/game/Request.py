@@ -247,6 +247,10 @@ class PushRequest(Request):
         reply = {"processed": processed, "duplicates": duplicates, "errors": errors, "stored_seq": self.server.flushed_seq}
         if reports:
             reply["reports"] = reports
+        # a rule edited since the plugin was told (the panel, an `edit`) may have given an event its first
+        # notification or taken its last one away: `notify_events` goes out before the plugin pushes more of them.
+        # Nothing is sent when nothing changed.
+        await self.server.notify_counting()
         return self.ok(reply)
 
     # ---- players -------------------------------------------------------------------------------

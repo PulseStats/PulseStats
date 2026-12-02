@@ -4,7 +4,7 @@
 #define _pulsestats_included
 
 // The PulseStats version: the daemon, the website and these plugins share it (tools/version.py sets it).
-#define PULSESTATS_VERSION "1.0.16"
+#define PULSESTATS_VERSION "1.0.17"
 
 /**
  * PulseStats core API, for game plugins (pulsestats_css, pulsestats_css_ze...).
@@ -75,9 +75,12 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
  * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
  * @param data         Passed to the callback.
+ * @param encoded      True when data_json is what JSON_Object.Encode has just written, whole (PulseStats_PushJsonEvent
+ *                     does it): the core then checks its braces instead of parsing it again. Never for text built by
+ *                     hand: one invalid event makes the whole push invalid, and the daemon closes the connection on it.
  * @return             False when the data is not a JSON object or is too long.
  */
-native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0);
+native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, bool encoded = false);
 
 /** True once the daemon accepted this server's token (and until the connection is lost). */
 native bool PulseStats_IsReady();
@@ -122,6 +125,13 @@ native bool PulseStats_BotsCountWhenInvolved();
 
 /** True when the daemon counts this event however empty the server is (its type says `ignore_min_players`). */
 native bool PulseStats_EventCountsWhenEmpty(const char[] name);
+
+/**
+ * False when the daemon said that no rule of this event has a notification (`notify_events`): the reply to its
+ * push has no report, so a callback that only shows notifications (PulseStats_ShowConfiguredEvent) has nothing
+ * to show and is better not attached. True until the daemon says, and always with an older daemon.
+ */
+native bool PulseStats_EventHasNotifications(const char[] name);
 
 /** Count one event held back, for `sm_pulsestats_status`. Returns how many have been held back so far. */
 native int PulseStats_NoteHeldEvent();
@@ -304,6 +314,7 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_BotsCountAsPlayers");
 	MarkNativeAsOptional("PulseStats_BotsCountWhenInvolved");
 	MarkNativeAsOptional("PulseStats_EventCountsWhenEmpty");
+	MarkNativeAsOptional("PulseStats_EventHasNotifications");
 	MarkNativeAsOptional("PulseStats_NoteHeldEvent");
 	MarkNativeAsOptional("PulseStats_IsWarmup");
 	MarkNativeAsOptional("PulseStats_GetClientState");

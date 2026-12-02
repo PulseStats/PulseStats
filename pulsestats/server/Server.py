@@ -299,6 +299,10 @@ class Server:
             "include_bots_involed": bool(config.get("IncludeBotsInvoled", False)),
             "ignore_min_players": sorted(event.event_name for event in self.event_manager.events.values()
                                          if event.ignore_min_players and event.is_active),
+            # the events a rule of which has a notification: the only ones a push reply has a report for, so the
+            # only ones a game plugin attaches its display callback to. Not about MinPlayers, but it changes as
+            # rarely and has to reach the plugin the same way: in the handshake, then whenever it changes.
+            "notify_events": self.entity_manager.stat_manager.notification_events(),
         }
 
     def remember_counting(self) -> None:

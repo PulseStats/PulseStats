@@ -19,7 +19,8 @@ one IP (256 in all) may be waiting for their handshake.
 → {"token": "the-server-token", "version": 1}
 ← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1},
    "main_player_stat": "skill",
-   "counting": {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}}
+   "counting": {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
+                "notify_events": ["player_death", "player_hurt"]}}
 ```
 
 `counting` is [what the plugins know about MinPlayers](#what-the-plugins-know-about-minplayers), sent again on
@@ -165,7 +166,8 @@ The handshake carries a `counting` object, and the daemon sends `{"method": "cou
 
 ```json
 {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false,
- "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"]}
+ "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
+ "notify_events": ["player_death", "player_hurt"]}
 ```
 
 - `counted` is the whole answer; the rest is there so a plugin can say *why* (`sm_pulsestats_status` prints it).
@@ -176,6 +178,10 @@ The handshake carries a `counting` object, and the daemon sends `{"method": "cou
   not on every join. A server with `MinPlayers` at 0 — every server until somebody sets one — therefore costs
   no traffic at all. Once a minimum is set, the player count rides along so a status line can say "3 of 5".
 - `ignore_min_players` names the event types counted anyway, so a plugin asks rather than keeping a list.
+- `notify_events` names the event types a rule of which has a notification: the only ones a push reply has a
+  `report` for. The game plugins attach their display callback to these only (`PulseStats_EventHasNotifications`),
+  instead of paying a callback per hit line and per shot for nothing. It is not about `MinPlayers`, but it travels
+  the same way; a rule edit that changes it is sent before the reply to the next event push.
 - An older core plugin ignores all of it and sends everything, as before; a plugin connected to an older
   daemon gets no `counting` and does the same.
 
