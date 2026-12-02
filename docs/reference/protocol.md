@@ -89,6 +89,11 @@ out: it is always the server that sends the request, and another name is refused
   event is reported in `errors` without stopping the others. The reply is
   `{"processed": n, "duplicates": n, "errors": [...], "stored_seq": n}`: every event up to `stored_seq` is in the
   database, so the plugin can forget it (it keeps the others to send them again after a reconnection).
+  `pulsestats_core` sends at most 100 events per push and **one push at a time**: the next one goes when the reply
+  to the last one is back. The daemon processes a push before it reads the next frame, so pushes that do not wait
+  pile up unread in the socket buffers while a backlog is replayed. It also reconnects when the daemon stops
+  answering: no handshake reply within 30 s, or a request left unanswered for 60 s. It reads frames of up to 1 MB,
+  the same limit the daemon applies to what it receives.
 - **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
   per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
   `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots

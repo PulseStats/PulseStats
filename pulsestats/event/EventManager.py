@@ -48,9 +48,9 @@ MAX_RULE_NOTIFICATION_LENGTH = 1024
 # How many a server may send in one second, whatever sends them. One per player slot is what a round_end loop
 # over `server.online_players` needs; a rule on player_hurt that broadcasts on every hit is what this stops.
 MAX_RULE_NOTIFICATIONS_PER_SECOND = 64
-# The messages of one event go out in ONE notify frame, and the core plugin drops the connection on a frame of
-# 256 KiB or more (PS_RECEIVE_BUFFER). json.dumps writes every non-ASCII character as \uXXXX - six bytes, twelve
-# for an emoji - so 64 messages of 1024 characters could pass that; half of it is the most one event may use.
+# The messages of one event go out in ONE notify frame. The core plugin drops the connection on a frame over 1 MB
+# (PS_RECEIVE_BUFFER, 256 KiB before), and every game plugin gets the whole frame copied onto its own heap: 64
+# messages of 1024 characters, three bytes each in UTF-8, would be 192 KiB, so 128 KiB is the most one event may use.
 MAX_RULE_NOTIFICATION_BYTES = 128 * 1024
 
 
