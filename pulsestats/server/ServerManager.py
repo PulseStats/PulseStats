@@ -143,13 +143,17 @@ class ServerManager:
     # Authentication / connection lifecycle
     # ----------------------------------------------------------------------------------
     def authenticate(self, token: Any) -> Server | None:
-        """Return the server owning `token`, or None. Only the hash is compared (dict lookup)."""
-        if not isinstance(token, str) or not 0 < len(token) <= 256:
-            return None
-        server = self._by_token_hash.get(hash_token(token))
+        """Return the server owning `token`, or None (also for a disabled server). Only the hash is compared."""
+        server = self.token_owner(token)
         if server is None or server.disabled:
             return None
         return server
+
+    def token_owner(self, token: Any) -> Server | None:
+        """The server `token` belongs to, disabled or not (a dict lookup of its hash)."""
+        if not isinstance(token, str) or not 0 < len(token) <= 256:
+            return None
+        return self._by_token_hash.get(hash_token(token))
 
     def get_server_by_id(self, server_id: int) -> Server | None:
         return self.servers.get(server_id)

@@ -29,5 +29,6 @@ sudo ufw allow 443/tcp                                           # the website t
 ## Encryption
 
 The game-server connection is plain TCP unless you set `PulseStats.TLS.certfile` and `PulseStats.TLS.keyfile`.
+The TLS handshake only starts once the peer's IP has passed `PulseStats.WhitelistedIPs`.
 The token is sent once per connection; keep the link on a trusted network, or enable TLS. The website must be
 served over HTTPS by a [reverse proxy](../install/reverse-proxy.md).

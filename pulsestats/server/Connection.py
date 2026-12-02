@@ -106,14 +106,14 @@ class Connection:
         self.limiter = RateLimiter(max_per_second)
         self._write_lock = asyncio.Lock()   # frames must never interleave on the wire
 
-    async def read_message(self) -> dict:
+    async def read_message(self, max_size: int = MAX_PACKET_SIZE) -> dict:
         """
         Read one frame: 4 bytes big-endian length + UTF-8 JSON object (see decode_frame).
         Raises asyncio.IncompleteReadError when the peer closed, ProtocolError for a bad frame.
         """
         header = await self.reader.readexactly(4)
         length = int.from_bytes(header, "big")
-        if length <= 0 or length > MAX_PACKET_SIZE:
+        if length <= 0 or length > max_size:
             raise ProtocolError(f"Invalid packet size: {length}")
         return decode_frame(await self.reader.readexactly(length))
 

@@ -20,7 +20,7 @@ import ssl
 import time
 from typing import TYPE_CHECKING
 
-from pulsestats.Constants import HANDSHAKE_TIMEOUT_SECONDS, PROTOCOL_VERSION
+from pulsestats.Constants import HANDSHAKE_TIMEOUT_SECONDS, MAX_HELLO_SIZE, PROTOCOL_VERSION
 from pulsestats.server.Connection import Connection, ProtocolError
 from pulsestats.utils.common import is_ip_whitelisted
 
@@ -30,6 +30,15 @@ if TYPE_CHECKING:
 
 _MAX_AUTH_FAILURES = 5
 _AUTH_FAILURE_WINDOW = 60.0
+# A token is still checked while its IP is throttled, so the game servers sharing that IP (several on one host, all
+# behind one Docker gateway) are not locked out by somebody else's wrong tokens. Only a token at least this long,
+# though: the website's are 43 characters (secrets.token_urlsafe(32)), far beyond any guessing, while a short one
+# written by hand in pulsestats_servers is what the throttle is there to protect.
+_TOKEN_LENGTH_PAST_THROTTLE = 32
+# Connections that have not authenticated yet (the TLS handshake and the hello), from one IP and in all. Each holds a
+# socket and a task for up to HANDSHAKE_TIMEOUT_SECONDS; a real game server spends milliseconds there.
+_MAX_PENDING_PER_IP = 16
+_MAX_PENDING = 256
 
 # On shutdown, how long the connections may take to disconnect their players and write their last changes.
 _CLEANUP_TIMEOUT_SECONDS = 15.0
@@ -56,6 +65,9 @@ class StatsServer:
         self._connections: set[Connection] = set()
         self._client_tasks: set[asyncio.Task] = set()     # one per connection, until its cleanup is done
         self._auth_failures: dict[str, list[float]] = {}
+        self._pending: dict[str, int] = {}                 # connections not authenticated yet, per IP
+        self._pending_warned: dict[str, float] = {}
+        self._ssl: ssl.SSLContext | None = None
 
     # ----------------------------------------------------------------------------------
     # Lifecycle
@@ -71,9 +83,11 @@ class StatsServer:
         return context
 
     async def start(self) -> None:
-        ssl_context = self._ssl_context()          # loads the certificate: once
-        self._server = await asyncio.start_server(self._on_client, self.host, self.port, ssl=ssl_context)
-        self.logger.info("Listening on %s:%d%s", self.host, self.bound_port, " (TLS)" if ssl_context else "")
+        self._ssl = self._ssl_context()          # loads the certificate: once
+        # Plain TCP even with TLS: the connection is upgraded in _on_client once its IP is whitelisted. With ssl= here
+        # asyncio ran the TLS handshake (60 s timeout) for any peer before the whitelist was checked.
+        self._server = await asyncio.start_server(self._on_client, self.host, self.port)
+        self.logger.info("Listening on %s:%d%s", self.host, self.bound_port, " (TLS)" if self._ssl else "")
 
     @property
     def bound_port(self) -> int:
@@ -111,7 +125,7 @@ class StatsServer:
             self._server = None
 
     # ----------------------------------------------------------------------------------
-    # Auth throttle (a few wrong tokens from one IP and it is ignored for a minute)
+    # Auth throttle (a few wrong tokens from one IP and its short tokens are not even checked for a minute)
     # ----------------------------------------------------------------------------------
     def _is_blocked(self, ip: str) -> bool:
         now = time.monotonic()
@@ -124,6 +138,19 @@ class StatsServer:
 
     def _note_failure(self, ip: str) -> None:
         self._auth_failures.setdefault(ip, []).append(time.monotonic())
+
+    def _claim_pending(self, ip: str) -> bool:
+        if self._pending.get(ip, 0) >= _MAX_PENDING_PER_IP or sum(self._pending.values()) >= _MAX_PENDING:
+            return False
+        self._pending[ip] = self._pending.get(ip, 0) + 1
+        return True
+
+    def _release_pending(self, ip: str) -> None:
+        left = self._pending.get(ip, 0) - 1
+        if left > 0:
+            self._pending[ip] = left
+        else:
+            self._pending.pop(ip, None)
 
     # ----------------------------------------------------------------------------------
     # One client
@@ -141,14 +168,24 @@ class StatsServer:
             self.logger.info("Blocked %s (not whitelisted)", peer_ip)
             await connection.close()
             return
-        if self._is_blocked(peer_ip):
+        if not self._claim_pending(peer_ip):
+            now = time.monotonic()
+            if now - self._pending_warned.get(peer_ip, -_AUTH_FAILURE_WINDOW) >= _AUTH_FAILURE_WINDOW:
+                if len(self._pending_warned) > 1024:
+                    self._pending_warned.clear()
+                self._pending_warned[peer_ip] = now          # one line a minute, not one per socket of a flood
+                self.logger.warning("Refused %s: too many connections waiting for their handshake", peer_ip)
             await connection.close()
             return
 
         self._connections.add(connection)
         server: Server | None = None
         try:
-            server = await self._handshake(connection)
+            try:
+                if self._ssl is None or await self._start_tls(writer, peer_ip):
+                    server = await self._handshake(connection)
+            finally:
+                self._release_pending(peer_ip)
             if server is None:
                 return
             await self._server_loop(server, connection)
@@ -163,20 +200,43 @@ class StatsServer:
             else:
                 await connection.close()
 
+    async def _start_tls(self, writer: asyncio.StreamWriter, peer_ip: str) -> bool:
+        assert self._ssl is not None
+        try:
+            await writer.start_tls(self._ssl, ssl_handshake_timeout=HANDSHAKE_TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, ConnectionError, OSError) as e:       # ssl.SSLError is an OSError
+            self.logger.info("TLS handshake with %s failed: %s", peer_ip, e)
+            return False
+        return True
+
     async def _handshake(self, connection: Connection) -> Server | None:
         """The first packet must be {"token": "...", "version": 1}."""
+        peer_ip = connection.peer_ip
         try:
-            hello = await asyncio.wait_for(connection.read_message(), HANDSHAKE_TIMEOUT_SECONDS)
+            # a token and a version: anything bigger is not a hello, and must not cost a megabyte of buffer per socket
+            hello = await asyncio.wait_for(connection.read_message(MAX_HELLO_SIZE), HANDSHAKE_TIMEOUT_SECONDS)
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, ProtocolError):
-            self._note_failure(connection.peer_ip)
+            # Not a wrong token: a port check, a scanner, a peer that closed or sent garbage. Counting these locked
+            # every game server of a shared IP out (the Docker gateway of a whole host) for no guess at all.
             return None
 
         server_manager = self.pulsestats_handler.server_manager
-        server = server_manager.authenticate(hello.get("token"))
-        if server is None:
-            self._note_failure(connection.peer_ip)
-            self.logger.warning("Authentication failed from %s: invalid token provided.", connection.peer_ip)
+        token = hello.get("token")
+        throttled = self._is_blocked(peer_ip)
+        owner = None
+        if not throttled or (isinstance(token, str) and len(token) >= _TOKEN_LENGTH_PAST_THROTTLE):
+            owner = server_manager.token_owner(token)
+        if owner is None:
+            if not throttled:           # while it is, no log line per attempt and no new failure
+                self._note_failure(peer_ip)
+                self.logger.warning("Authentication failed from %s: invalid token provided.", peer_ip)
+            # the reply is what makes the core plugin wait PS_AUTH_RETRY_DELAY before it tries again
             await self._send_quietly(connection, {"success": False, "error": "Invalid token provided."})
+            return None
+        server = server_manager.authenticate(token)
+        if server is None:              # the right token of a disabled server: not a guess, not a failure
+            self.logger.info("Refused %s from %s: the server is disabled.", owner, peer_ip)
+            await self._send_quietly(connection, {"success": False, "error": "This server is disabled."})
             return None
 
         version = hello.get("version", PROTOCOL_VERSION)
