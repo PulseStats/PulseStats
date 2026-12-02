@@ -7,6 +7,7 @@ information_schema, for the schema detection); the PulseStats side is a server r
 whose stat keys are HLstats' CS:S ones.
 """
 import asyncio
+import threading
 import unittest
 from datetime import datetime
 
@@ -272,6 +273,47 @@ class HLstatsWebTests(WebBase):
         self.assertEqual(job["status"], "done", job)
         player_type = self.server.entity_manager.player_entity_type
         self.assertIsNone(self.repo.find_entity(player_type.id, ALICE))
+
+    async def test_a_connection_error_says_nothing_of_the_network(self):
+        """'Connection refused' against a timeout would map the daemon's network: the page gets one message."""
+        def refused(connection):
+            raise OSError("2003: Can't connect to MySQL server on '10.1.2.3:3306' (111 Connection refused)")
+
+        hlstats_routes._servers = refused
+        admin = await self.as_admin()
+        with self.assertLogs("pulsestats.hlstats", "WARNING") as logged:
+            response = await admin.post("/api/hlstats/servers", self.CONNECTION)
+        self.assertEqual(response.status, 400, response.text)
+        self.assertEqual(response.json()["detail"], hlstats_routes.CONNECT_FAILED)
+        self.assertNotIn("refused", response.text)
+        self.assertIn("Connection refused", "\n".join(logged.output))           # the operator still has it
+
+    async def test_an_import_that_cannot_connect_says_nothing_of_the_network_either(self):
+        def refused(connection):
+            raise OSError("2003: Can't connect to MySQL server on '10.1.2.3:3306' (110 Connection timed out)")
+
+        hlstats_routes.connect = refused
+        admin = await self.as_admin()
+        with self.assertLogs("pulsestats.hlstats", "WARNING"):
+            started = await admin.post("/api/hlstats/imports", {**self.CONNECTION, "hlstats_server_id": 3,
+                                                                "server": "test1"})
+            job = await self.wait(started.json()["id"])
+        self.assertEqual(job["status"], "failed", job)
+        self.assertEqual(job["error"], hlstats_routes.CONNECT_FAILED)
+        self.assertNotIn("timed out", " ".join(job["log"]))
+
+    async def test_the_hlstats_work_runs_on_its_own_threads(self):
+        """Not the event loop's default executor, which the daemon's flushes and entity loads use."""
+        seen = []
+
+        def listing(connection):
+            seen.append(threading.current_thread().name)
+            return {"version": "HLstatsX:CE 1.7.0", "servers": []}
+
+        hlstats_routes._servers = listing
+        admin = await self.as_admin()
+        self.assertEqual((await admin.post("/api/hlstats/servers", self.CONNECTION)).status, 200)
+        self.assertTrue(seen and seen[0].startswith("hlstats"), seen)
 
     async def test_it_needs_an_admin(self):
         response = await self.web.post("/api/hlstats/servers", self.CONNECTION)

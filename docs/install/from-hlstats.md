@@ -20,7 +20,8 @@
 
 1. **The HLstats database**: host, port, database, user, password and the table prefix (`hlstats` unless you
    changed it). The password is sent with each request and stored nowhere. The page says what kind of HLstats it
-   found.
+   found. If it cannot connect, the page only says so: the exact error (refused, timed out, wrong password) is in
+   the daemon's log, `docker compose logs pulsestats | grep -i hlstats`.
 2. **The HLstats server**: every row of `hlstats_Servers`, with its name, its address:port and its game. Pick the
    one you are moving.
 3. **The PulseStats server** to import into. A PulseStats server has one game; if it is not the HLstats server's

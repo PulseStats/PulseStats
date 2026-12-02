@@ -7,11 +7,16 @@ what it REFUSES - `data.image` is a free-text field somebody types into the pane
 the daemon reads it as an address rather than printing it.
 """
 import base64
+import socket
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from pulsestats.api.web import avatar_data
 from pulsestats.api.web.avatar_data import MAX_BYTES, AvatarData
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"pretend this is pixels"
@@ -104,8 +109,7 @@ class FetchTests(unittest.TestCase):
         self.avatars = AvatarData(None)
 
     def fetching(self, response, side_effect=None):
-        return mock.patch("pulsestats.api.web.avatar_data.urllib.request.urlopen",
-                          side_effect=side_effect, return_value=response)
+        return mock.patch("pulsestats.api.web.avatar_data._open", side_effect=side_effect, return_value=response)
 
     def test_an_https_picture_is_fetched_and_embedded(self):
         with self.fetching(FakeResponse(PNG)) as opened:
@@ -157,3 +161,79 @@ class FetchTests(unittest.TestCase):
         """No Content-Length, or a false one: the read asks for one byte past the cap to catch it."""
         with self.fetching(FakeResponse(PNG + b"x" * (MAX_BYTES + 10))):
             self.assertIsNone(self.avatars.data_uri("https://example.test/sneaky.png"))
+
+    def test_a_fetch_cut_by_the_deadline_is_no_picture(self):
+        """A server dripping its answer: what arrived when the time ran out is not the whole picture."""
+        class SlowResponse(FakeResponse):
+            def read(self, limit=None):
+                time.sleep(0.3)
+                return super().read(limit)
+
+        with mock.patch.object(avatar_data, "FETCH_DEADLINE", 0.05), self.fetching(SlowResponse(PNG)):
+            self.assertIsNone(self.avatars.data_uri("https://example.test/drip.png"))
+
+
+class FetchRulesTests(unittest.TestCase):
+    """What the fetch refuses on the way: redirects off https, addresses that are not public, a slow server."""
+
+    def test_only_public_addresses_are_fetched_from(self):
+        for address in ("127.0.0.1", "10.1.2.3", "192.168.0.10", "172.17.0.1", "169.254.169.254", "100.64.0.1",
+                        "0.0.0.0", "::1", "fd00::1", "fe80::1%eth0", "::ffff:127.0.0.1", "not an address"):
+            self.assertFalse(avatar_data._is_public(address), address)
+        for address in ("8.8.8.8", "23.45.67.89", "2606:4700:4700::1111"):
+            self.assertTrue(avatar_data._is_public(address), address)
+
+    def test_a_redirect_off_https_is_refused(self):
+        handler = avatar_data._HttpsOnlyRedirects()
+        request = urllib.request.Request("https://example.test/a.png")
+        with self.assertRaises(urllib.error.HTTPError):
+            handler.redirect_request(request, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/")
+        followed = handler.redirect_request(request, None, 302, "Found", {}, "https://cdn.example.test/a.png")
+        self.assertEqual(followed.full_url, "https://cdn.example.test/a.png")
+
+    def test_a_connection_to_a_loopback_address_is_refused_before_anything_is_sent(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        deadline = avatar_data._Deadline(5)
+        self.addCleanup(deadline.stop)
+        connection = avatar_data._PublicHTTPSConnection("127.0.0.1", listener.getsockname()[1], timeout=2,
+                                                        deadline=deadline)
+        with self.assertRaises(OSError) as raised:
+            connection.connect()
+        self.assertIn("non-public", str(raised.exception))
+        accepted, _ = listener.accept()
+        with accepted:
+            accepted.settimeout(1)
+            self.assertEqual(accepted.recv(16), b"")            # closed without a TLS hello or a request
+
+    def test_the_deadline_cuts_a_read_that_is_blocked(self):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        deadline = avatar_data._Deadline(0.2)
+        deadline.watch(ours)
+        ours.settimeout(5)
+        started = time.monotonic()
+        try:
+            data = ours.recv(16)                                # the other end never writes
+        except OSError:
+            data = b""
+        deadline.stop()
+        self.assertEqual(data, b"")
+        self.assertTrue(deadline.expired)
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_a_deadline_stopped_in_time_cuts_nothing(self):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        deadline = avatar_data._Deadline(0.1)
+        deadline.watch(ours)
+        deadline.stop()
+        time.sleep(0.2)
+        self.assertFalse(deadline.expired)
+        theirs.sendall(b"ok")
+        ours.settimeout(1)
+        self.assertEqual(ours.recv(2), b"ok")

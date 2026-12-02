@@ -422,13 +422,15 @@ async def _reload_servers(context: WebContext) -> None:
 async def health(context: WebContext = Depends(get_context), viewer: Viewer = Depends(get_viewer)) -> dict:
     """
     Liveness for a reverse proxy or a monitor: no permission needed, and nothing that identifies the deployment
-    beyond what is already public (how many servers are connected).
+    beyond what is already public (how many servers are connected). The counts are over the servers the viewer may
+    see: a hidden server, and the players on it, are not counted without `hidden.view` (every other route answers
+    404 for it, and a total here would tell a visitor it exists).
 
     `version` and `repository` are here because the website's footer says which daemon it is talking to, and the
     footer is the one part of the site a visitor who is not signed in also sees. Neither is operator information:
     the version is the version of this published source, and the repository is where that source lives.
     """
-    servers = list(context.handler.server_manager.servers.values())
+    servers = list(context.visible_servers(viewer))
     return {
         "status": "ok",
         "version": __version__,

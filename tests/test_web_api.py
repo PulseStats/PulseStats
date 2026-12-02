@@ -706,6 +706,14 @@ class ReadRoutesTests(WebBase):
         self.assertEqual(payload["servers_online"], 1)
         self.assertEqual(payload["players_online"], 2)
 
+    async def test_health_does_not_count_a_hidden_server_for_the_public(self):
+        self.server.hidden = True
+        visitor = (await WebClient(self.app).get("/api/health")).json()
+        self.assertEqual((visitor["servers"], visitor["servers_online"], visitor["players_online"]), (0, 0, 0))
+        admin = await self.as_admin()
+        payload = (await admin.get("/api/health")).json()
+        self.assertEqual((payload["servers"], payload["servers_online"], payload["players_online"]), (1, 1, 2))
+
 
 class WriteRoutesTests(WebBase):
     async def asyncSetUp(self):
