@@ -35,11 +35,17 @@
  * `sm_getstats <sub-type>` - `sm_getstats nemesis_maps` - ranks the entities its rule holds.
  *
  * Each command is one request to the daemon (a leaderboard also writes the unsaved stats first), so a player waits
- * sm_pulsestats_commands_cooldown seconds between two of them. Leaderboard entries open the entity detail menu.
+ * sm_pulsestats_commands_cooldown seconds between two of them, and sm_pulsestats_commands_menu_cooldown between two
+ * menu steps that ask again. Leaderboard entries open the entity detail menu.
  */
 
 #pragma semicolon 1
 #pragma newdecls required
+// cells (512 KB). The core hands a whole reply to the callback with Call_PushString, which copies it onto THIS
+// plugin's heap, and the callback decodes it there: a !clan reply with 100 members is 20-30 KB, more than the
+// default (about 16 KB) held, so the request failed with "not enough space on the heap" and nobody was answered.
+// The core forwards at most PS_FORWARD_MAX (256 KB): half of this heap, the other half is for decoding it.
+#pragma dynamic 131072
 
 #include <sourcemod>
 #include <json>
@@ -58,8 +64,10 @@ public Plugin myinfo =
 };
 
 ConVar g_cvCooldown;
+ConVar g_cvMenuCooldown;
 ConVar g_cvTopCount;
 float g_fNextCommand[MAXPLAYERS + 1];
+float g_fNextMenuStep[MAXPLAYERS + 1];
 
 // The two `!stats` entries that are not a stat, sitting where an entity type code goes. A '#' starts no
 // valid entity type code, so neither can ever collide with a real one.
@@ -72,6 +80,7 @@ public void OnPluginStart()
 	LoadTranslations("common.phrases");          // FindTarget's messages
 
 	g_cvCooldown = CreateConVar("sm_pulsestats_commands_cooldown", "3", "Seconds a player waits between two PulseStats commands.", _, true, 0.0);
+	g_cvMenuCooldown = CreateConVar("sm_pulsestats_commands_menu_cooldown", "1", "Seconds a player waits between two menu steps that ask the daemon (an entry of a leaderboard, a stat of !stats).", _, true, 0.0);
 	g_cvTopCount = CreateConVar("sm_pulsestats_top_count", "10", "Entries in !top and !getstats <type> menus.", _, true, 1.0, true, 50.0);
 	AutoExecConfig(true, "pulsestats_commands");
 
@@ -105,6 +114,7 @@ public void OnPluginStart()
 public void OnClientDisconnect(int client)
 {
 	g_fNextCommand[client] = 0.0;
+	g_fNextMenuStep[client] = 0.0;
 }
 
 // ==================================================================================================
@@ -519,7 +529,14 @@ void PushPlayerSettings(int client, const char[] hideRank, const char[] hideProf
 	SendPush(client, push, OnPlayerSettingsUpdated, NewReply(client));
 }
 
-/** False (and a reply saying why) while the daemon is not reachable or the player sent a command a moment ago. */
+/**
+ * False (and a reply saying why) while the daemon is not reachable or the player sent a command a moment ago.
+ *
+ * `enforceCooldown` false is a menu step (an entry of a menu opening the next one): it is the same question, so
+ * it does not charge the command's cooldown, but it has a shorter one of its own. Each step is a request too - a
+ * leaderboard makes the daemon write the unsaved stats first - and a client-side alias alternating two menus
+ * drove one per round trip, several a second per player, with the 3 s cooldown never in the way.
+ */
 bool CanRun(int client, bool enforceCooldown = true)
 {
 	if (!PulseStats_IsReady())
@@ -527,15 +544,19 @@ bool CanRun(int client, bool enforceCooldown = true)
 		Reply(client, "The stats are not reachable right now, try again later.");
 		return false;
 	}
-	if (client > 0 && enforceCooldown)
+	if (client > 0)
 	{
 		float now = GetEngineTime();
-		if (now < g_fNextCommand[client])
+		float next = enforceCooldown ? g_fNextCommand[client] : g_fNextMenuStep[client];
+		if (now < next)
 		{
-			Reply(client, "Wait %.0f second(s) before the next stats command.", g_fNextCommand[client] - now + 0.5);
+			Reply(client, "Wait %.0f second(s) before the next stats command.", next - now + 0.5);
 			return false;
 		}
-		g_fNextCommand[client] = now + g_cvCooldown.FloatValue;
+		if (enforceCooldown)
+			g_fNextCommand[client] = now + g_cvCooldown.FloatValue;
+		else
+			g_fNextMenuStep[client] = now + g_cvMenuCooldown.FloatValue;
 	}
 	return true;
 }
@@ -837,7 +858,7 @@ ArrayList GroupCategories(JSON_Array stats)
  *   "about"       its place, how many members, its link, its infos
  *
  * The item of each section carries "<section>\t<type>\t<target>", and every sub-menu keeps its way back in a
- * hidden first item, so nothing is stored per client: a choice asks the daemon again (CanRun's cooldown skipped).
+ * hidden first item, so nothing is stored per client: a choice asks the daemon again (the menu step cooldown).
  */
 void ShowGroup(int client, JSON_Object result, const char[] player, const char[] section)
 {
@@ -1674,7 +1695,7 @@ void PrintPeriod(int client, const char[] title, JSON_Object result)
  * a player, because a map wins nothing and plays no session.
  *
  * `target` is the ENTITY's target name, not the client's, so reading somebody else's stats and selecting
- * their awards shows theirs. The menu step does not charge the cooldown: it is the same question.
+ * their awards shows theirs. The menu step does not charge the command's cooldown: it is the same question.
  */
 void ShowEntityMenu(int client, const char[] title, const char[] type, const char[] target,
 	JSON_Object stats, JSON_Object statNames, JSON_Array statOrder, JSON_Array leaderboardStats,
@@ -1936,7 +1957,7 @@ public int MenuHandler_Stats(Menu menu, MenuAction action, int client, int item)
 	return 0;
 }
 
-/** Selecting another open period opens the same menu for it; the cooldown is not charged for a menu step. */
+/** Selecting another open period opens the same menu for it; a menu step charges only the menu step cooldown. */
 public int MenuHandler_Period(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)

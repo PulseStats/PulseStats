@@ -48,6 +48,10 @@
 #define PS_PROTOCOL_VERSION   1
 #define PS_HEADER_SIZE        4
 #define PS_RECEIVE_BUFFER     1000001     // the daemon's MAX_PACKET_SIZE (1,000,000 bytes), + 1 for the NUL
+// The largest frame the core hands to another plugin (a reply, a notify, an event's report). Call_PushString copies
+// it onto THAT plugin's heap, which then decodes it: pulsestats_game.inc and pulsestats_commands.sp give theirs
+// 131072 cells (512 KB), half of it for the copy. A larger one is refused here with an error, not on that heap.
+#define PS_FORWARD_MAX        262144
 #define PS_EVENT_NAME         64
 #define PS_EVENT_DATA         768
 #define PS_STAT_KEY_SIZE      130         // "entity_type.stat_key"
@@ -783,6 +787,11 @@ void HandleNotify(JSON_Object notify)
 	char eventName[PS_EVENT_NAME];
 	notify.GetString("event", eventName, sizeof(eventName));
 	int size = notify.EncodeSize() + 1;
+	if (size > PS_FORWARD_MAX)
+	{
+		LogError("The notifications of '%s' are too large to hand to the game plugins (%d bytes, max %d): not shown", eventName, size - 1, PS_FORWARD_MAX - 1);
+		return;
+	}
 	char[] encoded = new char[size];
 	notify.Encode(encoded, size);
 	Call_StartForward(g_fwdOnNotify);
@@ -902,10 +911,19 @@ void RunCallback(DataPack pack, int requestId, bool success, const char[] messag
 	any data = pack.ReadCell();
 	delete pack;
 
+	// too large for the caller's heap: it gets a failure it can answer (and free its data with) instead
+	int length = strlen(message);
+	char tooLarge[128];
+	if (length >= PS_FORWARD_MAX)
+	{
+		LogError("The reply to PulseStats request %d is too large to hand over (%d bytes, max %d)", requestId, length, PS_FORWARD_MAX - 1);
+		FormatEx(tooLarge, sizeof(tooLarge), "{\"request_id\":%d,\"success\":false,\"error\":{\"message\":\"the reply is too large\"}}", requestId);
+	}
+
 	Call_StartFunction(plugin, callback);
 	Call_PushCell(requestId);
-	Call_PushCell(success);
-	Call_PushString(message);
+	Call_PushCell(success && length < PS_FORWARD_MAX);
+	Call_PushString(length < PS_FORWARD_MAX ? message : tooLarge);
 	Call_PushCell(data);
 	Call_Finish();
 }
@@ -1450,6 +1468,11 @@ void ReportEvents(ArrayList pushed, JSON_Object reply, bool success)
 			continue;
 		}
 		int size = report.EncodeSize() + 1;
+		if (size > PS_FORWARD_MAX)
+		{
+			FailEventCallback(id, seq, "error", "the report is too large to hand over");
+			continue;
+		}
 		char[] result = new char[size];
 		report.Encode(result, size);
 		report.GetString("status", status, sizeof(status));
