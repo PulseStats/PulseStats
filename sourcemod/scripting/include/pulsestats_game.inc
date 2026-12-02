@@ -92,19 +92,35 @@ stock void PulseStats_PushClientName(int client, const char[] name)
 	RequestManager.Push(request);
 }
 
-/** Encode `data`, queue the event, and free `data`. `callback`, `cbdata` and `report`: see PulseStats_PushEvent. */
+/**
+ * Encode `data`, queue the event, and free `data`. `callback` and `cbdata`: see PulseStats_PushEvent.
+ *
+ * Without a callback the event gets PulseStats_ShowConfiguredEvent, which shows the notifications the daemon
+ * rendered for it - but only when the event has any (PulseStats_EventHasNotifications), and the same goes when
+ * that callback is given by name. A callback costs a DataPack and a map entry per event, and for an event with
+ * no report an error object built and encoded for a callback that returns at once: for every hit line, shot and
+ * scoreboard update.
+ */
 stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseStats_EventCallback callback = INVALID_FUNCTION, any cbdata = 0)
 {
 	char encoded[768];
 	data.Encode(encoded, sizeof(encoded));
 	json_cleanup_and_delete(data);
-	if (callback == INVALID_FUNCTION)
+	if (callback == INVALID_FUNCTION || callback == PulseStats_ShowConfiguredEvent)
 	{
-		// if no callback was set, set it to this callback that shows the event, it checks if it has notifications inside the callback
-		callback = PulseStats_ShowConfiguredEvent;
+		callback = PulseStats_EventShowsSomething(name) ? PulseStats_ShowConfiguredEvent : INVALID_FUNCTION;
 		cbdata = 0;
 	}
-	return PulseStats_PushEvent(name, encoded, callback, cbdata);
+	// a buffer filled to its last byte may hold JSON cut short: the core parses that one rather than trusting it
+	bool whole = strlen(encoded) < sizeof(encoded) - 1;
+	return PulseStats_PushEvent(name, encoded, callback, cbdata, whole);
+}
+
+/** Whether an event may have notifications to show. An older core cannot tell: then every event may. */
+stock bool PulseStats_EventShowsSomething(const char[] name)
+{
+	return GetFeatureStatus(FeatureType_Native, "PulseStats_EventHasNotifications") != FeatureStatus_Available
+		|| PulseStats_EventHasNotifications(name);
 }
 
 /** Show only the recipient/broadcast templates rendered by the daemon. */

@@ -140,6 +140,10 @@ bool g_bBotsWhenInvolved;
 // plugin holding back its point events keeps sending these, and asks here instead of hard-coding the list
 StringMap g_smCountsWhenEmpty;
 int g_iHeldEvents;                        // what PulseStats_ShouldPushPoints held back, for the status command
+// the events a rule of which has a notification (`notify_events` of the counting state): the only ones whose push
+// reply has a report to show. null while the daemon has not said, and with an older daemon, which never does:
+// then every event may have one, as before.
+StringMap g_smNotifyEvents;
 
 // ---- Warmup (#384) ------------------------------------------------------------------------------
 // sm_pulsestats_warmup_mode: -1 none, 0 the first round of a map, N > 0 the first N seconds of a map. While it
@@ -169,6 +173,9 @@ StringMap g_smEventPushes;                // request id of an event push -> Arra
 int g_iLastEventCallback;
 
 ArrayList g_alEvents;                     // QueuedEvent, oldest first
+// the blocks of a QueuedEvent read one cell at a time (ArrayList.Get), without copying the whole entry
+#define PS_EVENT_SEQ_BLOCK       0
+#define PS_EVENT_CALLBACK_BLOCK  2
 int g_iSentEvents;                        // the first g_iSentEvents entries were sent on this connection
 int g_iNextSeq = 1;
 bool g_bQueueFullWarned;
@@ -197,6 +204,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_BotsCountAsPlayers", Native_BotsCountAsPlayers);
 	CreateNative("PulseStats_BotsCountWhenInvolved", Native_BotsCountWhenInvolved);
 	CreateNative("PulseStats_EventCountsWhenEmpty", Native_EventCountsWhenEmpty);
+	CreateNative("PulseStats_EventHasNotifications", Native_EventHasNotifications);
 	CreateNative("PulseStats_NoteHeldEvent", Native_NoteHeldEvent);
 	CreateNative("PulseStats_IsWarmup", Native_IsWarmup);
 	CreateNative("PulseStats_GetClientState", Native_GetClientState);
@@ -681,7 +689,9 @@ void HandleHandshake(JSON_Object reply)
 	// Get the main player stat of the server
 	reply.GetString("main_player_stat", g_szServerMainPlayerStat, sizeof(g_szServerMainPlayerStat));
 	// MinPlayers and whether anything is being counted (#254). Absent from an older daemon, which leaves the
-	// defaults: everything counts, exactly as before.
+	// defaults: everything counts, exactly as before. So do the events with a notification: forgotten first, so
+	// that a daemon that does not send them (an older one, after a downgrade) gets callbacks on every event.
+	delete g_smNotifyEvents;
 	ReadCounting(reply.GetObject("counting"), false);
 
 	// the daemon forgot this server's sessions when the last connection dropped: tell it who is here. Somebody
@@ -811,6 +821,21 @@ void ReadCounting(JSON_Object counting, bool announce)
 		{
 			if (exempt.GetString(i, name, sizeof(name)) && name[0] != '\0')
 				g_smCountsWhenEmpty.SetValue(name, true);
+		}
+	}
+
+	JSON_Array notify = view_as<JSON_Array>(counting.GetObject("notify_events"));
+	if (notify != null)
+	{
+		if (g_smNotifyEvents == null)
+			g_smNotifyEvents = new StringMap();
+		else
+			g_smNotifyEvents.Clear();
+		char name[PS_EVENT_NAME];
+		for (int i = 0; i < notify.Length; i++)
+		{
+			if (notify.GetString(i, name, sizeof(name)) && name[0] != '\0')
+				g_smNotifyEvents.SetValue(name, true);
 		}
 	}
 
@@ -1012,6 +1037,22 @@ public any Native_EventCountsWhenEmpty(Handle plugin, int numParams)
 	return g_smCountsWhenEmpty.GetValue(name, exempt) && exempt;
 }
 
+/**
+ * False when the daemon said no rule of this event has a notification: its push reply has no report, so a
+ * callback that only shows notifications has nothing to show. True until the daemon says (an older one never does).
+ */
+public any Native_EventHasNotifications(Handle plugin, int numParams)
+{
+	if (g_smNotifyEvents == null)
+		return true;
+	char name[PS_EVENT_NAME];
+	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE || name[0] == '\0')
+		return true;
+
+	bool listed;
+	return g_smNotifyEvents.GetValue(name, listed) && listed;
+}
+
 /** True during the warmup of a map (sm_pulsestats_warmup_mode, #384): no point event is counted. */
 public any Native_IsWarmup(Handle plugin, int numParams)
 {
@@ -1114,9 +1155,14 @@ public any Native_PushEvent(Handle plugin, int numParams)
 		return false;
 	}
 	GetNativeString(2, event.data, sizeof(event.data));
+	// `encoded` (PulseStats_PushJsonEvent sets it): the data is what sm-json has just encoded, valid JSON, so only
+	// its braces are checked - parsing it again was one more full JSON pass per event on the game thread. Text
+	// built by hand is parsed: one invalid event makes the whole push invalid JSON, which the daemon answers by
+	// closing the connection, and the same push would be refused again after every reconnection.
+	bool encoded = numParams >= 5 && GetNativeCell(5);
 	if (event.data[0] == '\0')
 		strcopy(event.data, sizeof(event.data), "{}");
-	else if (!IsJsonObject(event.data))
+	else if (encoded ? !(event.data[0] == '{' && event.data[length - 1] == '}') : !IsJsonObject(event.data))
 	{
 		LogError("The data of PulseStats event '%s' is not a JSON object: %s", event.name, event.data);
 		return false;
@@ -1141,17 +1187,67 @@ public any Native_PushEvent(Handle plugin, int numParams)
 			LogError("The PulseStats event queue is full (%d): the oldest events are dropped until the daemon is reachable", limit);
 			g_bQueueFullWarned = true;
 		}
-		QueuedEvent dropped;
-		while (g_alEvents.Length > limit)
-		{
-			g_alEvents.GetArray(0, dropped);
-			g_alEvents.Erase(0);
-			if (g_iSentEvents > 0)
-				g_iSentEvents--;
-			FailEventCallback(dropped.callback, dropped.seq, "dropped", "the event queue is full");
-		}
+		// a tenth of the queue at once: one entry per new event moved the whole queue (4 MB at 5000) every time
+		DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full");
 	}
 	return true;
+}
+
+/** How many events at the front of the queue have a seq up to `seq`: numbered events come first, in seq order. */
+int CountEventsUpTo(int seq)
+{
+	int length = g_alEvents.Length;
+	int count = 0;
+	while (count < length)
+	{
+		int eventSeq = g_alEvents.Get(count, PS_EVENT_SEQ_BLOCK);
+		if (eventSeq == 0 || eventSeq > seq)
+			break;
+		count++;
+	}
+	return count;
+}
+
+/**
+ * Remove the first `count` events of the queue in one pass, then call their callbacks with `status`.
+ *
+ * ArrayList.Erase moves every entry after the one it removes, and an entry is 211 cells: erasing the front one
+ * at a time cost count x Length x 844 bytes of memmove on the game thread - about 100 MB in one frame for the
+ * 500 events a flush acknowledges on a busy server. Here each kept entry moves once. The callbacks run after
+ * the queue is consistent again, because a callback may push an event.
+ */
+void DropFirstEvents(int count, const char[] status, const char[] error)
+{
+	int length = g_alEvents.Length;
+	if (count > length)
+		count = length;
+	if (count <= 0)
+		return;
+
+	ArrayList callbacks = null;              // {callback id, seq} of the dropped events that have a callback
+	for (int i = 0; i < count; i++)
+	{
+		int callback = g_alEvents.Get(i, PS_EVENT_CALLBACK_BLOCK);
+		if (callback == 0)
+			continue;
+		if (callbacks == null)
+			callbacks = new ArrayList(2);
+		int index = callbacks.Push(callback);
+		callbacks.Set(index, g_alEvents.Get(i, PS_EVENT_SEQ_BLOCK), 1);
+	}
+
+	// every kept entry moves down `count` places (SwapAt copies inside the extension, not through the plugin),
+	// which leaves the dropped ones at the end, where Resize cuts them off
+	for (int i = count; i < length; i++)
+		g_alEvents.SwapAt(i - count, i);
+	g_alEvents.Resize(length - count);
+	g_iSentEvents = g_iSentEvents > count ? g_iSentEvents - count : 0;
+
+	if (callbacks == null)
+		return;
+	for (int i = 0; i < callbacks.Length; i++)
+		FailEventCallback(callbacks.Get(i, 0), callbacks.Get(i, 1), status, error);
+	delete callbacks;
 }
 
 /** The daemon processed every event up to `lastSeq`: drop them and resend the others. */
@@ -1159,16 +1255,8 @@ void AcknowledgeEvents(int lastSeq)
 {
 	if (g_iNextSeq <= lastSeq)
 		g_iNextSeq = lastSeq + 1;
-	QueuedEvent event;
-	for (int i = g_alEvents.Length - 1; i >= 0; i--)
-	{
-		g_alEvents.GetArray(i, event);
-		if (event.seq != 0 && event.seq <= lastSeq)
-		{
-			g_alEvents.Erase(i);
-			FailEventCallback(event.callback, event.seq, "duplicate", "processed on a previous connection");
-		}
-	}
+	// seqs are given in queue order, so the processed events are at the front
+	DropFirstEvents(CountEventsUpTo(lastSeq), "duplicate", "processed on a previous connection");
 	g_iSentEvents = 0;
 	g_bQueueFullWarned = false;
 }
@@ -1180,17 +1268,8 @@ void AcknowledgeEvents(int lastSeq)
  */
 void ForgetStoredEvents(int storedSeq)
 {
-	QueuedEvent event;
-	while (g_alEvents.Length > 0)
-	{
-		g_alEvents.GetArray(0, event);           // numbered events come first, in seq order
-		if (event.seq == 0 || event.seq > storedSeq)
-			break;
-		g_alEvents.Erase(0);
-		if (g_iSentEvents > 0)
-			g_iSentEvents--;
-		FailEventCallback(event.callback, event.seq, "duplicate", "stored before its report arrived");   // not expected
-	}
+	// a callback here is not expected: the reply that stored an event also carried its report
+	DropFirstEvents(CountEventsUpTo(storedSeq), "duplicate", "stored before its report arrived");
 }
 
 public Action Timer_SendEvents(Handle timer)

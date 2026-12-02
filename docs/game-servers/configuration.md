@@ -72,7 +72,9 @@ What a player is told after an event is **the pack's**, not the plugin's: a stat
 template per role (and `broadcast`), the daemon renders it with the values the event produced, and the plugin prints
 what came back (`PulseStats_ShowConfiguredEvent`, `include/pulsestats_game.inc`). So which stats are announced, and
 in which words, is edited in the pack — see [Stat event notifications](../guides/rules-time-and-notifications.md#stat-event-notifications). There is no
-`sm_pulsestats_*_chat_stats` cvar any more: the plugins stopped choosing.
+`sm_pulsestats_*_chat_stats` cvar any more: the plugins stopped choosing. The daemon tells the plugins which events
+have a notification at all (`notify_events`, see the [Protocol](../reference/protocol.md#what-the-plugins-know-about-minplayers)),
+and they wait for a reply to show only for those; a notification added in the panel reaches them with the next push.
 
 Only one plugin may show them. The core fires `PulseStats_OnNotify` in **every** plugin that implements it, so a
 second one prints the daemon's own messages (an award, a period that ended, anything a rule sent with

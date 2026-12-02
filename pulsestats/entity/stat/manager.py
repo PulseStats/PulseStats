@@ -242,3 +242,7 @@ class EntityStatManager:
 
     def has_notifications_for_event(self, event_name: str) -> bool:
         return any(rule.notification for _, rule in self.rules_for_event(event_name))
+
+    def notification_events(self) -> list[str]:
+        """The events `has_notifications_for_event` is true of, sorted."""
+        return sorted(name for name, rules in self.event_index.items() if any(rule.notification for _, rule in rules))

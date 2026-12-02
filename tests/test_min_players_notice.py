@@ -9,8 +9,12 @@ Two halves:
     somebody sets it - costs no traffic at all.
   * `ignore_min_players` on an event type: its stats count however empty the server is. A boss fight is the
     case the issue names, and it is what a plugin holding back its point events must keep sending.
+
+The same state carries `notify_events`, the events a rule of which has a notification: the game plugins attach
+their display callback to those only, and hear about a rule edit in a counting frame sent with the next push.
 """
 import asyncio
+import json
 import unittest
 from pathlib import Path
 
@@ -129,6 +133,28 @@ class CountingNoticeTests(IntegrationBase):
         self.assertEqual(errors, [])
         third = await self.client()
         self.assertEqual(third.hello["counting"]["ignore_min_players"], ["boss_start"])
+
+    async def test_the_events_with_a_notification_are_named(self):
+        named = self.c.hello["counting"]["notify_events"]
+        self.assertEqual(named, self.server.entity_manager.stat_manager.notification_events())
+        self.assertEqual(named, sorted(named))
+        self.assertIn("player_death", named)              # the skill rule of css_default has a notification
+        self.assertNotIn("chat_message", named)
+
+    async def test_a_new_notification_reaches_the_plugin_with_the_next_push(self):
+        notifying = json.loads(json.dumps(BOSS))
+        notifying["stats"][0]["value_config"]["events"]["boss_start"]["notification"] = {"broadcast": "A boss!"}
+        _, errors = await self.server.apply_schema_bundle(notifying)
+        self.assertEqual(errors, [])
+        self.assertNotIn("boss_start", self.c.hello["counting"]["notify_events"])
+
+        await self.c.push_events({"name": "boss_start", "seq": 1, "data": {"boss": "mako"}})
+        state = await self.counting_frame()
+        self.assertIsNotNone(state)
+        self.assertIn("boss_start", state["notify_events"])
+        # ...once: the next push changes nothing the plugin was told
+        await self.c.push_events({"name": "boss_start", "seq": 2, "data": {"boss": "mako"}})
+        self.assertIsNone(await self.counting_frame(0.3))
 
     async def test_an_inactive_exempt_event_is_not_named(self):
         await self.server.apply_schema_bundle(BOSS)
