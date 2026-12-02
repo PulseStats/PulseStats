@@ -1032,24 +1032,38 @@ class Repository:
     # ======================================================================================
     # Maintenance
     # ======================================================================================
-    def cleanup_period_details(self, older_than_days: float, batch_size: int = 5000) -> int:
+    def cleanup_period_details(self, older_than_days: float, batch_size: int = 5000, periods_per_batch: int = 200) -> int:
         """
         Delete the stats, infos and players of the periods that ENDED more than N days ago, in small batches. The period
         rows, their `data` summary and their awards stay. Open periods are never touched.
+
+        The expired periods are picked first, a few hundred ids at a time (a cursor on the id), and their rows deleted
+        by primary-key prefix. `DELETE ... WHERE period_id IN (SELECT ...) LIMIT` cannot be
+        rewritten as a semijoin, so MySQL scanned the whole child table for it and locked every row it read, open
+        periods' rows and pulsestats_periods included: 2M rows, 4.9 s and 2M row locks on MySQL 8.4 with nothing to
+        delete, every day, blocking the flushes meanwhile.
         """
         if older_than_days <= 0:
             return 0
         cutoff = utcnow() - timedelta(days=older_than_days)
-        total = 0
-        for table in ("pulsestats_period_stats", "pulsestats_period_infos", "pulsestats_period_players"):
-            while True:
-                deleted = self.db.execute(
-                    f"DELETE FROM {table} WHERE period_id IN "
-                    "(SELECT id FROM pulsestats_periods WHERE ended_at IS NOT NULL AND ended_at < %s) LIMIT %s",
-                    (cutoff, int(batch_size)))
-                total += deleted
-                if deleted < batch_size:
-                    break
+        total, after = 0, 0
+        while True:
+            rows = self.db.fetch_all(
+                "SELECT id FROM pulsestats_periods WHERE ended_at IS NOT NULL AND ended_at < %s AND id > %s "
+                "ORDER BY id LIMIT %s", (cutoff, after, int(periods_per_batch)))
+            ids = [int(row["id"]) for row in rows]
+            if not ids:
+                break
+            for table in ("pulsestats_period_stats", "pulsestats_period_infos", "pulsestats_period_players"):
+                while True:
+                    deleted = self.db.execute(
+                        f"DELETE FROM {table} WHERE period_id IN ({_placeholders(ids)}) LIMIT %s", (*ids, int(batch_size)))
+                    total += deleted
+                    if deleted < batch_size:
+                        break
+            after = ids[-1]
+            if len(ids) < periods_per_batch:
+                break
         return total
 
     def cleanup_stat_changes(self, older_than_days: float, batch_size: int = 5000) -> int:

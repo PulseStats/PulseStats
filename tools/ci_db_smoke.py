@@ -321,7 +321,7 @@ async def main() -> int:
                                     "(SELECT COUNT(*) FROM pulsestats_period_players WHERE period_id = %s)", (p, p, p)))
     db.execute("UPDATE pulsestats_periods SET ended_at = ended_at - INTERVAL 100 DAY WHERE id = %s", (pid,))
     week_rows = details(week["id"]) if week else 0
-    deleted = repo.cleanup_period_details(90, batch_size=2)                   # several batches
+    deleted = repo.cleanup_period_details(90, batch_size=2, periods_per_batch=1)   # several batches, a cursor
     check("old period details deleted in batches", deleted > 2 and details(pid) == 0, (deleted, details(pid)))
     check("the period, its summary and its awards are kept", int(one(db, "SELECT COUNT(*) FROM pulsestats_awards WHERE period_id = %s", (pid,))) == len(awards)
           and one(db, "SELECT data FROM pulsestats_periods WHERE id = %s", (pid,)) is not None)
