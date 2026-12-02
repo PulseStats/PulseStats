@@ -16,8 +16,11 @@ second impossible to find.
 The rules a file has to pass are in `_checked_name` and `_check_bytes`:
   * a short list of extensions, matched against what the bytes actually start with - a `.png` that is really
     something else is refused, because this folder is served to every visitor;
-  * SVG is accepted but refused-rather-than-cleaned: a `<script>` or an `on...=` handler inside one is a stored
-    XSS on the public site, so such a file is rejected instead of being quietly patched up;
+  * SVG is accepted but refused-rather-than-cleaned: the file is parsed as XML and every element, attribute and
+    link in it has to be on a short list of drawing-only ones (`_svg_problem`). A `<script>`, an `on...=` handler
+    or a link that is not to the drawing itself is a stored XSS on the public site, so such a file is rejected
+    instead of being quietly patched up. It is the second barrier, not the only one: `/api/images/` is also
+    served with a policy that forbids script (API.py `_ImageFiles`);
   * a size cap, and a name reduced to characters that cannot walk out of the folder.
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ import base64
 import binascii
 import logging
 import re
+import xml.parsers.expat
 from pathlib import Path
 from typing import Any
 
@@ -60,8 +64,38 @@ _MAGIC: dict[str, tuple[bytes, ...] | None] = {
     ".svg": None,
 }
 _SAFE_NAME = re.compile(r"[^a-zA-Z0-9._-]+")
-# what makes an SVG dangerous on a page that embeds it: a script, an event handler, or a foreign reference
-_SVG_REFUSED = re.compile(rb"<\s*script|\son\w+\s*=|<\s*foreignObject|javascript:", re.IGNORECASE)
+
+# What an uploaded SVG may contain. A list of what is allowed, checked on the parsed XML, and not a pattern of
+# what is refused, checked on the bytes: `<s:script>` with `xmlns:s` set to the SVG namespace, an `<h:script>`
+# in the XHTML one, or `href="&#106;avascript:..."` are all a script to a browser and none of them is the text
+# "<script" or "javascript:". The parser resolves prefixes and entities first, so what is checked here is what
+# the browser will see.
+_SVG_NS = "http://www.w3.org/2000/svg"
+_SVG_ELEMENTS = frozenset({
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "metadata", "switch", "a", "view", "style",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "textPath", "image",
+    "linearGradient", "radialGradient", "stop", "pattern", "clipPath", "mask", "marker", "filter",
+    "animate", "animateMotion", "animateTransform", "mpath", "set",
+    "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting",
+    "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG",
+    "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset",
+    "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence",
+})
+# what Inkscape and other editors leave in a saved file (<sodipodi:namedview>, <metadata><rdf:RDF>...): a browser
+# knows nothing about these namespaces, so their elements are inert, and refusing them would refuse most drawings
+_SVG_INERT_NAMESPACES = frozenset({
+    "http://www.inkscape.org/namespaces/inkscape",
+    "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd",
+    "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "http://creativecommons.org/ns#",
+    "http://web.resource.org/cc/",
+    "http://purl.org/dc/elements/1.1/",
+})
+# a link may point inside the drawing (#gradient) or carry a picture in itself; anything else is a way out of it
+_SVG_LINK = re.compile(r"#|data:image/(?:png|jpeg|gif|webp);base64,", re.IGNORECASE)
+# what a browser drops from a URL before reading its scheme (WHATWG URL): C0 controls and spaces at either end,
+# and a tab or a newline anywhere - " java\tscript:" is "javascript:"
+_URL_IGNORED = re.compile(r"^[\x00-\x20]+|[\x00-\x20]+$|[\t\n\r]")
 
 
 def _extension_of(name: str) -> str:
@@ -106,10 +140,84 @@ def _check_bytes(payload: bytes, extension: str) -> None:
     head = payload.lstrip()[:4096].lower()
     if b"<svg" not in head and b"<?xml" not in head:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "this is not really an .svg file")
-    if _SVG_REFUSED.search(payload):
+    problem = _svg_problem(payload)
+    if problem:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "that SVG carries a script or an event handler; save it as a plain drawing "
-                            "(or upload a PNG) - this folder is served to every visitor")
+                            f"that SVG is refused ({problem}); save it as a plain drawing (or upload a PNG) - "
+                            f"this folder is served to every visitor")
+
+
+class _RefusedSvg(Exception):
+    pass
+
+
+def _local(name: str) -> tuple[str, str]:
+    """(namespace, local name) of an expat name: "uri local" with namespace processing, or just "local"."""
+    namespace, _, local = name.rpartition(" ")
+    return namespace, local
+
+
+def _svg_problem(payload: bytes) -> str | None:
+    """
+    Why an uploaded SVG cannot be served, or None. Parsed with expat (the standard library's XML parser), with:
+      * no DTD internal subset and no entity: `<!ENTITY>` is how markup is smuggled past a check on the bytes,
+        and how a small file expands to gigabytes. A bare `<!DOCTYPE svg PUBLIC ...>`, which older editors
+        write, is fine: expat never fetches it;
+      * no processing instruction: `<?xml-stylesheet?>` loads a stylesheet or an XSLT that writes a page;
+      * every element in the SVG namespace and on `_SVG_ELEMENTS` (or in an editor's inert namespace);
+      * no `on...` attribute in any namespace, and every `href` (plain or `xlink:`) to `#...` or a data: picture;
+      * no animation that rewrites an `href` or a handler (`<set attributeName="href" to="javascript:...">`).
+    """
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+    depth = 0
+
+    def refuse(reason: str) -> None:
+        raise _RefusedSvg(reason)
+
+    def doctype(_name: str, _system: str | None, _public: str | None, has_internal_subset: bool) -> None:
+        if has_internal_subset:
+            refuse("a DOCTYPE with declarations")
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal depth
+        namespace, local = _local(name)
+        if depth == 0 and (namespace, local) != (_SVG_NS, "svg"):
+            refuse("its root is not an <svg> in the SVG namespace")
+        depth += 1
+        if namespace in _SVG_INERT_NAMESPACES:
+            pass
+        elif namespace != _SVG_NS or local not in _SVG_ELEMENTS:
+            refuse(f"<{local}> is not a drawing element")
+        for attribute, value in attributes.items():
+            _ns, key = _local(attribute)
+            key = key.lower()
+            if key.startswith("on"):
+                refuse(f"the {key} handler")
+            if key == "href" and not _SVG_LINK.match(_URL_IGNORED.sub("", value)):
+                refuse("a link out of the drawing")
+            if key == "attributename":
+                target = _URL_IGNORED.sub("", value).rpartition(":")[2].lower()
+                if target == "href" or target.startswith("on"):
+                    refuse(f"an animation of {target}")
+
+    def end(_name: str) -> None:
+        nonlocal depth
+        depth -= 1
+
+    parser.StartDoctypeDeclHandler = doctype
+    parser.EntityDeclHandler = lambda *_args: refuse("an entity declaration")
+    parser.SkippedEntityHandler = lambda *_args: refuse("an entity")
+    parser.ExternalEntityRefHandler = lambda *_args: refuse("an external entity")
+    parser.ProcessingInstructionHandler = lambda *_args: refuse("a processing instruction")
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        parser.Parse(payload, True)
+    except _RefusedSvg as reason:
+        return str(reason)
+    except xml.parsers.expat.ExpatError as error:
+        return f"it is not well-formed XML: {error}"
+    return None
 
 
 def _decoded(data: str) -> bytes:

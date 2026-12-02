@@ -207,6 +207,26 @@ def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
         return page()
 
 
+# What every picture under /api/images/ is sent with: the same as signature.svg (routes/players.py). An SVG that
+# is OPENED rather than embedded (a link, "open image in new tab") is a document on the panel's own origin, and
+# the uploads folder holds SVGs that whoever has a .manage permission put there. The policy forbids script and
+# every request from it, so a drawing that got past the upload check still cannot act as the administrator who
+# opens it. Inside an <img> none of this changes anything: a picture there runs nothing anyway.
+_IMAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+class _ImageFiles(StaticFiles):
+    """StaticFiles that sends `_IMAGE_HEADERS` with every answer (a 304 and a 404 too: it costs nothing)."""
+
+    async def get_response(self, path: str, scope: Any) -> Any:
+        response = await super().get_response(path, scope)
+        response.headers.update(_IMAGE_HEADERS)
+        return response
+
+
 # Where WebAPI.ImagesPath is served. Under /api/ because that is the one prefix every documented setup already
 # forwards to the daemon (README "Deploy it": the panel's files from the web server, /api from here).
 IMAGES_URL_PATH = "/api/images"
@@ -234,7 +254,7 @@ def _mount_images(app: fastapi.FastAPI, folder: Any) -> None:
     if not path.is_dir():
         logger.warning("WebAPI.ImagesPath %r is not a folder: %s/ serves nothing", text, IMAGES_URL_PATH)
         return
-    app.mount(IMAGES_URL_PATH, StaticFiles(directory=path.resolve()), name="images")
+    app.mount(IMAGES_URL_PATH, _ImageFiles(directory=path.resolve()), name="images")
     logger.info("Serving the pictures of %s under %s/", path.resolve(), IMAGES_URL_PATH)
 
 

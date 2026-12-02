@@ -1749,6 +1749,10 @@ class SchemaEditorTests(WebBase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.header("content-type"), "image/png")
             self.assertEqual(response.header("content-length"), "9")
+            # opened directly, a picture is a document on the panel's origin: an SVG in it must not run script
+            self.assertEqual(response.header("content-security-policy"),
+                             "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            self.assertEqual(response.header("x-content-type-options"), "nosniff")
             self.assertEqual((await client.get("/api/images/flags/xx.png")).status, 404)
             self.assertEqual((await client.get("/api/images/../flags/fr.png")).status, 404)
 
@@ -3650,6 +3654,54 @@ class ImageUploadTests(WebBase):
     async def test_a_plain_svg_is_accepted(self):
         good = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>'
         self.assertEqual((await self.upload("ok.svg", good)).status, 201)
+
+    async def test_a_script_is_refused_however_it_is_spelled(self):
+        """Every one of these got past the old byte pattern, and each one runs in a browser."""
+        svg = 'xmlns="http://www.w3.org/2000/svg"'
+        payloads = {
+            "prefixed": f'<svg {svg} xmlns:s="http://www.w3.org/2000/svg"><s:script>alert(1)</s:script></svg>',
+            "xhtml": f'<svg {svg} xmlns:h="http://www.w3.org/1999/xhtml"><h:script>alert(1)</h:script></svg>',
+            "entity": '<!DOCTYPE svg [<!ENTITY e "&#60;script&#62;alert(1)&#60;/script&#62;">]>'
+                      f'<svg {svg}>&e;</svg>',
+            "encoded href": f'<svg {svg}><a href="&#106;avascript:alert(1)"><rect width="1" height="1"/></a></svg>',
+            "xlink href": f'<svg {svg} xmlns:x="http://www.w3.org/1999/xlink">'
+                          '<a x:href=" java\tscript:alert(1)"><rect width="1" height="1"/></a></svg>',
+            "handler": f'<svg {svg}><rect width="1" height="1" ONLOAD = "alert(1)"/></svg>',
+            "namespaced handler": f'<svg {svg} xmlns:e="http://www.w3.org/2001/xml-events">'
+                                  '<rect e:onclick="alert(1)"/></svg>',
+            "animation": f'<svg {svg}><a href="#x"><set attributeName="href" to="javascript:alert(1)"/></a></svg>',
+            "foreign object": f'<svg {svg}><foreignObject><div xmlns="http://www.w3.org/1999/xhtml"/>'
+                              '</foreignObject></svg>',
+            "remote picture": f'<svg {svg}><image href="https://tracker.example/a.png"/></svg>',
+            "stylesheet": f'<?xml-stylesheet href="x.xsl" type="text/xsl"?><svg {svg}/>',
+            "not xml": f'<svg {svg}><rect></svg>',
+        }
+        for label, payload in payloads.items():
+            with self.subTest(label):
+                response = await self.upload(f"{label.replace(' ', '-')}.svg", payload.encode())
+                self.assertEqual(response.status, 400, response.text)
+        self.assertFalse(any((Path(self.images) / "uploads").glob("*.svg")), "a refused SVG was written")
+
+    async def test_the_shipped_svgs_and_an_editor_s_drawing_are_accepted(self):
+        """The check is a list of what is allowed: every SVG the repository ships has to stay on it."""
+        shipped = sorted((Path(__file__).resolve().parent.parent / "pulsestats_images").rglob("*.svg"))  # noqa: ASYNC240
+        self.assertTrue(shipped)
+        for one in shipped:
+            with self.subTest(str(one)):
+                response = await self.upload(one.name, one.read_bytes())
+                self.assertEqual(response.status, 201, response.text)
+        inkscape = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
+                    b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+                    b'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n'
+                    b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                    b'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+                    b'xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" '
+                    b'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" viewBox="0 0 8 8">'
+                    b'<sodipodi:namedview inkscape:zoom="1"/><metadata><rdf:RDF/></metadata>'
+                    b'<defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs>'
+                    b'<g inkscape:label="Layer 1" style="fill:url(#g)"><use xlink:href="#g"/>'
+                    b'<image href="data:image/png;base64,iVBORw0KGgo="/></g></svg>')
+        self.assertEqual((await self.upload("inkscape.svg", inkscape)).status, 201)
 
     async def test_an_extension_that_is_not_a_picture_is_refused(self):
         self.assertEqual((await self.upload("rules.json", b"{}")).status, 400)
