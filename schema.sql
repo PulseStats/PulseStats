@@ -275,15 +275,20 @@ CREATE TABLE IF NOT EXISTS pulsestats_stat_changes (
 
 
 -- ============================================================================
--- Info values. Infos are descriptive and nobody ranks by them, so there is no value index. A missing row means
--- the definition's default value.
+-- Info values. Infos are descriptive and nobody ranks by them; the one value index is for the members of a group
+-- (a clan, a country: the players whose info holds its target name). A missing row means the definition's default
+-- value.
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_info_values (
     entity_id  BIGINT UNSIGNED NOT NULL,
     info_id    INT NOT NULL,
     info_value JSON NOT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    -- the value as text, cut to a target name's length: what a group's members are looked up and grouped by
+    -- (migration 020). VIRTUAL: computed, only the index below keeps it
+    value_key  VARCHAR(128) COLLATE utf8mb4_bin GENERATED ALWAYS AS (LEFT(JSON_UNQUOTE(info_value), 128)) VIRTUAL,
     PRIMARY KEY (entity_id, info_id),
+    INDEX idx_info_values_key (info_id, value_key),
 
     FOREIGN KEY (entity_id) REFERENCES pulsestats_entities(id) ON DELETE CASCADE,
     FOREIGN KEY (info_id) REFERENCES pulsestats_info_definitions(id) ON DELETE CASCADE

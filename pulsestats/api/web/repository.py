@@ -512,9 +512,9 @@ class WebRepository:
                 total_join = "LEFT JOIN pulsestats_stat_values hsv ON hsv.entity_id = hiv.entity_id AND hsv.stat_id = %s "
                 total_params = [initial, int(stat_id)]
                 order = f"holders_total {direction}, holders {direction}, e.id"
-            holders_join = (f"LEFT JOIN (SELECT JSON_UNQUOTE(hiv.info_value) AS holder, COUNT(*) AS n{total} "
+            holders_join = (f"LEFT JOIN (SELECT hiv.value_key AS holder, COUNT(*) AS n{total} "
                             f"FROM pulsestats_info_values hiv {total_join}"
-                            "WHERE hiv.info_id = %s GROUP BY JSON_UNQUOTE(hiv.info_value)) ht "
+                            "WHERE hiv.info_id = %s GROUP BY hiv.value_key) ht "
                             "ON ht.holder = e.target_name ")
             holders_join_params = [*total_params, int(holders_info_id)]
 
@@ -883,12 +883,13 @@ class WebRepository:
         if values is not None:
             if not values:
                 return {}
-            conditions.append(f"JSON_UNQUOTE(iv.info_value) IN ({_placeholders(values)})")
+            conditions.append(f"iv.value_key IN ({_placeholders(values)})")
             params += [str(value) for value in values]
+        # by value_key (migration 020): counted from its index, see core.Repository.holders_stat_totals
         rows = self.db.fetch_all(
-            f"SELECT JSON_UNQUOTE(iv.info_value) AS value, COUNT(*) AS players "
+            f"SELECT iv.value_key AS value, COUNT(*) AS players "
             f"FROM pulsestats_info_values iv WHERE {' AND '.join(conditions)} "
-            f"GROUP BY JSON_UNQUOTE(iv.info_value)", params)
+            f"GROUP BY iv.value_key", params)
         return {str(row["value"]): int(row["players"]) for row in rows if row["value"] is not None}
 
     def holders_stat_totals(self, info_id: int, stat_ids: Collection[int],
@@ -903,7 +904,7 @@ class WebRepository:
         """
         rows = self.db.fetch_all(
             "SELECT iv.entity_id FROM pulsestats_info_values iv "
-            "WHERE iv.info_id = %s AND JSON_UNQUOTE(iv.info_value) = %s", (int(info_id), str(value)))
+            "WHERE iv.info_id = %s AND iv.value_key = %s", (int(info_id), str(value)))      # idx_info_values_key
         return [int(row["entity_id"]) for row in rows]
 
     def get_player(self, entity_id: int) -> dict[str, Any] | None:
