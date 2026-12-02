@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false        # nothing in this workflow pushes with git
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -56,12 +58,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false        # nothing in this workflow pushes with git
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts          # the build needs no install script (release.yml says why)
         working-directory: web
       - name: Type-check and bundle (web/dist)
         run: npm run build
@@ -93,6 +97,8 @@ jobs:
       PULSESTATS_DB_NAME: pulsestats
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false        # nothing in this workflow pushes with git
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -110,6 +116,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false        # nothing in this workflow pushes with git
 
       - name: Image name (must be lowercase)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
