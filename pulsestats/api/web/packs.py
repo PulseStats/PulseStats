@@ -13,6 +13,12 @@ nothing here invents a second way to write a definition.
 Everything REGISTERS: an existing definition is updated, a missing one is added, nothing is deleted. Applying a
 pack twice does what applying it once did.
 
+Two folders, one list of packs: the ones that ship with the code (`games/`, `PACKS_DIR`) and the ones written from the
+panel (`CUSTOM_PACKS_DIR`). The shipped folder belongs to the code that runs, so it is replaced by every image, every
+`git pull` and every update from the website (which runs from `updates/<version>/`): nothing is ever written there.
+Every write goes to the custom folder, a volume in Docker, and a custom pack with the name of a shipped one is the
+one that counts (saving a shipped pack writes its custom copy; deleting that copy brings the shipped one back).
+
 And the files themselves, from the panel (#293): one read (`read_file`), a new one (`create`, blank, built on another
 one, or given whole), a copy (`copy` / an `extends` child of it), a save (`save`), a delete (`delete`), and a pack made
 out of what a running server has (`generate`). Every write goes through `_write`, which refuses a file that is not a
@@ -32,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from pulsestats.api.web.schemas import AwardDefinitionBody, PeriodTypeBody
+from pulsestats.updater import origin_root
 from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
@@ -40,19 +47,44 @@ logger = logging.getLogger(__name__)
 
 # the repository's own games/ folder: api/web/packs.py -> api/web -> api -> pulsestats -> the root
 PACKS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "games"
+# the packs made from the panel: next to the installation, not in the code tree (origin_root() is the installation
+# also when an update from the website runs the code from updates/<version>/), /app/packs in Docker (a volume)
+CUSTOM_PACKS_DIR = Path(os.environ.get("PULSESTATS_PACKS_DIR") or origin_root() / "packs")
 MAX_PACK_BYTES = 8 * 1024 * 1024
 
 
+def _folders() -> tuple[Path, ...]:
+    """Where a pack is looked up, the custom one first."""
+    return CUSTOM_PACKS_DIR, PACKS_DIR
+
+
+def _find(name: str) -> Path | None:
+    """The file a pack name stands for (a bare file name): the custom one, else the shipped one, else None."""
+    for folder in _folders():
+        if (folder / name).is_file():
+            return folder / name
+    return None
+
+
+def exists(name: str) -> bool:
+    return _find(pack_name(name)) is not None
+
+
 def available() -> list[dict[str, Any]]:
-    """Every pack file in `games/`, with the game it declares, so the panel can name them."""
-    if not PACKS_DIR.is_dir():
-        return []
+    """Every pack file, shipped and custom, with the game it declares, so the panel can name them."""
+    names = sorted({path.name for folder in _folders() if folder.is_dir() for path in folder.glob("*.json")})
     items = []
-    for path in sorted(PACKS_DIR.glob("*.json")):
+    for name in names:
+        path = _find(name)
+        if path is None:                          # gone between the listing and now
+            continue
         entry: dict[str, Any] = {"pack": path.name, "bytes": path.stat().st_size,
-                                 "game": None, "display_name": _title_of(path.stem), "description": None}
+                                 "game": None, "display_name": _title_of(path.stem), "description": None,
+                                 # custom: written from the panel (it can be deleted); shipped: comes with the code
+                                 "custom": (CUSTOM_PACKS_DIR / name).is_file(),
+                                 "shipped": (PACKS_DIR / name).is_file()}
         try:
-            bundle = read_pack(path)              # a pack that extends another one is counted resolved (#291)
+            bundle = read_pack(path, folders=_folders())  # a pack that extends another one is counted resolved (#291)
             # a pack file is a bundle, not a game record: the ones that ship here carry no `game` key at all,
             # so the file name is the name, and a pack that does name a game says so as well
             game = bundle.get("game")
@@ -101,21 +133,21 @@ def load(name: str) -> dict[str, Any]:
     """
     One pack by file name, with or without its `.json`. `FileNotFoundError` when there is no such pack, `ValueError` when it is not a pack.
 
-    The name is reduced to a bare file name and looked up only inside `games/`, so nothing a caller sends can
-    read a file somewhere else on the machine.
+    The name is reduced to a bare file name and looked up only inside the two pack folders, so nothing a caller sends
+    can read a file somewhere else on the machine.
     """
     safe = Path(str(name)).name
     # the bare name, the way the pack picker and GET .../packs show it, is the same file: "css_default"
     if safe and "." not in safe:
         safe += ".json"
     if not safe.endswith(".json"):
-        raise ValueError("a pack is a .json file from games/")
-    path = PACKS_DIR / safe
-    if not path.is_file():
+        raise ValueError("a pack is a .json file")
+    path = _find(safe)
+    if path is None:
         raise FileNotFoundError(safe)
     if path.stat().st_size > MAX_PACK_BYTES:
         raise ValueError(f"{safe} is larger than {MAX_PACK_BYTES // 1024 // 1024} MB")
-    return read_pack(path)                            # its `extends` resolved (#291); ValueError when broken
+    return read_pack(path, folders=_folders())        # its `extends` resolved (#291); ValueError when broken
 
 
 # ---- the files (#293) ---------------------------------------------------------------------------------------------
@@ -131,6 +163,10 @@ class PackInUse(ValueError):
     """Other packs extend this one: deleting it would break them."""
 
 
+class PackShipped(ValueError):
+    """A pack that ships with the code: it is not the panel's to delete (it would come back with the next update)."""
+
+
 def pack_name(name: Any) -> str:
     """`css_ze` or `css_ze.json` -> "css_ze.json"; ValueError for anything that is not a plain file name."""
     text = str(name or "").strip()
@@ -141,19 +177,16 @@ def pack_name(name: Any) -> str:
     return text
 
 
-def _path(name: str) -> Path:
-    return PACKS_DIR / pack_name(name)
-
-
 def read_file(name: str, resolved: bool = False) -> dict[str, Any]:
     """The file as it is written (its own `extends` / `remove`), or with `resolved` the whole pack it stands for."""
-    path = _path(name)
-    if not path.is_file():
-        raise FileNotFoundError(path.name)
+    name = pack_name(name)
+    path = _find(name)
+    if path is None:
+        raise FileNotFoundError(name)
     if path.stat().st_size > MAX_PACK_BYTES:
         raise ValueError(f"{path.name} is larger than {MAX_PACK_BYTES // 1024 // 1024} MB")
     if resolved:
-        return read_pack(path)
+        return read_pack(path, folders=_folders())
     content = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(content, dict):
         raise ValueError(f"{path.name} is not an object")
@@ -162,15 +195,17 @@ def read_file(name: str, resolved: bool = False) -> dict[str, Any]:
 
 def _resolve_unsaved(name: str, content: dict[str, Any]) -> dict[str, Any]:
     """The pack `content` would stand for under `name`, read before anything is written."""
-    own = _path(name).resolve()
+    name = pack_name(name)
+    # both files the name can stand for: a parent that comes back to either is a circle once this one is written
+    own = tuple((folder / name).resolve() for folder in _folders())
 
     def load_parent(parent: str) -> dict[str, Any]:
-        path = PACKS_DIR / Path(parent).name
-        if path.resolve() == own:
-            raise PackInheritanceError(f"{own.name} cannot extend itself")
-        if not path.is_file():
-            raise PackInheritanceError(f"{own.name} extends {parent}, which is not in {PACKS_DIR.name}/")
-        return read_pack(path, _seen=(own,))         # a parent that comes back to this one is a circle
+        if Path(parent).name == name:
+            raise PackInheritanceError(f"{name} cannot extend itself")
+        path = _find(Path(parent).name)
+        if path is None:
+            raise PackInheritanceError(f"{name} extends {parent}, which is not a pack")
+        return read_pack(path, _seen=own, folders=_folders())
 
     return resolve(content, load_parent)
 
@@ -220,12 +255,14 @@ def _write(name: str, content: Any, *, must_exist: bool | None) -> dict[str, Any
     a file that is not would break the picker, *Load a pack*, the import and every pack built on it. It is written to
     a temporary file and moved into place, so a reader never sees half of it. The packs that extend it are read
     again afterwards: a change here that breaks one of them is said, by name.
+
+    It is always written to the custom folder, a shipped pack included: that copy is the one that counts from then on.
     """
     name = pack_name(name)
-    path = PACKS_DIR / name
-    if must_exist is True and not path.is_file():
+    path = CUSTOM_PACKS_DIR / name
+    if must_exist is True and _find(name) is None:
         raise FileNotFoundError(name)
-    if must_exist is False and path.exists():
+    if must_exist is False and (path.exists() or _find(name) is not None):
         raise PackExists(f"there is already a pack called {name}")
     if not isinstance(content, dict):
         raise ValueError("a pack is a JSON object")
@@ -234,8 +271,8 @@ def _write(name: str, content: Any, *, must_exist: bool | None) -> dict[str, Any
         raise ValueError(f"a pack is at most {MAX_PACK_BYTES // 1024 // 1024} MB")
     bundle = _resolve_unsaved(name, content)
 
-    PACKS_DIR.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=".pack-", suffix=".tmp", dir=PACKS_DIR)
+    CUSTOM_PACKS_DIR.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=".pack-", suffix=".tmp", dir=CUSTOM_PACKS_DIR)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write(text)
@@ -266,7 +303,7 @@ def blank(description: str | None = None, extends: str | None = None) -> dict[st
         content["_comment"] = description
     if extends:
         parent = pack_name(extends)
-        if not (PACKS_DIR / parent).is_file():
+        if _find(parent) is None:
             raise FileNotFoundError(parent)
         content[EXTENDS] = parent
         return content
@@ -305,12 +342,21 @@ def duplicate(source: str, name: str, mode: str = "copy") -> dict[str, Any]:
 
 
 def delete(name: str) -> None:
-    """Delete a pack file. One that other packs extend is refused (PackInUse): they would stop resolving."""
+    """
+    Delete a custom pack file. One that other packs extend is refused (PackInUse): they would stop resolving. A
+    shipped pack is refused (PackShipped); the custom copy of one can go, and the shipped one counts again.
+    """
     name = pack_name(name)
-    path = PACKS_DIR / name
+    path = CUSTOM_PACKS_DIR / name
     if not path.is_file():
+        if (PACKS_DIR / name).is_file():
+            raise PackShipped(f"{name} ships with PulseStats: it cannot be deleted, it would come back with the next "
+                              "update")
         raise FileNotFoundError(name)
-    children = [entry["pack"] for entry in available() if entry.get("extends") == name]
+    # the packs built on the custom copy of a shipped pack are built on the shipped one again: they still resolve
+    # (unless they remove something only the copy had, which the next listing shows as broken)
+    children = [] if (PACKS_DIR / name).is_file() else \
+        [entry["pack"] for entry in available() if entry.get("extends") == name]
     if children:
         raise PackInUse(f"{', '.join(children)} extend{'s' if len(children) == 1 else ''} {name}: "
                         f"change or delete {'it' if len(children) == 1 else 'them'} first")

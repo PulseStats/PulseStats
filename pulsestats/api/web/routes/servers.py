@@ -346,7 +346,8 @@ async def generate_pack(
     """
     A game pack made of everything this server has (#293): its schema, periods, awards, the entities of
     `entity_types` and the config its rules read (see `packs.generate`). Answered as JSON, which the panel offers
-    as a download; with a `name` it is also saved to games/, where *Load a pack* gives it to another server.
+    as a download; with a `name` it is also saved with the custom packs, where *Load a pack* gives it to another
+    server.
     """
     try:
         content = await packs.generate(context, repository, server, body.entity_types, body.description)
@@ -357,7 +358,7 @@ async def generate_pack(
                               else body.entity_types}
     if body.name:
         try:
-            if body.overwrite and (packs.PACKS_DIR / packs.pack_name(body.name)).is_file():
+            if body.overwrite and packs.exists(body.name):
                 written = packs.save(body.name, content)
             else:
                 written = packs.create(body.name, content)

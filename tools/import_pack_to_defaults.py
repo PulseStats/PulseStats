@@ -60,7 +60,10 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
 
 def load_pack(path) -> dict:
     """Read a pack file. Raises ValueError for invalid JSON and for a key that appears twice in the same object."""
-    return read_pack(path, object_pairs_hook=_reject_duplicate_keys)    # `extends` resolved (#291)
+    # `extends` resolved (#291): next to the file, then in the shipped games/, which a pack made in the panel
+    # (packs/, a folder of its own) is usually built on
+    folders = tuple(dict.fromkeys((Path(path).resolve().parent, Path(__file__).resolve().parent.parent / "games")))
+    return read_pack(path, object_pairs_hook=_reject_duplicate_keys, folders=folders)
 
 
 def names_used(expression) -> set[str]:

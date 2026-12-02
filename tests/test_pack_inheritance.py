@@ -84,6 +84,18 @@ class FileTests(unittest.TestCase):
                 with self.assertRaises(PackInheritanceError):
                     read_pack(Path(d) / name)
 
+    def test_a_parent_is_found_in_the_first_folder_that_has_it(self):
+        # the panel's own packs (packs/) are built on the shipped ones (games/), and a custom copy wins
+        with tempfile.TemporaryDirectory() as custom, tempfile.TemporaryDirectory() as shipped:
+            self.write(shipped, "base.json", {"server_config": {"A": 1}})
+            self.write(custom, "kid.json", {"extends": "base.json", "server_config": {"B": 2}})
+            folders = (Path(custom), Path(shipped))
+            self.assertEqual(read_pack(Path(custom) / "kid.json", folders=folders)["server_config"], {"A": 1, "B": 2})
+            with self.assertRaises(PackInheritanceError):
+                read_pack(Path(custom) / "kid.json")                   # next to it only: not there
+            self.write(custom, "base.json", {"server_config": {"A": 3}})
+            self.assertEqual(read_pack(Path(custom) / "kid.json", folders=folders)["server_config"], {"A": 3, "B": 2})
+
     def test_the_shipped_children_extend_the_default_pack(self):
         games = Path(__file__).resolve().parent.parent / "games"
         for name in ("css_ze.json", "css_zombie.json"):

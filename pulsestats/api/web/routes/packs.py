@@ -1,8 +1,8 @@
 """
 api/web/routes/packs.py
 
-The pack files of `games/` (#293): list, read, create, save, copy, delete. They belong to no server - a pack is
-applied to one with `POST /api/servers/<ref>/apply-pack`, and made out of one with
+The pack files (#293), the shipped ones of `games/` and the custom ones written from here (api/web/packs.py):
+list, read, create, save, copy, delete. They belong to no server - a pack is applied to one with `POST /api/servers/<ref>/apply-pack`, and made out of one with
 `POST /api/servers/<ref>/packs/generate` (routes/servers.py) - so they have their own prefix.
 
 Reading and writing both need definitions.manage, the permission that applies one (#365): definitions.view
@@ -26,11 +26,11 @@ router = APIRouter(prefix="/api/packs", tags=["packs"])
 def _http(error: Exception) -> HTTPException:
     """The one reading of what the file functions raise."""
     if isinstance(error, FileNotFoundError):
-        return HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{error.args[0] if error.args else ''}' in games/")
-    if isinstance(error, (packs.PackExists, packs.PackInUse)):
+        return HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{error.args[0] if error.args else ''}'")
+    if isinstance(error, (packs.PackExists, packs.PackInUse, packs.PackShipped)):
         return HTTPException(status.HTTP_409_CONFLICT, str(error))
     if isinstance(error, PermissionError):
-        return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"games/ is not writable: {error}")
+        return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"the packs folder is not writable: {error}")
     return HTTPException(status.HTTP_400_BAD_REQUEST, str(error))
 
 

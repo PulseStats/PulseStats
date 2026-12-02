@@ -54,6 +54,8 @@ services:
       - uploads:/app/pulsestats_images/uploads
       # releases installed from the website (Settings > Version): kept when the container is recreated
       - updates:/app/updates
+      # game packs made or edited in the website (the shipped ones in games/ come with the image)
+      - packs:/app/packs
       # optional: drop a GeoLite2-Country.mmdb here and set GeoIP2DatabasePath to /app/geoip/GeoLite2-Country.mmdb
       - ./geoip:/app/geoip:ro
     ports:
@@ -64,3 +66,4 @@ volumes:
   db:
   uploads:
   updates:
+  packs:

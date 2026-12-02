@@ -1,6 +1,6 @@
 # Backups and moving
 
-Everything PulseStats knows is in **MySQL**, plus the pictures uploaded on the website. The daemon writes what it
+Everything PulseStats knows is in **MySQL**, plus the pictures uploaded and the game packs made on the website. The daemon writes what it
 holds in memory every few seconds (`PulseStats.FlushIntervalSeconds`) and on shutdown.
 
 ## Back up (Docker)
@@ -13,6 +13,9 @@ docker compose exec -T db sh -c 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" 
 # the pictures uploaded on the website
 docker run --rm -v pulsestats_uploads:/data -v "$PWD/backups":/backup alpine \
     tar czf /backup/uploads-$(date +%F).tar.gz -C /data .
+# the game packs made or edited on the website
+docker run --rm -v pulsestats_packs:/data -v "$PWD/backups":/backup alpine \
+    tar czf /backup/packs-$(date +%F).tar.gz -C /data .
 ```
 
 `--single-transaction` takes a consistent copy without stopping anything.
@@ -36,11 +39,13 @@ gunzip -c backups/pulsestats-2026-11-30.sql.gz \
 docker compose start pulsestats
 ```
 
-Pictures:
+Pictures and packs:
 
 ```bash
 docker run --rm -v pulsestats_uploads:/data -v "$PWD/backups":/backup alpine \
     tar xzf /backup/uploads-2026-11-30.tar.gz -C /data
+docker run --rm -v pulsestats_packs:/data -v "$PWD/backups":/backup alpine \
+    tar xzf /backup/packs-2026-11-30.tar.gz -C /data
 ```
 
 ## Manual installation
@@ -50,7 +55,7 @@ mysqldump -upulsestats -p --single-transaction pulsestats | gzip > pulsestats-$(
 gunzip -c pulsestats-2026-11-30.sql.gz | mysql -upulsestats -p pulsestats
 ```
 
-and copy `pulsestats_images/uploads/`.
+and copy `pulsestats_images/uploads/` and `packs/`.
 
 ## Moving to another machine
 

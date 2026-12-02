@@ -18,5 +18,8 @@ htmlcov/
 # They are an operator's own files, next to the ones that ship here - not part of the repository.
 pulsestats_images/uploads/
 
+# Game packs written from the panel (api/web/packs.py, PULSESTATS_PACKS_DIR): the operator's own, next to games/
+/packs/
+
 # the documentation site built by `mkdocs build`
 site/

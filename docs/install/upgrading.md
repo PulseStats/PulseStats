@@ -7,7 +7,8 @@ When a newer one is out, an administrator (`*`) clicks **Update**: the daemon do
 `updates/<version>/` next to the installation and restarts itself; the page reloads when it is back.
 
 - Nothing you own is overwritten: the database (its migrations are applied on start, as always), the uploaded
-  pictures, the GeoIP file and the game packs loaded on your servers stay as they are.
+  pictures, the GeoIP file, the game packs loaded on your servers and the packs made on the website (`packs/`)
+  stay as they are. The shipped packs (`games/`) are those of the version that runs.
 - The daemon must be restarted by a service manager when it exits: Docker (`restart: unless-stopped`) and the
   systemd unit of the [manual installation](manual.md) (`Restart=on-failure`, the daemon exits with 75) do.
 - Docker keeps `updates/` in its own volume, so a recreated container still runs the update. A newer image (or a
@@ -57,6 +58,31 @@ connect, and the plugins and the game packs change together. Change the map afte
 Upgrading does **not** change the definitions of your servers: what a pack loaded is a copy you may have edited. To
 get a newer version of a pack, open the server and **Load a pack** again (see [Game packs](../guides/game-packs.md)).
 The release notes say when a pack changed in a way the plugins depend on.
+
+### Packs made on the website before `packs/`
+
+Up to 1.0.0 the **Game packs** page wrote into `games/`, the code's own folder: in Docker that is inside the image,
+so a pack made or edited there was lost when the container was recreated, and after an update from the website it was
+written into `updates/<version>/games/`, which a later update deletes. Since then the page writes to `packs/` (a
+volume, `pulsestats_packs`, in Docker) and never to `games/`. Nothing is moved for you, so copy your own packs
+**before** you upgrade (the shipped ones are `css_default.json`, `css_zombie.json`, `css_ze.json`... as listed in
+the [release](https://github.com/PulseStats/PulseStats/tree/main/games)):
+
+```bash
+# Docker, before recreating the container: the packs of the image, and of an update installed from the website
+mkdir -p old-packs
+docker compose cp pulsestats:/app/games old-packs/games
+docker compose cp pulsestats:/app/updates old-packs/updates     # updates/<version>/games/ if you used Update
+```
+
+After the upgrade, put the files you made (not the shipped ones) into the new folder; the page lists them at once:
+
+```bash
+docker compose cp old-packs/games/my_pack.json pulsestats:/app/packs/
+```
+
+A manual installation: move your own files from `games/` (and `updates/<version>/games/`) to `packs/` next to the
+installation. A file left in `games/` still works, but the page lists it as shipped and cannot delete it.
 
 ## Stopping and removing
 
