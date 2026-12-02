@@ -188,6 +188,9 @@ class PulseStatsHandler:
         if self.geoip_reader is not None:
             self.geoip_reader.close()
             self.geoip_reader = None
+        close_groups = getattr(self.steam_groups, "close", None)      # a test's stand-in may have none
+        if close_groups is not None:
+            close_groups()
         if self.database_handler is not None:
             self.database_handler.close()
         self.logger.info("Bye.")

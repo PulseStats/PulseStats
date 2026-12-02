@@ -252,6 +252,9 @@ class Server:
         evicted = self.entity_manager.evict_transient_entities()
         if evicted:
             self.logger.debug("[%s] %d transient entity/entities left the cache", self.short_name, evicted)
+        evicted = self.player_manager.evict_unused_clans()
+        if evicted:
+            self.logger.debug("[%s] %d unused clan(s) left the cache", self.short_name, evicted)
 
     # ----------------------------------------------------------------------------------
     @property
