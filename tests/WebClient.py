@@ -11,6 +11,7 @@ It keeps cookies, so a login is followed by requests that are signed in, exactly
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -58,8 +59,6 @@ class WebClient:
 
     async def _lifespan(self, message_type: str) -> None:
         """The app's lifespan runs as its own task; startup and shutdown are two messages on the same channel."""
-        import asyncio
-
         if getattr(self, "_lifespan_task", None) is None:
             self._incoming: asyncio.Queue = asyncio.Queue()
             self._outgoing: asyncio.Queue = asyncio.Queue()
@@ -105,12 +104,22 @@ class WebClient:
 
         sent: list[dict] = []
         received = [{"type": "http.request", "body": body, "more_body": False}]
+        answered = asyncio.Event()
 
         async def receive() -> dict:
-            return received.pop(0) if received else {"type": "http.disconnect"}
+            # Like uvicorn: once the body is read, receive() waits while the client is still there, and only says
+            # http.disconnect after the response is sent. Saying it at once is a client that hung up: Starlette's
+            # FileResponse and StreamingResponse watch receive() while they send (ASGI spec < 2.4) and stop, so
+            # the panel's index.html and bundles came back with an empty body.
+            if received:
+                return received.pop(0)
+            await answered.wait()
+            return {"type": "http.disconnect"}
 
         async def send(message: dict) -> None:
             sent.append(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                answered.set()
 
         await self.app(scope, receive, send)
 

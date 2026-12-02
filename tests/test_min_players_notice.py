@@ -214,7 +214,8 @@ class PackTests(unittest.TestCase):
     def test_the_ze_pack_exempts_the_fight_and_nothing_else(self):
         bundle = load_pack("css_ze.json")
         exempt = {event["event_name"] for event in bundle["events"] if event.get("ignore_min_players")}
-        self.assertEqual(exempt, {"boss_start", "boss_dead"})
+        # boss_win, the fight's other outcome, is counted like boss_dead since #370
+        self.assertEqual(exempt, {"boss_start", "boss_dead", "boss_win"})
 
     def test_the_other_packs_exempt_nothing(self):
         """Every pack of games/ but the ZE one (#146), so a pack added later is checked too."""
