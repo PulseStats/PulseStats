@@ -549,6 +549,22 @@ class PeriodManager:
                 del period.infos[key]
             period.dirty_infos = {key for key in period.dirty_infos if key[1] != info_id}
 
+    def held_entity_ids(self) -> set[int]:
+        """
+        Every entity the open and closing periods hold something for: a scope, a counter, a value, an info, a
+        player who played or a participant. A delete_entities schedule leaves these for a later run: the close
+        would write their rows again otherwise (forget_entity is the other way, for a delete asked by hand).
+        """
+        held: set[int] = set()
+        for period in [*self.open.values(), *(p for p, _end, _replaced in self._closing)]:
+            if period.scope_entity_id is not None:
+                held.add(period.scope_entity_id)
+            for store in (period.counters, period.values, period.infos):
+                held.update(key[0] for key in store)
+            held.update(period.players)
+            held.update(period.meta)
+        return held
+
     def forget_entity(self, entity_id: int) -> None:
         """
         The entity was deleted (web API): drop everything the open and closing periods hold for it. Its period rows

@@ -1,10 +1,13 @@
 """
 Schedules (pulsestats_schedules / ScheduleManager): delete_entities and reset_stats, run via run_due().
 """
+import asyncio
 from datetime import timedelta
+from unittest import mock
 
+from pulsestats.period.PeriodManager import Period
 from pulsestats.utils.common import utcnow
-from tests.test_integration import IntegrationBase, A, B, death
+from tests.test_integration import IntegrationBase, A, B, C, death
 
 
 class ScheduleTests(IntegrationBase):
@@ -96,6 +99,55 @@ class ScheduleTests(IntegrationBase):
         self.assertNotIn((weapon_type.id, "ak47"), self.repo.entities)
         self.assertIsNotNone(weapon_type.get_entity_by_targetname("awp"))      # dirty: left alone this cycle
         self.assertIn((weapon_type.id, "awp"), self.repo.entities)
+
+    async def test_delete_entities_spares_online_players_and_what_an_open_period_holds(self):
+        """
+        Stale by updated_at, but online (reconnected below MinPlayers, nothing moved) or counted by this week:
+        deleting those left their id in the session or the period, and every later flush failed on it (1452).
+        """
+        c = await self.client()
+        for uid, name, userid in ((A, "Alice", 1), (B, "Bob", 2), (C, "Carol", 3)):
+            await c.connect_player(uid, name, userid)
+        await c.push_events(death(1, A, B))
+        await self.server.flush()
+        player_type = self.server.entity_manager.player_entity_type
+        ids = {uid: player_type.get_entity_by_targetname(uid).id for uid in (A, B, C)}
+        for uid in (B, C):
+            await c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                        "player": {"unique_id": uid}}})
+        await self.server.flush()
+        old = utcnow() - timedelta(days=100)
+        for entity_id in ids.values():
+            self.repo.entity_created_at[entity_id] = old
+            self.repo.entity_updated_at[entity_id] = old
+        week = Period(id=990, kind="week_test", started_at=utcnow())
+        week.players.add(ids[B])                          # Bob played this week, Carol did not
+        self.server.period_manager.open["week_test"] = week
+        self.addCleanup(self.server.period_manager.open.pop, "week_test", None)
+
+        self.add_schedule(entity_type="player", action="delete_entities", older_than_days=90)
+        await self.server.schedule_manager.run_due()
+
+        self.assertIn((player_type.id, A), self.repo.entities)           # online
+        self.assertIn((player_type.id, B), self.repo.entities)           # held by the open week
+        self.assertNotIn((player_type.id, C), self.repo.entities)        # offline, in no open period: deleted
+        self.assertIsNone(player_type.get_entity_by_id(ids[C]))
+        self.assertIs(self.server.player_manager.get_player(A), player_type.get_entity_by_targetname(A))
+        await c.push_events(death(2, A, B))
+        await self.server.flush()                                        # nothing of a deleted id to write
+        self.assertEqual(self.stat("player", A, "kills"), 2)
+
+    async def test_delete_entities_stops_on_a_full_batch_that_must_all_wait(self):
+        c = await self.client()
+        await c.connect_player(A, "Alice", 1)
+        await self.server.flush()
+        player = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        self.repo.entity_updated_at[player.id] = utcnow() - timedelta(days=100)
+        with mock.patch("pulsestats.schedule.ScheduleManager.DELETE_BATCH_SIZE", 1):
+            affected = await asyncio.wait_for(
+                self.server.schedule_manager.run_action("delete_entities", "player", older_than_days=90), 5)
+        self.assertEqual(affected["affected"], 0)                       # Alice is online: the same batch every time
+        self.assertIn(player.id, self.repo.entities.values())
 
     async def test_unknown_entity_type_logs_and_does_not_raise(self):
         self.add_schedule(entity_type="no_such_type", action="delete_entities")
