@@ -9,7 +9,11 @@ TCP, both directions: **4 bytes big-endian length + a UTF-8 JSON object** (at mo
 UTF-8 (a player name cut in the middle of a character) and lone surrogate escapes (`"\ud800"`) are read as U+FFFD;
 `NaN`, `Infinity` and numbers too large for a double are read as `null`. An event `seq` is at most 2^63 - 1.
 
-**Handshake.** The first frame is the token; a wrong token closes the connection (5 failures in a minute block the IP for a minute).
+**Handshake.** The first frame is the token, at most 4 KB; a wrong token closes the connection. After 5 wrong tokens in a
+minute from one IP, the tokens of that IP shorter than 32 characters are refused for a minute without being checked; a
+token the website generated (43 characters) still gets in, so one bad client does not lock out the other game servers
+of its IP. A connection that closes or times out before its hello is not a wrong token. At most 16 connections from
+one IP (256 in all) may be waiting for their handshake.
 
 ```json
 → {"token": "the-server-token", "version": 1}

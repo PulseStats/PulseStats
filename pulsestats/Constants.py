@@ -33,6 +33,9 @@ MAX_ENTITIES_PER_PUSH: int = 200
 # A connection that never sends its token must not hold a task forever.
 HANDSHAKE_TIMEOUT_SECONDS: float = 10.0
 
+# Largest hello frame ({"token": "...", "version": 1}) accepted before a connection has authenticated.
+MAX_HELLO_SIZE: int = 4096
+
 # If a game server says nothing (not even a "ping") for this long we drop it.
 # The plugin should send {"method": "ping"} every IDLE_TIMEOUT_SECONDS / 3.
 IDLE_TIMEOUT_SECONDS: float = 120.0

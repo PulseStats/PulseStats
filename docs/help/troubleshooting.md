@@ -52,8 +52,9 @@ Go through these in order. `sm_pulsestats_status` on the game server and the dae
 4. **The whitelist.** The daemon logs `Blocked 203.0.113.10 (not whitelisted)`: add exactly that address to
    `PulseStats.WhitelistedIPs` and **restart** the daemon.
 5. **The token.** A wrong token is refused and the plugin waits 60 seconds before trying again. Copy it again, or
-   create a **New token** on the server's Configuration page. After 5 wrong tokens in a minute the IP is blocked
-   for a minute.
+   create a **New token** on the server's Configuration page. After 5 wrong tokens in a minute from one IP, its short
+   tokens (written by hand, under 32 characters) are refused for a minute; a token the website made still works.
+   A disabled server is refused with "This server is disabled."
 6. **Reconnect.** `sm_pulsestats_reconnect` after any change.
 
 When it works, the logs say `Server <name> (...) authenticated successfully.` and `sm_pulsestats_status` says

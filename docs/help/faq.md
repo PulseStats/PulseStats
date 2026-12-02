@@ -40,16 +40,27 @@ They will be attached to each release on GitHub. Until the first release, compil
 ### The game server is on the same machine as PulseStats. What do I whitelist?
 
 With Docker, a connection from the same machine reaches the container through Docker's network, not from
-`127.0.0.1`, so the daemon sees an address like `172.17.0.1`. Add Docker's private range to
-`PulseStats.WhitelistedIPs`:
+`127.0.0.1`: the daemon sees the gateway of that network, an address like `172.18.0.1`. Whitelist **that one
+address**, not Docker's whole private range. The daemon's log says which address it refused:
 
-```json
-["172.16.0.0/12"]
+```bash
+docker compose logs pulsestats | grep -i whitelist          # Blocked 172.18.0.1 (not whitelisted)
+docker network inspect pulsestats_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'   # the same, on Linux
 ```
 
-(on Docker Desktop for Windows or macOS, also `"192.168.65.0/24"`), then `docker compose restart pulsestats`. The
-token still protects the connection. The daemon's log says which address it refused:
-`docker compose logs pulsestats | grep -i whitelist`.
+```json
+["172.18.0.1"]
+```
+
+Then `docker compose restart pulsestats`. On Docker Desktop for Windows or macOS the address is in
+`192.168.65.0/24`: whitelist the one the log shows. If the network is created again (`docker compose down`), the
+address can change, and the log says so.
+
+Why not `172.16.0.0/12`: it is every Docker network of the machine, and Docker can hand the container connections
+from **other machines** from that same gateway address (clients over IPv6, Docker Desktop, rootless Docker), so a
+range lets them past the whitelist. Even one address does in those setups: keep port `27132` closed to everything
+but your game servers in the firewall (see [Network and firewall](../reference/network.md)). The token still
+protects the connection.
 
 ### I lost a server's token.
 
