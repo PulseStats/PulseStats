@@ -116,6 +116,36 @@ class BootstrapTests(WebBase):
         await self.context.bootstrap(ADMIN_PASSWORD)
         self.assertEqual(self.web_repo.count_users(), 1)
 
+    async def test_a_generated_password_goes_to_a_private_file_never_to_the_logs(self):
+        # in Docker stderr is the log (docker logs, Portainer, a log shipper): the password must not be in either
+        web_repo = MemoryWebRepository(self.repo)
+        context = WebContext(self.handler, web_repo)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "updates" / "admin-password.txt"
+            with mock.patch.dict(os.environ, {"PULSESTATS_WEB_ADMIN_PASSWORD_FILE": str(path)}), \
+                    mock.patch("sys.stderr") as stderr, self.assertLogs("pulsestats", "INFO") as logs:
+                await context.bootstrap(None)
+            password = path.read_text(encoding="utf-8").strip()
+            self.assertTrue(verify_password(password, web_repo.get_user_by_username("admin")["password_hash"]))
+            if os.name == "posix":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertFalse(stderr.write.called)
+            self.assertNotIn(password, "\n".join(logs.output))
+            self.assertIn(str(path), "\n".join(logs.output))
+
+    async def test_a_password_that_cannot_be_written_is_printed_once_rather_than_lost(self):
+        web_repo = MemoryWebRepository(self.repo)
+        context = WebContext(self.handler, web_repo)
+        with tempfile.TemporaryDirectory() as folder:
+            blocker = Path(folder) / "a-file"
+            blocker.write_text("", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"PULSESTATS_WEB_ADMIN_PASSWORD_FILE": str(blocker / "pw.txt")}), \
+                    mock.patch("sys.stderr") as stderr, self.assertLogs("pulsestats", "INFO"):
+                await context.bootstrap(None)
+        printed = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertIn("password:", printed)
+        self.assertEqual(web_repo.count_users(), 1)
+
 
 class AuthTests(WebBase):
     async def test_anonymous_viewer_gets_the_configured_role(self):
@@ -151,6 +181,29 @@ class AuthTests(WebBase):
         other = WebClient(self.app)
         response = await other.request("GET", "/api/auth/me", headers={"Authorization": f"Bearer {token}"})
         self.assertTrue(response.json()["authenticated"])
+
+    async def test_the_session_cookie_is_secure_when_the_browser_used_https(self):
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+        def secure(response):
+            cookie = response.header("set-cookie") or ""
+            self.assertIn("pulsestats_session=", cookie)
+            return "secure" in cookie.lower().split("; ")
+
+        # the way uvicorn runs it (API.py: proxy_headers, forwarded_allow_ips = WebAPI.TrustedProxies)
+        behind_proxy = ProxyHeadersMiddleware(self.app, trusted_hosts=["127.0.0.1"])
+        https = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.7"}
+        body = {"username": "admin", "password": ADMIN_PASSWORD}
+        self.assertTrue(secure(await WebClient(behind_proxy).request("POST", "/api/auth/login", json_body=body,
+                                                                     headers=https)))
+        # plain HTTP, and a header sent by somebody who is not a trusted proxy: not Secure
+        self.assertFalse(secure(await WebClient(behind_proxy).request("POST", "/api/auth/login", json_body=body)))
+        stranger = WebClient(behind_proxy, client_ip="198.51.100.4")
+        self.assertFalse(secure(await stranger.request("POST", "/api/auth/login", json_body=body, headers=https)))
+        # SessionCookieSecure still forces it
+        with mock.patch.object(WebContext, "setting", lambda _self, key, default=None:
+                               True if key == "SessionCookieSecure" else default):
+            self.assertTrue(secure(await WebClient(self.app).request("POST", "/api/auth/login", json_body=body)))
 
     async def test_login_is_throttled_per_ip(self):
         self.context.throttle.max_attempts = 3

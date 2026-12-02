@@ -66,9 +66,11 @@ their defaults, and loads the servers. The first start also creates the website'
 | `PULSESTATS_DB_PASSWORD` | *required* | Password of the MySQL user PulseStats uses. |
 | `MYSQL_ROOT_PASSWORD` | *required* | Password of MySQL's `root` (only in its own container). |
 | `PULSESTATS_DB_NAME` / `PULSESTATS_DB_USER` | `pulsestats` | The database and its user. |
-| `PULSESTATS_WEB_ADMIN_PASSWORD` | empty | Password of the first `admin` account. Empty: one is generated and printed **once** in the logs. Only used while the website has no user. |
+| `PULSESTATS_WEB_ADMIN_PASSWORD` | empty | Password of the first `admin` account. Empty: one is generated and written to `/app/updates/admin-password.txt` in the container (`docker compose exec pulsestats cat /app/updates/admin-password.txt`; delete it once you changed the password). Only used while the website has no user. |
 | `PULSESTATS_WEB_PORT` | `8080` | Port of the website on the host. |
 | `PULSESTATS_WEB_BIND` | `0.0.0.0` | `127.0.0.1` to make the website reachable only from this machine (behind a reverse proxy). |
+| `PULSESTATS_TRUSTED_PROXIES` | `["127.0.0.1", "172.30.27.1"]` | The peers whose `X-Forwarded-For` is believed (JSON list): this machine and the network's gateway, where a reverse proxy on this machine comes from. `'["127.0.0.1"]'` without a proxy (the installer writes it). See [Which client IP](reverse-proxy.md#which-client-ip-the-website-sees). |
+| `PULSESTATS_SUBNET` | `172.30.27.0/24` | The subnet of the compose network. Change it only when it is taken on your network, and `PULSESTATS_TRUSTED_PROXIES` with it. |
 | `PULSESTATS_PORT` | `27132` | Port the game servers connect to. |
 | `TZ` | `UTC` | Time zone of the log lines. Stats and periods are always stored in UTC. |
 | `PULSESTATS_IMAGE` | `pulsestats:local` | The name of the image. Leave it: the installer builds the image from your copy of the code. |

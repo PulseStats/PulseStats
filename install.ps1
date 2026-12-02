@@ -69,6 +69,9 @@ if (Test-Path .env) {
         "PULSESTATS_WEB_BIND"           = $bind
         "PULSESTATS_PORT"               = "$GamePort"
     }
+    # no reverse proxy in front: believe nobody's X-Forwarded-For (on Docker Desktop every client comes from the
+    # gateway of the compose network, which the compose default trusts for a proxy on this machine)
+    if ($bind -ne "127.0.0.1") { $values["PULSESTATS_TRUSTED_PROXIES"] = "'[""127.0.0.1""]'" }
     $lines = Get-Content .env.example | ForEach-Object {
         $line = $_
         foreach ($key in $values.Keys) {
@@ -123,7 +126,7 @@ Write-Host "  Website        http://localhost:$WebPort"
 if ($AdminPassword) {
     Write-Host "  Sign in        admin / $AdminPassword   (change it after signing in)"
 } else {
-    Write-Host "  Sign in        admin / the password printed once in: docker compose logs pulsestats"
+    Write-Host "  Sign in        admin / the generated password: docker compose exec pulsestats cat /app/updates/admin-password.txt"
 }
 Write-Host "  Game servers   connect to <this machine's IP>:$GamePort"
 Write-Host ""

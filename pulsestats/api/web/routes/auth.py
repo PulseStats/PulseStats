@@ -93,9 +93,12 @@ async def login(
     await context.run(repository.touch_login, int(user["id"]), utcnow())
 
     max_age = int(context.session_ttl.total_seconds()) if body.remember else None
+    # Secure whenever the browser came over HTTPS: directly, or through a reverse proxy listed in
+    # WebAPI.TrustedProxies, whose X-Forwarded-Proto uvicorn has already turned into the request's scheme.
+    # SessionCookieSecure forces it for a proxy that does not say.
     response.set_cookie(
         context.cookie_name, token, max_age=max_age, httponly=True, samesite="lax",
-        secure=bool(context.setting("SessionCookieSecure", False)),
+        secure=bool(context.setting("SessionCookieSecure", False)) or request.url.scheme == "https",
     )
     viewer = Viewer(
         username=user["username"], role_name=user["role_name"], granted=list(user["role_permissions"]),

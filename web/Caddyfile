@@ -2,10 +2,14 @@
 {
 	admin off
 	auto_https off
+	# no admin API to save a config for (admin off): nothing to write under XDG_CONFIG_HOME
+	persist_config off
 	servers {
-		# a reverse proxy in front of this container (HTTPS) sets X-Forwarded-For: believe it from private
-		# networks only. The daemon believes this container in turn (WebAPI.TrustedProxies).
-		trusted_proxies static private_ranges
+		# a reverse proxy in front of this container (HTTPS) sets X-Forwarded-For: believe it from that proxy only,
+		# PULSESTATS_WEB_TRUSTED_PROXIES (space separated, e.g. 172.17.0.1). Not every private range: anything else
+		# on the LAN or the Docker network could then pick its own IP. The daemon believes this container in turn
+		# (WebAPI.TrustedProxies).
+		trusted_proxies static {$PULSESTATS_WEB_TRUSTED_PROXIES:127.0.0.1/8}
 	}
 }
 

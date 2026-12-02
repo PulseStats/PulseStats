@@ -34,6 +34,16 @@ git pull
 The installer keeps your `.env`, rebuilds the image and restarts the containers. On start the daemon applies the
 new database migrations itself (`migrations/`, each one once, recorded in `pulsestats_schema_migrations`).
 
+Coming from 1.0.0 or older, the compose files changed in ways the next `up` applies by itself:
+
+- The compose network now has a fixed subnet (`172.30.27.0/24`, `PULSESTATS_SUBNET`), so Compose recreates it. An
+  older Compose that refuses instead: `docker compose down` then `docker compose up -d` (no `-v`: the volumes
+  stay). That subnet taken on your network: see [Which client IP](reverse-proxy.md#which-client-ip-the-website-sees).
+- `X-Forwarded-For` is believed from `127.0.0.1` and that network's gateway only, no longer from every private
+  range. A reverse proxy on another machine or in another container: put its address in
+  `PULSESTATS_TRUSTED_PROXIES` in `.env`. Without a reverse proxy, set `PULSESTATS_TRUSTED_PROXIES='["127.0.0.1"]'`.
+- The session cookie is `Secure` by itself behind an HTTPS proxy that sends `X-Forwarded-Proto`.
+
 
 !!! tip "Back up first"
     A migration cannot be undone. Take a [backup](backup.md) before upgrading, it is one command.

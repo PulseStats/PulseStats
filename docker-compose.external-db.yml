@@ -19,7 +19,9 @@ services:
       PULSESTATS_DB_PASSWORD: ${PULSESTATS_DB_PASSWORD:?set PULSESTATS_DB_PASSWORD in .env}
       PULSESTATS_WEB_ADMIN_PASSWORD: ${PULSESTATS_WEB_ADMIN_PASSWORD:-}
       TZ: ${TZ:-UTC}
-      PULSESTATS__WebAPI__TrustedProxies: '["127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]'
+      # X-Forwarded-For is believed from these only: a reverse proxy on this machine comes from the network's
+      # gateway (docker-compose.yml says more)
+      PULSESTATS__WebAPI__TrustedProxies: '${PULSESTATS_TRUSTED_PROXIES:-["127.0.0.1", "172.30.27.1"]}'
     volumes:
       - uploads:/app/pulsestats_images/uploads
       # releases installed from the website (Settings > Version): kept when the container is recreated
@@ -32,6 +34,13 @@ services:
     ports:
       - "${PULSESTATS_PORT:-27132}:27132"
       - "${PULSESTATS_WEB_BIND:-0.0.0.0}:${PULSESTATS_WEB_PORT:-8080}:5000"
+
+networks:
+  default:
+    ipam:
+      config:
+        # fixed, so that TrustedProxies can name its gateway (and your MySQL user its subnet)
+        - subnet: ${PULSESTATS_SUBNET:-172.30.27.0/24}
 
 volumes:
   uploads:
