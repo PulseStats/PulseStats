@@ -41,6 +41,41 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         self.assertEqual(player.status, 200, player.text)
         self.assertTrue(all("player" not in item for item in player.json()["items"]))
 
+    async def test_a_groups_stat_changes_count_from_its_reasons_kept_a_minute(self):
+        """
+        A group's reasons add up every change of all its members, so they are read once a minute, and its page's
+        total is their count rather than a second pass over the same rows: the same numbers as before.
+        """
+        calls = {"reasons": 0, "totals": []}
+        reasons, changes = self.web_repo.player_stat_change_reasons, self.web_repo.player_stat_changes
+
+        def counted_reasons(*args, **kwargs):
+            calls["reasons"] += 1
+            return reasons(*args, **kwargs)
+
+        def recorded_changes(*args, **kwargs):
+            calls["totals"].append(args[6] if len(args) > 6 else kwargs.get("with_total", True))
+            return changes(*args, **kwargs)
+
+        self.web_repo.player_stat_change_reasons = counted_reasons
+        self.web_repo.player_stat_changes = recorded_changes
+        mine = [(await self.web.get(f"/api/servers/test1/entities/player/{who}/stat-changes")).json() for who in (A, B)]
+        calls.update(reasons=0, totals=[])
+
+        first = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes")).json()
+        again = await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", limit=1)
+        self.assertEqual(again.status, 200, again.text)
+        again = again.json()
+        self.assertEqual(first["total"], sum(page["total"] for page in mine))
+        self.assertGreater(first["total"], 0)
+        self.assertEqual((again["total"], len(again["items"])), (first["total"], 1))
+        self.assertEqual(calls, {"reasons": 1, "totals": [False, False]})
+
+        reason = first["reasons"][0]["reason"]
+        narrowed = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", reason=reason)).json()
+        self.assertEqual(narrowed["total"], first["reasons"][0]["changes"])
+        self.assertEqual(len(narrowed["items"]), min(narrowed["total"], narrowed["limit"]))
+
 
 # only the new test runs from this module
 for name in [name for name in vars(CountryCombinedStatsTests) if name.startswith("test_")]:

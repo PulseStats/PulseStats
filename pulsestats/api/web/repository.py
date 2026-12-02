@@ -493,30 +493,30 @@ class WebRepository:
         where = " AND ".join(conditions)
 
         # "how many players are from this country": the entities whose `holders_info_id` info holds this row's
-        # target name. A correlated count rather than a join, so a country nobody is from still appears, at 0.
-        holders, holders_params = "", []
-        holders_join, holders_join_params = "", []
+        # target name. A derived table that groups every holder once, LEFT JOINed so a country nobody is from still
+        # appears, at 0. It was a correlated COUNT(*) per row, and as the page is ordered by it, that ran for every
+        # country, each time reading every player's row of the info: 31 s for 200 countries and 100k players on
+        # MySQL 8.4, on a public page. Grouped once it reads them once.
+        holders, holders_join, holders_join_params = "", "", []
         if holders_info_id is not None and sort_stat_id is None:
-            holders = (", (SELECT COUNT(*) FROM pulsestats_info_values hiv WHERE hiv.info_id = %s "
-                       "AND JSON_UNQUOTE(hiv.info_value) = e.target_name) AS holders")
-            holders_params = [int(holders_info_id)]
+            holders = ", COALESCE(ht.n, 0) AS holders"
+            total, total_join, total_params = "", "", []
             direction = "DESC" if descending else "ASC"
             order = f"holders {direction}, e.id"
             if holders_sort is not None and holders_sort[1] in _VALUE_COLUMNS and holders_sort[3] in ("SUM", "MAX"):
                 stat_id, column, initial, aggregate = holders_sort
-                # a derived table rather than a correlated sum: the statement groups every holder once, instead
-                # of once per row of the page. A LEFT JOIN on the values, so a holder with no row still counts
-                # its initial value; and on the page, so a country nobody is from still appears, at 0.
+                # what they did together, in the same derived table. A LEFT JOIN on the values, so a holder with no
+                # row still counts its initial value (and still counts as one: the key is (entity_id, stat_id)).
                 holders += ", COALESCE(ht.total, 0) AS holders_total"
-                holders_join = (f"LEFT JOIN (SELECT JSON_UNQUOTE(hiv2.info_value) AS holder, "
-                                f"{aggregate}(COALESCE(hsv.{column}, %s)) AS total "
-                                "FROM pulsestats_info_values hiv2 "
-                                "LEFT JOIN pulsestats_stat_values hsv "
-                                "ON hsv.entity_id = hiv2.entity_id AND hsv.stat_id = %s "
-                                "WHERE hiv2.info_id = %s GROUP BY JSON_UNQUOTE(hiv2.info_value)) ht "
-                                "ON ht.holder = e.target_name ")
-                holders_join_params = [initial, int(stat_id), int(holders_info_id)]
+                total = f", {aggregate}(COALESCE(hsv.{column}, %s)) AS total"
+                total_join = "LEFT JOIN pulsestats_stat_values hsv ON hsv.entity_id = hiv.entity_id AND hsv.stat_id = %s "
+                total_params = [initial, int(stat_id)]
                 order = f"holders_total {direction}, holders {direction}, e.id"
+            holders_join = (f"LEFT JOIN (SELECT JSON_UNQUOTE(hiv.info_value) AS holder, COUNT(*) AS n{total} "
+                            f"FROM pulsestats_info_values hiv {total_join}"
+                            "WHERE hiv.info_id = %s GROUP BY JSON_UNQUOTE(hiv.info_value)) ht "
+                            "ON ht.holder = e.target_name ")
+            holders_join_params = [*total_params, int(holders_info_id)]
 
         total = self.db.fetch_one(
             "SELECT COUNT(*) AS total FROM pulsestats_entities e "
@@ -533,7 +533,7 @@ class WebRepository:
             f"{holders_join}"
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
-            (*holders_params, *join_params, *holders_join_params, *where_params, int(limit), int(offset)),
+            (*join_params, *holders_join_params, *where_params, int(limit), int(offset)),
         )
         for row in rows:
             row["data"] = json_loads_maybe(row["data"], {})
@@ -925,10 +925,11 @@ class WebRepository:
         return rows
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
-                            reason: str | None = None) -> tuple[list[dict[str, Any]], int]:
+                            reason: str | None = None, with_total: bool = True) -> tuple[list[dict[str, Any]], int]:
         """
         The main stat's log of one player (#363), newest first, optionally of one reason. `player_id` may be a
         list of them: the members of a group (#385), every row then saying whose it is (`entity_id`).
+        `with_total=False` skips the COUNT(*) (the total is then 0): a group's page takes it from its reasons.
         """
         ids = _entity_ids(player_id)
         if not ids:
@@ -942,6 +943,8 @@ class WebRepository:
             f"SELECT id, entity_id, reason, delta, value, changed_at, period_id FROM pulsestats_stat_changes "
             f"WHERE {condition} "
             "ORDER BY changed_at DESC, id DESC LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
+        if not with_total:
+            return rows, 0
         row = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM pulsestats_stat_changes WHERE {condition}", tuple(params))
         return rows, int(row["n"]) if row else 0
 
@@ -2135,11 +2138,15 @@ class WebRepository:
             ids = _entity_ids(entity_id)
             if not ids:
                 return []
+            # STRAIGHT_JOIN: the few periods first, then each one's rows by the primary key. Left to itself the
+            # planner range-scanned idx_period_stats_entity for thousands of members instead: 5.9 s for a country
+            # of 20k players over 2M rows, 65 ms this way.
             return self.db.fetch_all(
-                f"SELECT ps.period_id, ps.stat_id, SUM(ps.value) AS value, NULL AS start_value, NULL AS end_value "
-                f"FROM pulsestats_period_stats ps WHERE ps.entity_id IN ({_placeholders(ids)}) "
-                f"AND ps.period_id IN ({_placeholders(period_ids)}) GROUP BY ps.period_id, ps.stat_id",
-                (*ids, *(int(period_id) for period_id in period_ids)),
+                f"SELECT STRAIGHT_JOIN ps.period_id, ps.stat_id, SUM(ps.value) AS value, NULL AS start_value, "
+                f"NULL AS end_value FROM pulsestats_periods p JOIN pulsestats_period_stats ps ON ps.period_id = p.id "
+                f"WHERE p.id IN ({_placeholders(period_ids)}) AND ps.entity_id IN ({_placeholders(ids)}) "
+                f"GROUP BY ps.period_id, ps.stat_id",
+                (*(int(period_id) for period_id in period_ids), *ids),
             )
         rows = self.db.fetch_all(
             f"SELECT ps.period_id, ps.stat_id, ps.value, ps.start_value, ps.end_value "
@@ -2216,17 +2223,35 @@ class WebRepository:
             gains.setdefault(int(row["entity_id"]), {})[int(row["stat_id"])] = float(row["value"] or 0.0)
         return gains
 
-    def entity_history_kinds(self, entity_id: int | Collection[int], stat_ids: Collection[int]) -> dict[str, int]:
+    def entity_history_kinds(self, entity_id: int | Collection[int], stat_ids: Collection[int],
+                             server_id: int | None = None) -> dict[str, int]:
         """
         period kind -> how many rows this entity has under it.
 
         Which kind to chart cannot be decided from the server's period types alone: a server defines maps, days
         and weeks, but a given player may only have ever been counted in one of them. Asking first is what keeps
         a profile from drawing three empty charts and calling it "no history".
+
+        A list of ids is a group's members (#385), and for them the number is 1: whether any of them has a row
+        under the kind, which is all the chart needs. Counting every row of thousands of members made the planner
+        walk every period of `server_id` (or of every server without it) and read the whole table, 7 s for a
+        country of 20k players over 2M rows; the EXISTS stops at the first row, 45 ms.
         """
         ids = _entity_ids(entity_id)
         if not stat_ids or not ids:
             return {}
+        if not isinstance(entity_id, int):
+            on_server = "AND p.server_id = %s " if server_id is not None else ""
+            kinds_of = "WHERE server_id = %s" if server_id is not None else ""
+            server_params = [int(server_id)] if server_id is not None else []
+            rows = self.db.fetch_all(
+                f"SELECT k.kind, EXISTS (SELECT 1 FROM pulsestats_periods p "
+                f"JOIN pulsestats_period_stats ps ON ps.period_id = p.id WHERE p.kind = k.kind {on_server}"
+                f"AND ps.entity_id IN ({_placeholders(ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)})) AS total "
+                f"FROM (SELECT DISTINCT kind FROM pulsestats_periods {kinds_of}) k",
+                (*server_params, *ids, *(int(stat_id) for stat_id in stat_ids), *server_params),
+            )
+            return {str(row["kind"]): int(row["total"]) for row in rows if row["total"]}
         rows = self.db.fetch_all(
             f"SELECT p.kind, COUNT(*) AS total "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
@@ -2237,15 +2262,18 @@ class WebRepository:
         return {str(row["kind"]): int(row["total"]) for row in rows}
 
     def entity_stat_history(self, entity_id: int | Collection[int], stat_ids: Collection[int], kind: str,
-                            limit: int = 30) -> list[dict[str, Any]]:
+                            limit: int = 30, server_id: int | None = None) -> list[dict[str, Any]]:
         """
         One entity's stats over the last `limit` periods of a kind, oldest first.
 
         `end_value` is what the stat stood at when the period closed and `value` is what it gained during it, so
         the same rows draw either "how far they have come" or "what they did that map".
 
-        A list of ids is a group's members (#385): what they gained together in each period, summed, and no
-        `end_value` (see entity_period_stats).
+        A list of ids is a group's members (#385): what they gained together in each of the last `limit` periods
+        of the kind (on `server_id`) any of them has a row in, summed, and no `end_value` (see
+        entity_period_stats). Those periods are picked first, newest first, each by an EXISTS on its own rows, and
+        only their rows are summed. Grouping every row of thousands of members before the LIMIT read the whole
+        table: 5.9 s for a country of 400 players, and 7 s for one of 20k, over 2M rows; 0.1 s this way.
         """
         if not stat_ids:
             return []
@@ -2253,15 +2281,22 @@ class WebRepository:
             ids = _entity_ids(entity_id)
             if not ids:
                 return []
+            members = f"ps.entity_id IN ({_placeholders(ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)})"
+            member_params = [*ids, *(int(stat_id) for stat_id in stat_ids)]
+            on_server = "AND p.server_id = %s " if server_id is not None else ""
+            server_params = [int(server_id)] if server_id is not None else []
             rows = self.db.fetch_all(
                 f"SELECT ps.stat_id, SUM(ps.value) AS value, NULL AS start_value, NULL AS end_value, "
                 f"p.id AS period_id, p.started_at, p.ended_at, e.target_name AS scope_target_name "
-                f"FROM pulsestats_period_stats ps JOIN pulsestats_periods p ON p.id = ps.period_id "
+                f"FROM (SELECT p.id FROM pulsestats_periods p WHERE p.kind = %s {on_server}"
+                f"AND EXISTS (SELECT 1 FROM pulsestats_period_stats ps WHERE ps.period_id = p.id AND {members}) "
+                f"ORDER BY p.started_at DESC, p.id DESC LIMIT %s) chosen "
+                f"JOIN pulsestats_periods p ON p.id = chosen.id "
+                f"JOIN pulsestats_period_stats ps ON ps.period_id = p.id "
                 f"LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
-                f"WHERE ps.entity_id IN ({_placeholders(ids)}) AND ps.stat_id IN ({_placeholders(stat_ids)}) "
-                f"AND p.kind = %s GROUP BY ps.stat_id, p.id, p.started_at, p.ended_at, e.target_name "
-                f"ORDER BY p.started_at DESC, p.id DESC LIMIT %s",
-                (*ids, *(int(stat_id) for stat_id in stat_ids), kind, int(limit) * max(1, len(stat_ids))),
+                f"WHERE {members} GROUP BY ps.stat_id, p.id, p.started_at, p.ended_at, e.target_name "
+                f"ORDER BY p.started_at DESC, p.id DESC",
+                (kind, *server_params, *member_params, int(limit), *member_params),
             )
             return list(reversed(rows))
         rows = self.db.fetch_all(

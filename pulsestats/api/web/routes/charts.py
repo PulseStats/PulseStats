@@ -257,7 +257,7 @@ async def entity_history(
     # and hoping drew three empty charts for everybody whose history happens to sit under another one. So the
     # kinds this entity actually has rows under are read first, and the caller's choice is honoured only when
     # it is one of them.
-    available = await context.run(repository.entity_history_kinds, subject, list(by_id))
+    available = await context.run(repository.entity_history_kinds, subject, list(by_id), server_id=server.id)
     order = [entry["kind"] for entry in period_kinds(server)]
     with_rows = [name for name in order if available.get(name)] +                 [name for name in available if name not in order]
     if kind:
@@ -265,7 +265,7 @@ async def entity_history(
     else:
         chosen = with_rows[0] if with_rows else resolve_kind(server, None)
 
-    rows = await context.run(repository.entity_stat_history, subject, list(by_id), chosen, limit)
+    rows = await context.run(repository.entity_stat_history, subject, list(by_id), chosen, limit, server_id=server.id)
 
     series: dict[int, list[dict[str, Any]]] = {stat_id: [] for stat_id in by_id}
     for entry in rows:

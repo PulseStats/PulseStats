@@ -268,6 +268,37 @@ async def main() -> int:
     trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
     check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
           trend == {alice: {kills.id: 3.0}}, trend)
+    # the countries listing (#152, #162): how many entities hold each row's name in an info, and what they did
+    # together, from ONE derived table grouped once (a correlated count per row read the whole info per row). The
+    # weapon's slot stands in for a player's country: for a moment ak47's slot names the map.
+    weapon_type, map_type = (server.entity_manager.get_entity_type(code=code) for code in ("weapon", "map"))
+    slot_info, weapon_kills = weapon_type.infos["slot"], weapon_type.stats["kills"]
+    ak47_id = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = 'ak47'", (weapon_type.id,)))
+    saved_slot = one(db, "SELECT info_value FROM pulsestats_info_values WHERE entity_id = %s AND info_id = %s", (ak47_id, slot_info.id))
+    db.execute("UPDATE pulsestats_info_values SET info_value = %s WHERE entity_id = %s AND info_id = %s",
+               (json.dumps("ze_smoke"), ak47_id, slot_info.id))
+    listed, listed_total = web.list_entities(map_type.id, holders_info_id=slot_info.id,
+                                             holders_sort=(weapon_kills.id, weapon_kills.stat_type.column, 0, "SUM"))
+    by_name = {row["target_name"]: row for row in listed}
+    check("a listing counts the holders of each row and adds up what they did (ak47 holds ze_smoke, 3 kills)",
+          listed_total >= 1 and int(by_name["ze_smoke"]["holders"]) == 1 and float(by_name["ze_smoke"]["holders_total"]) == 3.0,
+          listed)
+    db.execute("UPDATE pulsestats_info_values SET info_value = %s WHERE entity_id = %s AND info_id = %s",
+               (saved_slot, ak47_id, slot_info.id))
+    listed, _ = web.list_entities(map_type.id, holders_info_id=slot_info.id)
+    check("a row nobody holds is still listed, at 0", [int(row["holders"]) for row in listed if row["target_name"] == "ze_smoke"] == [0],
+          listed)
+    # a group's charts and days (#385): its members' rows, the periods picked first (EXISTS, STRAIGHT_JOIN)
+    bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (B,)))
+    members = [alice, bob]
+    kinds = web.entity_history_kinds(members, [kills.id], server_id=srv)
+    check("a group's chart kinds say which kinds its members have rows under", kinds.get("map") == 1, kinds)
+    drawn = web.entity_stat_history(members, [kills.id], "map", 30, server_id=srv)
+    check("a group's chart sums its members' rows of the last periods", [(int(r["period_id"]), float(r["value"])) for r in drawn]
+          == [(period["id"], 3.0)] if period else False, drawn)
+    summed = web.entity_period_stats(members, [period["id"]] if period else [])
+    check("a group's day sums its members' rows of those periods",
+          [float(r["value"]) for r in summed if int(r["stat_id"]) == kills.id] == [3.0], summed)
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

@@ -520,9 +520,19 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
     def reason_name(key: str) -> str:
         return reason_label(server, key)
 
-    rows, total = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
-                                    paging.limit, paging.offset, reason or None)
-    reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id))
+    if isinstance(subject, int):
+        rows, total = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
+                                        paging.limit, paging.offset, reason or None)
+        reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id))
+    else:
+        # A group's members (#385): what each reason added up to reads every change of all of them (8 s for a
+        # country of 20k players over 2M changes, on a public page), so it is kept a minute, and the page's total
+        # is the reasons' count instead of a second pass over the same rows (4.8 s). Only the page is read anew.
+        reasons = await context.cached(("group_stat_change_reasons", server.id, int(main.id), tuple(subject)), 60.0,
+                                       repository.player_stat_change_reasons, server.id, subject, int(main.id))
+        rows, _ = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
+                                    paging.limit, paging.offset, reason or None, False)
+        total = sum(int(entry["changes"] or 0) for entry in reasons if not reason or entry["reason"] == reason)
     # where each happened: the finest period open then - the map it was played on - with a link to it
     periods = await context.run(repository.periods_by_ids, [change.get("period_id") for change in rows])
     kinds = {entry["kind"]: entry["display_name"] for entry in ser.period_kinds(server)}
