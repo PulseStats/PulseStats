@@ -5,6 +5,7 @@ index.html, and nothing under /api/ ever turns into a page.
 """
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +50,24 @@ class PanelStaticTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("immutable", bundle.header("cache-control"))
         icon = await web.request("GET", "/favicon.svg")
         self.assertEqual(icon.text, "<svg/>")
+
+    async def test_every_page_and_file_carries_the_security_headers(self):
+        """The same set as web/Caddyfile: the panel cannot be framed by another site, nor sniffed."""
+        web = await self.client(str(self.root))
+        for path in ("/", "/servers/css1/players", "/assets/app-1234.js", "/favicon.svg"):
+            with self.subTest(path=path):
+                response = await web.request("GET", path)
+                self.assertEqual(response.header("x-content-type-options"), "nosniff")
+                self.assertEqual(response.header("referrer-policy"), "strict-origin-when-cross-origin")
+                self.assertEqual(response.header("x-frame-options"), "SAMEORIGIN")
+                self.assertIn("frame-ancestors 'self'", response.header("content-security-policy"))
+
+    def test_the_caddyfile_sends_the_same_headers(self):
+        """The pulsestats-web image serves the panel with Caddy instead: it has to send the same set."""
+        caddyfile = (Path(__file__).resolve().parent.parent / "web" / "Caddyfile").read_text(encoding="utf-8")
+        for name, value in API._PANEL_HEADERS.items():
+            with self.subTest(header=name):
+                self.assertRegex(caddyfile, rf"\n\t+{name} \"?{re.escape(value)}\"?\n")
 
     async def test_the_api_is_never_a_page(self):
         web = await self.client(str(self.root))

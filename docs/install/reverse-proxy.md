@@ -81,9 +81,18 @@ server {
     location / {
         root /opt/pulsestats/app/web/dist;
         try_files $uri /index.html;        # a single-page app: unknown paths go to index.html
+        # what WebAPI.PanelPath and the pulsestats-web image send with the website: no MIME sniffing, no full
+        # URL in the Referer to other sites, no framing by another site
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
     }
 }
 ```
+
+The website cannot be shown inside a frame on another site. The pictures under `/api/images/` come from the
+daemon with a policy of their own that forbids script, so an uploaded SVG opened in a tab runs nothing.
 
 ## A path instead of a subdomain
 

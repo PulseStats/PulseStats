@@ -159,6 +159,18 @@ def create_app(handler: PulseStatsHandler | None = None, admin_password: str | N
 # a browser keeps a page that points at bundles the last upgrade deleted. The same headers as web/Caddyfile.
 _PANEL_ASSET_CACHE = "public, max-age=31536000, immutable"
 _PANEL_PAGE_CACHE = "no-cache"
+# Sent with every page and file of the panel, the same as web/Caddyfile. Only what cannot break a working panel:
+# no MIME sniffing, no full URL (a player's page, a filter) in the Referer sent to other sites, and no framing by
+# another site (clickjacking a button an administrator is logged in for). There is deliberately no script-src or
+# img-src: index.html has an inline script (the theme before the first paint), the logo and the avatars are
+# pictures on any https host, and VITE_API_BASE can put the API on another origin, so a policy narrow enough to
+# matter would have to be written per installation.
+_PANEL_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+}
 
 
 def _panel_folder(folder: Any) -> Path | None:
@@ -189,7 +201,7 @@ def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
     logger.info("Serving the panel from %s", root)
 
     def page() -> FileResponse:
-        return FileResponse(index, headers={"Cache-Control": _PANEL_PAGE_CACHE})
+        return FileResponse(index, headers={"Cache-Control": _PANEL_PAGE_CACHE, **_PANEL_HEADERS})
 
     @app.get("/", include_in_schema=False)
     async def panel_index() -> FileResponse:
@@ -203,7 +215,7 @@ def _serve_panel(app: fastapi.FastAPI, root: Path) -> None:
         # resolve() then is_relative_to: "../" in a path never reaches a file outside the panel's folder
         if path and target.is_relative_to(root) and target.is_file():
             cache = _PANEL_ASSET_CACHE if path.startswith("assets/") else _PANEL_PAGE_CACHE
-            return FileResponse(target, headers={"Cache-Control": cache})
+            return FileResponse(target, headers={"Cache-Control": cache, **_PANEL_HEADERS})
         return page()
 
 
