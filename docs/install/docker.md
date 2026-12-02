@@ -54,7 +54,7 @@ pulsestats-pulsestats-1 pulsestats   Up (healthy)             0.0.0.0:8080->5000
 | Container | Ports | Data |
 |---|---|---|
 | `db` (MySQL 8.4) | none published: only PulseStats reaches it | volume `pulsestats_db` |
-| `pulsestats` | `27132` game servers, `8080` → `5000` website and API | volume `pulsestats_uploads` (pictures uploaded on the website), folder `./geoip` (optional GeoIP database) |
+| `pulsestats` | `27132` game servers, `8080` → `5000` website and API | volumes `pulsestats_uploads` (pictures uploaded on the website), `pulsestats_packs` (game packs made on the website) and `pulsestats_updates` (updates installed from the website), folder `./geoip` (optional GeoIP database) |
 
 On every start the daemon creates the missing tables, applies the new migrations, inserts the missing settings with
 their defaults, and loads the servers. The first start also creates the website's `admin` account.

@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react";
 
-/** One file in `games/`. */
+/** One pack: a file shipped in `games/`, or one made in the panel (kept in the daemon's `packs/`). */
 export interface PackFile {
   pack: string;
   display_name: string | null;
@@ -16,6 +16,10 @@ export interface PackFile {
   extends: string | null;
   /** The packs built on this one: it cannot be deleted while there are any. */
   extended_by: string[];
+  /** Made or edited in the panel: the file that counts, and the only kind that can be deleted. */
+  custom: boolean;
+  /** A pack of that name ships with PulseStats (when `custom` too, deleting the custom one brings it back). */
+  shipped: boolean;
   /** A file that could not be read or does not resolve: listed as broken rather than hidden. */
   error?: string;
 }
@@ -73,7 +77,7 @@ export function PackFindings({ written, children }: { written: PackWritten; chil
       <strong>{written.pack ?? "The pack"}:</strong> {summarizePack(written.counts)}
       {children}
       {written.problems === null && (
-        <div className="muted">The defaults import is not there to check it (no tools/ next to games/).</div>
+        <div className="muted">The defaults import is not there to check it (no tools/ next to the daemon).</div>
       )}
       {problems.length > 0 && (
         <>

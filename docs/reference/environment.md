@@ -20,6 +20,7 @@ to the container).
 | `PULSESTATS_LOG_LEVEL` | `INFO` | Log level until the `Logging.*` settings are read. |
 | `PULSESTATS_SCHEMA` | `schema.sql` | Path of the schema file. Set by the Docker image. |
 | `PULSESTATS_MIGRATIONS` | `migrations/` | Path of the migrations folder. Set by the Docker image. |
+| `PULSESTATS_PACKS_DIR` | `packs/` next to the installation | Where the game packs made or edited on the website are written (`/app/packs`, a volume, in Docker). The shipped packs stay in `games/`. |
 
 ## Forcing a setting: `PULSESTATS__Section__key`
 

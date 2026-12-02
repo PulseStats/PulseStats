@@ -26,7 +26,7 @@ How a child is laid over its parent (the parent being resolved first, so a chain
     for the others. For `server_config`, a list of config keys.
   * `server_config` is merged key by key.
   * `_comment` and `tests` are the pack's own and are never inherited.
-  * `extends` names a file in the same folder.
+  * `extends` names a file in the same folder (or, for the panel's packs, in the first of its folders that has it).
 
 What comes out is a plain pack, exactly the bundle a pack without `extends` is, so nothing that reads one
 needs to know.
@@ -147,8 +147,11 @@ def resolve(bundle: dict[str, Any], load_parent: Callable[[str], dict[str, Any]]
 
 
 def read_pack(path: str | Path, object_pairs_hook: Callable | None = None,
-              _seen: tuple[Path, ...] = ()) -> dict[str, Any]:
-    """A pack file, parsed and resolved. `extends` is looked up next to it; a cycle is an error."""
+              _seen: tuple[Path, ...] = (), folders: tuple[Path, ...] | None = None) -> dict[str, Any]:
+    """
+    A pack file, parsed and resolved. `extends` is looked up next to it, or in the first of `folders` that has it
+    (the panel's own packs extend the shipped ones: api/web/packs.py); a cycle is an error.
+    """
     path = Path(path).resolve()
     if path in _seen:
         raise PackInheritanceError("extends goes round in a circle: " + " -> ".join(p.name for p in (*_seen, path)))
@@ -157,9 +160,11 @@ def read_pack(path: str | Path, object_pairs_hook: Callable | None = None,
         raise PackInheritanceError(f"{path.name} is not an object")
 
     def load_parent(name: str) -> dict[str, Any]:
-        parent = path.parent / Path(name).name
-        if not parent.is_file():
-            raise PackInheritanceError(f"{path.name} extends {name}, which is not in {path.parent.name}/")
-        return read_pack(parent, object_pairs_hook, (*_seen, path))
+        where = folders or (path.parent,)
+        parent = next((folder / Path(name).name for folder in where if (folder / Path(name).name).is_file()), None)
+        if parent is None:
+            raise PackInheritanceError(f"{path.name} extends {name}, which is not in "
+                                       + " or ".join(f"{folder.name}/" for folder in where))
+        return read_pack(parent, object_pairs_hook, (*_seen, path), folders)
 
     return resolve(bundle, load_parent)

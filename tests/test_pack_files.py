@@ -120,6 +120,14 @@ class PackFileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate key 'stat_key'"):
                 imp.load_pack(path)
 
+    def test_a_pack_made_in_the_panel_finds_the_shipped_pack_it_extends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "mine.json"                            # packs/, not next to games/
+            path.write_text(json.dumps({"extends": "css_default.json", "server_config": {"Mine": 1}}), encoding="utf-8")
+            bundle = imp.load_pack(path)
+            self.assertEqual(bundle["stats"], imp.load_pack(ROOT / "games" / "css_default.json")["stats"])
+            self.assertEqual(bundle["server_config"]["Mine"], 1)
+
     def test_the_command_line_reports_a_duplicate_key(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "pack.json"

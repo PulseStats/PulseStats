@@ -2,7 +2,8 @@
  * Make a game pack out of a running server (#293): its schema, periods, awards, the entities of the types picked
  * here and the config its rules read — what *Load a pack* needs to make another server the same.
  *
- * It is downloaded, saved to the daemon's `games/` folder (where every server's *Load a pack* lists it), or both.
+ * It is downloaded, saved with the packs made in the panel (the daemon's `packs/`, where every server's *Load a pack*
+ * lists it), or both.
  * The entity types start with the ones whose entities only exist because somebody declared them (no auto-create):
  * a weapon or a map is made by the events themselves, and a pack carrying every one a server has met is that
  * server's history rather than a game.
@@ -52,7 +53,7 @@ export default function GeneratePackDialog({
         overwrite: save && overwrite,
       });
       setResult(answer);
-      if (save) toast.success(`${answer.pack} saved to games/`);
+      if (save) toast.success(`${answer.pack} saved to the game packs`);
       else downloadPack(name || `${serverRef}.json`, answer.content);
     } catch (caught) {
       setError(errorText(caught));
@@ -79,7 +80,7 @@ export default function GeneratePackDialog({
             Download
           </button>
           <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void run(true)}>
-            {busy ? "Working…" : "Save to games/"}
+            {busy ? "Working…" : "Save as a pack"}
           </button>
         </>
       }
@@ -95,7 +96,7 @@ export default function GeneratePackDialog({
           </div>
         )}
         {result && <PackFindings written={{ ...result, pack: result.pack ?? "Downloaded" }} />}
-        <Field label="File name" htmlFor="generate-name" hint="Where Save puts it in games/, and the download's name.">
+        <Field label="File name" htmlFor="generate-name" hint="The pack's name when it is saved, and the download's name.">
           <input
             id="generate-name"
             className="input mono"

@@ -32,7 +32,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 - `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
-- **Or from the panel:** a server's page has *Load a pack*, which applies any file in `games/` to that server
+- **Or from the panel:** a server's page has *Load a pack*, which applies any pack (`games/` and `packs/`) to that server
   directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
   own bundle does on every connect, so it is also the "give this server the rest of the pack" button for a server
   that has been counting for months. The pack's `server_config` (the values its rules read, `config.SkillMode`...)
@@ -85,7 +85,11 @@ resolved pack, so a child is validated as the whole pack it stands for.
 ## Packs from the panel
 
 The **Game packs** page (`/packs`, `definitions.manage` to read and to change: a viewer has no business with the files) is everything that
-can be done to a file of `games/`:
+can be done to a pack file. It lists two folders as one: the packs that ship with PulseStats (`games/`, part of the
+code, replaced by every update) and the packs made or edited on the page, which are written to a folder of their own,
+`packs/` next to the installation (`PULSESTATS_PACKS_DIR` to put it elsewhere; `/app/packs`, a volume, in Docker).
+Nothing is ever written to `games/`: saving a shipped pack writes its copy to `packs/`, and that copy is the one
+that counts (for *Load a pack* and for the packs built on it) until it is deleted.
 
 - **Edit**: the file as it is written, in a JSON editor; a pack that `extends` another can also be shown whole,
   read-only. **Download** hands the file to the browser.
@@ -93,10 +97,12 @@ can be done to a file of `games/`:
   `.json` file from your computer.
 - **Copy**: as a pack built on it (it follows every later change of the original and holds only what you change)
   or as a plain copy of the file.
-- **Delete**: refused while another pack extends it. A server it was loaded into keeps what it got.
+- **Delete**: only a pack made or edited on the page; refused while another pack extends it. Deleting the edited
+  copy of a shipped pack (**Undo changes**) brings the shipped one back. A server it was loaded into keeps what it
+  got.
 - A server's page has **Make a pack**: everything the server has (entity types, infos, stats, events without the
   built-in ones, period types, awards, the config its rules read — the game's defaults with this server's overrides
-  on top, never the `ServerConfig_Default.*` settings) as one pack, downloaded or saved to `games/`, where *Load
+  on top, never the `ServerConfig_Default.*` settings) as one pack, downloaded or saved to `packs/`, where *Load
   a pack* gives it to another server. It carries the entities of the types you tick, with their names, pictures
   and infos but never their stats; the types that do not auto-create (whose entities only exist because somebody
   declared them, like the hit groups) are ticked to begin with. At most 1,000 entities per type.
@@ -108,9 +114,9 @@ unfinished most of the time it exists. A file is written whole or not at all, ne
 names (`my_pack.json`, letters, digits, `_ - .`); a create or a copy never replaces an existing pack. Every
 change is in the audit log (`pack.*`, `server.generate_pack`).
 
-**In Docker**, `games/` is part of the image: mount a named volume on `/app/games` (`- pulsestats-games:/app/games`)
-to keep the packs made from the panel when the container is recreated. A new, empty named volume starts with the
-packs of the image; it then keeps its own, so a newer image's shipped packs have to be copied in.
+**In Docker**, `games/` is part of the image and `/app/packs` is a volume (`pulsestats_packs`), so the packs made
+on the page survive a recreated container and an update, and the shipped ones are always those of the version that
+runs. `tools/import_pack_to_defaults.py --pack packs/my_pack.json` finds the shipped pack it extends in `games/`.
 
 ## A pack's own tests (`tests`)
 

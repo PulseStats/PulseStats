@@ -1,5 +1,6 @@
 /**
- * The game packs of the daemon's `games/` folder, and everything that can be done to one from the panel (#293).
+ * The game packs (the daemon's `games/` and the ones made here, in its `packs/`), and everything that can be done to
+ * one from the panel (#293).
  *
  * Before, a pack could only be *loaded* from here; making one meant writing JSON by hand on the machine the daemon
  * runs on. Now a pack can be opened and edited, made new (blank, built on another one, or from a file), copied —
@@ -52,14 +53,19 @@ export default function PacksPage() {
 
   async function remove(pack: PackFile) {
     const confirmed = await confirm({
-      title: `Delete ${pack.pack}?`,
-      body: (
+      title: pack.shipped ? `Go back to the shipped ${pack.pack}?` : `Delete ${pack.pack}?`,
+      body: pack.shipped ? (
         <p>
-          The file leaves <code>games/</code>. A server it was loaded into keeps everything it got from it; it can
-          no longer be loaded again.
+          The changes made here are deleted and the version that ships with PulseStats counts again. A server it was
+          loaded into keeps everything it got from it.
+        </p>
+      ) : (
+        <p>
+          The file is deleted. A server it was loaded into keeps everything it got from it; it can no longer be loaded
+          again.
         </p>
       ),
-      confirmLabel: "Delete the pack",
+      confirmLabel: pack.shipped ? "Delete the changes" : "Delete the pack",
       danger: true,
     });
     if (!confirmed) return;
@@ -78,8 +84,9 @@ export default function PacksPage() {
         <div>
           <h1>Game packs</h1>
           <p>
-            {items.length} file(s) in the daemon&rsquo;s <code>games/</code> folder. A server&rsquo;s page loads one
-            into it (&ldquo;Load a pack&rdquo;) or makes one out of it (&ldquo;Make a pack&rdquo;).
+            {items.length} pack(s): the ones that ship with PulseStats and the ones made or edited here, which the
+            daemon keeps in its <code>packs/</code> folder. A server&rsquo;s page loads one into it (&ldquo;Load a
+            pack&rdquo;) or makes one out of it (&ldquo;Make a pack&rdquo;).
           </p>
         </div>
         <div className="row">
@@ -108,6 +115,7 @@ export default function PacksPage() {
                   <div className="muted">
                     <code>{pack.pack}</code>
                   </div>
+                  {pack.custom && <Badge>{pack.shipped ? "edited here" : "made here"}</Badge>}
                   {pack.description && <div className="muted pack-description">{pack.description}</div>}
                 </td>
                 <td>
@@ -157,15 +165,17 @@ export default function PacksPage() {
                         <button
                           type="button"
                           className="button ghost small"
-                          disabled={pack.extended_by.length > 0}
+                          disabled={!pack.custom || (!pack.shipped && pack.extended_by.length > 0)}
                           title={
-                            pack.extended_by.length > 0
-                              ? `${pack.extended_by.join(", ")} ${pack.extended_by.length === 1 ? "is" : "are"} built on it`
-                              : undefined
+                            !pack.custom
+                              ? "It ships with PulseStats and comes back with every update"
+                              : !pack.shipped && pack.extended_by.length > 0
+                                ? `${pack.extended_by.join(", ")} ${pack.extended_by.length === 1 ? "is" : "are"} built on it`
+                                : undefined
                           }
                           onClick={() => void remove(pack)}
                         >
-                          Delete
+                          {pack.custom && pack.shipped ? "Undo changes" : "Delete"}
                         </button>
                       </>
                     )}
@@ -303,7 +313,7 @@ function NewPackDialog({ packs, onClose, onDone }: { packs: PackFile[]; onClose:
               </Field>
             )}
             {start === "file" && (
-              <Field label="Pack file" htmlFor="new-pack-file" hint="A .json pack, written to games/ as it is.">
+              <Field label="Pack file" htmlFor="new-pack-file" hint="A .json pack, saved as it is.">
                 <input
                   id="new-pack-file"
                   className="input"

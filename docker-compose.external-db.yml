@@ -24,6 +24,8 @@ services:
       - uploads:/app/pulsestats_images/uploads
       # releases installed from the website (Settings > Version): kept when the container is recreated
       - updates:/app/updates
+      # game packs made or edited in the website (the shipped ones in games/ come with the image)
+      - packs:/app/packs
       - ./geoip:/app/geoip:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"     # Docker Desktop has this name already; on Linux it needs this line
@@ -34,3 +36,4 @@ services:
 volumes:
   uploads:
   updates:
+  packs:

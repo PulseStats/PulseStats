@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class PackFilesBase(WebBase):
-    """A copy of games/ to write in: a test never touches the packs that ship."""
+    """A copy of games/ and an empty custom folder to write in: a test never touches the packs that ship."""
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -19,13 +19,16 @@ class PackFilesBase(WebBase):
         self.addCleanup(shutil.rmtree, folder, True)
         self.games = folder / "games"
         shutil.copytree(ROOT / "games", self.games)
-        original = packs.PACKS_DIR
-        packs.PACKS_DIR = self.games
-        self.addCleanup(setattr, packs, "PACKS_DIR", original)
+        self.custom = folder / "packs"
+        for attribute, value in (("PACKS_DIR", self.games), ("CUSTOM_PACKS_DIR", self.custom)):
+            self.addCleanup(setattr, packs, attribute, getattr(packs, attribute))
+            setattr(packs, attribute, value)
         self.admin = await self.as_admin()
 
     def on_disk(self, name):
-        return json.loads((self.games / name).read_text(encoding="utf-8"))
+        """The file the name stands for: the custom one when there is one, as the daemon reads it."""
+        path = self.custom / name if (self.custom / name).is_file() else self.games / name
+        return json.loads(path.read_text(encoding="utf-8"))
 
 
 class PackFileTests(PackFilesBase):
@@ -132,8 +135,48 @@ class PackFileTests(PackFilesBase):
         await self.admin.post("/api/packs", {"name": "mine"})
         response = await self.admin.delete("/api/packs/mine.json")
         self.assertEqual(response.status, 200, response.text)
-        self.assertFalse((self.games / "mine.json").exists())
+        self.assertFalse((self.custom / "mine.json").exists())
         self.assertEqual((await self.admin.delete("/api/packs/mine.json")).status, 404)
+
+    async def test_nothing_is_written_to_the_shipped_packs(self):
+        # games/ is the code's own (the image, an update's folder): what the panel writes must outlive it
+        shipped = {path.name: path.read_bytes() for path in self.games.glob("*.json")}
+        await self.admin.post("/api/packs", {"name": "mine", "extends": "css_default.json"})
+        await self.admin.post("/api/packs/css_ze.json/copy", {"name": "ze2"})
+        await self.admin.put("/api/packs/css_zombie.json", {"content": {"extends": "css_default.json"}})
+        await self.admin.post("/api/servers/test1/packs/generate", {"name": "gen"})
+        self.assertEqual({path.name: path.read_bytes() for path in self.games.glob("*.json")}, shipped)
+        self.assertEqual(sorted(path.name for path in self.custom.glob("*.json")),
+                         ["css_zombie.json", "gen.json", "mine.json", "ze2.json"])
+        items = {item["pack"]: item for item in (await self.admin.get("/api/packs")).json()["items"]}
+        self.assertEqual((items["mine.json"]["custom"], items["mine.json"]["shipped"]), (True, False))
+        self.assertEqual((items["css_zombie.json"]["custom"], items["css_zombie.json"]["shipped"]), (True, True))
+        self.assertEqual((items["css_default.json"]["custom"], items["css_default.json"]["shipped"]), (False, True))
+        # a custom pack is built on a shipped one, and Load a pack gives the whole of it
+        self.assertEqual(packs.load("mine.json")["stats"], packs.load("css_default.json")["stats"])
+        applied = await self.admin.post("/api/servers/test1/apply-pack", {"pack": "mine.json"})
+        self.assertEqual(applied.status, 200, applied.text)
+
+    async def test_an_edited_shipped_pack_counts_until_its_changes_are_deleted(self):
+        content = packs.read_file("css_default.json")
+        content["server_config"]["X"] = 1
+        response = await self.admin.put("/api/packs/css_default.json", {"content": content})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.on_disk("css_default.json"), content)
+        self.assertEqual(packs.load("css_default.json")["server_config"]["X"], 1)
+        # the packs built on it, shipped ones included, are built on the edited copy
+        self.assertEqual(packs.load("css_ze.json")["server_config"]["X"], 1)
+        # a circle through the shipped packs is seen before the copy is written
+        response = await self.admin.put("/api/packs/css_default.json", {"content": {"extends": "css_ze.json"}})
+        self.assertEqual(response.status, 400, response.text)
+        # deleting the copy brings the shipped one back, even with packs built on it; the shipped one stays
+        response = await self.admin.delete("/api/packs/css_default.json")
+        self.assertEqual(response.status, 200, response.text)
+        self.assertFalse((self.custom / "css_default.json").exists())
+        self.assertNotIn("X", packs.load("css_default.json").get("server_config", {}))
+        response = await self.admin.delete("/api/packs/css_zombie.json")
+        self.assertEqual(response.status, 409, response.text)
+        self.assertTrue((self.games / "css_zombie.json").is_file())
 
     async def test_reading_and_writing_need_definitions_manage(self):
         viewer = await self.as_role("Viewer")
@@ -146,6 +189,7 @@ class PackFileTests(PackFilesBase):
                          await viewer.post("/api/servers/test1/packs/generate", {})):
             self.assertIn(response.status, (401, 403), response.text)
         self.assertFalse((self.games / "x.json").exists())
+        self.assertFalse((self.custom / "x.json").exists())
 
     async def test_writes_are_audited(self):
         await self.admin.post("/api/packs", {"name": "mine"})
