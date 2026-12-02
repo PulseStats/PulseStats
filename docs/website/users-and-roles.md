@@ -58,6 +58,14 @@ A few rules keep the permissions honest:
 * A browser write (session cookie) must carry an `X-Requested-With` header, which the panel always sends and another
   site cannot add: that is the CSRF protection on top of the `SameSite=Lax` cookie. A script using
   `Authorization: Bearer` does not need it.
-* Failed sign-ins are throttled per client IP and per username. The client IP is the TCP peer, or the
-  `X-Forwarded-For` of a proxy listed in `WebAPI.TrustedProxies`; behind nginx use
-  `proxy_set_header X-Forwarded-For $remote_addr;` so the client cannot prepend an address of its choice.
+* Failed sign-ins are throttled (`WebAPI.MaxLoginAttemptsPerMinute`, 10 by default) per client address, and per
+  address and username: signing in to your own account clears your address, not the guesses it made at another
+  one. An IPv6 address counts by its /64. A sign-in is counted as soon as it starts, so parallel requests do not
+  get around it, and only a couple of passwords are checked at a time, so a burst of logins queues instead of
+  slowing the whole website down.
+* A username is never locked for everybody: when it fails ten times the limit in a minute, from many addresses,
+  only the addresses that already failed for it are refused. You can always sign in with the right password from
+  an address that has not been guessing.
+* The client address is the TCP peer, or the `X-Forwarded-For` of a proxy listed in `WebAPI.TrustedProxies`;
+  behind nginx use `proxy_set_header X-Forwarded-For $remote_addr;` so the client cannot prepend an address of
+  its choice.

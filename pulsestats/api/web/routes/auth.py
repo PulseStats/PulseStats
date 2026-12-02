@@ -6,7 +6,8 @@ permissions to render (the anonymous visitor included, so the public pages know 
 
 A login creates a row in `pulsestats_web_sessions` and sets the session cookie. The token is also returned in the
 body for a script that cannot keep cookies; only its SHA-256 is stored, so a stolen database cannot be used to
-sign in. Failed logins are counted per IP and per username (`WebAPI.MaxLoginAttemptsPerMinute`).
+sign in. Failed logins are counted per address and per address and username (`WebAPI.MaxLoginAttemptsPerMinute`,
+security.LoginThrottle); a username under attack from many addresses never locks its owner out.
 """
 from __future__ import annotations
 
@@ -55,25 +56,33 @@ async def login(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     ip = client_ip(request)
-    keys = (ip, f"user:{body.username.lower()}")
-    if context.throttle.is_blocked(*keys):
+    # counted before the first await, so parallel requests see each other (LoginThrottle)
+    attempt = context.throttle.begin(ip, body.username)
+    if attempt is None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed sign-ins, try again in a minute")
+    try:
+        # A couple of sign-ins at a time (context.login_slots): a burst queues here instead of filling the panel's
+        # threads and connections with PBKDF2, which would stall every other page of the website meanwhile.
+        async with context.login_slots:
+            user = await context.run(repository.get_user_by_username, body.username)
+            # The same message and the same work (PBKDF2 against a dummy hash) for "no such user" and "wrong
+            # password": a caller cannot probe usernames, by the answer or by its timing. The hashing runs off the
+            # event loop.
+            stored = user["password_hash"] if user is not None else None
+            valid = await context.run(verify_password_or_dummy, body.password, stored)
+        if not valid:
+            attempt.failed()
+            logger.info("Panel: failed sign-in for '%s' from %s", body.username, ip)
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
+        if not user["is_active"]:
+            attempt.failed()
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is disabled")
+        if not perms.has_permission(user["role_permissions"], perms.PERM_PANEL_VIEW):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"The role '{user['role_name']}' cannot use the panel")
+        attempt.succeeded()
+    finally:
+        attempt.release()                   # an error, or the role above: not a guess, the count is taken back
 
-    user = await context.run(repository.get_user_by_username, body.username)
-    # The same message and the same work (PBKDF2 against a dummy hash) for "no such user" and "wrong password": a
-    # caller cannot probe usernames, by the answer or by its timing. The hashing runs off the event loop.
-    stored = user["password_hash"] if user is not None else None
-    if not await context.run(verify_password_or_dummy, body.password, stored):
-        context.throttle.note_failure(*keys)
-        logger.info("Panel: failed sign-in for '%s' from %s", body.username, ip)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
-    if not user["is_active"]:
-        context.throttle.note_failure(*keys)
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is disabled")
-    if not perms.has_permission(user["role_permissions"], perms.PERM_PANEL_VIEW):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"The role '{user['role_name']}' cannot use the panel")
-
-    context.throttle.reset(*keys)
     if needs_rehash(user["password_hash"]):
         await context.run(repository.set_password, int(user["id"]), await context.run(hash_password, body.password))
 

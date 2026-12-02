@@ -6,8 +6,11 @@ directly (tests/WebClient.py).
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
+import threading
+import time
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -18,7 +21,7 @@ from pulsestats.api.web.API import create_app
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.schemas import WEBSITE_THEMES
 from pulsestats.api.web.repository import text_match_clause
-from pulsestats.api.web.security import hash_password, needs_rehash, verify_password
+from pulsestats.api.web.security import USERNAME_FACTOR, hash_password, needs_rehash, verify_password
 from pulsestats.core.Config import Config
 from pulsestats.utils.common import utcnow
 from tests.MemoryWebRepository import MemoryWebRepository
@@ -1234,12 +1237,73 @@ class ReviewFixesTests(WebBase):
                                           headers={"X-Forwarded-For": "198.51.100.200"})
         self.assertEqual(response.status, 429, response.text)
 
-    async def test_the_throttle_also_counts_per_username(self):
+    async def test_the_throttle_also_counts_per_address_and_username(self):
+        """Signing in to one's own account clears the address, not what it already guessed at another one."""
+        self.context.throttle.max_attempts = 3
+        self.web_repo.create_user("mallory", hash_password("mallory-password"),
+                                  int(self.web_repo.get_role_by_name(perms.VIEWER_ROLE)["id"]), "mallory")
+        client = WebClient(self.app, client_ip="192.0.2.7")
+        for _ in range(2):
+            await client.login("admin", "wrong")
+        self.assertEqual((await client.login("mallory", "mallory-password")).status, 200)
+        await client.login("admin", "wrong")
+        self.assertEqual((await client.login("admin", ADMIN_PASSWORD)).status, 429)
+
+    async def test_nobody_can_lock_the_administrator_out(self):
+        """
+        Wrong passwords for 'admin' from many addresses: past the username's ceiling, the addresses that failed
+        are refused, but the administrator, from an address that did not, still signs in.
+        """
+        self.context.throttle.max_attempts = 3
+        ceiling = 3 * USERNAME_FACTOR
+        for attempt in range(ceiling):
+            await WebClient(self.app, client_ip=f"192.0.2.{attempt}").login("admin", "wrong")
+        refused = await WebClient(self.app, client_ip="192.0.2.0").login("admin", ADMIN_PASSWORD)
+        self.assertEqual(refused.status, 429, refused.text)
+        response = await WebClient(self.app, client_ip="198.51.100.50").login("admin", ADMIN_PASSWORD)
+        self.assertEqual(response.status, 200, response.text)
+
+    async def test_an_ipv6_client_is_counted_by_its_64(self):
         self.context.throttle.max_attempts = 3
         for attempt in range(3):
-            await WebClient(self.app, client_ip=f"192.0.2.{attempt}").login("admin", "wrong")
-        response = await WebClient(self.app, client_ip="192.0.2.99").login("admin", ADMIN_PASSWORD)
+            await WebClient(self.app, client_ip=f"2001:db8:1:2::{attempt + 1}").login("admin", "wrong")
+        response = await WebClient(self.app, client_ip="2001:db8:1:2:ffff::9").login("admin", ADMIN_PASSWORD)
         self.assertEqual(response.status, 429, response.text)
+        other = await WebClient(self.app, client_ip="2001:db8:1:3::1").login("admin", ADMIN_PASSWORD)
+        self.assertEqual(other.status, 200, other.text)
+
+    async def test_parallel_sign_ins_are_throttled_and_hash_a_few_at_a_time(self):
+        """
+        A burst of parallel wrong passwords from one address: each is counted when it starts, so only the first
+        max_attempts reach the password check, and those check it at most context.login_slots at a time.
+        """
+        self.context.throttle.max_attempts = 3
+        lock, running, checks = threading.Lock(), [0], []
+
+        def slow_check(password, stored):
+            with lock:
+                running[0] += 1
+                checks.append(running[0])
+            time.sleep(0.05)
+            with lock:
+                running[0] -= 1
+            return False
+
+        with mock.patch("pulsestats.api.web.routes.auth.verify_password_or_dummy", slow_check):
+            responses = await asyncio.gather(*(self.web.login("admin", "wrong") for _ in range(20)))
+        statuses = sorted(response.status for response in responses)
+        self.assertEqual(statuses, [401] * 3 + [429] * 17)
+        self.assertEqual(len(checks), 3)
+        self.assertLessEqual(max(checks), 2)
+
+    async def test_a_refused_role_does_not_count_as_a_guess(self):
+        """The right password for a role without panel.view is a 403, and it does not use up the address."""
+        self.context.throttle.max_attempts = 1
+        role = self.web_repo.create_role("Nothing", "", [])
+        self.web_repo.create_user("nobody", hash_password("nobody-password"), int(role), "nobody")
+        for _ in range(3):
+            self.assertEqual((await self.web.login("nobody", "nobody-password")).status, 403)
+        self.assertEqual((await self.web.login("admin", ADMIN_PASSWORD)).status, 200)
 
 
 class SchemaEditorTests(WebBase):
