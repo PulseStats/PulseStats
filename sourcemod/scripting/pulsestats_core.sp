@@ -88,7 +88,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Core)",
 	author      = "Dolly",
 	description = "Connects the server to the PulseStats daemon",
-	version     = "1.0.6",
+	version     = PULSESTATS_VERSION,
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 

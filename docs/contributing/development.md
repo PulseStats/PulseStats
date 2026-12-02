@@ -81,3 +81,17 @@ The whole test suite takes several minutes: run the files of what you changed wh
 `schema.sql` only creates tables (`CREATE TABLE IF NOT EXISTS`). To change an existing table, add a numbered file
 to `migrations/` (`019_add_something.sql`): the daemon applies each one once, in name order, when it starts, and
 records it in `pulsestats_schema_migrations`.
+
+## Releasing
+
+The daemon, the website and the plugins share one version:
+
+```bash
+python tools/version.py 1.2.0     # pulsestats/__init__.py, web/package.json, PULSESTATS_VERSION in pulsestats.inc
+git commit -am "chore: 1.2.0" && git push
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+The tag runs `.github/workflows/release.yml`: it checks the tag matches `tools/version.py`, builds the website and the
+plugins and publishes the release with `pulsestats-1.2.0.tar.gz` (what **Settings → Version** installs) and
+`pulsestats-plugins-1.2.0.zip`.

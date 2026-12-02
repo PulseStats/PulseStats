@@ -1,0 +1,63 @@
+name: Release
+
+# Push a tag vX.Y.Z (after `python tools/version.py X.Y.Z` on main): this checks the version, builds the website and
+# the plugins and publishes the GitHub release with
+#   pulsestats-X.Y.Z.tar.gz          the daemon + the built website: what Settings > Version installs (pulsestats/updater.py)
+#   pulsestats-plugins-X.Y.Z.zip     the compiled plugins (.smx)
+# The Docker image of the tag is published by ci.yml.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  plugins:
+    uses: ./.github/workflows/sourcemod.yml
+
+  release:
+    needs: [plugins]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: The tag is the version of every component
+        run: |
+          VERSION="$(python tools/version.py)"
+          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but the code says $VERSION (python tools/version.py)"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Build the website
+        run: cd web && npm ci --no-audit --no-fund && npm run build
+
+      - name: The daemon archive
+        run: |
+          mkdir -p dist
+          echo "$VERSION" > VERSION
+          tar --exclude='__pycache__' -czf "dist/pulsestats-$VERSION.tar.gz" \
+            VERSION pulsestats schema.sql migrations games tools requirements.txt web/dist
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: pulsestats-plugins
+          path: plugins
+
+      - name: The plugins archive
+        run: cd plugins && zip -r "../dist/pulsestats-plugins-$VERSION.zip" .
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "PulseStats $VERSION" --generate-notes --verify-tag

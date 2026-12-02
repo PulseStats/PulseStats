@@ -53,7 +53,7 @@ public Plugin myinfo =
 	name        = "PulseStats (Commands)",
 	author      = "Dolly",
 	description = "Menu-based PulseStats lookups and player privacy settings",
-	version     = "1.1.1",
+	version     = PULSESTATS_VERSION,
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 

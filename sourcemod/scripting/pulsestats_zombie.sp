@@ -49,7 +49,7 @@ public Plugin myinfo =
 	name        = "PulseStats (zombie mods)",
 	author      = "Dolly",
 	description = "Zombie-mod events for PulseStats (zombiereloaded)",
-	version     = "1.2.1",
+	version     = PULSESTATS_VERSION,
 	url         = "https://github.com/PulseStats/PulseStats"
 };
 
