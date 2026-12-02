@@ -29,6 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 SUMMARIES_URL = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/"
 # Steam's own limit for one call; it silently drops the rest.
@@ -218,6 +219,14 @@ class SteamGroups:
     # a failed lookup is retried after this long, not after cache_seconds: Steam's members list answers 429/503
     # often enough that six hours without a name would leave a clan shown as its id for no reason
     FAILURE_CACHE_SECONDS = 600.0
+    # Lookups at the same time, in threads of their own. A lookup is up to three blocking requests (5 s, 20 s and
+    # 5 s timeouts): on the default executor, the one every database call of the daemon waits on, the start's
+    # refresh of a few hundred clans (or a player cycling cl_clanid) held its threads for minutes. The others wait
+    # their turn here, in asyncio, so nothing piles up in the pool's own queue either.
+    MAX_LOOKUPS = 2
+    # Groups remembered (answers and failures alike), oldest dropped first: one entry per id ever asked about grew
+    # with every value a client put in cl_clanid.
+    MAX_CACHED = 4096
 
     def __init__(self, timeout: float = 5.0, cache_seconds: float = 6 * 3600.0):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -226,6 +235,12 @@ class SteamGroups:
         self._cache: dict[str, tuple[float, dict[str, str] | None]] = {}
         self._running: dict[str, asyncio.Task] = {}
         self._complained = False
+        self._executor = ThreadPoolExecutor(max_workers=self.MAX_LOOKUPS, thread_name_prefix="steam-groups")
+        self._slots = asyncio.Semaphore(self.MAX_LOOKUPS)
+
+    def close(self) -> None:
+        """The daemon stops: a lookup still running ends with its timeout, nothing queued starts."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
 
     async def details(self, gid: str) -> dict[str, str] | None:
         """The group's details, or None: not a group id, unknown to Steam, Steam unreachable."""
@@ -246,19 +261,24 @@ class SteamGroups:
                 self._running.pop(gid, None)
 
     async def _lookup(self, gid: str) -> dict[str, str] | None:
-        try:
-            found = await asyncio.to_thread(self._fetch, gid)
-        except Exception as error:
-            self._complain(error)
-            found = None
-        if not found:
-            # the members list (XML) failed or said nothing: the group's own page has its name, tag and picture
+        loop = asyncio.get_running_loop()
+        async with self._slots:
             try:
-                found = await asyncio.to_thread(self._fetch_page, gid)
+                found = await loop.run_in_executor(self._executor, self._fetch, gid)
             except Exception as error:
-                self.logger.debug("Steam groups: the page of %s did not answer either: %s", gid, error)
+                self._complain(error)
                 found = None
+            if not found:
+                # the members list (XML) failed or said nothing: the group's own page has its name, tag and picture
+                try:
+                    found = await loop.run_in_executor(self._executor, self._fetch_page, gid)
+                except Exception as error:
+                    self.logger.debug("Steam groups: the page of %s did not answer either: %s", gid, error)
+                    found = None
+        self._cache.pop(gid, None)                        # re-inserted last: the dict's order is the age
         self._cache[gid] = (time.monotonic(), found)
+        while len(self._cache) > self.MAX_CACHED:
+            self._cache.pop(next(iter(self._cache)))
         return found
 
     def _fetch(self, gid: str) -> dict[str, str] | None:

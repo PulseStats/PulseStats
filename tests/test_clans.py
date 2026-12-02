@@ -6,6 +6,10 @@ and again when it changes. The daemon names the clan by the group's SteamID64, p
 at it and asks Steam for its name, link and picture. On the website a clan is what a country is: its people.
 In game, `get group` / `get groups` are what `!clan` and `!clans` print.
 """
+import asyncio
+import time
+from unittest import mock
+
 from pulsestats.Constants import CLAN_ENTITY_TYPE, STEAM_GROUP_ID64_BASE
 from pulsestats.utils.steam import clan_gid
 from tests.test_integration import A, B, C, death
@@ -87,6 +91,13 @@ class ClanTests(WebBase):
         await self.server.player_manager.apply_clan_details(self.clan())
         self.assertEqual(self.clan().data["image"], "https://avatars.example/g.jpg")
 
+    async def push_clan(self, unique_id, clan_id):
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "clan", "player": {"unique_id": unique_id, "clan_id": str(clan_id)}}})
+        self.assertTrue(reply["success"], reply)
+        return reply["data"]["accepted"]
+
+    @mock.patch("pulsestats.player.PlayerManager.CLAN_CHANGE_SECONDS", 0.0)
     async def test_changing_the_tag_changes_the_clan(self):
         reply = await self.game_client.request({"method": "push", "push": {
             "type": "player", "action": "clan", "player": {"unique_id": A, "clan_id": str(OTHER)}}})
@@ -96,6 +107,55 @@ class ClanTests(WebBase):
         await self.game_client.request({"method": "push", "push": {
             "type": "player", "action": "clan", "player": {"unique_id": A, "clan_id": "0"}}})
         self.assertEqual(self.server.player_manager.get_player(A).get_info_value("clan"), "")
+
+    async def test_a_player_cycling_cl_clanid_changes_clan_once_per_window(self):
+        """
+        Every value a client puts in cl_clanid was a clan row, a clan kept in memory and Steam lookups. A player's
+        clan changes once per CLAN_CHANGE_SECONDS; what comes sooner waits for its turn, and only the latest lands.
+        """
+        pm = self.server.player_manager
+        clans = self.server.entity_manager.get_entity_type(code=CLAN_ENTITY_TYPE)
+        flood = [1000 + n for n in range(20)]
+        with mock.patch("pulsestats.player.PlayerManager.CLAN_CHANGE_SECONDS", 0.3):
+            await asyncio.sleep(0.3)                          # the connect's own change is past its window
+            self.assertEqual(await self.push_clan(A, OTHER), 1)
+            for clan_id in flood:
+                self.assertEqual(await self.push_clan(A, clan_id), 0)
+            self.assertEqual(pm.get_player(A).get_info_value("clan"), OTHER_GID)
+            self.assertEqual(len(pm._clan_tasks), 1)          # one waiting change per player, not one per value
+            await asyncio.gather(*list(pm._clan_tasks))
+        self.assertEqual(pm.get_player(A).get_info_value("clan"), clan_gid(flood[-1]))
+        await self.settle()
+        created = [clan_id for clan_id in flood if clans.get_entity_by_targetname(clan_gid(clan_id)) is not None]
+        self.assertEqual(created, [flood[-1]])
+        self.assertEqual([gid for gid in self.groups.asked if gid in {clan_gid(c) for c in flood}],
+                         [clan_gid(flood[-1])])
+
+    async def test_a_reconnect_does_not_open_the_window_again(self):
+        pm = self.server.player_manager
+        await self.game_client.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                                    "player": {"unique_id": A}}})
+        await self.connect(A, "Alice", 1, 555)
+        self.assertEqual(pm.get_player(A).get_info_value("clan"), GID)     # its turn has not come yet
+        self.assertIsNone(self.clan(clan_gid(555)))
+        self.assertEqual(await self.push_clan(A, 0), 1)              # leaving a clan is never held back
+        self.assertEqual(pm.get_player(A).get_info_value("clan"), "")
+        self.assertNotIn(A, pm._clan_pending)                         # and what waited is dropped
+        await self.connect(B, "Bob", 2, GROUP)                            # the clan they have is no change
+        self.assertEqual(pm.get_player(B).get_info_value("clan"), GID)
+
+    async def test_a_clan_steam_does_not_know_and_nobody_wears_leaves_the_cache(self):
+        em = self.server.entity_manager
+        junk = clan_gid(9999)
+        await em.get_or_create_entity(CLAN_ENTITY_TYPE, junk)
+        await self.server.flush()
+        later = time.monotonic() + 3600
+        self.assertEqual(self.server.player_manager.evict_unused_clans(now=later), 1)
+        self.assertIsNone(self.clan(junk))
+        self.assertIsNotNone(self.clan(GID))                  # named by Steam, worn: both kept
+        self.assertIsNotNone(self.clan(OTHER_GID))
+        # still in the database: asking for it again finds the same row
+        self.assertIsNotNone(await em.get_or_create_entity(CLAN_ENTITY_TYPE, junk, create=False))
 
     async def test_a_plugin_that_says_nothing_leaves_the_clan_alone(self):
         await self.game_client.request({"method": "push", "push": {"type": "player", "action": "disconnect",

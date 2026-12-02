@@ -24,6 +24,7 @@ from pulsestats.Constants import (
     CLAN_TAG_INFO,
     CLAN_URL_INFO,
     COUNTRY_ENTITY_TYPE,
+    OFFLINE_PLAYER_TTL_SECONDS,
     PLAYER_CLAN_INFO,
     PLAYER_TEAM_INFO,
 )
@@ -36,6 +37,11 @@ if TYPE_CHECKING:
 
 # SourceMod reports these instead of a real id; they are NOT unique per person, so never track them.
 _UNTRACKABLE_IDS = {"STEAM_ID_PENDING", "STEAM_ID_LAN", "STEAM_ID_STOP_IGNORING_RETVALS", "", "0"}
+
+# A player's cl_clanid is theirs to set, as often as their client sends it, and every new value was a clan row, a
+# clan kept in memory and Steam lookups: a client cycling it flooded all three. A player's clan now changes once
+# per this many seconds, reconnects included; a change that comes sooner waits for its turn, the latest one wins.
+CLAN_CHANGE_SECONDS = 300.0
 
 
 # re-exported: it lives in utils/common so Player can answer `is_bot` without importing this module
@@ -149,6 +155,12 @@ class PlayerManager:
         self._by_userid: dict[int, str] = {}
         # avatar lookups in flight: a task nothing holds a reference to can be garbage collected mid-await
         self._avatar_tasks: set[asyncio.Task] = set()
+        # clans (#304): when each player's clan last changed (CLAN_CHANGE_SECONDS), the change waiting for its turn
+        # and the task that applies it, and the clans being looked up on Steam right now (evict_unused_clans)
+        self._clan_changed: dict[str, float] = {}
+        self._clan_pending: dict[str, Any] = {}
+        self._clan_tasks: set[asyncio.Task] = set()
+        self._clan_lookups: set[str] = set()
         # bot sessions that started while IncludeBotsPlayers was off, so they have no player entity. The setting
         # can be turned on while the server is running: adopt_bots() gives them one without a daemon restart.
         self._bots_without_entity: set[str] = set()
@@ -271,7 +283,7 @@ class PlayerManager:
         # their clan (#304): the Steam group they wear the tag of. None is a plugin that does not say, and then
         # whatever they had stays; "0" is no clan at all.
         if player is not None and not is_bot and clan_id is not None:
-            await self.apply_clan(player, clan_id)
+            await self.change_clan(player, clan_id)
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
@@ -556,7 +568,49 @@ class PlayerManager:
         session = self.find(unique_id) if unique_id is not None else self.find(userid)
         if session is None or session.player is None or session.is_bot:
             return False
-        return await self.apply_clan(session.player, clan_id)
+        return await self.change_clan(session.player, clan_id)
+
+    async def change_clan(self, player: Player, clan_id: Any) -> bool:
+        """
+        apply_clan, at most once per CLAN_CHANGE_SECONDS for each player. A change that comes sooner is kept and
+        applied when its turn comes, if they are still connected; a later one replaces it. The clan they already
+        have is not a change (it is looked up again at once, as before), and neither is leaving their clan: no row,
+        no lookup, nothing to limit.
+        """
+        from pulsestats.utils.steam import clan_gid
+
+        key = player.target_name
+        gid = clan_gid(clan_id)
+        if gid is None or gid == player.get_info_value(PLAYER_CLAN_INFO):
+            self._clan_pending.pop(key, None)              # what waited is moot: this is the latest
+            return await self.apply_clan(player, clan_id)
+        now = time.monotonic()
+        last = self._clan_changed.get(key)
+        if last is not None and now - last < CLAN_CHANGE_SECONDS:
+            if key not in self._clan_pending:
+                task = asyncio.create_task(self._apply_pending_clan(key, CLAN_CHANGE_SECONDS - (now - last)),
+                                           name=f"clan-change-{key}")
+                self._clan_tasks.add(task)
+                task.add_done_callback(self._clan_tasks.discard)
+            self._clan_pending[key] = clan_id
+            return False
+        self._clan_changed[key] = now
+        if len(self._clan_changed) > 256:                  # only the recent ones matter
+            self._clan_changed = {k: t for k, t in self._clan_changed.items() if now - t < CLAN_CHANGE_SECONDS}
+        return await self.apply_clan(player, clan_id)
+
+    async def _apply_pending_clan(self, key: str, delay: float) -> None:
+        await asyncio.sleep(delay)
+        if key not in self._clan_pending:
+            return
+        clan_id = self._clan_pending.pop(key)
+        session = self.sessions.get(key)
+        if session is None or session.player is None:
+            return                                         # they left: their next connect says which clan it is
+        try:
+            await self.change_clan(session.player, clan_id)
+        except Exception:
+            self.logger.exception("Could not change the clan of %s", key)
 
     async def apply_clan(self, player: Player, clan_id: Any) -> bool:
         """
@@ -608,6 +662,7 @@ class PlayerManager:
         clan_type = self.server.entity_manager.get_entity_type_by_code(CLAN_ENTITY_TYPE)
         if clan_type is None:
             return 0
+        # one task per clan, but Steam is asked about SteamGroups.MAX_LOOKUPS of them at a time
         clans = [clan for clan in clan_type.entities.values() if str(clan.target_name).isdigit()]
         for clan in clans:
             task = asyncio.create_task(self.apply_clan_details(clan), name=f"steam-group-{clan.target_name}")
@@ -623,6 +678,13 @@ class PlayerManager:
         groups = getattr(self.server.pulsestats_handler, "steam_groups", None)
         if groups is None:
             return
+        self._clan_lookups.add(clan.target_name)
+        try:
+            await self._apply_clan_details(clan, groups)
+        finally:
+            self._clan_lookups.discard(clan.target_name)
+
+    async def _apply_clan_details(self, clan: Any, groups: Any) -> None:
         # a clan type from before its tag, headline and member count were kept gets those infos here, the first
         # time a clan is looked up (a no-op once they exist): otherwise only a pack being applied added them
         await self.server.entity_manager.ensure_builtin_infos()
@@ -668,6 +730,30 @@ class PlayerManager:
             changed = True
         if changed:
             await self._store_entity_data(clan, data)
+
+    def evict_unused_clans(self, now: float | None = None) -> int:
+        """
+        Drop from the cache the clans nothing needs: no name from Steam nor anything set by hand, no stat, worn by
+        no player in memory, no lookup running and nothing left to write - an id a client put in cl_clanid and
+        that Steam does not know. Every other entity type is kept for good (EntityType.keep_in_memory), and such
+        a clan was too. It stays in the database: a member connecting loads it again. Server.flush() calls it.
+        """
+        em = self.server.entity_manager
+        clan_type = em.get_entity_type_by_code(CLAN_ENTITY_TYPE)
+        if clan_type is None or not clan_type.entities:
+            return 0
+        now = time.monotonic() if now is None else now
+        worn = {player.get_info_value(PLAYER_CLAN_INFO) for player in em.player_entity_type.entities.values()}
+        evicted = 0
+        for clan in list(clan_type.entities.values()):
+            if (clan.target_name in worn or clan.target_name in self._clan_lookups or clan.data
+                    or clan.get_info_value(CLAN_NAME_INFO) or any(stat.value for stat in clan.stats.values())
+                    or clan in em.dirty_entities or clan.dirty_stats or clan.dirty_infos
+                    or now - clan.last_used < OFFLINE_PLAYER_TTL_SECONDS):
+                continue
+            clan_type.remove_entity(clan)
+            evicted += 1
+        return evicted
 
     async def change_name(self, unique_id: Any, name: Any) -> bool:
         """Update a connected player's profile and alias history after an in-session rename."""
