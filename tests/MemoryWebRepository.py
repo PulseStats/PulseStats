@@ -631,11 +631,11 @@ class MemoryWebRepository:
                 if row["server_id"] == int(server_id) and row["entity_id"] in ids and row["stat_id"] == int(stat_id)]
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
-                            reason: str | None = None) -> tuple[list[dict], int]:
+                            reason: str | None = None, with_total: bool = True) -> tuple[list[dict], int]:
         rows = [dict(row) for row in self._stat_changes(server_id, player_id, stat_id)
                 if not reason or row["reason"] == reason]
         rows.sort(key=lambda row: (row["changed_at"], row["id"]), reverse=True)
-        return rows[offset:offset + limit], len(rows)
+        return rows[offset:offset + limit], len(rows) if with_total else 0
 
     def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict]:
         wanted = {int(one) for one in ids if one is not None}
@@ -917,26 +917,34 @@ class MemoryWebRepository:
                 per_entity[stat_id] = per_entity.get(stat_id, 0.0) + float(value)
         return gains
 
-    def entity_history_kinds(self, entity_id: Any, stat_ids: Collection[int]) -> dict[str, int]:
+    def entity_history_kinds(self, entity_id: Any, stat_ids: Collection[int],
+                             server_id: int | None = None) -> dict[str, int]:
         wanted = {int(stat_id) for stat_id in stat_ids}
         ids = _ids(entity_id)
         counts: dict[str, int] = {}
         for (period_id, row_entity, stat_id), _value in self.repository.period_stats.items():
             if row_entity not in ids or stat_id not in wanted:
                 continue
-            kind = (self.repository.periods.get(period_id) or {}).get("kind")
+            period = self.repository.periods.get(period_id) or {}
+            if server_id is not None and period.get("server_id") not in (None, int(server_id)):
+                continue
+            kind = period.get("kind")
             if kind:
                 counts[kind] = counts.get(kind, 0) + 1
+        if not isinstance(entity_id, int):
+            return {kind: 1 for kind in counts}          # a group: whether its members have a row, like the SQL
         return counts
 
     def entity_stat_history(self, entity_id: Any, stat_ids: Collection[int], kind: str,
-                            limit: int = 30) -> list[dict]:
+                            limit: int = 30, server_id: int | None = None) -> list[dict]:
         wanted = {int(stat_id) for stat_id in stat_ids}
         ids = _ids(entity_id)
         summed: dict[tuple[int, int], dict] = {}
         for (period_id, row_entity, stat_id), value in self.repository.period_stats.items():
             period = self.repository.periods.get(period_id) or {}
             if row_entity not in ids or stat_id not in wanted or period.get("kind") != kind:
+                continue
+            if server_id is not None and period.get("server_id") not in (None, int(server_id)):
                 continue
             entry = summed.setdefault((period_id, stat_id), {
                 "stat_id": stat_id, "value": 0, "start_value": None, "end_value": None,
