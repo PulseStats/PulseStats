@@ -94,4 +94,6 @@ git tag v1.2.0 && git push origin v1.2.0
 
 The tag runs `.github/workflows/release.yml`: it checks the tag matches `tools/version.py`, builds the website and the
 plugins and publishes the release with `pulsestats-1.2.0.tar.gz` (what **Settings → Version** installs) and
-`pulsestats-plugins-1.2.0.zip`.
+`pulsestats-plugins-1.2.0.zip`. Run again on the same tag (a re-run, or the tag moved), it replaces the assets of the
+release that exists instead of failing; its notes stay as they were. Prefer a new version to moving a published tag:
+a daemon that already installed the release does not download it again.

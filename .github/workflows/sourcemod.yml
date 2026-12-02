@@ -43,6 +43,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false        # nothing in this workflow pushes with git
 
       - name: Compiler and includes
         run: |

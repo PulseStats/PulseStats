@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# the same tag pushed twice (moved onto a fixed commit) never publishes twice at once, and a run that has started is
+# left to finish: the second one then replaces its assets
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   plugins:
     uses: ./.github/workflows/sourcemod.yml
@@ -23,7 +29,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # nothing here pushes with git (gh uses GH_TOKEN): no token left in .git/config for the build steps to read
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -40,7 +49,9 @@ jobs:
           node-version: "22"
 
       - name: Build the website
-        run: cd web && npm ci --no-audit --no-fund && npm run build
+        # --ignore-scripts: no dependency's install script runs in a job that can write the release (the build needs
+        # none: esbuild and rollup ship their binaries as optional platform packages)
+        run: cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
       - name: The daemon archive
         run: |
@@ -60,4 +71,12 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "PulseStats $VERSION" --generate-notes --verify-tag
+          GH_REPO: ${{ github.repository }}
+        # a run again on the same tag (re-run, or the tag moved) finds the release already there: its assets are
+        # replaced, so what the updater downloads is always built from the commit the tag names now
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "PulseStats $VERSION" --generate-notes --verify-tag
+          fi
