@@ -48,7 +48,7 @@ COPY --from=panel /web/dist ./web/dist
 # never run as root (USER by uid: a runtime that checks for a non-root user, like Kubernetes runAsNonRoot, can read it).
 # uploads/ (pictures uploaded in the panel) and geoip/ (an optional GeoLite2 database) are where volumes go.
 RUN useradd --system --uid 10001 --no-create-home pulsestats \
-    && mkdir -p pulsestats_images/uploads geoip \
+    && mkdir -p pulsestats_images/uploads geoip updates \
     && chown -R pulsestats /app
 USER 10001
 
@@ -60,7 +60,8 @@ ENV PULSESTATS_SCHEMA=/app/schema.sql \
 
 # 27132: the game servers (TCP). 5000: the website and its API (HTTP; put HTTPS in front of it).
 EXPOSE 27132 5000
-VOLUME ["/app/pulsestats_images/uploads"]
+# updates/: releases installed from the website (Settings > Version, pulsestats/updater.py)
+VOLUME ["/app/pulsestats_images/uploads", "/app/updates"]
 
 # healthy = the website answers (set PULSESTATS__WebAPI__port if you changed its port)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

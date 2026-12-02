@@ -1505,6 +1505,16 @@ export interface SchemaExport {
  * `version` is the daemon's own version (`pulsestats.__version__`) and `repository` is where that source lives,
  * so a fork changes one Python line and the footer follows. The rest is the liveness a monitor reads.
  */
+export interface UpdateStatus {
+  current: string;
+  repository: string;
+  latest: { version: string; tag: string; url: string; notes: string; published_at: string | null } | null;
+  update_available: boolean;
+  can_install: boolean;
+  error: string | null;
+  running_release: string | null;
+}
+
 export interface Health {
   status: string;
   version: string;

@@ -1,5 +1,27 @@
 # Updating
 
+## From the website
+
+**Settings → Version** shows the version running and the latest [release](https://github.com/PulseStats/PulseStats/releases).
+When a newer one is out, an administrator (`*`) clicks **Update**: the daemon downloads the release, installs it in
+`updates/<version>/` next to the installation and restarts itself; the page reloads when it is back.
+
+- Nothing you own is overwritten: the database (its migrations are applied on start, as always), the uploaded
+  pictures, the GeoIP file and the game packs loaded on your servers stay as they are.
+- The daemon must be restarted by a service manager when it exits: Docker (`restart: unless-stopped`) and the
+  systemd unit of the [manual installation](manual.md) (`Restart=on-failure`, the daemon exits with 75) do.
+- Docker keeps `updates/` in its own volume, so a recreated container still runs the update. A newer image (or a
+  `git pull` of a newer version) wins over an older update; deleting `updates/<version>/` goes back to the
+  installed version.
+- A manual installation needs `updates/` writable by the daemon's user. A panel you serve from your own web server
+  instead of `WebAPI.PanelPath` is not updated: rebuild it.
+- Then update the [plugins](#the-plugins): each release has them compiled, `pulsestats-plugins-<version>.zip`.
+
+!!! tip "Back up first"
+    A migration cannot be undone. Take a [backup](backup.md) before updating.
+
+The daemon, the website and the plugins share one version number (the footer, `/api/health`, `sm plugins list`).
+
 ## Docker
 
 ```bash

@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from pulsestats import REPOSITORY_URL, __version__
+from pulsestats import REPOSITORY_URL, __version__, updater
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -437,3 +437,30 @@ async def health(context: WebContext = Depends(get_context), viewer: Viewer = De
         "players_online": sum(server.current_players_count for server in servers if server.is_online),
         "authenticated": viewer.is_authenticated,
     }
+
+
+# --- updates (pulsestats/updater.py) --------------------------------------------------------------------------
+
+@router.get("/update", dependencies=[Depends(require("settings.view"))])
+async def update_status(context: WebContext = Depends(get_context), refresh: bool = False) -> dict:
+    """The running version and the latest published release (GitHub, cached 15 minutes; `?refresh=1` asks again)."""
+    if refresh:
+        return await context.run(updater.status)
+    return await context.cached(("update_status",), 900.0, updater.status)
+
+
+@router.post("/update")
+async def update_install(context: WebContext = Depends(get_context), viewer: Viewer = Depends(require("settings.manage"))) -> dict:
+    """
+    Install the latest release and restart. Only a full administrator: it runs new code. The release goes to
+    `updates/<version>/`, nothing of the installation, the database or the uploads is overwritten (updater.py).
+    """
+    if not perms.has_permission(viewer.granted, perms.WILDCARD):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only an administrator ('{perms.WILDCARD}') can install an update")
+    log: list[str] = []
+    try:
+        version = await context.run(updater.install, log)
+    except Exception as e:  # noqa: BLE001 - every failure is the operator's to read
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The update failed: {e}") from e
+    restarting = updater.request_restart(2.0)
+    return {"version": version, "log": log, "restarting": restarting}
