@@ -31,6 +31,21 @@ class NotificationTextTests(IntegrationBase):
         await self.c.connect_player(A, "Alice", userid=11)
         self.assertEqual(await self.rendered("{attacker.stats.note * 1234567.5}"), "1234567.5")
 
+    async def test_an_event_field_cannot_add_color_tags_either(self):
+        # used to pass as it was: `event.*` was trusted, and a payload carries what players type (a new name, a chat
+        # line), so "{event.newname} ..." let a name color the line and pass for an admin message
+        registration = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
+            "entity_type": "player", "stat_key": "renames", "display_name": "Renames", "value_config": {
+                "type": "int", "initial": 0, "events": {"player_changename": {
+                    "increment": 1, "notification": {"broadcast": "{olive}{event.oldname}{default} is now {event.newname}"}}}}}}})
+        self.assertTrue(registration["success"], registration)
+        await self.c.connect_player(A, "Alice", userid=11)
+        await self.c.change_player_name(A, "{red}[ADMIN]{default} Alice")
+        await self.c.request({"method": "ping"})                        # the queued notify frames have arrived
+        messages = [message["message"] for notify in self.c.notified if notify["event"] == "player_changename"
+                    for message in notify["notifications"]]
+        self.assertEqual(messages, ["{olive}Alice{default} is now (red)[ADMIN](default) Alice"])
+
     async def test_a_float_has_at_most_two_decimals_and_no_trailing_zero(self):
         await self.c.connect_player(A, "Alice", userid=11)
         self.assertEqual(await self.rendered("{attacker.stats.note / 4} {attacker.stats.note / 3} {attacker.stats.note * 2.0}"),
@@ -168,6 +183,20 @@ class MissingRoleTests(IntegrationBase):
         self.assertIn("[{victim.current_name}]", messages)      # still visible, but no longer "Undefined variable"
         self.assertIn("Cannot read '.current_name' of a NoneType", " ".join(logs.output))
         self.assertNotIn("Undefined variable key: victim", " ".join(logs.output))
+
+
+    async def test_an_info_rule_sees_the_missing_role_as_null_too(self):
+        # used to fail with "Undefined variable key: victim" and leave the info alone: the info rules only had the
+        # roles that resolved, where the stat rules have every declared role (null when it did not resolve)
+        await self.server.entity_manager.info_manager.manage_info_registry({
+            "entity_type": "player", "info_key": "last_kill", "display_name": "Last kill", "value_config": {
+                "type": "int", "initial": 0, "events": {"player_death": {
+                    "role": "attacker", "absolute": "victim.stats.note + 10 if victim else 1"}}}})
+        await self.killed(12)
+        self.assertEqual(self.server.player_manager.get_player(A).get_info_value("last_kill"), 1)
+        await self.c.connect_player(B, "Bob", userid=13)
+        await self.killed(13)
+        self.assertEqual(self.server.player_manager.get_player(A).get_info_value("last_kill"), 10)
 
 
 class ReservedRoleTests(IntegrationBase):

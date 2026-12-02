@@ -161,8 +161,10 @@ class EntityInfoManager:
         # they are applied. The blocks of one event share their variables.
         resolver = ContextResolver({"now": now_ts()})
         resolver.add_object("event", {"name": event.event_name, **payload})
-        for key, participant in participants.items():
-            resolver.add_object(key, participant)
+        # every declared role, null where one did not resolve (a world death, an untracked bot), as a stat rule
+        # has them: `victim and ...` failed here with "Undefined variable key" and the info was not updated
+        for key in event.roles:
+            resolver.add_object(key, participants.get(key))
         resolver.add_object("server", self.entity_manager.server)
         resolver.add_object("config", self.entity_manager.server.config.to_context())
         # an info rule may call the managers too, like a stat rule (Server.namespaces)

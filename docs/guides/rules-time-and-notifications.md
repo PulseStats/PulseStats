@@ -97,7 +97,9 @@ the event's stat rules run and the SourceMod plugin sends it to the configured r
 their own message.
 
 Infos also accept stat-style `value_config` with `type`, `initial`, and `events`, for example:
-`{"type":"int","initial":0,"events":{"player_death":{"role":"attacker","increment":1}}}`.
+`{"type":"int","initial":0,"events":{"player_death":{"role":"attacker","increment":1}}}`. Their rules read what a stat
+rule reads, a role the event did not resolve included (a world death, an untracked bot): it is `null`, so
+`victim and ...` works in both.
 Legacy `value_type` / `default_value` definitions remain supported.
 
 ```json
@@ -134,7 +136,9 @@ Placeholders can read `event.<payload_field>`, `<role>.current_name` and `<role>
 `variables.attacker_skill_delta`, `variables.attacker_skill_old`, and `variables.attacker_skill_new`. They can also
 use evaluator expressions and functions, for example `{format_num(attacker.stats.skill)}`. `change` is signed;
 `delta` is absolute. Color tokens such as `{default}`, `{green}`, `{blue}`, and `{olive}` are passed through for
-MultiColors. Private recipients must be player roles declared by the event, or `this`. Invalid placeholders are left visible and
+MultiColors. A string a placeholder reads from a role or from `event.*` (a player's name, `event.newname`, a chat
+line) has its `{` and `}` turned into `(` and `)`, so a player cannot color the line or pass for an admin message;
+the strings of `config.*`, `server.*` and `variables.*` are passed on as they are. Private recipients must be player roles declared by the event, or `this`. Invalid placeholders are left visible and
 logged (`tools/import_pack_to_defaults.py` and CI report them for a pack); notification templates are limited to 1024
 characters.
 For a `this` rule or recipient the same data is available as `this.current_name`, `this.stats.<stat_key>`,
