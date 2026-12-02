@@ -65,8 +65,10 @@ Syntax: numbers, strings, `true` / `false` / `null`, `+ - * / // % **` (`%` on n
 lists and tuples, `x[0]`, and the functions `min max abs int float str bool len round floor ceil format_num`,
 `format_duration duration timestamp` ([durations and points in time](rules-time-and-notifications.md#durations-and-points-in-time)) and the string
 helpers `to_upper to_lower startswith endswith contains replace concat`. Names and attributes
-starting with `_` are refused, an expression is at most 512 characters, powers and products are size-limited (a product
-of strings or lists at 10,000 characters or items, nested lists included), and `round()` takes at most 64 digits.
+starting with `_` are refused, an expression is at most 512 characters and nests at most 100 levels deep, powers and
+products are size-limited (a product of strings or lists at 10,000 characters or items, nested lists included), the
+text that `+`, `replace()`, `concat()`, `str()` and the other functions build is at most 10,000 characters too, and
+`round()` takes at most 64 digits.
 Syntax errors are reported when the stat is registered; errors on an event (an unknown name, `'a' + 1`) skip that stat
 and are logged once.
 
@@ -82,8 +84,9 @@ the rule gains 10 on a map above level 1 and 5 on the others: a string read unde
 context of the expression that read it (the rule's `event`, its roles, `server`, `variables`...), whenever it is
 valid expression syntax, more than a lone name or literal, and every name it reads is in that context. Everything
 else stays the text it is: `"skill"`, `"{green}[PulseStats]{default}"`, `"Top-Killer"`, `"5"`. A config formula may read
-another one (`"config.boss_points * 2"`), at most 8 deep and never itself; an error in one names its key. Only values
-read by an expression are worked out: the settings the daemon reads itself (`MinPlayers`, `IncludeBots*`...) keep
+another one (`"config.boss_points * 2"`), at most 8 deep and never itself, and one expression works out at most 64
+config formulas in all, every level counted; an error in one names its key. Only values read by an expression are
+worked out: the settings the daemon reads itself (`MinPlayers`, `IncludeBots*`...) keep
 their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other.
 
 **A division by zero is `0`**, for `/`, `//` and `%` alike. `stats.headshots / stats.kills` is the normal shape of a

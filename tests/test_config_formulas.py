@@ -1,7 +1,9 @@
 """A config value that is an expression is worked out in the context of the rule that reads it (#294)."""
 import unittest
 
-from pulsestats.resolvers.Evaluator import MAX_CONFIG_DEPTH, Evaluator, EvaluationError, config_formula_names
+from pulsestats.resolvers.Evaluator import (
+    _CONFIG_BUDGET, MAX_CONFIG_DEPTH, MAX_CONFIG_FORMULAS, Evaluator, EvaluationError, config_formula_names,
+)
 from pulsestats.resolvers.ValueResolver import ValueResolver
 from pulsestats.server.ServerConfig import ServerConfig
 
@@ -53,6 +55,19 @@ class ConfigFormulaTests(unittest.TestCase):
         short = {f"k{i}": f"config.k{i + 1} + 1" for i in range(MAX_CONFIG_DEPTH)}
         short[f"k{MAX_CONFIG_DEPTH}"] = 0
         self.assertEqual(Evaluator.evaluate("config.k0", context(**short)), MAX_CONFIG_DEPTH)
+
+    def test_formulas_that_fan_out_are_cut_short(self):
+        # used to run: each level read the next one 10 times, 1,110 evaluations for one read here, and 56 ** 8 with
+        # the longest expressions - the event loop never got it back
+        fan = {f"k{i}": " + ".join([f"config.k{i + 1}"] * 10) for i in range(3)}
+        fan["k3"] = 1
+        with self.assertRaisesRegex(EvaluationError, f"at most {MAX_CONFIG_FORMULAS} config formulas"):
+            Evaluator.evaluate("config.k0", context(**fan))
+        self.assertIsNone(_CONFIG_BUDGET.get())                           # the budget ends with its evaluation
+        # the budget is per evaluation: what fits in it works, as often as it is evaluated
+        small = {"k0": "config.k1 + config.k1", "k1": "config.k2 * 2", "k2": "server.players"}
+        for _ in range(MAX_CONFIG_FORMULAS):
+            self.assertEqual(Evaluator.evaluate("config.k0 + config.k0", context(**small)), 80)
 
     def test_text_stays_text(self):
         ctx = context(ChatTag="{green}[PulseStats]{default}", MainPlayerStat="skill", title="Top-Killer",
