@@ -6,7 +6,7 @@ The version of PulseStats - the daemon, the web API, the website and the plugins
 .github/workflows/release.yml publishes the release the website's Settings page offers to install.
 """
 
-__version__ = "1.0.20"
+__version__ = "1.0.21"
 
 # Where this code comes from. The footer links to it, so a fork that wants its own link changes this line.
 REPOSITORY_URL = "https://github.com/PulseStats/PulseStats"

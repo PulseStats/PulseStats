@@ -38,7 +38,11 @@ COLOR_TAGS = {
     "bluegrey", "orange", "orchid",
 }
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
-TRUSTED_PREFIXES = ("config.", "server.", "event.", "variables.") # The prefixes where it is trusted to evaluate color strings from them.
+# The prefixes whose strings a notification passes on as they are, color tags included: what the operator or the pack
+# wrote. Not `event.`: a payload carries what players type (player_connect's name, player_changename's oldname /
+# newname, a chat line), and "{event.newname} ..." let a name such as "{red}[ADMIN]" color the line, so its strings
+# have their braces neutralised like a role's name (EventManager._format_template_token).
+TRUSTED_PREFIXES = ("config.", "server.", "variables.")
 
 # ---- loops ---------------------------------------------------------------------------------------------------
 # A loop runs its body once per item, and an event rule runs for every event: the bounds are what keep a pack from
