@@ -35,7 +35,8 @@ Start with the logs: `docker compose logs --tail 100 pulsestats` (Docker) or `jo
   [I forgot the admin password](faq.md#i-forgot-the-admin-password).
 - Signed in, but every click signs you out: you set `WebAPI.SessionCookieSecure` to `true` while using plain
   HTTP. Use HTTPS, or set it back to `false`.
-- Refused after several tries: the login throttle (`WebAPI.MaxLoginAttemptsPerMinute`). Wait a minute. Behind a proxy, make
+- Refused after several tries: the login throttle (`WebAPI.MaxLoginAttemptsPerMinute`). Wait a minute, or sign in from
+  another address: someone else guessing at your username does not lock you out. Behind a proxy, make
   sure it is in `WebAPI.TrustedProxies`, or every visitor shares the proxy's address.
 
 ## The game server does not connect

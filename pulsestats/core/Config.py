@@ -120,7 +120,7 @@ class Config:
             "SessionCookieSecure": False,        # True once the panel is served over HTTPS
             "AnonymousRole": "Viewer",           # role used for requests without a login ("" = login required)
             "BootstrapAdminUsername": "admin",   # created on the first start when there is no user yet
-            "MaxLoginAttemptsPerMinute": 10,     # per IP and per username
+            "MaxLoginAttemptsPerMinute": 10,     # per address, and per address and username
             "DefaultPageSize": 50,
             "MaxPageSize": 500,
         },
@@ -198,8 +198,10 @@ class Config:
         "WebAPI.BootstrapAdminUsername": "Username created with the Administrator role when the panel has no user yet "
                                          "(its password comes from PULSESTATS_WEB_ADMIN_PASSWORD, or is generated "
                                          "and printed once on stderr).",
-        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per IP, and per username, per minute before "
-                                            "they are throttled.",
+        "WebAPI.MaxLoginAttemptsPerMinute": "Failed logins allowed per minute from one address (an IPv6 /64), and "
+                                            "from one address for one username, before they are throttled. A "
+                                            "username failing ten times as often from many addresses only refuses "
+                                            "the addresses that failed: it never locks its owner out.",
         "WebAPI.DefaultPageSize": "Rows a paged endpoint returns when the caller asks for no size.",
         "WebAPI.MaxPageSize": "Largest page size a caller may ask for.",
     }

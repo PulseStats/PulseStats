@@ -88,6 +88,9 @@ class WebContext:
         workers = max(1, int(self.settings.get("DatabasePoolSize", 4) or 4))
         self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="webapi")
         self._slots = asyncio.Semaphore(workers)
+        # Sign-ins checking a password at the same time (routes/auth.py), at most 2 and half the threads: PBKDF2
+        # is CPU work, and a burst of logins must leave the other pages, and the daemon, threads to run on.
+        self.login_slots = asyncio.Semaphore(max(1, min(2, workers // 2)))
         self._touched: dict[int, float] = {}
         self.users_lock = asyncio.Lock()
         # pictures as `data:` URIs, for the places a URL cannot be followed - a signature SVG is sealed when a
