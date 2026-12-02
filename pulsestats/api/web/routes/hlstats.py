@@ -24,9 +24,11 @@ server is empty, all the same.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -47,6 +49,20 @@ logger = logging.getLogger("pulsestats.hlstats")
 LIVE_TYPES = ("player", "weapon", "map", "server")
 MAX_JOBS = 20                          # finished jobs kept for the page to read back
 CONNECT_TIMEOUT = 10
+# What the page is told when the HLstats database cannot be reached or read. Never the driver's own message: the
+# host and port are the form's choice, and "connection refused" against a timeout against "not MySQL" would map
+# what the daemon can reach on its network. The daemon's log has the detail.
+CONNECT_FAILED = ("Could not connect to the HLstats database or read it: check the host, port, user, password and "
+                  "database (the daemon's log has the exact error)")
+
+# The connects (up to CONNECT_TIMEOUT each) and the imports run on these two threads, not on the event loop's
+# default executor: the daemon does its own database work there, and a slow HLstats host or a long import must not
+# delay a flush. Two, so a listing still answers while one import runs; more work waits its turn.
+_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hlstats")
+
+
+async def _in_thread(function: Any, *args: Any) -> Any:
+    return await asyncio.get_running_loop().run_in_executor(_EXECUTOR, functools.partial(function, *args))
 
 
 @dataclass
@@ -128,11 +144,13 @@ async def hlstats_servers(
 ) -> dict:
     """The servers of an HLstats database (and what kind of HLstats it is), for the page to pick one from."""
     try:
-        found = await asyncio.to_thread(_servers, body)
-    except ValueError as error:
+        found = await _in_thread(_servers, body)
+    except ValueError as error:                             # ours: a bad prefix, no HLstats tables there
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
     except Exception as error:                              # noqa: BLE001 - a database of the form's choosing
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Could not read the HLstats database: {error}") from None
+        logger.warning("HLstats: could not read %s:%s/%s for %s: %s", body.host, body.port, body.database,
+                       viewer.username, error)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, CONNECT_FAILED) from None
     # the PulseStats servers to import into, with their game, so the page can say when the games differ
     found["targets"] = [{"id": server.id, "short_name": server.short_name, "name": server.name,
                          "game": getattr(server.game, "short_name", None), "is_online": server.is_online,
@@ -260,16 +278,23 @@ async def _run(context: WebContext, server: Any, body: HLstatsImportBody, job: I
     db = None
     try:
         job.log.append(f"Connecting to {body.host}:{body.port}/{body.database}")
-        db = await asyncio.to_thread(connect, body)
-        source = await asyncio.to_thread(HLstatsSource, db, body.hlstats_server_id, body.prefix, body.player_scope)
+        try:
+            db = await _in_thread(connect, body)
+            source = await _in_thread(HLstatsSource, db, body.hlstats_server_id, body.prefix, body.player_scope)
+        except ValueError:
+            raise
+        except Exception as error:                          # noqa: BLE001 - the same rule as the listing
+            logger.warning("HLstats import %s: could not read %s:%s/%s: %s", job.id, body.host, body.port,
+                           body.database, error)
+            raise RuntimeError(CONNECT_FAILED) from None
         job.log.append(f"HLstats server {body.hlstats_server_id}, game '{source.game}' ({source.schema.version()})")
         live = _snapshot(server)
         options = ImportOptions(existing=body.existing, with_ips=body.with_ips, with_events=body.with_events,
                                 dry_run=body.dry_run, live=live)
-        importer = await asyncio.to_thread(HLstatsImporter, context.repository, server.id, server.short_name,
-                                           source, options, job.log.append, job.cancel)
+        importer = await _in_thread(HLstatsImporter, context.repository, server.id, server.short_name,
+                                    source, options, job.log.append, job.cancel)
         job.report = importer.report
-        report = await asyncio.to_thread(importer.run)
+        report = await _in_thread(importer.run)
         if not body.dry_run:
             errors = await _apply_live(server, report.live)
             job.log.extend(errors)
@@ -289,4 +314,4 @@ async def _run(context: WebContext, server: Any, body: HLstatsImportBody, job: I
     finally:
         job.finished_at = utcnow()
         if db is not None:
-            await asyncio.to_thread(close, db)
+            await _in_thread(close, db)

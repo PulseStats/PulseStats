@@ -48,9 +48,11 @@ initials on a tinted disc — the same fallback the panel's `Thumb` draws, down 
 
 `data.image` is a free-text field an operator can type anything into, and this is the one place the daemon
 reads it as an *address*, so: **https only** (`http://169.254.169.254/…` is a cloud metadata endpoint, and
-fetching it would mean base64-ing the answer into a public SVG), the response has to **be** an image (an
-`image/*` content type *and* a recognised magic number), a 256 KB cap, and a path that resolves outside the
-images folder is refused. Every failure falls back to the initials rather than to an error.
+fetching it would mean base64-ing the answer into a public SVG), to a **public address** (a name that resolves
+to a loopback, private or link-local address is refused before anything is sent, and a redirect is followed only
+to another https URL, checked the same way), the response has to **be** an image (an `image/*` content type
+*and* a recognised magic number), a 256 KB cap, six seconds for the whole fetch, and a path that resolves outside
+the images folder is refused. Every failure falls back to the initials rather than to an error.
 
 Every value that reaches the markup is escaped: a player types their own name in-game, and a name containing
 `</text><script>` has to come out as characters.
