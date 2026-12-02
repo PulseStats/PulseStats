@@ -626,11 +626,19 @@ class PlayerManager:
         # a clan type from before its tag, headline and member count were kept gets those infos here, the first
         # time a clan is looked up (a no-op once they exist): otherwise only a pack being applied added them
         await self.server.entity_manager.ensure_builtin_infos()
-        try:
-            details = await groups.details(clan.target_name)
-        except Exception:
-            self.logger.exception("Could not look up the Steam group %s", clan.target_name)
-            return
+        details = None
+        # Steam failing now is not Steam failing for good: a clan without its name shows its id everywhere, so
+        # try again a few times (SteamGroups keeps a failure for only FAILURE_CACHE_SECONDS)
+        for attempt in range(4):
+            if attempt:
+                await asyncio.sleep(groups.FAILURE_CACHE_SECONDS + 5)
+            try:
+                details = await groups.details(clan.target_name)
+            except Exception:
+                self.logger.exception("Could not look up the Steam group %s", clan.target_name)
+                return
+            if details or clan.get_info_value(CLAN_NAME_INFO):
+                break                                    # found, or it already has a name from an earlier lookup
         if not details:
             return
         periods = self.server.period_manager
