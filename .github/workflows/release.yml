@@ -60,7 +60,7 @@ jobs:
           tar --exclude='__pycache__' -czf "dist/pulsestats-$VERSION.tar.gz" \
             VERSION pulsestats schema.sql migrations games tools requirements.txt web/dist
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: pulsestats-plugins
           path: plugins
