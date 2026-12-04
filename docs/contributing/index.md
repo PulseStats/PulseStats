@@ -56,7 +56,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 | Area | Pages |
 |---|---|
-| **Game server plugins** | [Writing a game plugin](writing-a-game-plugin.md) · [Plugin API (includes)](plugin-api.md) · [Chat, hits and shots](../game-servers/chat-hits-and-shots.md) · [Plugin forks](plugin-forks.md) · [Build the plugins](building-plugins.md) |
+| **Game server plugins** | [Writing a game plugin](writing-a-game-plugin.md) · [Plugin API (includes)](plugin-api.md) · [Chat, hits and shots](../game-servers/chat-hits-and-shots.md) · [Build the plugins](building-plugins.md) |
 | **Daemon** | [Game server protocol](../reference/protocol.md) · [Rules and expressions](../guides/rules.md) · [Project layout](layout.md) |
 | **Website** | [The website's code](website-code.md) · [Web API](../reference/web-api.md) |
 | **Documentation** | [Writing the docs](docs.md) |

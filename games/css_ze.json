@@ -1,5 +1,5 @@
 {
-    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favourite weapons, boss fights and the round's top defender and top infector. It is games/css_zombie.json plus the Zombie Escape half: a ZE server runs pulsestats_zombie and the forked BossHP, TopDefenders and TopInfectors, which push their own fights and podiums (sourcemod/scripting/FORKS.md, #225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json.",
+    "_comment": "Counter-Strike: Source Zombie Escape (zombiereloaded) pack: infections, super-infections, human defense damage, favourite weapons, boss fights and the round's top defender and top infector. It is games/css_zombie.json plus the Zombie Escape half: a ZE server runs pulsestats_zombie, which also sends the podiums of srcdslab's TopDefenders and TopInfectors, and srcdslab's BossHP (2.1.0 or newer), which sends its own boss fights. Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_ze.json --game css_ze. Use it INSTEAD of games/css_default.json.",
     "extends": "css_default.json",
     "remove": {
         "infos": [
@@ -1127,7 +1127,7 @@
             "ignore_min_players": true,
             "event_displayname": "Boss Start",
             "event_entity_type": "boss",
-            "description": "A fight against this boss began, from the forked BossHP (sourcemod/scripting/FORKS.md). `max_health` is the health it started with, `humans_count` and `zombies_count` how full the server was.",
+            "description": "A fight against this boss began, from srcdslab's BossHP (2.1.0 or newer). `max_health` is the health it started with, `humans_count` and `zombies_count` how full the server was.",
             "roles": {
                 "boss": "boss",
                 "srv": "server",
@@ -1154,7 +1154,7 @@
             "dont_save": true,
             "event_displayname": "Boss damaged",
             "event_entity_type": "boss",
-            "description": "Damage a human dealt to a boss, added up per boss and per player by the forked BossHP and sent every sm_bosshp_pulsestats_interval seconds: `hits` is how many hits the event stands for and `damage` their total. `team` is always the humans.",
+            "description": "Damage a human dealt to a boss, added up per boss and per player by BossHP and sent every sm_bosshp_pulsestats_interval seconds: `hits` is how many hits the event stands for and `damage` their total. `team` is always the humans.",
             "roles": {
                 "attacker": "player",
                 "boss": "boss",
@@ -1268,7 +1268,7 @@
             "event_name": "round_top_defender",
             "event_displayname": "Top defender of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium the forked TopDefenders crowns when a round ends, in its own order: `rank` 1 is the top defender, `damage` and `kills` what this round cost the zombies.",
+            "description": "One event per player of the podium srcdslab's TopDefenders crowns when a round ends, read by pulsestats_zombie through TopDefenders_GetClientRank: `rank` 1 is the top defender. Sent only on a server that runs TopDefenders.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1279,14 +1279,6 @@
                 "rank": {
                     "type": "int",
                     "required": true
-                },
-                "damage": {
-                    "type": "int",
-                    "default": 0
-                },
-                "kills": {
-                    "type": "int",
-                    "default": 0
                 }
             }
         },
@@ -1294,7 +1286,7 @@
             "event_name": "round_top_infector",
             "event_displayname": "Top infector of the round",
             "event_entity_type": "player",
-            "description": "One event per player of the podium the forked TopInfectors crowns when a round ends, in its own order: `rank` 1 is the top infector and `infections` how many humans they turned.",
+            "description": "One event per player of the podium srcdslab's TopInfectors crowns when a round ends, read by pulsestats_zombie through TopInfectors_GetClientRank: `rank` 1 is the top infector. Sent only on a server that runs TopInfectors.",
             "roles": {
                 "player": "player",
                 "team": "team",
@@ -1305,10 +1297,6 @@
                 "rank": {
                     "type": "int",
                     "required": true
-                },
-                "infections": {
-                    "type": "int",
-                    "default": 0
                 }
             }
         }
@@ -1414,7 +1402,7 @@
                             ]
                         },
                         "notification": {
-                            "player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders {grey}({format_num(event.damage)} damage){default}: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                            "player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
                         }
                     },
                     "round_top_infector": {
@@ -1432,7 +1420,7 @@
                             ]
                         },
                         "notification": {
-                            "player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors {grey}({event.infections} infection(s)){default}: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                            "player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
                         }
                     },
                     "planted_the_bomb": null,
@@ -3515,11 +3503,7 @@
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
-        "plugins": [
-            "BossHP.sp",
-            "TopDefenders.sp",
-            "TopInfectors.sp"
-        ],
+        "plugins": [],
         "shared_plugins": [
             "pulsestats_zombie.sp"
         ],
@@ -3774,9 +3758,7 @@
                             "player": "$B",
                             "team": "humans",
                             "map": "ze_test",
-                            "rank": 1,
-                            "damage": 4200,
-                            "kills": 1
+                            "rank": 1
                         }
                     }
                 ],

@@ -19,7 +19,7 @@ mkdocs serve                 # http://127.0.0.1:8000, reloads on save
 - **Check links**: `mkdocs build --strict` fails on a broken link or anchor.
 
 Some pages are pulled from files elsewhere in the repository when the site is built: *The website's code* is
-`web/README.md`, *Plugin forks* is `sourcemod/scripting/FORKS.md`, and *Plugin API* shows the two include files.
+`web/README.md`, and *Plugin API* shows the two include files.
 Edit those files, not the pages.
 
 The look is `docs/stylesheets/extra.css`, and the home page is `docs/overrides/home.html`.

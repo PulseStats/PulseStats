@@ -35,7 +35,7 @@ periods and awards in one click.
 |---|---|---|
 | Counter-Strike: Source (classic modes) | `css_default.json` | `pulsestats_css` |
 | a zombie mod with ZombieReloaded (Zombie Riot, Zombie Plague...) | `css_zombie.json` | `pulsestats_zombie` |
-| Zombie Escape | `css_ze.json` | `pulsestats_zombie` + the forked `BossHP`, `TopDefenders`, `TopInfectors` |
+| Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 
 You can change anything the pack defined later. See [Game packs](../guides/game-packs.md).
 
@@ -72,7 +72,7 @@ On the game server (SourceMod 1.12 or newer):
     - `pulsestats_core.smx` (always)
     - **one** game plugin: `pulsestats_css.smx` or `pulsestats_zombie.smx` (see the table above)
     - `pulsestats_commands.smx` (optional: `!stats`, `!top`, `!rank`...)
-    - for Zombie Escape: `BossHP.smx`, `TopDefenders.smx` and `TopInfectors.smx` **over** the original ones
+    - for Zombie Escape: srcdslab's BossHP 2.1.0 or newer, from [its releases](https://github.com/srcdslab/sm-plugin-BossHP/releases)
 3. Restart the map (or the server) once. This creates `cfg/sourcemod/pulsestats_core.cfg`.
 4. Edit `cfg/sourcemod/pulsestats_core.cfg`:
 

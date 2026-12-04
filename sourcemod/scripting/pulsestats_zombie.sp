@@ -16,18 +16,23 @@
  *   team_score / player_score  the game's own scoreboard: each team's score, and each player's score and
  *                   deaths, at the start of a round and once the round that just ended has been counted
  *   map_start / map_end        opens and closes the "map" period
+ *   round_top_defender / round_top_infector
+ *                   the podiums srcdslab's TopDefenders and TopInfectors crown when a round ends, one event per
+ *                   player on them with their `rank`: read off those plugins' own natives a frame after round_end,
+ *                   so nothing is counted twice and the player rewarded is the one they announced. Sent only while
+ *                   the plugin is loaded; neither is needed.
  *   chat_message    buffered chat (PulseStats_HookChat), pushed every sm_pulsestats_chat_batch_interval seconds
  *
  * After player events, affected players see the configured stat changes from the daemon's notifications.
  *
  * This is every mod where humans are infected and turn into zombies - Zombie Riot, Zombie Plague, Zombie
  * Escape - and nothing in it is about escaping: it was `pulsestats_css_ze` while the boss fights of Zombie
- * Escape were in it, and those moved to `pulsestats_ze` with the rest of what only ZE has (#225). A ZE server
- * runs this plugin AND that one; every other zombie server runs this one alone.
+ * Escape were in it (#225). Those are sent by srcdslab's BossHP itself (2.1.0 or newer), so a ZE server runs
+ * this plugin AND BossHP; every other zombie server runs this one alone.
  *
  * Schema: the pack is imported into the game's defaults, not registered by the plugin (see tools/
  * import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie). Needs zombiereloaded.inc.
- * On a Zombie Escape server, load games/css_ze.json instead: it is this pack plus what pulsestats_ze adds.
+ * On a Zombie Escape server, load games/css_ze.json instead: it is this pack plus the boss fights BossHP sends.
  */
 
 #pragma semicolon 1
@@ -43,6 +48,13 @@
 
 #define TEAM_ZOMBIES   2
 #define TEAM_HUMANS    3
+
+// srcdslab's TopDefenders and TopInfectors (sm-plugin-TopDefenders, sm-plugin-TopInfectors), both optional: their
+// natives are declared here rather than through their includes, so this plugin builds and runs without them, and
+// marked optional in AskPluginLoad2. Each returns the client's 1-based place in the plugin's own ranking, -1 if
+// they are not in it.
+native int TopDefenders_GetClientRank(int client);
+native int TopInfectors_GetClientRank(int client);
 
 public Plugin myinfo =
 {
@@ -61,6 +73,9 @@ bool g_bLateLoad;                         // OnMapStart of a late load is not th
 // who last infected this player, and when, for the super-infection chain (reset every round and on disconnect)
 int g_iInfectedBy[MAXPLAYERS + 1];
 float g_fInfectedAt[MAXPLAYERS + 1];
+
+// ZR fires round_end for the team's win and then again for a draw: the podiums go out once per round
+bool g_bPodiumsSent;
 
 public void OnPluginStart()
 {
@@ -116,6 +131,8 @@ public void PulseStats_OnStart(int server_id)
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	g_bLateLoad = late;
+	MarkNativeAsOptional("TopDefenders_GetClientRank");
+	MarkNativeAsOptional("TopInfectors_GetClientRank");
 	return APLRes_Success;
 }
 
@@ -314,6 +331,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	// what was hit after round_end is not the next round's
 	FlushHits();
+	g_bPodiumsSent = false;
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		g_iInfectedBy[client] = 0;
@@ -407,6 +425,76 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
 	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
+
+	// a round a team won (TopDefenders and TopInfectors crown nobody on a draw), once: next frame, because each
+	// of them ranks the round in its own round_end handler, and nothing says it runs before this one
+	if ((winner == TEAM_HUMANS || winner == TEAM_ZOMBIES) && !g_bPodiumsSent)
+	{
+		g_bPodiumsSent = true;
+		RequestFrame(Frame_PushPodiums);
+	}
+}
+
+/**
+ * The round's podiums, as TopDefenders and TopInfectors just crowned them: one round_top_defender and one
+ * round_top_infector per player on them, with their place.
+ *
+ * Nothing is counted here. The ranking is theirs (damage or kills, by their own cvar) and read through their
+ * natives, and the podium is as deep as theirs: three defenders, four from sm_topdefenders_minimal_4 players
+ * on, and sm_topinfectors_players infectors. What a place is worth is the pack's (server_config
+ * *.top_defender_skill_points and the like).
+ */
+public void Frame_PushPodiums()
+{
+	if (GetFeatureStatus(FeatureType_Native, "TopDefenders_GetClientRank") == FeatureStatus_Available
+		&& PulseStats_ShouldPushPoints("round_top_defender"))
+	{
+		int players = GetTeamClientCount(TEAM_HUMANS) + GetTeamClientCount(TEAM_ZOMBIES);
+		int size = players >= ConVarInt("sm_topdefenders_minimal_4", 60) ? 4 : 3;
+		for (int client = 1; client <= MaxClients; client++)
+		{
+			if (!IsClientInGame(client))
+				continue;
+			int rank = TopDefenders_GetClientRank(client);
+			if (rank >= 1 && rank <= size)
+				PushPodiumPlace("round_top_defender", client, rank, "humans");
+		}
+	}
+
+	if (GetFeatureStatus(FeatureType_Native, "TopInfectors_GetClientRank") == FeatureStatus_Available
+		&& PulseStats_ShouldPushPoints("round_top_infector"))
+	{
+		int size = ConVarInt("sm_topinfectors_players", 3);
+		for (int client = 1; client <= MaxClients; client++)
+		{
+			if (!IsClientInGame(client))
+				continue;
+			int rank = TopInfectors_GetClientRank(client);
+			if (rank >= 1 && rank <= size)
+				PushPodiumPlace("round_top_infector", client, rank, "zombies");
+		}
+	}
+}
+
+void PushPodiumPlace(const char[] name, int client, int rank, const char[] team)
+{
+	JSON_Object data = new JSON_Object();
+	if (!PulseStats_SetClient(data, "player", client))
+	{
+		json_cleanup_and_delete(data);
+		return;
+	}
+	data.SetString("team", team);
+	data.SetString("map", g_sMap);
+	data.SetInt("rank", rank);
+	PulseStats_PushJsonEvent(name, data);
+}
+
+/** Another plugin's cvar, or `fallback` when it is not loaded. */
+int ConVarInt(const char[] name, int fallback)
+{
+	ConVar cvar = FindConVar(name);
+	return cvar != null ? cvar.IntValue : fallback;
 }
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
