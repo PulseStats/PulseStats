@@ -33,8 +33,6 @@ Thanks for helping! This file is the short version; the docs have the rest:
   `fix(ze): ...`, `feat(panel): ...`, `docs: ...`.
 - **Database changes**: never edit an existing table in `schema.sql`; add a numbered file in `migrations/`.
 - **Game packs**: every `games/*.json` must pass `python tools/import_pack_to_defaults.py --pack <file> --dry-run`.
-- **Forked plugins** (BossHP, TopDefenders, TopInfectors): mark every line you add with `// PulseStats`, see
-  [Plugin forks](https://pulsestats.github.io/PulseStats-docs/contributing/plugin-forks/).
 - **Docs**: the sources are in `docs/`. Add new pages to `nav:` in `mkdocs.yml`.
 
 By contributing you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).

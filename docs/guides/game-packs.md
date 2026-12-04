@@ -15,7 +15,7 @@ Three are shipped, one per game plugin:
 |---|---|---|
 | `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
 | `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
-| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and the forked `BossHP` / `TopDefenders` / `TopInfectors` |
+| `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 
 The last two were one file - a Zombie Riot server declared boss events nothing would ever push, and read the name
 of a mode it does not have on its plugin. The zombie pack is its own file now, and `games/css_ze.json` is

@@ -215,6 +215,14 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStats_IsClientAfk", Native_IsClientAfk);
 	CreateNative("PulseStats_GetClientIdleTime", Native_GetClientIdleTime);
 	CreateNative("PulseStats_MarkClientActive", Native_MarkClientActive);
+	CreateNative("PulseStatsEvent.PulseStatsEvent", Native_EventBuilder_New);
+	CreateNative("PulseStatsEvent.SetString", Native_EventBuilder_SetString);
+	CreateNative("PulseStatsEvent.SetInt", Native_EventBuilder_SetInt);
+	CreateNative("PulseStatsEvent.SetFloat", Native_EventBuilder_SetFloat);
+	CreateNative("PulseStatsEvent.SetBool", Native_EventBuilder_SetBool);
+	CreateNative("PulseStatsEvent.SetClient", Native_EventBuilder_SetClient);
+	CreateNative("PulseStatsEvent.Send", Native_EventBuilder_Send);
+	CreateNative("PulseStatsEvent.Cancel", Native_EventBuilder_Cancel);
 
 	g_fwdOnStart = new GlobalForward("PulseStats_OnStart", ET_Ignore, Param_Cell);
 	g_fwdOnStop = new GlobalForward("PulseStats_OnStop", ET_Ignore);
@@ -371,6 +379,7 @@ public void OnNotifyPluginUnloaded(Handle plugin)
 	// never call back into a plugin that is gone
 	ForgetCallbacksOf(g_smCallbacks, plugin);
 	ForgetCallbacksOf(g_smEventCallbacks, plugin);
+	ForgetBuildersOf(plugin);
 }
 
 /** Delete the callbacks of `plugin` in `callbacks` (key -> DataPack whose first cell is the plugin). */
@@ -1061,12 +1070,16 @@ public any Native_EventCountsWhenEmpty(Handle plugin, int numParams)
  */
 public any Native_EventHasNotifications(Handle plugin, int numParams)
 {
-	if (g_smNotifyEvents == null)
-		return true;
 	char name[PS_EVENT_NAME];
-	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE || name[0] == '\0')
+	if (GetNativeString(1, name, sizeof(name)) != SP_ERROR_NONE)
 		return true;
+	return EventHasNotifications(name);
+}
 
+bool EventHasNotifications(const char[] name)
+{
+	if (g_smNotifyEvents == null || name[0] == '\0')
+		return true;
 	bool listed;
 	return g_smNotifyEvents.GetValue(name, listed) && listed;
 }
@@ -1158,26 +1171,39 @@ public any Native_MarkClientActive(Handle plugin, int numParams)
 // ==================================================================================================
 public any Native_PushEvent(Handle plugin, int numParams)
 {
-	QueuedEvent event;
-	GetNativeString(1, event.name, sizeof(event.name));
-	if (!IsValidEventName(event.name))
-	{
-		LogError("Invalid PulseStats event name '%s' (letters, digits and _, starting with a letter)", event.name);
-		return false;
-	}
+	char name[PS_EVENT_NAME];
+	GetNativeString(1, name, sizeof(name));
 	int length;
 	GetNativeStringLength(2, length);
 	if (length >= PS_EVENT_DATA)
 	{
-		LogError("The data of PulseStats event '%s' is too long (%d bytes, max %d)", event.name, length, PS_EVENT_DATA - 1);
+		LogError("The data of PulseStats event '%s' is too long (%d bytes, max %d)", name, length, PS_EVENT_DATA - 1);
 		return false;
 	}
-	GetNativeString(2, event.data, sizeof(event.data));
+	char data[PS_EVENT_DATA];
+	GetNativeString(2, data, sizeof(data));
 	// `encoded` (PulseStats_PushJsonEvent sets it): the data is what sm-json has just encoded, valid JSON, so only
 	// its braces are checked - parsing it again was one more full JSON pass per event on the game thread. Text
 	// built by hand is parsed: one invalid event makes the whole push invalid JSON, which the daemon answers by
 	// closing the connection, and the same push would be refused again after every reconnection.
 	bool encoded = numParams >= 5 && GetNativeCell(5);
+	// (name, data_json, callback, data): a plugin compiled before the callback passes only the first two
+	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
+	return QueueEvent(plugin, name, data, encoded, callback, numParams >= 4 ? GetNativeCell(4) : 0);
+}
+
+/** Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`. */
+bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata)
+{
+	QueuedEvent event;
+	strcopy(event.name, sizeof(event.name), name);
+	if (!IsValidEventName(event.name))
+	{
+		LogError("Invalid PulseStats event name '%s' (letters, digits and _, starting with a letter)", event.name);
+		return false;
+	}
+	strcopy(event.data, sizeof(event.data), data);
+	int length = strlen(event.data);
 	if (event.data[0] == '\0')
 		strcopy(event.data, sizeof(event.data), "{}");
 	else if (encoded ? !(event.data[0] == '{' && event.data[length - 1] == '}') : !IsJsonObject(event.data))
@@ -1189,11 +1215,9 @@ public any Native_PushEvent(Handle plugin, int numParams)
 	event.time = GetTime();
 	event.callback = 0;
 
-	// (name, data_json, callback, data): a plugin compiled before the callback passes only the first two
-	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
 	if (callback != INVALID_FUNCTION)
 	{
-		event.callback = AddEventCallback(plugin, callback, numParams >= 4 ? GetNativeCell(4) : 0, event.name);
+		event.callback = AddEventCallback(plugin, callback, cbdata, event.name);
 	}
 	g_alEvents.PushArray(event);
 
@@ -1209,6 +1233,171 @@ public any Native_PushEvent(Handle plugin, int numParams)
 		DropFirstEvents(g_alEvents.Length - limit + limit / 10, "dropped", "the event queue is full");
 	}
 	return true;
+}
+
+// ==================================================================================================
+// PulseStatsEvent: an event built through natives, for plugins that do not use sm-json (pulsestats.inc)
+// ==================================================================================================
+// The data of each event being built, by id: a plugin holds the id, the core holds the JSON. Send() and
+// Cancel() free it; so does the unload of the plugin that built it.
+StringMap g_smBuilders;
+int g_iLastBuilder;
+
+enum struct EventBuilder
+{
+	Handle plugin;
+	JSON_Object data;
+	char name[PS_EVENT_NAME];
+}
+
+/** The builder of the event id that is the native's first parameter (`this`), or false with an error. */
+bool GetBuilder(EventBuilder builder, char key[16])
+{
+	IntToString(GetNativeCell(1), key, sizeof(key));
+	if (g_smBuilders == null || !g_smBuilders.GetArray(key, builder, sizeof(builder)))
+	{
+		ThrowNativeError(SP_ERROR_NATIVE, "Invalid PulseStatsEvent %s (already sent or cancelled?)", key);
+		return false;
+	}
+	return true;
+}
+
+void FreeBuilder(EventBuilder builder, const char[] key)
+{
+	json_cleanup_and_delete(builder.data);
+	g_smBuilders.Remove(key);
+}
+
+public any Native_EventBuilder_New(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	GetNativeString(1, builder.name, sizeof(builder.name));
+	if (!IsValidEventName(builder.name))
+		return ThrowNativeError(SP_ERROR_NATIVE, "Invalid PulseStats event name '%s' (letters, digits and _, starting with a letter)", builder.name);
+	if (g_smBuilders == null)
+		g_smBuilders = new StringMap();
+	builder.plugin = plugin;
+	builder.data = new JSON_Object();
+	g_iLastBuilder = (g_iLastBuilder % 2000000000) + 1;
+	char key[16];
+	IntToString(g_iLastBuilder, key, sizeof(key));
+	g_smBuilders.SetArray(key, builder, sizeof(builder));
+	return g_iLastBuilder;
+}
+
+public any Native_EventBuilder_SetString(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16], name[PS_EVENT_NAME], value[PS_EVENT_DATA];
+	if (!GetBuilder(builder, key))
+		return false;
+	GetNativeString(2, name, sizeof(name));
+	GetNativeString(3, value, sizeof(value));
+	return builder.data.SetString(name, value);
+}
+
+public any Native_EventBuilder_SetInt(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16], name[PS_EVENT_NAME];
+	if (!GetBuilder(builder, key))
+		return false;
+	GetNativeString(2, name, sizeof(name));
+	return builder.data.SetInt(name, GetNativeCell(3));
+}
+
+public any Native_EventBuilder_SetFloat(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16], name[PS_EVENT_NAME];
+	if (!GetBuilder(builder, key))
+		return false;
+	GetNativeString(2, name, sizeof(name));
+	return builder.data.SetFloat(name, view_as<float>(GetNativeCell(3)));
+}
+
+public any Native_EventBuilder_SetBool(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16], name[PS_EVENT_NAME];
+	if (!GetBuilder(builder, key))
+		return false;
+	GetNativeString(2, name, sizeof(name));
+	return builder.data.SetBool(name, GetNativeCell(3));
+}
+
+public any Native_EventBuilder_SetClient(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16], name[PS_EVENT_NAME], id[32];
+	if (!GetBuilder(builder, key))
+		return false;
+	GetNativeString(2, name, sizeof(name));
+	if (!PulseStats_GetClientId(GetNativeCell(3), id, sizeof(id)))
+		return false;
+	return builder.data.SetString(name, id);
+}
+
+public any Native_EventBuilder_Send(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16];
+	if (!GetBuilder(builder, key))
+		return false;
+	char data[PS_EVENT_DATA];
+	int size = builder.data.EncodeSize();
+	bool fits = size < sizeof(data);
+	if (fits)
+		builder.data.Encode(data, sizeof(data));
+	FreeBuilder(builder, key);
+	if (!fits)
+	{
+		LogError("The data of PulseStats event '%s' is too long (%d bytes, max %d)", builder.name, size, PS_EVENT_DATA - 1);
+		return false;
+	}
+	// the daemon's notifications for it go to PulseStats_OnNotify, which the game plugin (pulsestats_css,
+	// pulsestats_zombie) shows: the plugin that sent it needs neither sm-json to read them nor colours to print
+	bool notify = GetNativeCell(2) && EventHasNotifications(builder.name);
+	return QueueEvent(GetMyHandle(), builder.name, data, true,
+	                  notify ? Core_ForwardEventNotifications : INVALID_FUNCTION, 0);
+}
+
+public any Native_EventBuilder_Cancel(Handle plugin, int numParams)
+{
+	EventBuilder builder;
+	char key[16];
+	if (!GetBuilder(builder, key))
+		return 0;
+	FreeBuilder(builder, key);
+	return 0;
+}
+
+/** An event sent with PulseStatsEvent.Send: its report goes where the daemon's own notifications go. */
+public void Core_ForwardEventNotifications(const char[] name, bool success, const char[] result, any data)
+{
+	if (!success)
+		return;
+	Call_StartForward(g_fwdOnNotify);
+	Call_PushString(name);
+	Call_PushString(result);
+	Call_Finish();
+}
+
+/** Free what a plugin that is unloaded was still building. */
+void ForgetBuildersOf(Handle plugin)
+{
+	if (g_smBuilders == null)
+		return;
+	StringMapSnapshot keys = g_smBuilders.Snapshot();
+	char key[16];
+	EventBuilder builder;
+	for (int i = 0; i < keys.Length; i++)
+	{
+		keys.GetKey(i, key, sizeof(key));
+		if (g_smBuilders.GetArray(key, builder, sizeof(builder)) && builder.plugin == plugin)
+			FreeBuilder(builder, key);
+	}
+	delete keys;
 }
 
 /** How many events at the front of the queue have a seq up to `seq`: numbered events come first, in seq order. */

@@ -1,5 +1,5 @@
 {
-    "_comment": "Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infections, the damage humans deal to zombies, favourite weapons and hit groups, rounds and the game's own scoreboard. It is games/css_ze.json without the Zombie Escape half - no bosses, no top defenders - so a Zombie Riot or Zombie Plague server has a pack of its own instead of one that declares events its plugins never push (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie. Use it INSTEAD of games/css_default.json, with pulsestats_zombie instead of pulsestats_css. A Zombie Escape server loads games/css_ze.json instead: that is this pack plus what pulsestats_ze adds.",
+    "_comment": "Counter-Strike: Source zombie-mod pack (zombiereloaded): infections, super-infections, the damage humans deal to zombies, favourite weapons and hit groups, rounds, the game's own scoreboard, and the round's podiums of srcdslab's TopDefenders and TopInfectors when the server runs them. It is games/css_ze.json without the Zombie Escape half - no bosses - so a Zombie Riot or Zombie Plague server has a pack of its own instead of one that declares events its plugins never push (#225). Import it into the defaults of a game: python tools/import_pack_to_defaults.py --pack games/css_zombie.json --game css_zombie. Use it INSTEAD of games/css_default.json, with pulsestats_zombie instead of pulsestats_css. A Zombie Escape server loads games/css_ze.json instead: that is this pack plus the boss fights srcdslab's BossHP sends.",
     "extends": "css_default.json",
     "remove": {
         "infos": [
@@ -1120,6 +1120,42 @@
         },
         {
             "event_name": "map_end"
+        },
+        {
+            "event_name": "round_top_defender",
+            "event_displayname": "Top defender of the round",
+            "event_entity_type": "player",
+            "description": "One event per player of the podium srcdslab's TopDefenders crowns when a round ends, read by pulsestats_zombie through TopDefenders_GetClientRank: `rank` 1 is the top defender. Sent only on a server that runs TopDefenders.",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "rank": {
+                    "type": "int",
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "round_top_infector",
+            "event_displayname": "Top infector of the round",
+            "event_entity_type": "player",
+            "description": "One event per player of the podium srcdslab's TopInfectors crowns when a round ends, read by pulsestats_zombie through TopInfectors_GetClientRank: `rank` 1 is the top infector. Sent only on a server that runs TopInfectors.",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "rank": {
+                    "type": "int",
+                    "required": true
+                }
+            }
         }
     ],
     "stats": [
@@ -1212,7 +1248,43 @@
                     "kill_streak_12": null,
                     "domination": null,
                     "revenge": null,
-                    "award_given": null
+                    "award_given": null,
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": {
+                            "variable": "player_skill_change",
+                            "value": [
+                                {
+                                    "if": "event.rank == 1",
+                                    "then": "config.css_zombie.top_defender_skill_points"
+                                },
+                                {
+                                    "else": "config.css_zombie.top_defender_podium_points"
+                                }
+                            ]
+                        },
+                        "notification": {
+                            "player": "{config.ChatTag} You were {lightgreen}#{event.rank}{default} of the round's defenders: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                        }
+                    },
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": {
+                            "variable": "player_skill_change",
+                            "value": [
+                                {
+                                    "if": "event.rank == 1",
+                                    "then": "config.css_zombie.top_infector_skill_points"
+                                },
+                                {
+                                    "else": "config.css_zombie.top_infector_podium_points"
+                                }
+                            ]
+                        },
+                        "notification": {
+                            "player": "{config.ChatTag} You were {olive}#{event.rank}{default} of the round's infectors: {yellow}{variables.player_skill_change} point(s){default} {grey}({format_num(player.stats.skill)}){default}"
+                        }
+                    }
                 }
             }
         },
@@ -1457,6 +1529,124 @@
             "value_config": {
                 "type": "int",
                 "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_defender_rounds",
+            "display_name": "Top defender rounds",
+            "is_leaderboard": true,
+            "description": "Rounds this player was THE top defender (rank 1).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_defender_podiums",
+            "display_name": "Top defender podiums",
+            "description": "Rounds this player was anywhere on the top defenders' podium.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "player",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_infector_rounds",
+            "display_name": "Top infector rounds",
+            "is_leaderboard": true,
+            "description": "Rounds this player was THE top infector (rank 1).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "top_infector_podiums",
+            "display_name": "Top infector podiums",
+            "description": "Rounds this player was anywhere on the top infectors' podium.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "player",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "top_defenders",
+            "display_name": "Top defenders",
+            "description": "Rounds a player of this side was THE top defender.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_defender": {
+                        "role": "team",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "top_infectors",
+            "display_name": "Top infectors",
+            "description": "Rounds a player of this side was THE top infector.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_top_infector": {
+                        "role": "team",
+                        "increment": [
+                            {
+                                "if": "event.rank == 1",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
             }
         },
         {
@@ -2650,7 +2840,11 @@
         "css_zombie.zombie_kill_skill_points": 5,
         "css_zombie.human_damage_required": 1000,
         "css_zombie.human_damage_points": 1,
-        "ConnectAnnounce": true
+        "ConnectAnnounce": true,
+        "css_zombie.top_defender_skill_points": 10,
+        "css_zombie.top_defender_podium_points": 3,
+        "css_zombie.top_infector_skill_points": 10,
+        "css_zombie.top_infector_podium_points": 3
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",

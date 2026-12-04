@@ -64,7 +64,7 @@ markdown_extensions:
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
-  # web/README.md, FORKS.md and the plugin includes are pulled into their pages at build time (one source)
+  # web/README.md and the plugin includes are pulled into their pages at build time (one source)
   - pymdownx.snippets:
       base_path: ["."]
       check_paths: true
@@ -158,7 +158,6 @@ nav:
           - Writing a game plugin: contributing/writing-a-game-plugin.md
           - Plugin API (includes): contributing/plugin-api.md
           - Chat, hits and shots: game-servers/chat-hits-and-shots.md
-          - Plugin forks: contributing/plugin-forks.md
       - Daemon and website:
           - Game server protocol: reference/protocol.md
           - Web API: reference/web-api.md

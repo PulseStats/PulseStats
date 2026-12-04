@@ -1,16 +1,21 @@
 # Zombie Escape
 
 !!! abstract "In short"
-    - Zombie Escape stats need three extra plugins: our builds of **BossHP**, **TopDefenders** and **TopInfectors**. They send boss fights and the round's podiums.
-    - Install them over the original ones; see [Install the plugins](install.md).
+    - A Zombie Escape server runs `pulsestats_zombie` and srcdslab's **BossHP** (2.1.0 or newer), which sends its boss fights itself.
+    - The round's podiums come from srcdslab's **TopDefenders** and **TopInfectors** when the server runs them: `pulsestats_zombie` reads them. No copy of any of these plugins is needed.
 
+`pulsestats_zombie` is the zombie half of a ZE server. The escape half comes from the plugins that already own it,
+unchanged, installed from srcdslab's own releases:
 
-`pulsestats_zombie` is the zombie half of a ZE server. The escape half comes from the three plugins that
-already own it — **BossHP, TopDefenders and TopInfectors, copied here with the pushes added**
-([`scripting/FORKS.md`](../contributing/plugin-forks.md)): install our `.smx` over theirs, load `games/css_ze.json`, and
-every stat below follows. Why forked rather than driven from outside: a boss fight's hits, with the right
-number for the kind of boss it is, live in BossHP's own hits table, and the podium a round is rewarded for
-has to be the podium TopDefenders and TopInfectors just announced on everybody's screen.
+- **[BossHP](https://github.com/srcdslab/sm-plugin-BossHP)** sends the boss fights to `pulsestats_core` itself,
+  from version 2.1.0. It builds its events with `PulseStatsEvent` ([Plugin API](../contributing/plugin-api.md)), so it
+  needs nothing of PulseStats but `pulsestats.inc`, and does nothing without `pulsestats_core` loaded.
+- **[TopDefenders](https://github.com/srcdslab/sm-plugin-TopDefenders)** and
+  **[TopInfectors](https://github.com/srcdslab/sm-plugin-TopInfectors)** send nothing. `pulsestats_zombie` asks them
+  for each player's place on the podium they just crowned (`TopDefenders_GetClientRank`,
+  `TopInfectors_GetClientRank`), so nothing is counted twice. Both are optional, on any zombie server.
+
+Load `games/css_ze.json` and every stat below follows.
 
 | What happens | The event | What the pack does with it |
 |---|---|---|
@@ -19,7 +24,7 @@ has to be the podium TopDefenders and TopInfectors just announced on everybody's
 | A human dies to no player during a fight | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |
 | The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per top hitter with its `rank` | the humans team's `rewarded_players` loop gives **every human on the server** `css_zescape.boss_kill_skill_points` and tells them; the top hitters also get `boss_fight_skill_points` (`+ boss_top_hitter_skill_points` for rank 1) |
 | The boss wipes the humans | `boss_win` (`team`: the zombies) | the boss's `wins`, `humans_wiped` and `css_zescape.boss_wipe_points`, announced to everybody |
-| The round ends | `round_top_defender` / `round_top_infector`, one per player of the podium each plugin crowns | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
+| The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
 The boss damage is batched for the same reason the hits are ([Chat, hits and shots](chat-hits-and-shots.md)): a human emptying a P90 into a boss is sixty
 health changes a second, and BossHP sees every one of them. The push hangs off `Hits_Add()`, the one place every
@@ -27,6 +32,8 @@ hit on a boss goes through — so it counts what BossHP counts, whatever reporte
 and per player**, so a map running two bosses at once keeps them apart. A line is sent early when something
 should see it first — the boss's death, the round, the map, a disconnection — so the rules of `boss_dead` run
 against a boss that has taken the fight's damage.
+
+BossHP's cvars:
 
 | Cvar | Default | |
 |---|---|---|
@@ -44,6 +51,7 @@ read off BossHP's own list of bosses rather than a "current fight" that the next
 
 **The podium is the one the players saw.** TopDefenders and TopInfectors each have their own idea of what a defender
 is (damage or kills, by cvar) and announce it on everybody's screen; rewarding a different player from the one the
-server just crowned is worse than rewarding nobody. So the push sits in the very loop that crowns them: `rank` is
-their order, and the podium is exactly as deep as it always was — TopDefenders' three places (four from
-`sm_topdefenders_minimal_4` players on), and TopInfectors' `sm_topinfectors_players`.
+server just crowned is worse than rewarding nobody. So `rank` is their own rank, read a frame after `round_end`
+(once they have ranked the round), and the podium is exactly as deep as theirs — TopDefenders' three places (four
+from `sm_topdefenders_minimal_4` players on), and TopInfectors' `sm_topinfectors_players`. A round that ends in a
+draw has no podium.

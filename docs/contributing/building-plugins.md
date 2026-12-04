@@ -28,21 +28,8 @@ you build:
 |---|---|---|
 | `json.inc` and `json/` | [clugg/sm-json](https://github.com/clugg/sm-json) **v5.0.2** | every plugin |
 | `socket.inc` | [srcdslab/sm-ext-socket](https://github.com/srcdslab/sm-ext-socket) | `pulsestats_core` |
-| `multicolors.inc` and `multicolors/` | [srcdslab/sm-plugin-MultiColors](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) | `pulsestats_css`, `pulsestats_zombie`, the three Zombie Escape plugins |
-| `zombiereloaded.inc` and `zr/` | [srcdslab/sm-plugin-zombiereloaded](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include) | `pulsestats_zombie`, `TopDefenders`, `TopInfectors` |
-
-For **Zombie Escape** (`BossHP`, `TopDefenders`, `TopInfectors`) you also need the includes of the original plugins
-and of the libraries they use: `BossHP.inc`, `CBoss.inc`, `CConfig.inc` from
-[sm-plugin-BossHP](https://github.com/srcdslab/sm-plugin-BossHP), `TopDefenders.inc` and `TopInfectors.inc` from
-their repositories, and [basic](https://github.com/srcdslab/sm-plugin-basic),
-[smlib](https://github.com/srcdslab/sm-plugin-smlib),
-[LogHelper](https://github.com/srcdslab/sm-plugin-LogHelper),
-[UtilsHelper](https://github.com/srcdslab/sm-plugin-UtilsHelper),
-[outputinfo](https://github.com/srcdslab/sm-ext-outputinfo),
-[DynamicChannels](https://github.com/srcdslab/sm-plugin-DynamicChannels),
-[AFKManager](https://github.com/srcdslab/sm-plugin-AFKManager) and
-[KnifeMode](https://github.com/srcdslab/sm-plugin-KnifeMode). The exact versions are pinned in the repository's
-`.github/workflows/sourcemod.yml`.
+| `multicolors.inc` and `multicolors/` | [srcdslab/sm-plugin-MultiColors](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) | `pulsestats_css`, `pulsestats_zombie` |
+| `zombiereloaded.inc` and `zr/` | [srcdslab/sm-plugin-zombiereloaded](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include) | `pulsestats_zombie` |
 
 ## 4. Compile
 
@@ -64,8 +51,7 @@ foreach ($plugin in "pulsestats_core", "pulsestats_css", "pulsestats_zombie", "p
 }
 ```
 
-Add `BossHP`, `TopDefenders` and `TopInfectors` to the list for Zombie Escape. Each one prints `Done.` when it
-worked; an error names the include that is missing. Then [install the plugins](../game-servers/install.md).
+Each one prints `Done.` when it worked; an error names the include that is missing. Then [install the plugins](../game-servers/install.md).
 
 ## For contributors
 

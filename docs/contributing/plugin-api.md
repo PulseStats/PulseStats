@@ -5,7 +5,7 @@ next to SourceMod's includes to compile against them. How to use them: [Writing 
 
 | Include | What it is |
 |---|---|
-| [`pulsestats.inc`](#pulsestatsinc) | The natives and forwards of `pulsestats_core`: the connection, requests, events, players, AFK state, MinPlayers. |
+| [`pulsestats.inc`](#pulsestatsinc) | The natives and forwards of `pulsestats_core`: the connection, requests, events, players, AFK state, MinPlayers. `PulseStatsEvent` builds an event without sm-json: a plugin that only sends events (srcdslab's BossHP does) needs this file and nothing else. |
 | [`pulsestats_game.inc`](#pulsestats_gameinc) | Helpers for game plugins: pushing events, batching hits and shots, chat logging, showing stat changes in chat. |
 
 The listings below are the files themselves, as they are in the repository.

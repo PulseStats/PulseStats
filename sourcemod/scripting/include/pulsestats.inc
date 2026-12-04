@@ -82,6 +82,55 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  */
 native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, bool encoded = false);
 
+/**
+ * ------------------------------------------------------------------------------------------------
+ * PulseStatsEvent: an event built without sm-json
+ * ------------------------------------------------------------------------------------------------
+ * For plugins that are not PulseStats' own (BossHP, say) and only want to send an event: the core builds and
+ * encodes the JSON, so `#include <pulsestats>` is all they need.
+ *
+ *   PulseStatsEvent event = new PulseStatsEvent("boss_dead");
+ *   event.SetString("boss", name);
+ *   event.SetInt("humans_count", humans);
+ *   if (!event.SetClient("attacker", client))      // false for a client without a PulseStats id
+ *   {
+ *       event.Cancel();
+ *       return;
+ *   }
+ *   event.Send();
+ *
+ * Every event that is created must be sent or cancelled: both free it, and using it after that is an error.
+ * Whatever a plugin is still building when it is unloaded is freed with it. The data is limited to what
+ * PulseStats_PushEvent takes (767 bytes encoded).
+ *
+ * Check the core is there before creating one: GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send").
+ */
+methodmap PulseStatsEvent __nullable__
+{
+	/** Start an event called `name` (letters, digits and _, starting with a letter). */
+	public native PulseStatsEvent(const char[] name);
+
+	public native bool SetString(const char[] key, const char[] value);
+	public native bool SetInt(const char[] key, int value);
+	public native bool SetFloat(const char[] key, float value);
+	public native bool SetBool(const char[] key, bool value);
+
+	/** data[key] = the client's PulseStats id. False (nothing set) for world / an invalid or unauthorized client. */
+	public native bool SetClient(const char[] key, int client);
+
+	/**
+	 * Queue the event (see PulseStats_PushEvent) and free it.
+	 *
+	 * @param notify   Show the notifications the daemon renders for it: they reach PulseStats_OnNotify, which
+	 *                 the game plugin (pulsestats_css, pulsestats_zombie) prints.
+	 * @return         False when its data is too long: nothing is sent.
+	 */
+	public native bool Send(bool notify = true);
+
+	/** Free the event without sending it. */
+	public native void Cancel();
+}
+
 /** True once the daemon accepted this server's token (and until the connection is lost). */
 native bool PulseStats_IsReady();
 
@@ -321,6 +370,14 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStats_IsClientAfk");
 	MarkNativeAsOptional("PulseStats_GetClientIdleTime");
 	MarkNativeAsOptional("PulseStats_MarkClientActive");
+	MarkNativeAsOptional("PulseStatsEvent.PulseStatsEvent");
+	MarkNativeAsOptional("PulseStatsEvent.SetString");
+	MarkNativeAsOptional("PulseStatsEvent.SetInt");
+	MarkNativeAsOptional("PulseStatsEvent.SetFloat");
+	MarkNativeAsOptional("PulseStatsEvent.SetBool");
+	MarkNativeAsOptional("PulseStatsEvent.SetClient");
+	MarkNativeAsOptional("PulseStatsEvent.Send");
+	MarkNativeAsOptional("PulseStatsEvent.Cancel");
 }
 #endif
 #endif
