@@ -11,8 +11,9 @@
 #pragma dynamic 131072
 
 /**
- * Helpers shared by the game plugins (pulsestats_css, pulsestats_css_ze): register the schema, build event data.
- * Needs <json> and <pulsestats>.
+ * Helpers shared by the game plugins (pulsestats_css, pulsestats_zombie): register the schema, send events, show
+ * what the daemon answers. Needs <pulsestats> and <multicolors>, and not sm-json: events are PulseStatsEvent and
+ * the rest PulseStatsJson, both built by pulsestats_core.
  */
 
 /** register {"type": "bundle", "bundle": <bundle>} */
@@ -24,59 +25,49 @@ stock void PulseStats_RegisterBundle(const char[] bundle)
 	RequestManager.Register(request, PulseStats_OnRegistered);
 }
 
-/** register {"type": "config", "config": [{"key": "css_zescape.human_damage_points", "default": 1}, ...]} */
-stock void PulseStats_RegisterConfig(JSON_Object values)
+/**
+ * register {"type": "config", "config": [{"key": "css_zescape.human_damage_points", "default": 1}, ...]}: one item
+ * per key of `values`, its value the default. `values` stays the caller's.
+ */
+stock void PulseStats_RegisterConfig(PulseStatsJson values)
 {
-	JSON_Array items = new JSON_Array();
+	PulseStatsJsonArray items = new PulseStatsJsonArray();
 	char key[128];
 	char text[256];
 	for (int i = 0; i < values.Length; i++)
 	{
 		values.GetKey(i, key, sizeof(key));
-		JSON_Object item = new JSON_Object();
+		PulseStatsJson item = new PulseStatsJson();
 		item.SetString("key", key);
 		switch (values.GetType(key))
 		{
-			case JSON_Type_Int:   item.SetInt("default", values.GetInt(key));
-			case JSON_Type_Float: item.SetFloat("default", values.GetFloat(key));
-			case JSON_Type_Bool:  item.SetBool("default", values.GetBool(key));
-			case JSON_Type_String:
+			case PulseStatsJson_Int:   item.SetInt("default", values.GetInt(key));
+			case PulseStatsJson_Float: item.SetFloat("default", values.GetFloat(key));
+			case PulseStatsJson_Bool:  item.SetBool("default", values.GetBool(key));
+			case PulseStatsJson_String:
 			{
 				values.GetString(key, text, sizeof(text));
 				item.SetString("default", text);
 			}
 			default:
 			{
-				json_cleanup_and_delete(item);
+				item.Close();
 				continue;
 			}
 		}
 		items.PushObject(item);
 	}
 
-	JSON_Object request = new JSON_Object();
+	PulseStatsJson request = new PulseStatsJson();
 	request.SetString("type", "config");
 	request.SetObject("config", items);
-	int size = request.EncodeSize() + 1;
-	char[] encoded = new char[size];
-	request.Encode(encoded, size);
-	json_cleanup_and_delete(request);
-	RequestManager.Register(encoded, PulseStats_OnRegistered);
+	PulseStats_SendJson("register", request, PulseStats_OnRegistered);
 }
 
 stock void PulseStats_OnRegistered(int request_id, bool success, const char[] response, any data)
 {
 	if (!success)
 		LogError("PulseStats refused a registration: %s", response);
-}
-
-/** data[key] = the client's PulseStats id. False (nothing set) for world / an invalid or unauthorized client. */
-stock bool PulseStats_SetClient(JSON_Object data, const char[] key, int client)
-{
-	char id[32];
-	if (!PulseStats_GetClientId(client, id, sizeof(id)))
-		return false;
-	return data.SetString(key, id);
 }
 
 /** Report the event's newname after the game's player_changename event. */
@@ -86,42 +77,31 @@ stock void PulseStats_PushClientName(int client, const char[] name)
 	if (!PulseStats_GetClientId(client, id, sizeof(id)))
 		return;
 
-	JSON_Object player = new JSON_Object();
+	PulseStatsJson player = new PulseStatsJson();
 	player.SetString("unique_id", id);
 	player.SetString("name", name);
-	JSON_Object push = new JSON_Object();
+	PulseStatsJson push = new PulseStatsJson();
 	push.SetString("type", "player");
 	push.SetString("action", "name");
 	push.SetObject("player", player);
-	char request[512];
-	push.Encode(request, sizeof(request));
-	json_cleanup_and_delete(push);
-	RequestManager.Push(request);
+	PulseStats_SendJson("push", push);
 }
 
 /**
- * Encode `data`, queue the event, and free `data`. `callback` and `cbdata`: see PulseStats_PushEvent.
+ * Events are PulseStatsEvent (pulsestats.inc): built and encoded by the core, and queued with Send(). Send(true)
+ * shows the notifications the daemon renders for the event - but only when it has any
+ * (PulseStats_EventHasNotifications): they reach PulseStats_OnNotify, which the game plugin hands to
+ * PulseStats_ShowConfiguredEvent. Send(false) never shows any.
  *
- * Without a callback the event gets PulseStats_ShowConfiguredEvent, which shows the notifications the daemon
- * rendered for it - but only when the event has any (PulseStats_EventHasNotifications), and the same goes when
- * that callback is given by name. A callback costs a DataPack and a map entry per event, and for an event with
- * no report an error object built and encoded for a callback that returns at once: for every hit line, shot and
- * scoreboard update.
+ *   PulseStatsEvent event = new PulseStatsEvent("player_death");
+ *   if (!event.SetClient("victim", victim))
+ *   {
+ *       event.Cancel();
+ *       return;
+ *   }
+ *   event.SetString("weapon", weapon);
+ *   event.Send();
  */
-stock bool PulseStats_PushJsonEvent(const char[] name, JSON_Object &data, PulseStats_EventCallback callback = INVALID_FUNCTION, any cbdata = 0)
-{
-	char encoded[768];
-	data.Encode(encoded, sizeof(encoded));
-	json_cleanup_and_delete(data);
-	if (callback == INVALID_FUNCTION || callback == PulseStats_ShowConfiguredEvent)
-	{
-		callback = PulseStats_EventShowsSomething(name) ? PulseStats_ShowConfiguredEvent : INVALID_FUNCTION;
-		cbdata = 0;
-	}
-	// a buffer filled to its last byte may hold JSON cut short: the core parses that one rather than trusting it
-	bool whole = strlen(encoded) < sizeof(encoded) - 1;
-	return PulseStats_PushEvent(name, encoded, callback, cbdata, whole);
-}
 
 /** Whether an event may have notifications to show. An older core cannot tell: then every event may. */
 stock bool PulseStats_EventShowsSomething(const char[] name)
@@ -130,30 +110,29 @@ stock bool PulseStats_EventShowsSomething(const char[] name)
 		|| PulseStats_EventHasNotifications(name);
 }
 
-/** Show only the recipient/broadcast templates rendered by the daemon. */
+/**
+ * Show only the recipient/broadcast templates rendered by the daemon: `result` is an event's report or a notify
+ * ({"notifications": [{"recipient": "player" | "broadcast", "target_name": .., "message": ..}]}).
+ */
 stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const char[] result, any data)
 {
+	#pragma unused name
+	#pragma unused data
 	if (!success)
 		return;
 
-	JSON_Object parsed = json_decode(result);
+	PulseStatsJson parsed = PulseStatsJson.Parse(result);
 	if (parsed == null)
 		return;
-	JSON_Array notifications = view_as<JSON_Array>(parsed.GetObject("notifications"));
-	if (notifications == null || notifications.Length <= 0)
-	{
-		// the whole report: deleting only the (empty) array, or returning when it is missing, leaked the report
-		// and its "changes" on every event - ~2,100 handles a minute with 30 bots, until SourceMod ran out of them
-		json_cleanup_and_delete(parsed);
-		return;
-	}
-
+	// the whole report is freed whatever it holds: returning early once leaked it and its "changes" on every
+	// event - ~2,100 handles a minute with 30 bots, until SourceMod ran out of them
+	PulseStatsJsonArray notifications = PulseStats_GetJsonArray(parsed, "notifications");
 	char recipient[64];
 	char target[64];
 	char message[1024];
 	for (int i = 0; notifications != null && i < notifications.Length; i++)
 	{
-		JSON_Object notification = notifications.GetObject(i);
+		PulseStatsJson notification = notifications.GetObject(i);
 		if (notification == null
 			|| !notification.GetString("recipient", recipient, sizeof(recipient))
 			|| !notification.GetString("message", message, sizeof(message)))
@@ -169,7 +148,7 @@ stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const
 		if (client > 0 && IsClientInGame(client) && !IsFakeClient(client))
 			CPrintToChat(client, "%s", message);
 	}
-	json_cleanup_and_delete(parsed);
+	parsed.Close();
 }
 
 /** The client whose PulseStats id (PulseStats_GetClientId) is `id`, or 0. */
@@ -216,18 +195,14 @@ stock void PulseStats_SetEntityInfo(const char[] entity_type, const char[] targe
 {
 	if (!PulseStats_IsReady())
 		return;
-	JSON_Object push = new JSON_Object();
+	PulseStatsJson push = new PulseStatsJson();
 	push.SetString("type", "info");
 	push.SetString("entity_type", entity_type);
 	if (target_name[0] != '\0')
 		push.SetString("target_name", target_name);
 	push.SetString("info_key", info_key);
 	push.SetString("value", value);
-	int size = push.EncodeSize() + 1;
-	char[] encoded = new char[size];
-	push.Encode(encoded, size);
-	json_cleanup_and_delete(push);
-	RequestManager.Push(encoded);
+	PulseStats_SendJson("push", push);
 }
 
 /** Push an info value for a player using the id known by PulseStats. */
@@ -253,9 +228,9 @@ stock void PulseStats_PushCurrentMap()
 /** map_start / map_end with the map as the "map" role (the "map" period of the pack opens and closes on them). */
 stock void PulseStats_PushMapEvent(const char[] name, const char[] map)
 {
-	JSON_Object data = new JSON_Object();
-	data.SetString("map", map);
-	PulseStats_PushJsonEvent(name, data);
+	PulseStatsEvent event = new PulseStatsEvent(name);
+	event.SetString("map", map);
+	event.Send();
 }
 
 /**
@@ -329,17 +304,17 @@ stock void PulseStats_FlushChatBuffer()
 /** One buffered line: {"player": .., "chat": "<generated id>", "text": ..}. No notification: chat isn't shown back. */
 stock bool PulseStats_PushChatMessage(int client, const char[] text)
 {
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent event = new PulseStatsEvent("chat_message");
+	if (!event.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		event.Cancel();
 		return false;
 	}
 	char id[32];
 	FormatEx(id, sizeof(id), "%d.%d", GetTime(), g_iPulseStatsChatCounter++);
-	data.SetString("chat", id);
-	data.SetString("text", text);
-	return PulseStats_PushJsonEvent("chat_message", data);
+	event.SetString("chat", id);
+	event.SetString("text", text);
+	return event.Send();
 }
 
 /**
