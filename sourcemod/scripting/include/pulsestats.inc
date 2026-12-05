@@ -15,8 +15,9 @@
  *      definition again costs nothing on the daemon side),
  *   2. pushes what happens with PulseStats_PushEvent().
  *
- * Every `request_data` is the JSON object of the request's own section, as documented in the README "Protocol":
+ * Every `request_data` is the JSON object of the request's own section, as documented in "Protocol":
  *   RequestManager.Register("{\"type\":\"stat\",\"stat\":{...}}")   ->  {"method":"register","register":{...}}
+ * Built with PulseStatsJson, PulseStats_SendJson does the encoding (below): no plugin but the core needs sm-json.
  */
 
 /**
@@ -75,9 +76,9 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
  * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
  * @param data         Passed to the callback.
- * @param encoded      True when data_json is what JSON_Object.Encode has just written, whole (PulseStats_PushJsonEvent
- *                     does it): the core then checks its braces instead of parsing it again. Never for text built by
- *                     hand: one invalid event makes the whole push invalid, and the daemon closes the connection on it.
+ * @param encoded      True when data_json is what an encoder has just written, whole (PulseStatsEvent.Send does it):
+ *                     the core then checks its braces instead of parsing it again. Never for text built by hand: one
+ *                     invalid event makes the whole push invalid, and the daemon closes the connection on it.
  * @return             False when the data is not a JSON object or is too long.
  */
 native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, bool encoded = false);
@@ -86,7 +87,7 @@ native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}
  * ------------------------------------------------------------------------------------------------
  * PulseStatsEvent: an event built without sm-json
  * ------------------------------------------------------------------------------------------------
- * For plugins that are not PulseStats' own (BossHP, say) and only want to send an event: the core builds and
+ * How every plugin sends an event - PulseStats' own game plugins and others (BossHP, say): the core builds and
  * encodes the JSON, so `#include <pulsestats>` is all they need.
  *
  *   PulseStatsEvent event = new PulseStatsEvent("boss_dead");

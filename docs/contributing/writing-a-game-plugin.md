@@ -1,45 +1,121 @@
 # Writing a game plugin
 
 !!! abstract "In short"
-    - How to support another Source game: a small SourcePawn plugin that sends that game's events, plus a game pack that says what they count.
+    - How to support another Source game: a small SourcePawn plugin that sends that game's events, plus a game pack
+      that says what they count.
+    - A plugin needs `<pulsestats>` (and `<pulsestats_game>` for the game helpers), **not sm-json**: events are a
+      `PulseStatsEvent`, requests and replies a `PulseStatsJson`, and `pulsestats_core` builds and reads the JSON for them.
 
+## The pack, not the plugin, says what is counted
+
+The plugin only reports what happens. What an event is worth, which stats and infos exist, which notifications are
+sent: that is the game pack (`games/*.json`), loaded into the server from the panel (**Load a pack**) or imported
+into the game's defaults (`tools/import_pack_to_defaults.py`). Every event a plugin sends, and every key of its data,
+must be declared in the pack: `tests/test_plugin_contract.py` checks it for the plugins in this repository.
+
+## Sending an event
 
 ```sourcepawn
-#include <json>
+#include <sourcemod>
+#include <multicolors>          // pulsestats_game.inc prints the notifications with it
 #include <pulsestats>
 #include <pulsestats_game>
 
-public void PulseStats_OnStart(int server_id)          // after every (re)connection
+public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 {
-    PulseStats_RegisterSchema("mygame.json", "{\"events\":[...]}");
-}
-
-public void Event_Something(Event event, const char[] name, bool dontBroadcast)
-{
-    // an event that is only worth points: not while the daemon counts nothing (MinPlayers). Ask before
-    // building the data - the saving is the object and the request, not the call - and only for events whose
-    // whole purpose is points: what carries state (a map, a round, a team, the scoreboard) is always sent.
+    // an event that is only worth points: not while the daemon counts nothing (MinPlayers), nor in the warmup.
+    // Ask before building it, and only for events whose whole purpose is points: what carries state (a map,
+    // a round, a team, the scoreboard) is always sent.
     if (!PulseStats_ShouldPushPoints("player_hurt"))
         return;
 
-    JSON_Object data = new JSON_Object();
-    PulseStats_SetClient(data, "attacker", GetClientOfUserId(event.GetInt("attacker")));
+    PulseStatsEvent data = new PulseStatsEvent("player_hurt");
+    if (!data.SetClient("attacker", GetClientOfUserId(event.GetInt("attacker"))))
+    {
+        data.Cancel();                                  // no PulseStats id (world, not authorized yet): nothing sent
+        return;
+    }
     data.SetInt("damage", event.GetInt("dmg_health"));
-    PulseStats_PushJsonEvent("player_hurt", data);       // queued, numbered, sent again after a reconnection
+    data.Send();                                        // queued, numbered, sent again after a reconnection
 }
 ```
 
-Requests (`RequestManager.Register / Push / Get / Trigger / Edit / Ping`) take the JSON of the request's section and an optional
-callback `(int request_id, bool success, const char[] response, any data)`.
+- `SetString`, `SetInt`, `SetFloat`, `SetBool` and `SetClient` (the client's SteamID64, or `BOT_<name>`) fill
+  the data; it is at most 767 bytes once encoded.
+- Every event that is created is either sent or cancelled: both free it.
+- Events are queued and sent in batches. While the daemon is unreachable the queue keeps the most recent ones
+  (`sm_pulsestats_queue_size`) and sends them after the reconnection; the daemon ignores the ones it already had.
+- A player emptying a magazine is ten `player_hurt` a second: `pulsestats_game.inc` adds hits up per attacker, victim,
+  weapon and hit group (`PulseStats_InitHits`, `PulseStats_AddHit`, `PulseStats_TakeHits`) and buffers the chat
+  (`PulseStats_HookChat`). `pulsestats_css.sp` shows how they are used.
 
-Events are sent in batches, many under one request id, so their callback is given per event: the core keeps the seq of
-each event that has one, and the daemon's reply has a report per event, matched by seq ([Protocol](../reference/protocol.md)). The callback
-runs once, when the daemon answered (or with `success = false` when the connection was lost first, or the queue was
-full):
+## Showing the notifications
+
+`Send()` (or `Send(true)`) asks for the notifications the pack's rules render for the event, when it has any. They
+reach `PulseStats_OnNotify`, together with those of the events the daemon fires itself (`period_end`, `award_given`,
+`player_connect`...). The game plugin prints them, and only one plugin on a server may:
 
 ```sourcepawn
-// what the players' skill became after this kill
-PulseStats_PushJsonEvent("player_death", data, OnDeathReport, 0, "skill");
+public void PulseStats_OnNotify(const char[] event_name, const char[] result)
+{
+    PulseStats_ShowConfiguredEvent(event_name, true, result, 0);   // {"event": "...", "notifications": [...]}
+}
+```
+
+`Send(false)` sends the event without asking for them.
+
+## Requests and replies
+
+A request is a `PulseStatsJson` (`pulsestats.inc`): sm-json's `JSON_Object` and `JSON_Array` under other names, held by
+the core. `PulseStats_SendJson` encodes it, sends it and closes it; the reply is read the same way:
+
+```sourcepawn
+void AskRank(int client, const char[] id)
+{
+    PulseStatsJson get = new PulseStatsJson();
+    get.SetString("type", "rank");
+    get.SetString("entity_type", "player");
+    get.SetString("target_name", id);
+    PulseStats_SendJson("get", get, OnRank, GetClientUserId(client));
+}
+
+public void OnRank(int request_id, bool success, const char[] response, any userid)
+{
+    PulseStatsJson reply = PulseStatsJson.Parse(response);
+    PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+    int client = GetClientOfUserId(userid);
+    if (result != null && client > 0)
+        PrintToChat(client, "You are #%d of %d", result.GetInt("position", 0), result.GetInt("total", 0));
+    PulseStats_CloseJson(reply);                         // the whole reply: "data" goes with it
+}
+```
+
+What a plugin holds:
+
+- An object or an array it **creates** (`new PulseStatsJson()`, `new PulseStatsJsonArray()`, `PulseStatsJson.Parse`) is a
+  root: close it with `Close()` or `PulseStats_CloseJson` (not `delete`: the handle is the core's).
+- One it **gets** out of another (`GetObject`, `PulseStats_GetJsonArray`) is a part of that root and is freed with it.
+- A root put into another with `SetObject` / `PushObject` becomes a part of it.
+- A value used after its root was closed is a native error, and whatever a plugin still holds is freed when it is
+  unloaded.
+
+The requests themselves (`register`, `push`, `get`, `trigger`, `edit`) are in [Protocol](../reference/protocol.md).
+`RequestManager.Get` and the others also take the request's JSON as text, for a plugin that has it already.
+
+## An event's own result
+
+To know what one event did (what a player's skill became after this kill), queue it with `PulseStats_PushEvent`
+and a callback: it runs once, when the daemon answered the push that carried it (or with `success = false` when the
+connection was lost first, or the queue was full).
+
+```sourcepawn
+PulseStatsJson data = new PulseStatsJson();
+data.SetClient("attacker", attacker);
+data.SetClient("victim", victim);
+char encoded[768];
+data.Encode(encoded, sizeof(encoded));
+data.Close();
+PulseStats_PushEvent("player_death", encoded, OnDeathReport);
 
 public void OnDeathReport(const char[] name, bool success, const char[] result, any data)
 {
@@ -48,17 +124,14 @@ public void OnDeathReport(const char[] name, bool success, const char[] result, 
 }
 ```
 
-`PulseStats_PushJsonEventShown(name, data, "skill")` (`pulsestats_game.inc`) does that and shows each player their
-changes in chat.
+`changes` has the stats that notifications have.
 
-The daemon also fires events of its own (`period_end`, `award_given` when a map ends, `player_connect`...). No push
-waits for them, so the daemon sends their notifications on their own and the core gives them to `PulseStats_OnNotify`.
-`pulsestats_css` and `pulsestats_zombie` show them, and only one plugin may (see *Stat changes in chat*); a game
-plugin of its own does the same:
+## A plugin that is not a game plugin
+
+A plugin that only sends events of its own (srcdslab's BossHP sends its boss fights this way) needs `<pulsestats>`
+alone: `PulseStatsEvent` and `Send()`, with the events declared in the pack. Check that the core is loaded first:
 
 ```sourcepawn
-public void PulseStats_OnNotify(const char[] event_name, const char[] result)
-{
-    PulseStats_ShowConfiguredEvent(event_name, true, result, 0);     // result: {"event": "...", "notifications": [...]}
-}
+if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") != FeatureStatus_Available)
+    return;
 ```
