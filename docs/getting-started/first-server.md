@@ -1,5 +1,8 @@
 # Connect a game server
 
+!!! tip "Which plugin and which pack?"
+    [Install for your game](../game-servers/install-by-game.md) has one line per game: the plugin to copy and the pack to load.
+
 This page connects a game server to a PulseStats you just installed, using a Counter-Strike: Source server as the
 example. It takes about fifteen
 minutes. Other games work the same way with their own plugin and game pack.
