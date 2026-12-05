@@ -35,6 +35,7 @@ Three are shipped, one per game plugin:
 | `games/nd.json` | Nuclear Dawn: the Consortium and the Empire, the weapons, commanders, structures, resources, the bunker | `pulsestats_nd` |
 | `games/pvkii.json` | Pirates, Vikings and Knights II: the Pirates, the Vikings and the Knights, the classes, the weapons, assists, objectives, chests and the grail, the MVPs | `pulsestats_pvkii` |
 | `games/ges.json` | GoldenEye: Source: MI6 and Janus, the characters, the weapons, a free-for-all round won, the awards of the round's end | `pulsestats_ges` |
+| `games/dinodday.json` | Dino D-Day: the Allies and the Axis, the classes, the weapons, assists, points captured, goats | `pulsestats_dinodday` |
 | `games/source_default.json` | any Source game or mod: the events every one of them has. The other games' packs are built on it | `pulsestats_source` |
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 

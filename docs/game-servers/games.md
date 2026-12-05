@@ -33,6 +33,7 @@
 | Nuclear Dawn | `pulsestats_nd` | `nd.json` |
 | Pirates, Vikings and Knights II | `pulsestats_pvkii` | `pvkii.json` |
 | GoldenEye: Source | `pulsestats_ges` | `ges.json` |
+| Dino D-Day | `pulsestats_dinodday` | `dinodday.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -259,6 +260,25 @@ The teams are `consortium` and `empire`. A kill by the commander's ability is `c
   (`bond`, `jaws`, `oddjob`...), and each character has its kills, deaths and lives.
 - **Weapons**: the game's names without their `#GE_` (`pp7`, `goldengun`, `klobb`, `proximitymine`...). The
   game has no `weapon_fire`: its shots are its `player_shoot`.
+
+## Dino D-Day
+
+`pulsestats_dinodday` adds to the shared events (whose round end is the game's `update_roundscore`):
+
+| Event | Points | |
+|---|---|---|
+| `headshot` | 3 | as in HLstats (1 in the other games) |
+| `kill_assist` | 1 | the assister and the player killed |
+| `point_captured` | 3 | every capper; `team_point_captured` gives their team 3 team points |
+| `killed_goat` | −10 | a defenseless goat murdered; a Dilophosaurus eating one is nothing, and neither is a death |
+
+- **Teams**: `allies` and `axis` (the game's `#DDD_Team_Blue` and `#DDD_Team_Red`).
+- **Classes**: `player_class` when a player spawns keeps their `current_class` info, of their team: `hardgrave`,
+  `spencer`, `blithe_crossley`, `vike`, `brun`, `frank`, `trigger` for the Allies, `streicher`, `hissmann`,
+  `von_graff` and the dinosaurs (`velociraptor`, `trex`, `microraptor`...) for the Axis; each class has its
+  kills, deaths and lives.
+- **Weapons**: the game's names, with HLstats' skill multipliers. Where the game has no `weapon_fire`, its shots
+  are its bullets.
 
 ## Any other Source game
 
