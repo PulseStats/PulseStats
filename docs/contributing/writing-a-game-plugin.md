@@ -66,8 +66,9 @@ public void PulseStats_OnNotify(const char[] event_name, const char[] result)
 
 ## Requests and replies
 
-A request is a `PulseStatsJson` (`pulsestats.inc`): sm-json's `JSON_Object` and `JSON_Array` under other names, held by
-the core. `PulseStats_SendJson` encodes it, sends it and closes it; the reply is read the same way:
+A request is a `PulseStatsJson` (an object) or a `PulseStatsJsonArray` (an array), from `pulsestats.inc`: the core
+builds, parses and encodes them, the plugin holds their ids. `PulseStats_SendJson` encodes a request, sends it and
+closes it; `PulseStatsJson.Parse` reads the reply:
 
 ```sourcepawn
 void AskRank(int client, const char[] id)
