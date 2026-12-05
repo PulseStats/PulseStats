@@ -26,7 +26,7 @@ you build:
 
 | Include | Where to get it | Needed by |
 |---|---|---|
-| `json.inc` and `json/` | [clugg/sm-json](https://github.com/clugg/sm-json) **v5.0.2** | every plugin |
+| `json.inc` and `json/` | [clugg/sm-json](https://github.com/clugg/sm-json) **v5.0.2** | `pulsestats_core` (the other plugins read and build JSON through it) |
 | `socket.inc` | [srcdslab/sm-ext-socket](https://github.com/srcdslab/sm-ext-socket) | `pulsestats_core` |
 | `multicolors.inc` and `multicolors/` | [srcdslab/sm-plugin-MultiColors](https://github.com/srcdslab/sm-plugin-MultiColors/tree/master/addons/sourcemod/scripting/include) | `pulsestats_css`, `pulsestats_zombie` |
 | `zombiereloaded.inc` and `zr/` | [srcdslab/sm-plugin-zombiereloaded](https://github.com/srcdslab/sm-plugin-zombiereloaded/tree/master/src/addons/sourcemod/scripting/include) | `pulsestats_zombie` |
@@ -57,4 +57,5 @@ Each one prints `Done.` when it worked; an error names the include that is missi
 
 - CI compiles every plugin with `spcomp -E` (a warning is an error) on every pull request.
 - `tests/test_plugin_contract.py` reads the plugins' source and checks that every event and info they send is
-  declared in their game pack.
+  declared in their game pack, and that no plugin but `pulsestats_core` includes sm-json.
+- The plugin API is [Plugin API](plugin-api.md); how to use it, [Writing a game plugin](writing-a-game-plugin.md).
