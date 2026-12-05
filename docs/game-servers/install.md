@@ -1,5 +1,8 @@
 # Install the plugins
 
+!!! tip "The short way"
+    [Install for your game](install-by-game.md) is one table: your game, the plugin to copy, the pack to load.
+
 ## Requirements
 
 - **SourceMod 1.12** or newer (1.13 works) and its MetaMod:Source.

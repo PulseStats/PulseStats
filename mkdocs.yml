@@ -117,6 +117,7 @@ nav:
           - Seasons, periods and awards: guides/seasons-and-awards.md
       - Game servers:
           - The plugins: game-servers/index.md
+          - Install for your game: game-servers/install-by-game.md
           - Supported games: game-servers/games.md
           - Build the plugins: contributing/building-plugins.md
           - Install the plugins: game-servers/install.md
