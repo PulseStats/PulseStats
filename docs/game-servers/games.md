@@ -32,6 +32,7 @@
 | Dystopia | `pulsestats_source` | `dystopia.json` |
 | Nuclear Dawn | `pulsestats_nd` | `nd.json` |
 | Pirates, Vikings and Knights II | `pulsestats_pvkii` | `pvkii.json` |
+| GoldenEye: Source | `pulsestats_ges` | `ges.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -238,6 +239,26 @@ The teams are `consortium` and `empire`. A kill by the commander's ability is `c
   `berserker`, `huscarl`, `gestir`, `heavy_knight`, `archer`), and each class has its kills, deaths and lives.
 - **Weapons**: the game's names, as HLstats has them. The game has no `weapon_fire`: its shots are its ranged
   attacks (`player_ranged_impact`).
+
+## GoldenEye: Source
+
+`pulsestats_ges` adds to the shared events:
+
+| Event | Points | |
+|---|---|---|
+| `round_won` | 5 | the winner of a free-for-all round; a team round's winner is its team (`round_win`, 3 team points) |
+| `award_most_deadly` / `award_most_professional` | 10 / 10 | the awards of the round's end |
+| `award_most_honorable` / `award_wheres_the_armor` | 5 / 4 | |
+| `award_ac10` / `award_most_frantic` | 2 / 2 | |
+| `award_marksmanship` / `award_wheres_the_ammo` / `award_longest_innings` | 1 | |
+| `award_lemming` / `award_shortest_innings` / `award_mostly_harmless` | −1 | |
+| `award_most_dishonorable` | −10 | |
+
+- **Teams**: `mi6` and `janus` in a team round; in a free-for-all round nobody has a team.
+- **Characters**: `player_class` when a player picks a character or spawns keeps their `current_class` info
+  (`bond`, `jaws`, `oddjob`...), and each character has its kills, deaths and lives.
+- **Weapons**: the game's names without their `#GE_` (`pp7`, `goldengun`, `klobb`, `proximitymine`...). The
+  game has no `weapon_fire`: its shots are its `player_shoot`.
 
 ## Any other Source game
 
