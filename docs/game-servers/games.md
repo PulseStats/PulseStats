@@ -27,6 +27,7 @@
 | Fistful of Frags | `pulsestats_source` | `fof.json` |
 | Fortress Forever | `pulsestats_source` | `ff.json` |
 | The Hidden: Source | `pulsestats_source` | `hidden.json` |
+| Battle Grounds 2 | `pulsestats_source` | `bg2.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -180,6 +181,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `hidden.json`: the events every Source game shares, the game's teams (`iris` (I.R.I.S.), `hidden` (Subject 617))
 and its 9 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## Battle Grounds 2
+
+Runs on `pulsestats_source` with `bg2.json`: the events every Source game shares, the game's teams (`americans` (The Americans), `british` (The British))
+and its 12 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
