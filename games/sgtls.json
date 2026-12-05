@@ -1,0 +1,1089 @@
+{
+    "_comment": "Stargate: The Last Stand: the Source games' pack (source_default.json) plus the game's teams and its weapons with their skill multipliers. It runs on pulsestats_source: the game's own actions are written to its logs, not sent as events a SourceMod plugin can read, so they are not counted.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "tau_ri_time": 1,
+                            "goa_uld_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "tau_ri_time",
+            "display_name": "Time as Tau'ri",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Tau'ri",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "tau_ri",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'tau_ri'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "goa_uld_time",
+            "display_name": "Time as Goa'uld",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Goa'uld",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "goa_uld",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'goa_uld'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "tau_ri_wins",
+            "display_name": "Tau'ri wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'tau_ri'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "tau_ri_wins",
+            "display_name": "Tau'ri wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'tau_ri'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "goa_uld_wins",
+            "display_name": "Goa'uld wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'goa_uld'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "goa_uld_wins",
+            "display_name": "Goa'uld wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'goa_uld'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p90",
+            "display_name": "FN Herstal P-90 Red Dot / FN-H P-90RD kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol",
+            "display_name": "Beretta M92F-s kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_knife",
+            "display_name": "Combat Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_staff_blast",
+            "display_name": "Staff Weapon kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:staff_blast",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'staff_blast'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p90d",
+            "display_name": "FN Herstal P-90 w/ Disruptor kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90d",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90d'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hdevice",
+            "display_name": "Hand Device / Ribbon Device kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hdevice",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hdevice'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_tac_pulse",
+            "display_name": "Tac (turrent) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tac_pulse",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tac_pulse'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_tac_projectile",
+            "display_name": "Tac (bomb) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tac_projectile",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tac_projectile'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_c4_charge",
+            "display_name": "C4 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:c4_charge",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'c4_charge'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade_projectile",
+            "display_name": "M67 Frag Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade_projectile",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade_projectile'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_g36",
+            "display_name": "H&K G-36 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:g36",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'g36'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_kull_blast",
+            "display_name": "Kull Warrior Staff Device kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:kull_blast",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'kull_blast'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_suicide_bomb",
+            "display_name": "Goa'uld Suicide Bomb kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:suicide_bomb",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'suicide_bomb'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_kullblaster",
+            "display_name": "Kull Warrior Staff Device (blast) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:kullblaster",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'kullblaster'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_staff",
+            "display_name": "Staff Weapon Melee kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:staff",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'staff'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_zat_blast",
+            "display_name": "Zat kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:zat_blast",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'zat_blast'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_awp",
+            "display_name": "AWP Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:awp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'awp'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade",
+            "display_name": "M67 Frag Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_zat",
+            "display_name": "Zat (splash) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:zat",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'zat'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_tac",
+            "display_name": "Tac (splash) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tac",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tac'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_p90_kills",
+            "display_name": "Most FN Herstal P-90 Red Dot / FN-H P-90RD kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p90",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_kills",
+            "display_name": "Most Beretta M92F-s kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_knife_kills",
+            "display_name": "Most Combat Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_knife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_staff_blast_kills",
+            "display_name": "Most Staff Weapon kills today",
+            "entity_type": "player",
+            "value_expression": "kills_staff_blast",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p90d_kills",
+            "display_name": "Most FN Herstal P-90 w/ Disruptor kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p90d",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hdevice_kills",
+            "display_name": "Most Hand Device / Ribbon Device kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hdevice",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_tac_pulse_kills",
+            "display_name": "Most Tac (turrent) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_tac_pulse",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_tac_projectile_kills",
+            "display_name": "Most Tac (bomb) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_tac_projectile",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_c4_charge_kills",
+            "display_name": "Most C4 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_c4_charge",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_projectile_kills",
+            "display_name": "Most M67 Frag Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade_projectile",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_g36_kills",
+            "display_name": "Most H&K G-36 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_g36",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_kull_blast_kills",
+            "display_name": "Most Kull Warrior Staff Device kills today",
+            "entity_type": "player",
+            "value_expression": "kills_kull_blast",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_suicide_bomb_kills",
+            "display_name": "Most Goa'uld Suicide Bomb kills today",
+            "entity_type": "player",
+            "value_expression": "kills_suicide_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_kullblaster_kills",
+            "display_name": "Most Kull Warrior Staff Device (blast) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_kullblaster",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_staff_kills",
+            "display_name": "Most Staff Weapon Melee kills today",
+            "entity_type": "player",
+            "value_expression": "kills_staff",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_zat_blast_kills",
+            "display_name": "Most Zat kills today",
+            "entity_type": "player",
+            "value_expression": "kills_zat_blast",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_awp_kills",
+            "display_name": "Most AWP Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_awp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_kills",
+            "display_name": "Most M67 Frag Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_zat_kills",
+            "display_name": "Most Zat (splash) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_zat",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_tac_kills",
+            "display_name": "Most Tac (splash) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_tac",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "tau_ri",
+            "display_name": "Tau'ri",
+            "infos": {
+                "name": "Tau'ri",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "goa_uld",
+            "display_name": "Goa'uld",
+            "infos": {
+                "name": "Goa'uld",
+                "color": "yellow",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p90",
+            "display_name": "FN Herstal P-90 Red Dot / FN-H P-90RD",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol",
+            "display_name": "Beretta M92F-s",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife",
+            "display_name": "Combat Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "staff_blast",
+            "display_name": "Staff Weapon",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p90d",
+            "display_name": "FN Herstal P-90 w/ Disruptor",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hdevice",
+            "display_name": "Hand Device / Ribbon Device",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tac_pulse",
+            "display_name": "Tac (turrent)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tac_projectile",
+            "display_name": "Tac (bomb)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "c4_charge",
+            "display_name": "C4",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade_projectile",
+            "display_name": "M67 Frag Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "g36",
+            "display_name": "H&K G-36",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "kull_blast",
+            "display_name": "Kull Warrior Staff Device",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "suicide_bomb",
+            "display_name": "Goa'uld Suicide Bomb",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "kullblaster",
+            "display_name": "Kull Warrior Staff Device (blast)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "staff",
+            "display_name": "Staff Weapon Melee",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "zat_blast",
+            "display_name": "Zat",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "awp",
+            "display_name": "AWP Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade",
+            "display_name": "M67 Frag Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "zat",
+            "display_name": "Zat (splash)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tac",
+            "display_name": "Tac (splash)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a p90 kill for tau_ri",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "sgtls_abydos"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "tau_ri",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "p90",
+                            "headshot": true,
+                            "map": "sgtls_abydos"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_p90",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "tau_ri"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "sgtls_abydos"
+                    }
+                ]
+            }
+        ]
+    }
+}
