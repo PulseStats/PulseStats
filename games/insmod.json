@@ -1,0 +1,1419 @@
+{
+    "_comment": "Insurgency: Modern Infantry Combat: the Source games' pack (source_default.json) plus the U.S. Marines and the Iraqi Insurgents, the weapons with their skill multipliers, and the objectives each team captures. Needs pulsestats_insmod.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "marines_time": 1,
+                            "insurgents_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [
+        {
+            "event_name": "objective_captured",
+            "event_displayname": "Objective captured",
+            "description": "An objective (A to E) the team captured: once per capture, naming the team.",
+            "roles": {
+                "team": "team"
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "team",
+            "stat_key": "team_points",
+            "value_config": {
+                "events": {
+                    "objective_captured": {
+                        "role": "team",
+                        "increment": 5
+                    },
+                    "round_win": {
+                        "increment": 10
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "marines_time",
+            "display_name": "Time as a Marine",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on U.S. Marines",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "marines",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'marines'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "insurgents_time",
+            "display_name": "Time as an Insurgent",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Iraqi Insurgents",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "insurgents",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'insurgents'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "marines_wins",
+            "display_name": "U.S. Marines wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'marines'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "marines_wins",
+            "display_name": "U.S. Marines wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'marines'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "insurgents_wins",
+            "display_name": "Iraqi Insurgents wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'insurgents'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "insurgents_wins",
+            "display_name": "Iraqi Insurgents wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'insurgents'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_makarov",
+            "display_name": "Soviet Makarov Combat Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:makarov",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'makarov'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_makarov",
+            "display_name": "Soviet Makarov Combat Pistol headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:makarov",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'makarov' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m9",
+            "display_name": "9mm Beretta Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm9'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m9",
+            "display_name": "9mm Beretta Pistol headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm9' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sks",
+            "display_name": "Simonov SKS carbine kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sks",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sks'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_sks",
+            "display_name": "Simonov SKS carbine headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sks",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sks' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m1014",
+            "display_name": "M1014 Service Combat Shotgun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m1014",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm1014'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m1014",
+            "display_name": "M1014 Service Combat Shotgun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m1014",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm1014' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_toz",
+            "display_name": "TOZ Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:toz",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'toz'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_toz",
+            "display_name": "TOZ Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:toz",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'toz' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_svd",
+            "display_name": "Dragunov Sniper Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:svd",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'svd'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_svd",
+            "display_name": "Dragunov Sniper Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:svd",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'svd' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_rpk",
+            "display_name": "RPK Ruchnoy Pulemyot Kalashnikova kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rpk",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rpk'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_rpk",
+            "display_name": "RPK Ruchnoy Pulemyot Kalashnikova headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rpk",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rpk' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m249",
+            "display_name": "M249 SAW (Squad Automatic Weapon) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m249",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm249'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m249",
+            "display_name": "M249 SAW (Squad Automatic Weapon) headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m249",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm249' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m16m203",
+            "display_name": "M16 carbine M203 Grenade Launcher kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m16m203",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm16m203'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m16m203",
+            "display_name": "M16 carbine M203 Grenade Launcher headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m16m203",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm16m203' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_l42a1",
+            "display_name": "Enfield L42A1 Military Sniper Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:l42a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'l42a1'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_l42a1",
+            "display_name": "Enfield L42A1 Military Sniper Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:l42a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'l42a1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m4med",
+            "display_name": "M4 Medium Range Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4med",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4med'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m4med",
+            "display_name": "M4 Medium Range Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4med",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4med' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m4",
+            "display_name": "M4 Carbine Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m4",
+            "display_name": "M4 Carbine Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m16a4",
+            "display_name": "M16A4 Infantry Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m16a4",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm16a4'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m16a4",
+            "display_name": "M16A4 Infantry Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m16a4",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm16a4' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m14",
+            "display_name": "Colt M14 Carbine kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m14",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm14'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m14",
+            "display_name": "Colt M14 Carbine headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m14",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm14' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fnfal",
+            "display_name": "FN FAL Automatic Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fnfal",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fnfal'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_fnfal",
+            "display_name": "FN FAL Automatic Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fnfal",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fnfal' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_aks74u",
+            "display_name": "AKS-74U Awtomat Kalaschnikowa Ukorochennyj kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:aks74u",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'aks74u'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_aks74u",
+            "display_name": "AKS-74U Awtomat Kalaschnikowa Ukorochennyj headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:aks74u",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'aks74u' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ak47",
+            "display_name": "AK-47 Awtomat Kalaschnikowa kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_ak47",
+            "display_name": "AK-47 Awtomat Kalaschnikowa headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_objective_captured",
+            "display_name": "Objective captured",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "objective_captured": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_objective_captured",
+            "display_name": "Top Objective captured today",
+            "entity_type": "team",
+            "value_expression": "action_objective_captured",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_makarov_kills",
+            "display_name": "Most Soviet Makarov Combat Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_makarov",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m9_kills",
+            "display_name": "Most 9mm Beretta Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m9",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sks_kills",
+            "display_name": "Most Simonov SKS carbine kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sks",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m1014_kills",
+            "display_name": "Most M1014 Service Combat Shotgun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m1014",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_toz_kills",
+            "display_name": "Most TOZ Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_toz",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_svd_kills",
+            "display_name": "Most Dragunov Sniper Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_svd",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_rpk_kills",
+            "display_name": "Most RPK Ruchnoy Pulemyot Kalashnikova kills today",
+            "entity_type": "player",
+            "value_expression": "kills_rpk",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m249_kills",
+            "display_name": "Most M249 SAW (Squad Automatic Weapon) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m249",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m16m203_kills",
+            "display_name": "Most M16 carbine M203 Grenade Launcher kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m16m203",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_l42a1_kills",
+            "display_name": "Most Enfield L42A1 Military Sniper Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_l42a1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m4med_kills",
+            "display_name": "Most M4 Medium Range Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m4med",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m4_kills",
+            "display_name": "Most M4 Carbine Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m4",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m16a4_kills",
+            "display_name": "Most M16A4 Infantry Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m16a4",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m14_kills",
+            "display_name": "Most Colt M14 Carbine kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m14",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_fnfal_kills",
+            "display_name": "Most FN FAL Automatic Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fnfal",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_aks74u_kills",
+            "display_name": "Most AKS-74U Awtomat Kalaschnikowa Ukorochennyj kills today",
+            "entity_type": "player",
+            "value_expression": "kills_aks74u",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ak47_kills",
+            "display_name": "Most AK-47 Awtomat Kalaschnikowa kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ak47",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "marines",
+            "display_name": "U.S. Marines",
+            "infos": {
+                "name": "U.S. Marines",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "insurgents",
+            "display_name": "Iraqi Insurgents",
+            "infos": {
+                "name": "Iraqi Insurgents",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "makarov",
+            "display_name": "Soviet Makarov Combat Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m9",
+            "display_name": "9mm Beretta Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sks",
+            "display_name": "Simonov SKS carbine",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m1014",
+            "display_name": "M1014 Service Combat Shotgun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "toz",
+            "display_name": "TOZ Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "svd",
+            "display_name": "Dragunov Sniper Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "rpk",
+            "display_name": "RPK Ruchnoy Pulemyot Kalashnikova",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m249",
+            "display_name": "M249 SAW (Squad Automatic Weapon)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m16m203",
+            "display_name": "M16 carbine M203 Grenade Launcher",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "l42a1",
+            "display_name": "Enfield L42A1 Military Sniper Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4med",
+            "display_name": "M4 Medium Range Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4",
+            "display_name": "M4 Carbine Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m16a4",
+            "display_name": "M16A4 Infantry Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m14",
+            "display_name": "Colt M14 Carbine",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fnfal",
+            "display_name": "FN FAL Automatic Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "aks74u",
+            "display_name": "AKS-74U Awtomat Kalaschnikowa Ukorochennyj",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ak47",
+            "display_name": "AK-47 Awtomat Kalaschnikowa",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_insmod.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a makarov kill for marines",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ins_baghdad"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "marines",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "makarov",
+                            "headshot": true,
+                            "map": "ins_baghdad"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_makarov",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "makarov",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "marines"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "ins_baghdad"
+                    }
+                ]
+            },
+            {
+                "name": "the Insurgents take an objective and win the round",
+                "players": {
+                    "A": "Alice"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ins_baghdad"
+                        }
+                    },
+                    {
+                        "event": "objective_captured",
+                        "data": {
+                            "team": "insurgents"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "ins_baghdad",
+                            "team": "insurgents",
+                            "winner": "insurgents"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "insurgents"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "team",
+                        "target_name": "insurgents",
+                        "stat": "team_points",
+                        "equals": 15
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "ins_baghdad",
+                        "stat": "insurgents_wins",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
+}

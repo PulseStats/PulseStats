@@ -425,6 +425,7 @@ class GamePluginTests(unittest.TestCase):
             "pulsestats_source.sp": ("source_default.json", "hl2ctf.json", "hl2mp.json"),
             "pulsestats_csgo.sp": ("csgo.json",),
             "pulsestats_dods.sp": ("dods.json",),
+            "pulsestats_insmod.sp": ("insmod.json",),
             "pulsestats_l4d.sp": ("l4d.json", "l4d2.json"),
             "pulsestats_tf2.sp": ("tf2.json",),
             "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
@@ -522,6 +523,19 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(own - sent, set(), "events of the pack the plugin never sends")
             checked = True
         self.assertTrue(checked, "no Source game's pack is built on source_default.json any more")
+
+    def test_the_spectators_are_the_team_the_game_calls_so(self):
+        """
+        The core says who is spectating: no team, or the team the game names "Spectator" - team 1 nearly everywhere,
+        but Insurgency: Modern Infantry Combat plays 1 and watches from 3. It is looked up once per map.
+        """
+        self.assertIn('StrContains(name, "spectat", false)', CORE["IsSpectating"][1])
+        self.assertIn("g_iSpectatorTeam = -1;", CORE["OnMapStart"][1])
+        self.assertIn("IsSpectating(client)", "".join(body for _, body in CORE.values()))
+        # and the stream's teams that play are the ones its names do not call spec or none, not the ones from 2
+        stream = one("pulsestats_source.sp").code
+        self.assertIn("Stream_IsPlayingTeam(team)", stream["PushScores"][1])
+        self.assertIn("Stream_IsPlayingTeam(winner)", stream["Event_RoundEnd"][1])
 
     def test_the_tf2_plugin_reads_its_game(self):
         """A Dead Ringer death is nobody's kill, a kill's weapon is the game's log name, its headshot the game's own."""

@@ -159,6 +159,7 @@ StringMap g_smNotifyEvents;
 bool g_bWarmup;
 bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
+int g_iSpectatorTeam = -1;                // the game's spectator team, found once per map (IsSpectating)
 Handle g_hWarmupTimer = null;
 Handle g_hReconnectTimer = null;
 Handle g_hPingTimer = null;
@@ -334,6 +335,7 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
+	g_iSpectatorTeam = -1;
 	if (g_bReady)
 		PushServerInfo();
 	StartWarmup();
@@ -2602,7 +2604,7 @@ public Action Timer_PlayerStates(Handle timer)
 		// the "active" their session started with until they are in game and this can read something true
 		if (!g_Clients[client].announced || !IsClientInGame(client))
 			continue;
-		if (GetClientTeam(client) <= 1)                       // 0 = no team yet, 1 = spectator
+		if (IsSpectating(client))                             // no team yet, or the spectators
 			strcopy(state, sizeof(state), "spec");
 		else if (afkTime > 0.0 && !IsFakeClient(client) && now - g_Clients[client].lastActive >= afkTime)
 			strcopy(state, sizeof(state), "afk");
@@ -2747,4 +2749,31 @@ float GetJsonFloat(JSON_Object source, const char[] key, float defaultValue)
 	if (type == JSON_Type_Int)
 		return float(source.GetInt(key));
 	return defaultValue;
+}
+
+/**
+ * True for a client in no team yet or in the spectators. The spectators are team 1 in nearly every Source game,
+ * but not in all of them (Insurgency: Modern Infantry Combat plays 1 and 2 and watches from 3): the team is the
+ * one the game calls "Spectator", found once per map, and 1 when no team has that name.
+ */
+bool IsSpectating(int client)
+{
+	int team = GetClientTeam(client);
+	if (team <= 0)
+		return true;
+	if (g_iSpectatorTeam < 0)
+	{
+		g_iSpectatorTeam = 1;
+		char name[32];
+		for (int index = 1; index < GetTeamCount(); index++)
+		{
+			GetTeamName(index, name, sizeof(name));
+			if (StrContains(name, "spectat", false) != -1)
+			{
+				g_iSpectatorTeam = index;
+				break;
+			}
+		}
+	}
+	return team == g_iSpectatorTeam;
 }
