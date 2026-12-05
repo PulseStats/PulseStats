@@ -51,6 +51,7 @@ char g_sMap[PLATFORM_MAX_PATH];
 int g_iKillStreak[MAXPLAYERS + 1];
 // weapon_fire, added up per shooter like the hits (see pulsestats_css)
 int g_iShots[MAXPLAYERS + 1];
+stock bool g_bHasWeaponFire;              // the game has weapon_fire: one without calls Stream_AddShot itself
 char g_sShooterId[MAXPLAYERS + 1][32];
 bool g_bHasStartedMap;
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
@@ -80,7 +81,7 @@ public void OnPluginStart()
 	HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post);
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	// not every game has it: one that does not has no shots, and nothing else changes
-	HookEventEx("weapon_fire", Event_WeaponFire);
+	g_bHasWeaponFire = HookEventEx("weapon_fire", Event_WeaponFire);
 	Stream_HookRounds();
 	PulseStats_HookChat();
 	PulseStats_InitHits();

@@ -31,6 +31,7 @@
 | Stargate: The Last Stand | `pulsestats_source` | `sgtls.json` |
 | Dystopia | `pulsestats_source` | `dystopia.json` |
 | Nuclear Dawn | `pulsestats_nd` | `nd.json` |
+| Pirates, Vikings and Knights II | `pulsestats_pvkii` | `pvkii.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -218,6 +219,25 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 The teams are `consortium` and `empire`. A kill by the commander's ability is `commander damage` or
 `commander poison`, as the game's logs tell them apart.
+
+## Pirates, Vikings and Knights II
+
+`pulsestats_pvkii` adds to the shared events:
+
+| Event | Points | |
+|---|---|---|
+| `kill_assist` | 2 | the assister and the player killed |
+| `objective_completed` / `chest_captured` | 3 / 3 | |
+| `chest_defended` / `grail_defended` | 2 / 2 | killing the player carrying a chest or the grail |
+| `mvp_1` / `mvp_2` / `mvp_3` | 5 / 0 / 0 | the round's end panel |
+| `domination` / `revenge` | as every Source game | the game's own `player_nemesis` and `player_revenge` |
+
+- **Teams**: `pirates`, `vikings` and `knights`, with their time played and their round wins. The round's end
+  panel (`update_mvp_panel`) is also the end of the round, and names its winner.
+- **Classes**: `player_class` when a player spawns keeps their `current_class` info (`skirmisher`, `captain`,
+  `berserker`, `huscarl`, `gestir`, `heavy_knight`, `archer`), and each class has its kills, deaths and lives.
+- **Weapons**: the game's names, as HLstats has them. The game has no `weapon_fire`: its shots are its ranged
+  attacks (`player_ranged_impact`).
 
 ## Any other Source game
 
