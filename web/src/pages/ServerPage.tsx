@@ -475,7 +475,7 @@ export default function ServerPage() {
           ) : (
             <Table
               align={[undefined, ...valueColumns.map(() => "right" as const), undefined, "right"]}
-              head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session", "SteamID"]}
+              head={["Player", ...valueColumns.map((column) => column.display_name), "State", "Session"]}
               empty={(online.data?.items ?? []).length === 0}
             >
               {(online.data?.items ?? []).map((player) => (
@@ -486,6 +486,7 @@ export default function ServerPage() {
                       <Link
                         to={`/servers/${serverRef}/players/${encodeURIComponent(player.target_name)}`}
                         className="truncate"
+                        title={player.target_name}
                       >
                         {player.name}
                       </Link>
@@ -514,7 +515,6 @@ export default function ServerPage() {
                   <td className="numeric">
                     <LiveDuration seconds={player.seconds?.total} live={online.data?.source === "daemon"} />
                   </td>
-                  <td className="muted mono">{player.target_name}</td>
                 </tr>
               ))}
             </Table>

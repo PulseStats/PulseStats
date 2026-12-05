@@ -153,7 +153,7 @@ export default function PlayerPage() {
           <div style={{ minWidth: 0 }}>
             <h1 className="truncate">{profile?.name ?? data.name}</h1>
             <p className="muted">
-              <Link to={`/servers/${serverRef}/players`}>players</Link> · <code>{data.target_name}</code> ·{" "}
+              <Link to={`/servers/${serverRef}/players`}>players</Link> ·{" "}
               <OnlineDot online={data.online} />
               {featured.map((info) => {
                 const flag = flagOf(info.value);
