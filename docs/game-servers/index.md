@@ -34,6 +34,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Zombie Panic! Source | `pulsestats_core` + `pulsestats_source` | `zps.json` |
 | Age of Chivalry | `pulsestats_core` + `pulsestats_source` | `aoc.json` |
 | NeoTokyo | `pulsestats_core` + `pulsestats_source` | `nts.json` |
+| CSPromod | `pulsestats_core` + `pulsestats_source` | `csp.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 

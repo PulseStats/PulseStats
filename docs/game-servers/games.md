@@ -23,6 +23,7 @@
 | Zombie Panic! Source | `pulsestats_source` | `zps.json` |
 | Age of Chivalry | `pulsestats_source` | `aoc.json` |
 | NeoTokyo | `pulsestats_source` | `nts.json` |
+| CSPromod | `pulsestats_source` | `csp.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -152,6 +153,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `nts.json`: the events every Source game shares, the game's teams (`jinrai` (Jinrai), `nsf` (NSF))
 and its 22 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## CSPromod
+
+Runs on `pulsestats_source` with `csp.json`: the events every Source game shares, the game's teams (`counter_terrorists` (Counter-Terrorists), `terrorists` (Terrorists))
+and its 11 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
