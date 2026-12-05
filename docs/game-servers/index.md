@@ -18,6 +18,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | `pulsestats_nd` | Nuclear Dawn, on the shared stream: commanders promoted and killed, the thirteen kinds of structure destroyed, resources captured, the enemy bunker hit, rounds won and lost. With `games/nd.json`. See [Supported games](games.md#nuclear-dawn). |
 | `pulsestats_pvkii` | Pirates, Vikings and Knights II, on the shared stream: classes, kill assists, objectives, chests captured, chest and grail carriers killed, the game's own dominations and revenges, the round's MVPs (the end of the round too), ranged attacks as shots. With `games/pvkii.json`. See [Supported games](games.md#pirates-vikings-and-knights-ii). |
 | `pulsestats_ges` | GoldenEye: Source, on the shared stream: the characters, a free-for-all round won, the thirteen awards of the round's end, the weapons by the game's own names, its player_shoot as shots. With `games/ges.json`. See [Supported games](games.md#goldeneye-source). |
+| `pulsestats_dinodday` | Dino D-Day, on the shared stream: the Allies and the Axis, the classes (the dinosaurs included), kill assists, points captured, goats murdered, the round score as the end of a round. With `games/dinodday.json`. See [Supported games](games.md#dino-d-day). |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` ([Chat, hits and shots](chat-hits-and-shots.md)). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, `!session` is what one player has done since they connected and `!periods` is the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards, their visit and the running period, so none of them has to be known about to be found. Each one also answers to a `ps` name no other plugin takes (`!psstats`, `!psrank`, `!pstop`, `!psawards`, `!pssession`, `!psperiods`), for a server where GunGame, HLstatsX or RankMe already owns `!top` and `!rank`. Optional. |
 
 ## Which plugins do I need?
@@ -47,6 +48,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Nuclear Dawn | `pulsestats_core` + `pulsestats_nd` | `nd.json` |
 | Pirates, Vikings and Knights II | `pulsestats_core` + `pulsestats_pvkii` | `pvkii.json` |
 | GoldenEye: Source | `pulsestats_core` + `pulsestats_ges` | `ges.json` |
+| Dino D-Day | `pulsestats_core` + `pulsestats_dinodday` | `dinodday.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 

@@ -424,6 +424,7 @@ class GamePluginTests(unittest.TestCase):
             "pulsestats_css.sp": ("css_default.json",),
             "pulsestats_source.sp": ("source_default.json", "aoc.json", "bg2.json", "csp.json", "dystopia.json", "ff.json", "fof.json", "hidden.json", "hl2ctf.json", "hl2mp.json", "nts.json", "sgtls.json", "zps.json"),
             "pulsestats_csgo.sp": ("csgo.json",),
+            "pulsestats_dinodday.sp": ("dinodday.json",),
             "pulsestats_dods.sp": ("dods.json",),
             "pulsestats_ges.sp": ("ges.json",),
             "pulsestats_insmod.sp": ("insmod.json",),

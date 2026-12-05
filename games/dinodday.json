@@ -1,0 +1,3928 @@
+{
+    "_comment": "Dino D-Day: the Source games' pack (source_default.json) plus the Allies and the Axis, the classes, the weapons with their skill multipliers, and the game's own actions - assists, points captured, goats murdered - with what each one is worth. Needs pulsestats_dinodday.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "allies_time": 1,
+                            "axis_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_class",
+            "display_name": "Current class",
+            "description": "The class the player is playing right now",
+            "value_config": {
+                "type": "string",
+                "initial": "",
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "absolute": "event.class_name"
+                    }
+                }
+            }
+        }
+    ],
+    "events": [
+        {
+            "event_name": "kill_assist",
+            "event_displayname": "Kill assist",
+            "description": "Helped kill a player: attacker is the assister, victim the player killed.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "point_captured",
+            "event_displayname": "Captured a point",
+            "description": "Captured a point: an action of the game, pushed by pulsestats_dinodday.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "team_point_captured",
+            "event_displayname": "Team captured a point",
+            "description": "A point the team captured: once per capture, naming the team.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "killed_goat",
+            "event_displayname": "Murdered a goat",
+            "description": "Murdered a goat: an action of the game, pushed by pulsestats_dinodday.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "player_class",
+            "_comment_dont_save": "dont_save (#253): it only keeps the player's current_class and the lives per class",
+            "dont_save": true,
+            "event_displayname": "Player class",
+            "description": "The class a player plays, sent when they spawn (spawned true).",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "class_name": {
+                    "type": "string",
+                    "required": true
+                },
+                "spawned": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "value_config": {
+                "events": {
+                    "kill_assist": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "point_captured": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a point ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_goat": {
+                        "role": "attacker",
+                        "increment": -10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for murdering a defenseless goat ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "headshot": {
+                        "increment": 3
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "team_points",
+            "value_config": {
+                "events": {
+                    "team_point_captured": {
+                        "role": "team",
+                        "increment": 3
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "allies_time",
+            "display_name": "Time as the Allies",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Allies",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "allies",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'allies'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "axis_time",
+            "display_name": "Time as the Axis",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Axis",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "axis",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'axis'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "allies_wins",
+            "display_name": "Allies wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'allies'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "allies_wins",
+            "display_name": "Allies wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'allies'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "axis_wins",
+            "display_name": "Axis wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'axis'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "axis_wins",
+            "display_name": "Axis wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'axis'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fists",
+            "display_name": "Berserk Punch kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fists",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fists'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_flechette",
+            "display_name": "Flechette Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flechette",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flechette'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_jackrabbit",
+            "display_name": "Jackrabbit kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:jackrabbit",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'jackrabbit'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_flak30",
+            "display_name": "Desmatosuchus Flak 30 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flak30",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flak30'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_k98sniper",
+            "display_name": "Karabiner 98 Sniper kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:k98sniper",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'k98sniper'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_k98sniper",
+            "display_name": "Karabiner 98 Sniper headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:k98sniper",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'k98sniper' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mg42",
+            "display_name": "Maschinengewehr 42 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mg42",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mg42'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pterosaur",
+            "display_name": "Pterosaur Strike kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pterosaur",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pterosaur'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_claws",
+            "display_name": "Claw Attack kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:claws",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'claws'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_k98",
+            "display_name": "Karabiner 98 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:k98",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'k98'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_k98",
+            "display_name": "Karabiner 98 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:k98",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'k98' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mosin",
+            "display_name": "Mosin Nagant kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mosin",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mosin'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mosin",
+            "display_name": "Mosin Nagant headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mosin",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mosin' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_artillery",
+            "display_name": "Artillery Strike kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:artillery",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'artillery'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_piat",
+            "display_name": "PIAT Mk I kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:piat",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'piat'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_stickgrenade",
+            "display_name": "Stielhandgranate 43 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:stickgrenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'stickgrenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_luger",
+            "display_name": "P08 Luger kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:luger",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'luger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_luger",
+            "display_name": "P08 Luger headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:luger",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'luger' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_bar",
+            "display_name": "Browning Automatic Rifle M1918 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:bar",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'bar'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_garand",
+            "display_name": "M1 Garand kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:garand",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'garand'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_garand",
+            "display_name": "M1 Garand headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:garand",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'garand' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_trenchknife",
+            "display_name": "Kampfmesser kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:trenchknife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'trenchknife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_kabar",
+            "display_name": "KA-BAR Combat Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:kabar",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'kabar'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol",
+            "display_name": "Colt M1911 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_pistol",
+            "display_name": "Colt M1911 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade",
+            "display_name": "Hand Grenade MKII kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_shotgun",
+            "display_name": "Trench Gun M1897 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_thompson",
+            "display_name": "M1 Thompson kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:thompson",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'thompson'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp40",
+            "display_name": "Maschinenpistole 40 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp40",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp40'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sticky",
+            "display_name": "Sticky Bomb kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sticky",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sticky'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp44",
+            "display_name": "Sturmgewehr 44 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp44",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp44'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_dilophosaurus",
+            "display_name": "Dilophosaurus Claws kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:dilophosaurus",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'dilophosaurus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_satchel",
+            "display_name": "Satchel Charge kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:satchel",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'satchel'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sten",
+            "display_name": "Sten Mk II kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sten",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sten'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p38",
+            "display_name": "Pistole 38 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p38",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p38'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_p38",
+            "display_name": "Pistole 38 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p38",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p38' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_nagant",
+            "display_name": "Nagant M1894 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:nagant",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'nagant'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_nagant",
+            "display_name": "Nagant M1894 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:nagant",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'nagant' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fistsregular",
+            "display_name": "Fists kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fistsregular",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fistsregular'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_styracosaur",
+            "display_name": "Styracosaur kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:styracosaur",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'styracosaur'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_trex",
+            "display_name": "T-Rex Dual-MG42 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:trex",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'trex'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_trexbomb",
+            "display_name": "T-Rex Bomb Throw kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:trexbomb",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'trexbomb'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_tankmine",
+            "display_name": "Tankmine kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tankmine",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tankmine'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_trigger",
+            "display_name": "Trigger .30cal kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:trigger",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'trigger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_stygimoloch",
+            "display_name": "Stygimoloch MG34 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:stygimoloch",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'stygimoloch'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_compy",
+            "display_name": "Compsognathus kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:compy",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'compy'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_flamethrower",
+            "display_name": "Flamethrower kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flamethrower",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flamethrower'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_microraptor",
+            "display_name": "Microraptor Claws kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:microraptor",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'microraptor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_carbine",
+            "display_name": "M1 Carbine kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:carbine",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'carbine'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_carbine",
+            "display_name": "M1 Carbine headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:carbine",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'carbine' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_greasegun",
+            "display_name": "M3 Grease Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:greasegun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'greasegun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pounce",
+            "display_name": "Velociraptor Pounce kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pounce",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pounce'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_desmamelee",
+            "display_name": "Desmatosuchus Melee kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:desmamelee",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'desmamelee'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_stygihead",
+            "display_name": "Stygimoloch Headbutt kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:stygihead",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'stygihead'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_spit",
+            "display_name": "Microraptor Acidspit kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:spit",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'spit'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_triggerhead",
+            "display_name": "Trigger Headbutt kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:triggerhead",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'triggerhead'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_stomp",
+            "display_name": "T-Rex Stomp kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:stomp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'stomp'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_assist",
+            "display_name": "Kill assist",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_assist": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_point_captured",
+            "display_name": "Captured a point",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "point_captured": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_team_point_captured",
+            "display_name": "Team captured a point",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_point_captured": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_goat",
+            "display_name": "Murdered a goat",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_goat": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_hardgrave",
+            "display_name": "Kills as Cpt. Jack Hardgrave",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'hardgrave'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_hardgrave",
+            "display_name": "Deaths as Cpt. Jack Hardgrave",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'hardgrave'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_hardgrave",
+            "display_name": "Lives as Cpt. Jack Hardgrave",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'hardgrave' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_spencer",
+            "display_name": "Kills as Cpl. Joe Spencer",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'spencer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_spencer",
+            "display_name": "Deaths as Cpl. Joe Spencer",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'spencer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_spencer",
+            "display_name": "Lives as Cpl. Joe Spencer",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'spencer' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_blithe_crossley",
+            "display_name": "Kills as Cpt. Nigel Blithe-Crossley",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'blithe_crossley'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_blithe_crossley",
+            "display_name": "Deaths as Cpt. Nigel Blithe-Crossley",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'blithe_crossley'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_blithe_crossley",
+            "display_name": "Lives as Cpt. Nigel Blithe-Crossley",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'blithe_crossley' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_vike",
+            "display_name": "Kills as Ilona Vike",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'vike'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_vike",
+            "display_name": "Deaths as Ilona Vike",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'vike'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_vike",
+            "display_name": "Lives as Ilona Vike",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'vike' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_brun",
+            "display_name": "Kills as Camille Brun",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'brun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_brun",
+            "display_name": "Deaths as Camille Brun",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'brun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_brun",
+            "display_name": "Lives as Camille Brun",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'brun' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_frank",
+            "display_name": "Kills as Jakob Frank",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'frank'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_frank",
+            "display_name": "Deaths as Jakob Frank",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'frank'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_frank",
+            "display_name": "Lives as Jakob Frank",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'frank' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_trigger",
+            "display_name": "Kills as Trigger",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'trigger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_trigger",
+            "display_name": "Deaths as Trigger",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'trigger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_trigger",
+            "display_name": "Lives as Trigger",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'trigger' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_streicher",
+            "display_name": "Kills as Hptm. Kurt Streicher",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'streicher'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_streicher",
+            "display_name": "Deaths as Hptm. Kurt Streicher",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'streicher'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_streicher",
+            "display_name": "Lives as Hptm. Kurt Streicher",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'streicher' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_hissmann",
+            "display_name": "Kills as OLt. Karl Hissmann",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'hissmann'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_hissmann",
+            "display_name": "Deaths as OLt. Karl Hissmann",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'hissmann'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_hissmann",
+            "display_name": "Lives as OLt. Karl Hissmann",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'hissmann' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_von_graff",
+            "display_name": "Kills as Hpt.Fw. Wolfgang von Graff",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'von_graff'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_von_graff",
+            "display_name": "Deaths as Hpt.Fw. Wolfgang von Graff",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'von_graff'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_von_graff",
+            "display_name": "Lives as Hpt.Fw. Wolfgang von Graff",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'von_graff' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_velociraptor",
+            "display_name": "Kills as Velociraptor",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'velociraptor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_velociraptor",
+            "display_name": "Deaths as Velociraptor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'velociraptor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_velociraptor",
+            "display_name": "Lives as Velociraptor",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'velociraptor' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_desmatosuchus",
+            "display_name": "Kills as Desmatosuchus",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'desmatosuchus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_desmatosuchus",
+            "display_name": "Deaths as Desmatosuchus",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'desmatosuchus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_desmatosuchus",
+            "display_name": "Lives as Desmatosuchus",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'desmatosuchus' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_dilophosaurus",
+            "display_name": "Kills as Dilophosaurus",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'dilophosaurus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_dilophosaurus",
+            "display_name": "Deaths as Dilophosaurus",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'dilophosaurus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_dilophosaurus",
+            "display_name": "Lives as Dilophosaurus",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'dilophosaurus' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_stygimoloch",
+            "display_name": "Kills as Stygimoloch",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'stygimoloch'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_stygimoloch",
+            "display_name": "Deaths as Stygimoloch",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'stygimoloch'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_stygimoloch",
+            "display_name": "Lives as Stygimoloch",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'stygimoloch' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_styracosaurus",
+            "display_name": "Kills as Styracosaurus",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'styracosaurus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_styracosaurus",
+            "display_name": "Deaths as Styracosaurus",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'styracosaurus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_styracosaurus",
+            "display_name": "Lives as Styracosaurus",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'styracosaurus' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_trex",
+            "display_name": "Kills as T-Rex",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'trex'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_trex",
+            "display_name": "Deaths as T-Rex",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'trex'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_trex",
+            "display_name": "Lives as T-Rex",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'trex' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_compsognathus",
+            "display_name": "Kills as Compsognathus",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'compsognathus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_compsognathus",
+            "display_name": "Deaths as Compsognathus",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'compsognathus'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_compsognathus",
+            "display_name": "Lives as Compsognathus",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'compsognathus' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_microraptor",
+            "display_name": "Kills as Microraptor",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'microraptor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_microraptor",
+            "display_name": "Deaths as Microraptor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'microraptor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_microraptor",
+            "display_name": "Lives as Microraptor",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'microraptor' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_assist",
+            "display_name": "Top Kill assist today",
+            "entity_type": "player",
+            "value_expression": "action_kill_assist",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_point_captured",
+            "display_name": "Top Captured a point today",
+            "entity_type": "player",
+            "value_expression": "action_point_captured",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_team_point_captured",
+            "display_name": "Top Team captured a point today",
+            "entity_type": "team",
+            "value_expression": "action_team_point_captured",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_goat",
+            "display_name": "Top Murdered a goat today",
+            "entity_type": "player",
+            "value_expression": "action_killed_goat",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_fists_kills",
+            "display_name": "Most Berserk Punch kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fists",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_flechette_kills",
+            "display_name": "Most Flechette Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_flechette",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_jackrabbit_kills",
+            "display_name": "Most Jackrabbit kills today",
+            "entity_type": "player",
+            "value_expression": "kills_jackrabbit",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_flak30_kills",
+            "display_name": "Most Desmatosuchus Flak 30 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_flak30",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_k98sniper_kills",
+            "display_name": "Most Karabiner 98 Sniper kills today",
+            "entity_type": "player",
+            "value_expression": "kills_k98sniper",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mg42_kills",
+            "display_name": "Most Maschinengewehr 42 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mg42",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pterosaur_kills",
+            "display_name": "Most Pterosaur Strike kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pterosaur",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_claws_kills",
+            "display_name": "Most Claw Attack kills today",
+            "entity_type": "player",
+            "value_expression": "kills_claws",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_k98_kills",
+            "display_name": "Most Karabiner 98 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_k98",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mosin_kills",
+            "display_name": "Most Mosin Nagant kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mosin",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_artillery_kills",
+            "display_name": "Most Artillery Strike kills today",
+            "entity_type": "player",
+            "value_expression": "kills_artillery",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_piat_kills",
+            "display_name": "Most PIAT Mk I kills today",
+            "entity_type": "player",
+            "value_expression": "kills_piat",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_stickgrenade_kills",
+            "display_name": "Most Stielhandgranate 43 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_stickgrenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_luger_kills",
+            "display_name": "Most P08 Luger kills today",
+            "entity_type": "player",
+            "value_expression": "kills_luger",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_bar_kills",
+            "display_name": "Most Browning Automatic Rifle M1918 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_bar",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_garand_kills",
+            "display_name": "Most M1 Garand kills today",
+            "entity_type": "player",
+            "value_expression": "kills_garand",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_trenchknife_kills",
+            "display_name": "Most Kampfmesser kills today",
+            "entity_type": "player",
+            "value_expression": "kills_trenchknife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_kabar_kills",
+            "display_name": "Most KA-BAR Combat Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_kabar",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_kills",
+            "display_name": "Most Colt M1911 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_kills",
+            "display_name": "Most Hand Grenade MKII kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_shotgun_kills",
+            "display_name": "Most Trench Gun M1897 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_shotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_thompson_kills",
+            "display_name": "Most M1 Thompson kills today",
+            "entity_type": "player",
+            "value_expression": "kills_thompson",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp40_kills",
+            "display_name": "Most Maschinenpistole 40 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp40",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sticky_kills",
+            "display_name": "Most Sticky Bomb kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sticky",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp44_kills",
+            "display_name": "Most Sturmgewehr 44 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp44",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_dilophosaurus_kills",
+            "display_name": "Most Dilophosaurus Claws kills today",
+            "entity_type": "player",
+            "value_expression": "kills_dilophosaurus",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_satchel_kills",
+            "display_name": "Most Satchel Charge kills today",
+            "entity_type": "player",
+            "value_expression": "kills_satchel",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sten_kills",
+            "display_name": "Most Sten Mk II kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sten",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p38_kills",
+            "display_name": "Most Pistole 38 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p38",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_nagant_kills",
+            "display_name": "Most Nagant M1894 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_nagant",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_fistsregular_kills",
+            "display_name": "Most Fists kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fistsregular",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_styracosaur_kills",
+            "display_name": "Most Styracosaur kills today",
+            "entity_type": "player",
+            "value_expression": "kills_styracosaur",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_trex_kills",
+            "display_name": "Most T-Rex Dual-MG42 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_trex",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_trexbomb_kills",
+            "display_name": "Most T-Rex Bomb Throw kills today",
+            "entity_type": "player",
+            "value_expression": "kills_trexbomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_tankmine_kills",
+            "display_name": "Most Tankmine kills today",
+            "entity_type": "player",
+            "value_expression": "kills_tankmine",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_trigger_kills",
+            "display_name": "Most Trigger .30cal kills today",
+            "entity_type": "player",
+            "value_expression": "kills_trigger",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_stygimoloch_kills",
+            "display_name": "Most Stygimoloch MG34 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_stygimoloch",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_compy_kills",
+            "display_name": "Most Compsognathus kills today",
+            "entity_type": "player",
+            "value_expression": "kills_compy",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_flamethrower_kills",
+            "display_name": "Most Flamethrower kills today",
+            "entity_type": "player",
+            "value_expression": "kills_flamethrower",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_microraptor_kills",
+            "display_name": "Most Microraptor Claws kills today",
+            "entity_type": "player",
+            "value_expression": "kills_microraptor",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_carbine_kills",
+            "display_name": "Most M1 Carbine kills today",
+            "entity_type": "player",
+            "value_expression": "kills_carbine",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_greasegun_kills",
+            "display_name": "Most M3 Grease Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_greasegun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pounce_kills",
+            "display_name": "Most Velociraptor Pounce kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pounce",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_desmamelee_kills",
+            "display_name": "Most Desmatosuchus Melee kills today",
+            "entity_type": "player",
+            "value_expression": "kills_desmamelee",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_stygihead_kills",
+            "display_name": "Most Stygimoloch Headbutt kills today",
+            "entity_type": "player",
+            "value_expression": "kills_stygihead",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_spit_kills",
+            "display_name": "Most Microraptor Acidspit kills today",
+            "entity_type": "player",
+            "value_expression": "kills_spit",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_triggerhead_kills",
+            "display_name": "Most Trigger Headbutt kills today",
+            "entity_type": "player",
+            "value_expression": "kills_triggerhead",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_stomp_kills",
+            "display_name": "Most T-Rex Stomp kills today",
+            "entity_type": "player",
+            "value_expression": "kills_stomp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "allies",
+            "display_name": "Allies",
+            "infos": {
+                "name": "Allies",
+                "color": "green",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "axis",
+            "display_name": "Axis",
+            "infos": {
+                "name": "Axis",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fists",
+            "display_name": "Berserk Punch",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flechette",
+            "display_name": "Flechette Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "jackrabbit",
+            "display_name": "Jackrabbit",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flak30",
+            "display_name": "Desmatosuchus Flak 30",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "k98sniper",
+            "display_name": "Karabiner 98 Sniper",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mg42",
+            "display_name": "Maschinengewehr 42",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pterosaur",
+            "display_name": "Pterosaur Strike",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "claws",
+            "display_name": "Claw Attack",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "k98",
+            "display_name": "Karabiner 98",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mosin",
+            "display_name": "Mosin Nagant",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "artillery",
+            "display_name": "Artillery Strike",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "piat",
+            "display_name": "PIAT Mk I",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "stickgrenade",
+            "display_name": "Stielhandgranate 43",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "luger",
+            "display_name": "P08 Luger",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "bar",
+            "display_name": "Browning Automatic Rifle M1918",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "garand",
+            "display_name": "M1 Garand",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "trenchknife",
+            "display_name": "Kampfmesser",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "kabar",
+            "display_name": "KA-BAR Combat Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol",
+            "display_name": "Colt M1911",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade",
+            "display_name": "Hand Grenade MKII",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "shotgun",
+            "display_name": "Trench Gun M1897",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "thompson",
+            "display_name": "M1 Thompson",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp40",
+            "display_name": "Maschinenpistole 40",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sticky",
+            "display_name": "Sticky Bomb",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp44",
+            "display_name": "Sturmgewehr 44",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "dilophosaurus",
+            "display_name": "Dilophosaurus Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "satchel",
+            "display_name": "Satchel Charge",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sten",
+            "display_name": "Sten Mk II",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p38",
+            "display_name": "Pistole 38",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "nagant",
+            "display_name": "Nagant M1894",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fistsregular",
+            "display_name": "Fists",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "styracosaur",
+            "display_name": "Styracosaur",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "trex",
+            "display_name": "T-Rex Dual-MG42",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "trexbomb",
+            "display_name": "T-Rex Bomb Throw",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tankmine",
+            "display_name": "Tankmine",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "trigger",
+            "display_name": "Trigger .30cal",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "stygimoloch",
+            "display_name": "Stygimoloch MG34",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "compy",
+            "display_name": "Compsognathus",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flamethrower",
+            "display_name": "Flamethrower",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "microraptor",
+            "display_name": "Microraptor Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "carbine",
+            "display_name": "M1 Carbine",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.25
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "greasegun",
+            "display_name": "M3 Grease Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pounce",
+            "display_name": "Velociraptor Pounce",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "desmamelee",
+            "display_name": "Desmatosuchus Melee",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "body",
+            "display_name": "Dilophosaurus Body Throw",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "stygihead",
+            "display_name": "Stygimoloch Headbutt",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "suicide",
+            "display_name": "Compsognathus Suicidebomb",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "spit",
+            "display_name": "Microraptor Acidspit",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "triggerhead",
+            "display_name": "Trigger Headbutt",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "dinner",
+            "display_name": "T-Rex Dinner",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "stomp",
+            "display_name": "T-Rex Stomp",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "goat",
+            "display_name": "Dilophosaurus Goat Throw",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.9
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_dinodday.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a garand kill for allies",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "allies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "garand",
+                            "headshot": true,
+                            "map": "dm_fortress"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_garand",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "garand",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "allies"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "dm_fortress"
+                    }
+                ]
+            },
+            {
+                "name": "a raptor's kill, a capture and a murdered goat",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carol"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "axis",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_class",
+                        "data": {
+                            "player": "$A",
+                            "class_name": "velociraptor",
+                            "spawned": true
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "claws",
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "kill_assist",
+                        "data": {
+                            "attacker": "$C",
+                            "victim": "$B",
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "point_captured",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "team_point_captured",
+                        "data": {
+                            "team": "axis"
+                        }
+                    },
+                    {
+                        "event": "killed_goat",
+                        "data": {
+                            "attacker": "$C",
+                            "map": "dm_fortress"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "dm_fortress",
+                            "team": "axis",
+                            "winner": "axis"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "axis"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_as_velociraptor",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_claws",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_class",
+                        "equals": "velociraptor"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_point_captured",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "action_killed_goat",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "skill",
+                        "equals": 991
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "axis",
+                        "stat": "round_wins",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "dm_fortress",
+                        "stat": "axis_wins",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -24,7 +24,7 @@ Yes. The daemon is light next to a game server; MySQL is what takes the most mem
 Every Source game HLstatsX:CE supports: Counter-Strike: Source (classic, zombie mods, Zombie Escape), CS:GO, Team
 Fortress 2, Left 4 Dead 1 and 2, Day of Defeat: Source, Half-Life 2: Deathmatch and Capture the Flag, Insurgency
 (the mod), Nuclear Dawn, Zombie Panic! Source, Age of Chivalry, NeoTokyo, CSPromod, Fistful of Frags, Fortress
-Forever, The Hidden, Battle Grounds 2, Stargate: The Last Stand, Dystopia, Pirates, Vikings and Knights II and GoldenEye: Source. Any other Source game works with
+Forever, The Hidden, Battle Grounds 2, Stargate: The Last Stand, Dystopia, Pirates, Vikings and Knights II, GoldenEye: Source and Dino D-Day. Any other Source game works with
 `pulsestats_source` and `source_default.json`. Which plugin and pack each takes: [Install for your game](../game-servers/install-by-game.md);
 what each counts: [Supported games](../game-servers/games.md). GoldSrc games (CS 1.6...) cannot run SourceMod. CS2 is
 not supported yet.
