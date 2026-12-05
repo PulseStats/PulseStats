@@ -28,6 +28,7 @@
 | Fortress Forever | `pulsestats_source` | `ff.json` |
 | The Hidden: Source | `pulsestats_source` | `hidden.json` |
 | Battle Grounds 2 | `pulsestats_source` | `bg2.json` |
+| Stargate: The Last Stand | `pulsestats_source` | `sgtls.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -187,6 +188,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `bg2.json`: the events every Source game shares, the game's teams (`americans` (The Americans), `british` (The British))
 and its 12 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## Stargate: The Last Stand
+
+Runs on `pulsestats_source` with `sgtls.json`: the events every Source game shares, the game's teams (`tau_ri` (Tau'ri), `goa_uld` (Goa'uld))
+and its 20 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
