@@ -1,0 +1,2419 @@
+{
+    "_comment": "Nuclear Dawn: the Source games' pack (source_default.json) plus the Consortium and the Empire, the weapons with their skill multipliers, and the game's own actions - commanders promoted and killed, every kind of structure destroyed, resources captured, the enemy bunker hit, rounds won and lost - with what each one is worth. Needs pulsestats_nd.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "consortium_time": 1,
+                            "empire_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [
+        {
+            "event_name": "promoted_to_commander",
+            "event_displayname": "Promoted to commander",
+            "description": "Promoted to commander: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_commander",
+            "event_displayname": "Killed the commander",
+            "description": "Killed the commander: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_armoury",
+            "event_displayname": "Destroyed an armoury",
+            "description": "Destroyed an armoury: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_artillery",
+            "event_displayname": "Destroyed an artillery",
+            "description": "Destroyed an artillery: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_assembler",
+            "event_displayname": "Destroyed an assembler",
+            "description": "Destroyed an assembler: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_flamethrower_turret",
+            "event_displayname": "Destroyed a flamethrower turret",
+            "description": "Destroyed a flamethrower turret: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_wireless_repeater",
+            "event_displayname": "Destroyed a wireless repeater",
+            "description": "Destroyed a wireless repeater: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_power_station",
+            "event_displayname": "Destroyed a power station",
+            "description": "Destroyed a power station: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_radar",
+            "event_displayname": "Destroyed a radar station",
+            "description": "Destroyed a radar station: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_power_relay",
+            "event_displayname": "Destroyed a relay tower",
+            "description": "Destroyed a relay tower: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_rocket_turret",
+            "event_displayname": "Destroyed a rocket turret",
+            "description": "Destroyed a rocket turret: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_sonic_turret",
+            "event_displayname": "Destroyed a sonic turret",
+            "description": "Destroyed a sonic turret: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_supply_station",
+            "event_displayname": "Destroyed a supply station",
+            "description": "Destroyed a supply station: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_transport_gate",
+            "event_displayname": "Destroyed a transport gate",
+            "description": "Destroyed a transport gate: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "destroyed_machinegun_turret",
+            "event_displayname": "Destroyed a machine gun turret",
+            "description": "Destroyed a machine gun turret: an action of the game, pushed by pulsestats_nd.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "team_structure_destroyed",
+            "event_displayname": "Team destroyed a structure",
+            "description": "An enemy structure the team destroyed: once per structure, naming the team.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "resource_captured",
+            "event_displayname": "Resource captured",
+            "description": "A resource point the team captured.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "bunker_damaged",
+            "event_displayname": "Damaged the enemy bunker",
+            "description": "The team hit the enemy bunker ten times.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "round_lost",
+            "event_displayname": "Round lost",
+            "description": "The team lost the round.",
+            "roles": {
+                "team": "team"
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "value_config": {
+                "events": {
+                    "promoted_to_commander": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for becoming your team's commander ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_commander": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the enemy commander ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_armoury": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an armoury ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_artillery": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an artillery ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_assembler": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying an assembler ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_flamethrower_turret": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a flamethrower turret ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_wireless_repeater": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a wireless repeater ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_power_station": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a power station ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_radar": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a radar station ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_power_relay": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a relay tower ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_rocket_turret": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a rocket turret ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_sonic_turret": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a sonic turret ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_supply_station": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a supply station ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_transport_gate": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a transport gate ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "destroyed_machinegun_turret": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for destroying a machine gun turret ({format_num(attacker.stats.skill)})."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "team_points",
+            "value_config": {
+                "events": {
+                    "team_structure_destroyed": {
+                        "role": "team",
+                        "increment": 20
+                    },
+                    "resource_captured": {
+                        "role": "team",
+                        "increment": 1
+                    },
+                    "bunker_damaged": {
+                        "role": "team",
+                        "increment": 1
+                    },
+                    "round_lost": {
+                        "role": "team",
+                        "increment": -20
+                    },
+                    "round_win": {
+                        "increment": 20
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "consortium_time",
+            "display_name": "Time as the Consortium",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Consortium",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "consortium",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'consortium'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "empire_time",
+            "display_name": "Time as the Empire",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Empire",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "empire",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'empire'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "consortium_wins",
+            "display_name": "Consortium wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'consortium'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "consortium_wins",
+            "display_name": "Consortium wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'consortium'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "empire_wins",
+            "display_name": "Empire wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'empire'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "empire_wins",
+            "display_name": "Empire wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'empire'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_armblade",
+            "display_name": "BLADES kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:armblade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'armblade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_armknives",
+            "display_name": "KNIVES kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:armknives",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'armknives'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_artillery",
+            "display_name": "Artillery kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:artillery",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'artillery'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_avenger",
+            "display_name": "C1 AVENGER kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:avenger",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'avenger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_bag90",
+            "display_name": "BAG-90 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:bag90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'bag90'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_chaingun",
+            "display_name": "GAU-20P kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:chaingun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'chaingun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_commander_damage",
+            "display_name": "Commander Damage Ability kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:commander damage",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'commander damage'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_commander_poison",
+            "display_name": "Commander Poison Ability kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:commander poison",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'commander poison'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_daisy_cutter",
+            "display_name": "DAISYCUTTER kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:daisy cutter",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'daisy cutter'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_f2000",
+            "display_name": "FN-H F2100 TR kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:f2000",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'f2000'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_flamethrower_turret",
+            "display_name": "Flamethrower Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flamethrower turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flamethrower turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_frag_grenade",
+            "display_name": "M-87 FRAG kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:frag grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'frag grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade_launcher",
+            "display_name": "M52 HYDRA kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade launcher",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade launcher'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m95",
+            "display_name": "M-95 L.A.W.S. kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m95",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm95'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mg_turret",
+            "display_name": "Machine-gun Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mg turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mg turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp500",
+            "display_name": "MP-500 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp500",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp500'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp7",
+            "display_name": "MP-7 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp7",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp7'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_nx300",
+            "display_name": "NX-300 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:nx300",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'nx300'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p12_grenade",
+            "display_name": "P12 POISON kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p12 grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p12 grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p900",
+            "display_name": "P-900 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p900",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p900'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_paladin",
+            "display_name": "PALADIN PLR-5 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:paladin",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'paladin'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pp22",
+            "display_name": "PP-22 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pp22",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pp22'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_psg",
+            "display_name": "PSG-L kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:psg",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'psg'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_r_e_d",
+            "display_name": "R.E.D kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:R.E.D.",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'R.E.D.'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_repair_tool",
+            "display_name": "BLOWTORCH kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:repair tool",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'repair tool'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_rocket_turret",
+            "display_name": "Rocket Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rocket turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rocket turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_shotgun",
+            "display_name": "SPETZ-9 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sonic_turret",
+            "display_name": "Sonic Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sonic turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sonic turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sp5",
+            "display_name": "SP-5 K1 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sp5",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sp5'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_u23_grenade",
+            "display_name": "U23 POISON kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:u23 grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'u23 grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_x01",
+            "display_name": "X-01 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:x01",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'x01'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_promoted_to_commander",
+            "display_name": "Promoted to commander",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "promoted_to_commander": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_commander",
+            "display_name": "Killed the commander",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_commander": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_armoury",
+            "display_name": "Destroyed an armoury",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_armoury": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_artillery",
+            "display_name": "Destroyed an artillery",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_artillery": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_assembler",
+            "display_name": "Destroyed an assembler",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_assembler": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_flamethrower_turret",
+            "display_name": "Destroyed a flamethrower turret",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_flamethrower_turret": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_wireless_repeater",
+            "display_name": "Destroyed a wireless repeater",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_wireless_repeater": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_power_station",
+            "display_name": "Destroyed a power station",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_power_station": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_radar",
+            "display_name": "Destroyed a radar station",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_radar": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_power_relay",
+            "display_name": "Destroyed a relay tower",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_power_relay": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_rocket_turret",
+            "display_name": "Destroyed a rocket turret",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_rocket_turret": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_sonic_turret",
+            "display_name": "Destroyed a sonic turret",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_sonic_turret": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_supply_station",
+            "display_name": "Destroyed a supply station",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_supply_station": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_transport_gate",
+            "display_name": "Destroyed a transport gate",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_transport_gate": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_destroyed_machinegun_turret",
+            "display_name": "Destroyed a machine gun turret",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "destroyed_machinegun_turret": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_team_structure_destroyed",
+            "display_name": "Team destroyed a structure",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_structure_destroyed": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_resource_captured",
+            "display_name": "Resource captured",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "resource_captured": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_bunker_damaged",
+            "display_name": "Damaged the enemy bunker",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "bunker_damaged": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_round_lost",
+            "display_name": "Round lost",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_lost": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_action_promoted_to_commander",
+            "display_name": "Top Promoted to commander today",
+            "entity_type": "player",
+            "value_expression": "action_promoted_to_commander",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_commander",
+            "display_name": "Top Killed the commander today",
+            "entity_type": "player",
+            "value_expression": "action_killed_commander",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_armoury",
+            "display_name": "Top Destroyed an armoury today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_armoury",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_artillery",
+            "display_name": "Top Destroyed an artillery today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_artillery",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_assembler",
+            "display_name": "Top Destroyed an assembler today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_assembler",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_flamethrower_turret",
+            "display_name": "Top Destroyed a flamethrower turret today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_flamethrower_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_wireless_repeater",
+            "display_name": "Top Destroyed a wireless repeater today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_wireless_repeater",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_power_station",
+            "display_name": "Top Destroyed a power station today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_power_station",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_radar",
+            "display_name": "Top Destroyed a radar station today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_radar",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_power_relay",
+            "display_name": "Top Destroyed a relay tower today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_power_relay",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_rocket_turret",
+            "display_name": "Top Destroyed a rocket turret today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_rocket_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_sonic_turret",
+            "display_name": "Top Destroyed a sonic turret today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_sonic_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_supply_station",
+            "display_name": "Top Destroyed a supply station today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_supply_station",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_transport_gate",
+            "display_name": "Top Destroyed a transport gate today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_transport_gate",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_destroyed_machinegun_turret",
+            "display_name": "Top Destroyed a machine gun turret today",
+            "entity_type": "player",
+            "value_expression": "action_destroyed_machinegun_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_team_structure_destroyed",
+            "display_name": "Top Team destroyed a structure today",
+            "entity_type": "team",
+            "value_expression": "action_team_structure_destroyed",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_resource_captured",
+            "display_name": "Top Resource captured today",
+            "entity_type": "team",
+            "value_expression": "action_resource_captured",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_bunker_damaged",
+            "display_name": "Top Damaged the enemy bunker today",
+            "entity_type": "team",
+            "value_expression": "action_bunker_damaged",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_round_lost",
+            "display_name": "Top Round lost today",
+            "entity_type": "team",
+            "value_expression": "action_round_lost",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_armblade_kills",
+            "display_name": "Most BLADES kills today",
+            "entity_type": "player",
+            "value_expression": "kills_armblade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_armknives_kills",
+            "display_name": "Most KNIVES kills today",
+            "entity_type": "player",
+            "value_expression": "kills_armknives",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_artillery_kills",
+            "display_name": "Most Artillery kills today",
+            "entity_type": "player",
+            "value_expression": "kills_artillery",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_avenger_kills",
+            "display_name": "Most C1 AVENGER kills today",
+            "entity_type": "player",
+            "value_expression": "kills_avenger",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_bag90_kills",
+            "display_name": "Most BAG-90 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_bag90",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_chaingun_kills",
+            "display_name": "Most GAU-20P kills today",
+            "entity_type": "player",
+            "value_expression": "kills_chaingun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_commander_damage_kills",
+            "display_name": "Most Commander Damage Ability kills today",
+            "entity_type": "player",
+            "value_expression": "kills_commander_damage",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_commander_poison_kills",
+            "display_name": "Most Commander Poison Ability kills today",
+            "entity_type": "player",
+            "value_expression": "kills_commander_poison",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_daisy_cutter_kills",
+            "display_name": "Most DAISYCUTTER kills today",
+            "entity_type": "player",
+            "value_expression": "kills_daisy_cutter",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_f2000_kills",
+            "display_name": "Most FN-H F2100 TR kills today",
+            "entity_type": "player",
+            "value_expression": "kills_f2000",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_flamethrower_turret_kills",
+            "display_name": "Most Flamethrower Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_flamethrower_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_frag_grenade_kills",
+            "display_name": "Most M-87 FRAG kills today",
+            "entity_type": "player",
+            "value_expression": "kills_frag_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_launcher_kills",
+            "display_name": "Most M52 HYDRA kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade_launcher",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m95_kills",
+            "display_name": "Most M-95 L.A.W.S. kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m95",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mg_turret_kills",
+            "display_name": "Most Machine-gun Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mg_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp500_kills",
+            "display_name": "Most MP-500 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp500",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp7_kills",
+            "display_name": "Most MP-7 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp7",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_nx300_kills",
+            "display_name": "Most NX-300 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_nx300",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p12_grenade_kills",
+            "display_name": "Most P12 POISON kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p12_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p900_kills",
+            "display_name": "Most P-900 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p900",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_paladin_kills",
+            "display_name": "Most PALADIN PLR-5 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_paladin",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pp22_kills",
+            "display_name": "Most PP-22 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pp22",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_psg_kills",
+            "display_name": "Most PSG-L kills today",
+            "entity_type": "player",
+            "value_expression": "kills_psg",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_r_e_d_kills",
+            "display_name": "Most R.E.D kills today",
+            "entity_type": "player",
+            "value_expression": "kills_r_e_d",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_repair_tool_kills",
+            "display_name": "Most BLOWTORCH kills today",
+            "entity_type": "player",
+            "value_expression": "kills_repair_tool",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_rocket_turret_kills",
+            "display_name": "Most Rocket Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_rocket_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_shotgun_kills",
+            "display_name": "Most SPETZ-9 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_shotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sonic_turret_kills",
+            "display_name": "Most Sonic Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sonic_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sp5_kills",
+            "display_name": "Most SP-5 K1 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sp5",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_u23_grenade_kills",
+            "display_name": "Most U23 POISON kills today",
+            "entity_type": "player",
+            "value_expression": "kills_u23_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_x01_kills",
+            "display_name": "Most X-01 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_x01",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "consortium",
+            "display_name": "Consortium",
+            "infos": {
+                "name": "Consortium",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "empire",
+            "display_name": "Empire",
+            "infos": {
+                "name": "Empire",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "armblade",
+            "display_name": "BLADES",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "armknives",
+            "display_name": "KNIVES",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "artillery",
+            "display_name": "Artillery",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.7
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "avenger",
+            "display_name": "C1 AVENGER",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "bag90",
+            "display_name": "BAG-90",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "chaingun",
+            "display_name": "GAU-20P",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "commander damage",
+            "display_name": "Commander Damage Ability",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "commander poison",
+            "display_name": "Commander Poison Ability",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "daisy cutter",
+            "display_name": "DAISYCUTTER",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "f2000",
+            "display_name": "FN-H F2100 TR",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "env_explosion",
+            "display_name": "Environment Explosion",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flamethrower turret",
+            "display_name": "Flamethrower Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "frag grenade",
+            "display_name": "M-87 FRAG",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade launcher",
+            "display_name": "M52 HYDRA",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m95",
+            "display_name": "M-95 L.A.W.S.",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mg turret",
+            "display_name": "Machine-gun Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp500",
+            "display_name": "MP-500",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp7",
+            "display_name": "MP-7",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "nx300",
+            "display_name": "NX-300",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p12 grenade",
+            "display_name": "P12 POISON",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p900",
+            "display_name": "P-900",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "paladin",
+            "display_name": "PALADIN PLR-5",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pp22",
+            "display_name": "PP-22",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "psg",
+            "display_name": "PSG-L",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "R.E.D.",
+            "display_name": "R.E.D",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "repair tool",
+            "display_name": "BLOWTORCH",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 5.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "rocket turret",
+            "display_name": "Rocket Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "shotgun",
+            "display_name": "SPETZ-9",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sonic turret",
+            "display_name": "Sonic Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sp5",
+            "display_name": "SP-5 K1",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "u23 grenade",
+            "display_name": "U23 POISON",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "x01",
+            "display_name": "X-01",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_nd.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a avenger kill for consortium",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "hydro"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "consortium",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "avenger",
+                            "headshot": true,
+                            "map": "hydro"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_avenger",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "avenger",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "consortium"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "hydro"
+                    }
+                ]
+            },
+            {
+                "name": "a commander's structure falls and the Empire wins",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "hydro"
+                        }
+                    },
+                    {
+                        "event": "promoted_to_commander",
+                        "data": {
+                            "attacker": "$B",
+                            "map": "hydro"
+                        }
+                    },
+                    {
+                        "event": "destroyed_armoury",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "hydro"
+                        }
+                    },
+                    {
+                        "event": "team_structure_destroyed",
+                        "data": {
+                            "team": "empire"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "hydro",
+                            "team": "empire",
+                            "winner": "empire"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "empire"
+                        }
+                    },
+                    {
+                        "event": "round_lost",
+                        "data": {
+                            "team": "consortium"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_destroyed_armoury",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1010
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "equals": 1010
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "empire",
+                        "stat": "team_points",
+                        "equals": 40
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "consortium",
+                        "stat": "team_points",
+                        "equals": -20
+                    }
+                ]
+            }
+        ]
+    }
+}

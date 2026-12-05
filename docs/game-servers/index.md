@@ -15,6 +15,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | `pulsestats_dods` | Day of Defeat: Source, on the shared stream: areas captured and blocked, bombs planted and defused, planters and defusers killed, shots from `dod_stats_weapon_attack`. With `games/dods.json`. See [Supported games](games.md#day-of-defeat-source). |
 | `pulsestats_csgo` | Counter-Strike: Global Offensive, on the shared stream: the bomb, the hostages, the round's MVP and the team rewards, under the CS:S pack's names. With `games/csgo.json`. See [Supported games](games.md#counter-strike-global-offensive). |
 | `pulsestats_insmod` | Insurgency: Modern Infantry Combat (the 2007 mod), on the shared stream: its teams (it plays 1 and 2, watches from 3), the objectives captured, the weapons without their `weapon_`. With `games/insmod.json`. See [Supported games](games.md#insurgency-modern-infantry-combat). |
+| `pulsestats_nd` | Nuclear Dawn, on the shared stream: commanders promoted and killed, the thirteen kinds of structure destroyed, resources captured, the enemy bunker hit, rounds won and lost. With `games/nd.json`. See [Supported games](games.md#nuclear-dawn). |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` ([Chat, hits and shots](chat-hits-and-shots.md)). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, `!session` is what one player has done since they connected and `!periods` is the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards, their visit and the running period, so none of them has to be known about to be found. Each one also answers to a `ps` name no other plugin takes (`!psstats`, `!psrank`, `!pstop`, `!psawards`, `!pssession`, `!psperiods`), for a server where GunGame, HLstatsX or RankMe already owns `!top` and `!rank`. Optional. |
 
 ## Which plugins do I need?
@@ -41,6 +42,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Battle Grounds 2 | `pulsestats_core` + `pulsestats_source` | `bg2.json` |
 | Stargate: The Last Stand | `pulsestats_core` + `pulsestats_source` | `sgtls.json` |
 | Dystopia | `pulsestats_core` + `pulsestats_source` | `dystopia.json` |
+| Nuclear Dawn | `pulsestats_core` + `pulsestats_nd` | `nd.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 

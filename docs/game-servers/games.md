@@ -30,6 +30,7 @@
 | Battle Grounds 2 | `pulsestats_source` | `bg2.json` |
 | Stargate: The Last Stand | `pulsestats_source` | `sgtls.json` |
 | Dystopia | `pulsestats_source` | `dystopia.json` |
+| Nuclear Dawn | `pulsestats_nd` | `nd.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -202,6 +203,21 @@ sent as events a SourceMod plugin can read, so they are not counted.
 Runs on `pulsestats_source` with `dystopia.json`: the events every Source game shares, the game's teams (`punks` (Punks), `corps` (Corps))
 and its 23 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
+
+## Nuclear Dawn
+
+`pulsestats_nd` adds to the shared events (whose round end is the game's `round_win`):
+
+| Event | Points | |
+|---|---|---|
+| `promoted_to_commander` | 10 | |
+| `killed_commander` | 5 | |
+| `destroyed_<structure>` | 10 | armoury, artillery, assembler, flamethrower / rocket / sonic / machine gun turret, wireless repeater, power station, radar, relay tower, supply station, transport gate; `team_structure_destroyed` gives the team 20 team points |
+| `resource_captured` / `bunker_damaged` | 1 team point | the bunker every tenth hit |
+| `round_win` / `round_lost` | 20 / −20 team points | |
+
+The teams are `consortium` and `empire`. A kill by the commander's ability is `commander damage` or
+`commander poison`, as the game's logs tell them apart.
 
 ## Any other Source game
 
