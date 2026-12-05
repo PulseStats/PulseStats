@@ -1,0 +1,638 @@
+{
+    "_comment": "The Hidden: Source: the Source games' pack (source_default.json) plus the game's teams and its weapons with their skill multipliers. It runs on pulsestats_source: the game's own actions are written to its logs, not sent as events a SourceMod plugin can read, so they are not counted.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "iris_time": 1,
+                            "hidden_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "iris_time",
+            "display_name": "Time as I.R.I.S.",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on I.R.I.S.",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "iris",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'iris'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "hidden_time",
+            "display_name": "Time as the Hidden",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Subject 617",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "hidden",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'hidden'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "iris_wins",
+            "display_name": "I.R.I.S. wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'iris'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "iris_wins",
+            "display_name": "I.R.I.S. wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'iris'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "hidden_wins",
+            "display_name": "Subject 617 wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'hidden'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "hidden_wins",
+            "display_name": "Subject 617 wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'hidden'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fn2000",
+            "display_name": "FN2000 Assault Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fn2000",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fn2000'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p90",
+            "display_name": "FN P90 Sub Machine Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_shotgun",
+            "display_name": "Remington 870 MCS Shotgun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fn303",
+            "display_name": "FN303 Less Lethal Launcher kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fn303",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fn303'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol",
+            "display_name": "FN FiveSeven Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol2",
+            "display_name": "FNP-9 Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol2",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol2'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_knife",
+            "display_name": "Kabar D2 Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade_projectile",
+            "display_name": "Pipe Bomb kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade_projectile",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade_projectile'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_physics",
+            "display_name": "Physics kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:physics",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'physics'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_fn2000_kills",
+            "display_name": "Most FN2000 Assault Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fn2000",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p90_kills",
+            "display_name": "Most FN P90 Sub Machine Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p90",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_shotgun_kills",
+            "display_name": "Most Remington 870 MCS Shotgun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_shotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_fn303_kills",
+            "display_name": "Most FN303 Less Lethal Launcher kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fn303",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_kills",
+            "display_name": "Most FN FiveSeven Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol2_kills",
+            "display_name": "Most FNP-9 Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol2",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_knife_kills",
+            "display_name": "Most Kabar D2 Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_knife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_projectile_kills",
+            "display_name": "Most Pipe Bomb kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade_projectile",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_physics_kills",
+            "display_name": "Most Physics kills today",
+            "entity_type": "player",
+            "value_expression": "kills_physics",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "iris",
+            "display_name": "I.R.I.S.",
+            "infos": {
+                "name": "I.R.I.S.",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "hidden",
+            "display_name": "Subject 617",
+            "infos": {
+                "name": "Subject 617",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fn2000",
+            "display_name": "FN2000 Assault Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p90",
+            "display_name": "FN P90 Sub Machine Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "shotgun",
+            "display_name": "Remington 870 MCS Shotgun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fn303",
+            "display_name": "FN303 Less Lethal Launcher",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol",
+            "display_name": "FN FiveSeven Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol2",
+            "display_name": "FNP-9 Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife",
+            "display_name": "Kabar D2 Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade_projectile",
+            "display_name": "Pipe Bomb",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physics",
+            "display_name": "Physics",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a fn2000 kill for iris",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "hdn_executive"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "iris",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "fn2000",
+                            "headshot": true,
+                            "map": "hdn_executive"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_fn2000",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "fn2000",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "iris"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "hdn_executive"
+                    }
+                ]
+            }
+        ]
+    }
+}
