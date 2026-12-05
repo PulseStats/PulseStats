@@ -17,6 +17,8 @@
 | Left 4 Dead 2 | `pulsestats_l4d` | `l4d2.json` |
 | Day of Defeat: Source | `pulsestats_dods` | `dods.json` |
 | Counter-Strike: Global Offensive | `pulsestats_csgo` | `csgo.json` |
+| Half-Life 2: Deathmatch | `pulsestats_source` | `hl2mp.json` |
+| Half-Life 2 Capture the Flag | `pulsestats_source` | `hl2ctf.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -108,6 +110,16 @@ teams are `t` and `ct`.
 | `target_bombed` / `bomb_defused` / `all_hostages_rescued` | 5 / 5 / 10 | team rewards: every player of the team, and as many team points |
 
 CS2 is not supported yet.
+
+## Half-Life 2: Deathmatch and Capture the Flag
+
+Half-Life 2: Deathmatch has no events beyond the ones every Source game shares, so it runs on `pulsestats_source`.
+`hl2mp.json` adds the Combine and the Rebels (`combine`, `rebels`; in free-for-all nobody has a team) and the
+weapons by the game's own names (`smg1`, `crossbow_bolt`, `combine_ball`, `physics`...). Headshots are kills
+whose last bullet hit the head, and the damage of a hit is worked out from the health the game says is left.
+
+`hl2ctf.json` is Half-Life 2 Capture the Flag: `hl2mp.json` plus the mod's turrets and guns. The mod's flag events
+are not sent, so the captures are not counted.
 
 ## Any other Source game
 

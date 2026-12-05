@@ -1,0 +1,1032 @@
+{
+    "_comment": "Half-Life 2: Deathmatch: the Source games' pack (source_default.json) plus the Combine and the Rebels (teamplay; in free-for-all nobody has a team) and the weapons with their skill multipliers. The game has no events of its own: it runs on pulsestats_source.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "combine_time": 1,
+                            "rebels_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "combine_time",
+            "display_name": "Time as the Combine",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Combine",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "combine",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'combine'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "rebels_time",
+            "display_name": "Time as a Rebel",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Rebels",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "rebels",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'rebels'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "combine_wins",
+            "display_name": "Combine wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'combine'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "combine_wins",
+            "display_name": "Combine wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'combine'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "rebels_wins",
+            "display_name": "Rebels wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'rebels'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "rebels_wins",
+            "display_name": "Rebels wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'rebels'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_crowbar",
+            "display_name": "Crowbar kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:crowbar",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'crowbar'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_stunstick",
+            "display_name": "Stun Stick kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:stunstick",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'stunstick'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol",
+            "display_name": "USP Match kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_pistol",
+            "display_name": "USP Match headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_357",
+            "display_name": ".357 Magnum kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:357",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == '357'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_357",
+            "display_name": ".357 Magnum headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:357",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == '357' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_smg1",
+            "display_name": "Sub Machine Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smg1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smg1'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_smg1",
+            "display_name": "Sub Machine Gun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smg1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smg1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_smg1_grenade",
+            "display_name": "SMG Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smg1_grenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smg1_grenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ar2",
+            "display_name": "Combine Assault Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ar2",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ar2'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_ar2",
+            "display_name": "Combine Assault Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ar2",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ar2' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_combine_ball",
+            "display_name": "Combine Ball kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:combine_ball",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'combine_ball'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_shotgun",
+            "display_name": "Shotgun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_shotgun",
+            "display_name": "Shotgun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shotgun' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_crossbow_bolt",
+            "display_name": "Crossbow kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:crossbow_bolt",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'crossbow_bolt'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_crossbow_bolt",
+            "display_name": "Crossbow headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:crossbow_bolt",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'crossbow_bolt' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_rpg_missile",
+            "display_name": "Rocket Propelled Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rpg_missile",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rpg_missile'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade_frag",
+            "display_name": "Frag Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade_frag",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade_frag'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_slam",
+            "display_name": "S.L.A.M kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:slam",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'slam'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_physcannon",
+            "display_name": "Gravity Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:physcannon",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'physcannon'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_physics",
+            "display_name": "Physics kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:physics",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'physics'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_crowbar_kills",
+            "display_name": "Most Crowbar kills today",
+            "entity_type": "player",
+            "value_expression": "kills_crowbar",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_stunstick_kills",
+            "display_name": "Most Stun Stick kills today",
+            "entity_type": "player",
+            "value_expression": "kills_stunstick",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_kills",
+            "display_name": "Most USP Match kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_357_kills",
+            "display_name": "Most .357 Magnum kills today",
+            "entity_type": "player",
+            "value_expression": "kills_357",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_smg1_kills",
+            "display_name": "Most Sub Machine Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_smg1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_smg1_grenade_kills",
+            "display_name": "Most SMG Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_smg1_grenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ar2_kills",
+            "display_name": "Most Combine Assault Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ar2",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_combine_ball_kills",
+            "display_name": "Most Combine Ball kills today",
+            "entity_type": "player",
+            "value_expression": "kills_combine_ball",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_shotgun_kills",
+            "display_name": "Most Shotgun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_shotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_crossbow_bolt_kills",
+            "display_name": "Most Crossbow kills today",
+            "entity_type": "player",
+            "value_expression": "kills_crossbow_bolt",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_rpg_missile_kills",
+            "display_name": "Most Rocket Propelled Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_rpg_missile",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_frag_kills",
+            "display_name": "Most Frag Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade_frag",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_slam_kills",
+            "display_name": "Most S.L.A.M kills today",
+            "entity_type": "player",
+            "value_expression": "kills_slam",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_physcannon_kills",
+            "display_name": "Most Gravity Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_physcannon",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_physics_kills",
+            "display_name": "Most Physics kills today",
+            "entity_type": "player",
+            "value_expression": "kills_physics",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "combine",
+            "display_name": "Combine",
+            "infos": {
+                "name": "Combine",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "rebels",
+            "display_name": "Rebels",
+            "infos": {
+                "name": "Rebels",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "crowbar",
+            "display_name": "Crowbar",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "stunstick",
+            "display_name": "Stun Stick",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol",
+            "display_name": "USP Match",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.75
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "357",
+            "display_name": ".357 Magnum",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "smg1",
+            "display_name": "Sub Machine Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "smg1_grenade",
+            "display_name": "SMG Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ar2",
+            "display_name": "Combine Assault Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "combine_ball",
+            "display_name": "Combine Ball",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "shotgun",
+            "display_name": "Shotgun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "crossbow_bolt",
+            "display_name": "Crossbow",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.75
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "rpg_missile",
+            "display_name": "Rocket Propelled Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade_frag",
+            "display_name": "Frag Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.75
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "slam",
+            "display_name": "S.L.A.M",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physcannon",
+            "display_name": "Gravity Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.15
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physics",
+            "display_name": "Physics",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physbox",
+            "display_name": "Physics box",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "player",
+            "display_name": "Telefrag",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "env_explosion",
+            "display_name": "Explosion",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a crossbow headshot in teamplay",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "rebels",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "crossbow_bolt",
+                            "headshot": true,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "headshot",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_crossbow_bolt",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "headshots_crossbow_bolt",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1005
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "rebels"
+                    }
+                ]
+            }
+        ]
+    }
+}

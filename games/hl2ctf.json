@@ -1,0 +1,317 @@
+{
+    "_comment": "Half-Life 2 Capture the Flag: games/hl2mp.json plus the mod's own weapons (its turrets, the OICW, the sniper rifle, Alyx's gun). It runs on pulsestats_source: the mod's flag events are not sent, so the captures are not counted.",
+    "extends": "hl2mp.json",
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ctf_combine_turret",
+            "display_name": "Combine Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ctf_combine_turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ctf_combine_turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ctf_rebel_turret",
+            "display_name": "Rebel Turret kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ctf_rebel_turret",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ctf_rebel_turret'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ctf_oicw",
+            "display_name": "OICW Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ctf_oicw",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ctf_oicw'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ctf_sniper",
+            "display_name": "Sniper Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ctf_sniper",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ctf_sniper'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_grenade_ctf_oicw_airburst",
+            "display_name": "OICW Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:grenade_ctf_oicw_airburst",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'grenade_ctf_oicw_airburst'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ctf_alyxgun",
+            "display_name": "Alyx Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ctf_alyxgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ctf_alyxgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_ctf_combine_turret_kills",
+            "display_name": "Most Combine Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ctf_combine_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ctf_rebel_turret_kills",
+            "display_name": "Most Rebel Turret kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ctf_rebel_turret",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ctf_oicw_kills",
+            "display_name": "Most OICW Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ctf_oicw",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ctf_sniper_kills",
+            "display_name": "Most Sniper Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ctf_sniper",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_grenade_ctf_oicw_airburst_kills",
+            "display_name": "Most OICW Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_grenade_ctf_oicw_airburst",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ctf_alyxgun_kills",
+            "display_name": "Most Alyx Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ctf_alyxgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "weapon",
+            "target_name": "ctf_combine_turret",
+            "display_name": "Combine Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.25
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ctf_rebel_turret",
+            "display_name": "Rebel Turret",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.25
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ctf_oicw",
+            "display_name": "OICW Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ctf_sniper",
+            "display_name": "Sniper Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "grenade_ctf_oicw_airburst",
+            "display_name": "OICW Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ctf_alyxgun",
+            "display_name": "Alyx Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.15
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "an OICW kill for the Combine",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "ctf_bluestorm"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "combine",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ctf_oicw",
+                            "map": "ctf_bluestorm"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_ctf_oicw",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "ctf_oicw",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "combine_time",
+                        "equals": 0
+                    }
+                ]
+            }
+        ]
+    }
+}
