@@ -42,10 +42,11 @@ LOCAL_INCLUDE_RE = re.compile(r'^#include\s+"([^"]+\.sp)"', re.M)
 # Each pack says it (#146): `tests.plugins` are the plugins it is the schema of, `tests.shared_plugins` the ones
 # it serves too - so a new pack brings its plugin into these tests without an edit here.
 PACKS = plugin_packs()
-# The plugins that are a game's whole event stream: they announce the map, push the game's own scoreboard and
-# add up the hits. pulsestats_ze is an ADD-ON next to pulsestats_zombie - the Zombie Escape half and nothing
-# else - so none of that is true of it, and the tests below that are about a whole stream say so.
-MAIN_PLUGINS = ("pulsestats_css.sp", "pulsestats_zombie.sp")
+# Every game plugin is a game's whole event stream - it announces the map, pushes the game's own scoreboard and
+# adds up the hits - unless it is an ADD-ON next to another one (the way pulsestats_ze was the Zombie Escape half
+# next to pulsestats_zombie), and none of that is true of an add-on. pulsestats_source and the plugins of the
+# other Source games (pulsestats_tf2, pulsestats_l4d, ...) are whole streams: the tests below hold for them too.
+ADDON_PLUGINS: tuple[str, ...] = ()
 # an event is a PulseStatsEvent (pulsestats.inc): `PulseStatsEvent data = new PulseStatsEvent("player_death")`
 EVENT_RE = re.compile(r'PulseStatsEvent\s+(\w+)\s*=\s*new PulseStatsEvent\((\w+|"\w+")\)')
 
@@ -91,12 +92,15 @@ class GamePlugin:
     def __init__(self, path: Path):
         self.name = path.name
         text = code(path)
+        # the source as it is written, comments included: what a test looks for in the plugin's own text
+        self.source = read(path)
         # ...and the modules it includes by path: the pushes of a plugin are what these tests read, wherever
-        # in its source they are
+        # in its source they are (pulsestats_source/stream.sp is most of every Source game's plugin)
         for included in LOCAL_INCLUDE_RE.findall(text):
             module = SCRIPTING / included
             if module.is_file():
                 text += "\n" + code(module)
+                self.source += "\n" + read(module)
         fallback = FALLBACK_RE.search(text)
         if self.name not in PACKS:
             raise AssertionError(f"{self.name}: add its pack to PACKS")
@@ -163,7 +167,7 @@ class GamePlugin:
 
 
 PLUGINS = [GamePlugin(path) for path in sorted(SCRIPTING.glob("*.sp")) if "#include <pulsestats_game>" in code(path)]
-MAIN = [plugin for plugin in PLUGINS if plugin.name in MAIN_PLUGINS]
+MAIN = [plugin for plugin in PLUGINS if plugin.name not in ADDON_PLUGINS]
 
 
 def plugin_code(name: str) -> dict[str, tuple[list[str], str]]:
@@ -418,6 +422,7 @@ class GamePluginTests(unittest.TestCase):
         """What PACKS was by hand before #146, read from the packs now: each plugin's own pack comes first."""
         self.assertEqual(PACKS, {
             "pulsestats_css.sp": ("css_default.json",),
+            "pulsestats_source.sp": ("source_default.json",),
             "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
         })
 
@@ -571,7 +576,7 @@ class GamePluginTests(unittest.TestCase):
         helper = functions(read(SCRIPTING / "include" / "pulsestats_game.inc"))
         self.assertNotIn("PulseStats_ShowChanges", helper["PulseStats_ShowConfiguredEvent"][1])
         for plugin in PLUGINS:
-            source = read(SCRIPTING / plugin.name)
+            source = plugin.source
             with self.subTest(plugin=plugin.name):
                 self.assertNotIn("PulseStats_AddReportStat", source)
                 self.assertNotIn("You %s", source)
@@ -651,7 +656,7 @@ class GamePluginTests(unittest.TestCase):
 
     def test_both_css_plugins_push_player_name_changes(self):
         for plugin in MAIN:
-            source = read(SCRIPTING / plugin.name)
+            source = plugin.source
             with self.subTest(plugin=plugin.name):
                 self.assertIn('HookEvent("player_changename", Event_PlayerChangeName, EventHookMode_Post)', source)
                 self.assertIn('event.GetString("newname", newName, sizeof(newName))', source)
@@ -678,7 +683,7 @@ class GamePluginTests(unittest.TestCase):
                     self.assertRegex(body, r"\bFlush(Hits|Pending)\(", function)
                 death = plugin.code["Event_PlayerDeath"][1]
                 self.assertLess(death.index("FlushHits(victim)"),
-                                re.search(r"PulseStats_Push|new PulseStatsEvent\(", death).start())
+                                re.search(r"PulseStats_Push|Stream_Push|new PulseStatsEvent\(", death).start())
                 # and the pack counts a hit with event.hits, which a plugin that does not send it defaults to 1
                 hurt = by_key(plugin.pack, "events")["player_hurt"]
                 self.assertEqual(hurt["event_data"]["hits"], {"type": "int", "default": 1})
