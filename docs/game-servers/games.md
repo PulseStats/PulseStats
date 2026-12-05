@@ -13,6 +13,8 @@
 | Counter-Strike: Source, zombie mods (ZombieReloaded) | `pulsestats_zombie` | `css_zombie.json` |
 | Counter-Strike: Source, Zombie Escape | `pulsestats_zombie` + srcdslab's `BossHP` | `css_ze.json` |
 | Team Fortress 2 | `pulsestats_tf2` | `tf2.json` |
+| Left 4 Dead | `pulsestats_l4d` | `l4d.json` |
+| Left 4 Dead 2 | `pulsestats_l4d` | `l4d2.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -44,6 +46,35 @@
 
 Teams are `red` and `blue`, with their time played (`red_time`, `blue_time`) and their round wins per map and per
 server. A won round (`teamplay_round_win`, a mini-round included) is the shared `round_win` team reward.
+
+## Left 4 Dead and Left 4 Dead 2
+
+One plugin, `pulsestats_l4d`, runs on both games. Load `l4d.json` on Left 4 Dead and `l4d2.json` on Left 4 Dead 2,
+which is built on it. The teams are `survivor` (Left 4 Dead 2's passing survivors included) and `infected`.
+
+- **The infected are mostly bots** in a campaign, and the daemon drops an event that names a bot unless the server
+  includes bots (`IncludeBotsInvoled`). So a special infected killed is credited to the killer alone, as
+  `killed_<class>`, and adds to their `special_kills`. A survivor helping a bot teammate is credited the same way.
+  The `kills` / `deaths` of `player_death` are the fights between players (versus).
+- **The horde**: every common infected killed is added up per survivor and sent with the hits as one
+  `infected_kills` event (`common_kills`, `common_headshots`, per map and per server too).
+- **Classes**: `player_class` when a player spawns (`survivor`, or the special infected), their `current_class`
+  info and the lives per class.
+- **Weapons**: the game's names, with HLstats' skill multipliers. In Left 4 Dead 2 a melee kill is the melee
+  weapon's own name (`katana`, `fireaxe`, `frying_pan`...).
+
+| Event | Points | |
+|---|---|---|
+| `killed_smoker` / `killed_boomer` / `killed_hunter` | 1 | |
+| `killed_tank` / `killed_witch` | 3 | `crowned_witch` (one shot) is counted, worth nothing |
+| `killed_spitter` / `killed_jockey` / `killed_charger` | 3 | Left 4 Dead 2 |
+| `healed_teammate` / `revived_teammate` / `rescued_survivor` | 5 / 3 / 2 | never yourself |
+| `defibrillated_teammate` / `bilebomb_tank` | 5 / 5 | Left 4 Dead 2; `used_adrenaline` is counted, worth nothing |
+| `startled_witch` | −5 | |
+| `friendly_fire` | −10 (Left 4 Dead 2: −3) | at most once a second per player |
+| `hunter_pounce` / `smoker_grab` / `boomer_vomit` | 6 | infected players |
+| `jockey_ride` / `charger_pummel` | 5 | infected players, Left 4 Dead 2 |
+| `incapacitated_survivor` | 25 | an infected player brought a survivor down |
 
 ## Any other Source game
 

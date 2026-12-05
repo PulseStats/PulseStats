@@ -1,0 +1,2026 @@
+{
+    "_comment": "Left 4 Dead: the Source games' pack (source_default.json) plus the survivors and the infected, the special infected killed (bots included), the horde, the weapons with their skill multipliers, and the game's actions - healing, reviving, rescuing, Witches, pounces, grabs, bile, incapacitated survivors, friendly fire - with what each one is worth. Needs pulsestats_l4d. games/l4d2.json is Left 4 Dead 2, built on this one: the plugin is the same, so the events only Left 4 Dead 2 has are declared here too (their stats are there).",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "survivor_time": 1,
+                            "infected_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_class",
+            "display_name": "Current class",
+            "description": "Survivor, or the special infected the player is",
+            "value_config": {
+                "type": "string",
+                "initial": "",
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "absolute": "event.class_name"
+                    }
+                }
+            }
+        }
+    ],
+    "events": [
+        {
+            "event_name": "killed_smoker",
+            "event_displayname": "Killed a Smoker",
+            "description": "Killed a Smoker: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_boomer",
+            "event_displayname": "Killed a Boomer",
+            "description": "Killed a Boomer: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_hunter",
+            "event_displayname": "Killed a Hunter",
+            "description": "Killed a Hunter: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_tank",
+            "event_displayname": "Killed a Tank",
+            "description": "Killed a Tank: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_witch",
+            "event_displayname": "Killed a Witch",
+            "description": "Killed a Witch: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "crowned_witch",
+            "event_displayname": "Crowned a Witch",
+            "description": "Killed a Witch with a single shot, before she could get up.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "startled_witch",
+            "event_displayname": "Startled a Witch",
+            "description": "Startled a Witch: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "healed_teammate",
+            "event_displayname": "Healed a teammate",
+            "description": "Used a first aid kit on another survivor (attacker is the healer).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "revived_teammate",
+            "event_displayname": "Revived a teammate",
+            "description": "Picked up an incapacitated or hanging survivor (attacker is the one who helped).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "rescued_survivor",
+            "event_displayname": "Rescued a survivor",
+            "description": "Rescued a survivor: an action of the game, pushed by pulsestats_l4d.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "hunter_pounce",
+            "event_displayname": "Pounced on a survivor",
+            "description": "A Hunter pinned a survivor (attacker is the Hunter).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "smoker_grab",
+            "event_displayname": "Grabbed a survivor",
+            "description": "A Smoker caught a survivor (attacker is the Smoker).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "boomer_vomit",
+            "event_displayname": "Vomited on a survivor",
+            "description": "A Boomer covered a survivor in bile (attacker is the Boomer).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "incapacitated_survivor",
+            "event_displayname": "Incapacitated a survivor",
+            "description": "An infected player incapacitated a survivor (attacker is the infected).",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "friendly_fire",
+            "event_displayname": "Friendly fire",
+            "description": "Hurt another survivor (attacker is the one who shot). Counted at most once a second per player.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "infected_kills",
+            "_comment_dont_save": "dont_save (#253): batched common infected kills: what anybody reads back is the counters",
+            "dont_save": true,
+            "event_displayname": "Common infected killed",
+            "description": "The common infected a survivor killed, added up per player by pulsestats_l4d and sent every sm_pulsestats_hits_interval seconds: kills is how many, headshots how many of them were.",
+            "roles": {
+                "attacker": "player",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "kills": {
+                    "type": "int",
+                    "default": 1
+                },
+                "headshots": {
+                    "type": "int",
+                    "default": 0
+                }
+            }
+        },
+        {
+            "event_name": "player_class",
+            "_comment_dont_save": "dont_save (#253): it only keeps the player's current_class and the lives per class",
+            "dont_save": true,
+            "event_displayname": "Player class",
+            "description": "What a player spawned as: survivor, or the special infected (smoker, boomer, hunter, tank, spitter, jockey, charger).",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "class_name": {
+                    "type": "string",
+                    "required": true
+                },
+                "spawned": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "killed_spitter",
+            "event_displayname": "Killed a Spitter",
+            "description": "Killed a Spitter. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_jockey",
+            "event_displayname": "Killed a Jockey",
+            "description": "Killed a Jockey. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_charger",
+            "event_displayname": "Killed a Charger",
+            "description": "Killed a Charger. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "defibrillated_teammate",
+            "event_displayname": "Defibrillated a teammate",
+            "description": "Defibrillated a teammate. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "used_adrenaline",
+            "event_displayname": "Used adrenaline",
+            "description": "Used adrenaline. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "jockey_ride",
+            "event_displayname": "Rode a survivor",
+            "description": "A Jockey jumped on a survivor (attacker is the Jockey). Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "charger_pummel",
+            "event_displayname": "Pummeled a survivor",
+            "description": "A Charger started pummeling a survivor (attacker is the Charger). Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "bilebomb_tank",
+            "event_displayname": "Bile-bombed a Tank",
+            "description": "Bile-bombed a Tank. Left 4 Dead 2 only: its stats are in games/l4d2.json.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "value_config": {
+                "events": {
+                    "killed_smoker": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Smoker ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_boomer": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Boomer ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_hunter": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Hunter ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_tank": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Tank ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_witch": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a Witch ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "startled_witch": {
+                        "role": "attacker",
+                        "increment": -5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for startling a Witch ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "healed_teammate": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for healing a teammate ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "revived_teammate": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for reviving a teammate ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "rescued_survivor": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a survivor from a closet ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "hunter_pounce": {
+                        "role": "attacker",
+                        "increment": 6,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for pouncing on a survivor ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "smoker_grab": {
+                        "role": "attacker",
+                        "increment": 6,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for grabbing a survivor with your tongue ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "boomer_vomit": {
+                        "role": "attacker",
+                        "increment": 6,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for vomiting on a survivor ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "incapacitated_survivor": {
+                        "role": "attacker",
+                        "increment": 25,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for bringing a survivor down ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "friendly_fire": {
+                        "role": "attacker",
+                        "increment": -10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for shooting a teammate ({format_num(attacker.stats.skill)})."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "survivor_time",
+            "display_name": "Time as a survivor",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Survivors",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "survivor",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'survivor'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "infected_time",
+            "display_name": "Time as infected",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Infected",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "infected",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'infected'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "survivor_wins",
+            "display_name": "Survivors wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'survivor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "survivor_wins",
+            "display_name": "Survivors wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'survivor'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "infected_wins",
+            "display_name": "Infected wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'infected'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "infected_wins",
+            "display_name": "Infected wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'infected'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_rifle",
+            "display_name": "M16 Assault Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rifle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rifle'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_rifle",
+            "display_name": "M16 Assault Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:rifle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'rifle' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_autoshotgun",
+            "display_name": "Auto Shotgun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:autoshotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'autoshotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_autoshotgun",
+            "display_name": "Auto Shotgun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:autoshotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'autoshotgun' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pumpshotgun",
+            "display_name": "Pump Shotgun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pumpshotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pumpshotgun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_pumpshotgun",
+            "display_name": "Pump Shotgun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pumpshotgun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pumpshotgun' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_smg",
+            "display_name": "Uzi kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smg",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smg'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_smg",
+            "display_name": "Uzi headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:smg",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'smg' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol",
+            "display_name": "Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_pistol",
+            "display_name": "Pistol headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_dual_pistols",
+            "display_name": "Dual Pistols kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:dual_pistols",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'dual_pistols'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_dual_pistols",
+            "display_name": "Dual Pistols headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:dual_pistols",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'dual_pistols' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hunting_rifle",
+            "display_name": "Hunting Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hunting_rifle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hunting_rifle'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_hunting_rifle",
+            "display_name": "Hunting Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hunting_rifle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hunting_rifle' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pipe_bomb",
+            "display_name": "Pipe Bomb kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pipe_bomb",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pipe_bomb'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_prop_minigun",
+            "display_name": "Mounted Machine Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:prop_minigun",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'prop_minigun'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_inferno",
+            "display_name": "Molotov/Gas Can Fire kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:inferno",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'inferno'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_smoker",
+            "display_name": "Killed a Smoker",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_smoker": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_boomer",
+            "display_name": "Killed a Boomer",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_boomer": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_hunter",
+            "display_name": "Killed a Hunter",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_hunter": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_tank",
+            "display_name": "Killed a Tank",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_tank": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_witch",
+            "display_name": "Killed a Witch",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_witch": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_crowned_witch",
+            "display_name": "Crowned a Witch",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "crowned_witch": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_startled_witch",
+            "display_name": "Startled a Witch",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "startled_witch": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_healed_teammate",
+            "display_name": "Healed a teammate",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "healed_teammate": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_revived_teammate",
+            "display_name": "Revived a teammate",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "revived_teammate": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_rescued_survivor",
+            "display_name": "Rescued a survivor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "rescued_survivor": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_hunter_pounce",
+            "display_name": "Pounced on a survivor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "hunter_pounce": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_smoker_grab",
+            "display_name": "Grabbed a survivor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "smoker_grab": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_boomer_vomit",
+            "display_name": "Vomited on a survivor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "boomer_vomit": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_incapacitated_survivor",
+            "display_name": "Incapacitated a survivor",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "incapacitated_survivor": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_friendly_fire",
+            "display_name": "Friendly fire",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "friendly_fire": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "common_kills",
+            "display_name": "Common infected killed",
+            "is_leaderboard": true,
+            "description": "The horde: added up per player by the plugin and sent with the hits (infected_kills).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "infected_kills": {
+                        "role": "attacker",
+                        "increment": "event.kills"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "common_headshots",
+            "display_name": "Common infected headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "infected_kills": {
+                        "role": "attacker",
+                        "increment": "event.headshots"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "common_kills",
+            "display_name": "Common infected killed",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "infected_kills": {
+                        "role": "map",
+                        "increment": "event.kills"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "common_kills",
+            "display_name": "Common infected killed",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "infected_kills": {
+                        "role": "srv",
+                        "increment": "event.kills"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "special_kills",
+            "display_name": "Special infected killed",
+            "is_leaderboard": true,
+            "description": "Smokers, Boomers, Hunters, Tanks, Witches (and Spitters, Jockeys and Chargers in Left 4 Dead 2), bots included: the kills of the co-op campaign.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_smoker": {
+                        "role": "attacker",
+                        "increment": 1
+                    },
+                    "killed_boomer": {
+                        "role": "attacker",
+                        "increment": 1
+                    },
+                    "killed_hunter": {
+                        "role": "attacker",
+                        "increment": 1
+                    },
+                    "killed_tank": {
+                        "role": "attacker",
+                        "increment": 1
+                    },
+                    "killed_witch": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_smoker",
+            "display_name": "Lives as a Smoker",
+            "description": "How many times the player spawned as this special infected",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'smoker' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_boomer",
+            "display_name": "Lives as a Boomer",
+            "description": "How many times the player spawned as this special infected",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'boomer' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_hunter",
+            "display_name": "Lives as a Hunter",
+            "description": "How many times the player spawned as this special infected",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'hunter' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_tank",
+            "display_name": "Lives as a Tank",
+            "description": "How many times the player spawned as this special infected",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'tank' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_smoker",
+            "display_name": "Top Killed a Smoker today",
+            "entity_type": "player",
+            "value_expression": "action_killed_smoker",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_boomer",
+            "display_name": "Top Killed a Boomer today",
+            "entity_type": "player",
+            "value_expression": "action_killed_boomer",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_hunter",
+            "display_name": "Top Killed a Hunter today",
+            "entity_type": "player",
+            "value_expression": "action_killed_hunter",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_tank",
+            "display_name": "Top Killed a Tank today",
+            "entity_type": "player",
+            "value_expression": "action_killed_tank",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_witch",
+            "display_name": "Top Killed a Witch today",
+            "entity_type": "player",
+            "value_expression": "action_killed_witch",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_crowned_witch",
+            "display_name": "Top Crowned a Witch today",
+            "entity_type": "player",
+            "value_expression": "action_crowned_witch",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_startled_witch",
+            "display_name": "Top Startled a Witch today",
+            "entity_type": "player",
+            "value_expression": "action_startled_witch",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_healed_teammate",
+            "display_name": "Top Healed a teammate today",
+            "entity_type": "player",
+            "value_expression": "action_healed_teammate",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_revived_teammate",
+            "display_name": "Top Revived a teammate today",
+            "entity_type": "player",
+            "value_expression": "action_revived_teammate",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_rescued_survivor",
+            "display_name": "Top Rescued a survivor today",
+            "entity_type": "player",
+            "value_expression": "action_rescued_survivor",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_hunter_pounce",
+            "display_name": "Top Pounced on a survivor today",
+            "entity_type": "player",
+            "value_expression": "action_hunter_pounce",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_smoker_grab",
+            "display_name": "Top Grabbed a survivor today",
+            "entity_type": "player",
+            "value_expression": "action_smoker_grab",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_boomer_vomit",
+            "display_name": "Top Vomited on a survivor today",
+            "entity_type": "player",
+            "value_expression": "action_boomer_vomit",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_incapacitated_survivor",
+            "display_name": "Top Incapacitated a survivor today",
+            "entity_type": "player",
+            "value_expression": "action_incapacitated_survivor",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_friendly_fire",
+            "display_name": "Top Friendly fire today",
+            "entity_type": "player",
+            "value_expression": "action_friendly_fire",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_rifle_kills",
+            "display_name": "Most M16 Assault Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_rifle",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_autoshotgun_kills",
+            "display_name": "Most Auto Shotgun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_autoshotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pumpshotgun_kills",
+            "display_name": "Most Pump Shotgun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pumpshotgun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_smg_kills",
+            "display_name": "Most Uzi kills today",
+            "entity_type": "player",
+            "value_expression": "kills_smg",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_kills",
+            "display_name": "Most Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_dual_pistols_kills",
+            "display_name": "Most Dual Pistols kills today",
+            "entity_type": "player",
+            "value_expression": "kills_dual_pistols",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hunting_rifle_kills",
+            "display_name": "Most Hunting Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hunting_rifle",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pipe_bomb_kills",
+            "display_name": "Most Pipe Bomb kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pipe_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_prop_minigun_kills",
+            "display_name": "Most Mounted Machine Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_prop_minigun",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_inferno_kills",
+            "display_name": "Most Molotov/Gas Can Fire kills today",
+            "entity_type": "player",
+            "value_expression": "kills_inferno",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_common_kills",
+            "display_name": "Most common infected killed today",
+            "entity_type": "player",
+            "value_expression": "common_kills",
+            "sort_order": "desc",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_special_kills",
+            "display_name": "Most special infected killed today",
+            "entity_type": "player",
+            "value_expression": "special_kills",
+            "sort_order": "desc",
+            "top_n": 3,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "survivor",
+            "display_name": "Survivors",
+            "infos": {
+                "name": "Survivors",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "infected",
+            "display_name": "Infected",
+            "infos": {
+                "name": "Infected",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "rifle",
+            "display_name": "M16 Assault Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "autoshotgun",
+            "display_name": "Auto Shotgun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pumpshotgun",
+            "display_name": "Pump Shotgun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "smg",
+            "display_name": "Uzi",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "dual_pistols",
+            "display_name": "Dual Pistols",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.6
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pipe_bomb",
+            "display_name": "Pipe Bomb",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hunting_rifle",
+            "display_name": "Hunting Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol",
+            "display_name": "Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "prop_minigun",
+            "display_name": "Mounted Machine Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tank_claw",
+            "display_name": "Tank's Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hunter_claw",
+            "display_name": "Hunter's Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "smoker_claw",
+            "display_name": "Smoker's Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "boomer_claw",
+            "display_name": "Boomer's Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "inferno",
+            "display_name": "Molotov/Gas Can Fire",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "infected",
+            "display_name": "Infected Horde",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "witch",
+            "display_name": "Witch's Claws",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "entityflame",
+            "display_name": "Blaze",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 3.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "first_aid_kit",
+            "display_name": "First Aid Kit Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "gascan",
+            "display_name": "Gas Can Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "molotov",
+            "display_name": "Molotov Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pain_pills",
+            "display_name": "Pain Pills Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "player",
+            "display_name": "Player",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "propanetank",
+            "display_name": "Propane Tank Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tank_rock",
+            "display_name": "Tank's Rock",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "oxygentank",
+            "display_name": "Oxygen Tank Smash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "prop_physics",
+            "display_name": "Prop Physics",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_l4d.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a co-op round: a Hunter and the horde",
+                "players": {
+                    "A": "Alice"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "survivor",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "killed_hunter",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "infected_kills",
+                        "data": {
+                            "attacker": "$A",
+                            "kills": 30,
+                            "headshots": 12,
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "healed_teammate",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "c1m1_hotel"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "special_kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "common_kills",
+                        "equals": 30
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "common_headshots",
+                        "equals": 12
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_healed_teammate",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1006
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "c1m1_hotel",
+                        "stat": "common_kills",
+                        "equals": 30
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "survivor"
+                    }
+                ]
+            },
+            {
+                "name": "versus: an infected player brings a survivor down",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "infected",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_class",
+                        "data": {
+                            "player": "$A",
+                            "class_name": "hunter",
+                            "spawned": true
+                        }
+                    },
+                    {
+                        "event": "hunter_pounce",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "incapacitated_survivor",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "c1m1_hotel"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "hunter_claw",
+                            "map": "c1m1_hotel"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "spawns_as_hunter",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_hunter_pounce",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_class",
+                        "equals": "hunter"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1031
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "hunter_claw",
+                        "stat": "kills",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
+}

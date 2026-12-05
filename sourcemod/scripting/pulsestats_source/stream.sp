@@ -30,6 +30,8 @@
  *   PS_GAME_DEATH_WEAPON   void Game_DeathWeapon(Event event, char[] weapon, int maxlen)
  *   PS_GAME_HEADSHOT       bool Game_IsHeadshot(Event event, int victim)
  *   PS_GAME_HURT_DAMAGE    int Game_HurtDamage(Event event, int victim)
+ *   PS_GAME_FLUSH          void Game_FlushPending(int client)        send what the game plugin adds up itself:
+ *                              everything (0), or this client's - with the hits, at the same moments
  *
  * MinPlayers (#254): as in pulsestats_css, what is only points (the kill, the hits, the shots, the actions, the
  * team rewards) is not sent below the minimum, and what carries state (the map, the rounds, the teams, the
@@ -142,6 +144,9 @@ public void OnClientDisconnect(int client)
 {
 	FlushHits(client);
 	FlushShots(client);
+#if defined PS_GAME_FLUSH
+	Game_FlushPending(client);
+#endif
 	g_iKillStreak[client] = 0;
 #if defined PS_GAME_DISCONNECT
 	Game_OnClientDisconnect(client);
@@ -375,6 +380,9 @@ void FlushPending()
 {
 	FlushHits();
 	FlushShots();
+#if defined PS_GAME_FLUSH
+	Game_FlushPending(0);
+#endif
 }
 
 public Action Timer_FlushHits(Handle timer)
