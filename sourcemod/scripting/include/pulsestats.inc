@@ -149,7 +149,7 @@ methodmap PulseStatsEvent __nullable__
  *       PulseStatsJson reply = PulseStatsJson.Parse(response);
  *       PulseStatsJson result = reply != null ? reply.GetObject("data") : null;
  *       int position = result != null ? result.GetInt("position", 0) : 0;
- *       PulseStatsJsonArray rows = result != null ? result.GetArray("rows") : null;
+ *       PulseStatsJsonArray rows = PulseStats_GetJsonArray(result, "rows");
  *       for (int i = 0; rows != null && i < rows.Length; i++)
  *       {
  *           PulseStatsJson row = rows.GetObject(i);
@@ -159,10 +159,9 @@ methodmap PulseStatsEvent __nullable__
  *           reply.Close();                               // the whole tree: result, rows and every row with it
  *   }
  *
- * It is sm-json's JSON_Object and JSON_Array by other names, so code written for those reads the same. What is
- * different: a value is the core's, and the plugin holds its id. An object or an array the plugin CREATES (new,
+ * A value is the core's, and the plugin holds its id. An object or an array the plugin CREATES (new,
  * Parse) is a root, which it closes with Close() (not delete: the handle is not the plugin's). One it GETS out of
- * another (GetObject, GetArray) is a part of that root and is freed with it - closing a part does nothing. A root
+ * another (GetObject, PulseStats_GetJsonArray) is a part of that root and is freed with it - closing a part does nothing. A root
  * given to SetObject / PushObject becomes a part of the tree it is put in. Whatever a plugin still holds when it
  * is unloaded is freed with it.
  *
@@ -227,7 +226,7 @@ methodmap PulseStatsJson __nullable__
 	/** Put a root (new PulseStatsJson / PulseStatsJsonArray) at "key": it is a part of this tree from now on. */
 	public native bool SetObject(const char[] key, PulseStatsJson value);
 
-	/** At least the size of the encoded text, without its terminating zero (sm-json's estimate: a buffer of this + 1 always fits it). */
+	/** At least the size of the encoded text, without its terminating zero: a buffer of this + 1 always fits it. */
 	public native int EncodeSize();
 
 	/** Encode it. False (and nothing written) when the buffer is too small for it. */
@@ -258,7 +257,7 @@ methodmap PulseStatsJsonArray < PulseStatsJson
 	public native int PushObject(PulseStatsJson value);
 }
 
-/** Close `json` when it is not null, and set it to null: sm-json's json_cleanup_and_delete. */
+/** Close `json` when it is not null, and set it to null. */
 stock void PulseStats_CloseJson(PulseStatsJson &json)
 {
 	if (json != null)
