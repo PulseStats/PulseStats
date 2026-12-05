@@ -15,6 +15,7 @@
 | Team Fortress 2 | `pulsestats_tf2` | `tf2.json` |
 | Left 4 Dead | `pulsestats_l4d` | `l4d.json` |
 | Left 4 Dead 2 | `pulsestats_l4d` | `l4d2.json` |
+| Day of Defeat: Source | `pulsestats_dods` | `dods.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -75,6 +76,21 @@ which is built on it. The teams are `survivor` (Left 4 Dead 2's passing survivor
 | `hunter_pounce` / `smoker_grab` / `boomer_vomit` | 6 | infected players |
 | `jockey_ride` / `charger_pummel` | 5 | infected players, Left 4 Dead 2 |
 | `incapacitated_survivor` | 25 | an infected player brought a survivor down |
+
+## Day of Defeat: Source
+
+`pulsestats_dods` adds to the shared events (whose rounds are `dod_round_start` / `dod_round_win`, a won round
+being worth 5 team points as in HLstats):
+
+| Event | Points | |
+|---|---|---|
+| `point_captured` | 6 | every capper; `team_point_captured` gives their team 1 team point |
+| `capture_blocked` | 6 | the blocker, and the player they stopped |
+| `bomb_planted` / `bomb_defused` | 6 | and 1 team point (`team_bomb_planted` / `team_bomb_defused`) |
+| `killed_planter` / `killed_defuser` | 2 | |
+
+The teams are `allies` and `axis`. The game has no `weapon_fire`: its shots are `dod_stats_weapon_attack`. Its
+kills say nothing about headshots, so a headshot is a kill whose last bullet hit the head.
 
 ## Any other Source game
 

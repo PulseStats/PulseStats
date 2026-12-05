@@ -423,6 +423,7 @@ class GamePluginTests(unittest.TestCase):
         self.assertEqual(PACKS, {
             "pulsestats_css.sp": ("css_default.json",),
             "pulsestats_source.sp": ("source_default.json",),
+            "pulsestats_dods.sp": ("dods.json",),
             "pulsestats_l4d.sp": ("l4d.json", "l4d2.json"),
             "pulsestats_tf2.sp": ("tf2.json",),
             "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
