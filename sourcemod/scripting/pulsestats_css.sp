@@ -33,7 +33,6 @@
 #include <sourcemod>
 #include <sdktools>
 #include <cstrike>
-#include <json>
 #include <multicolors>
 #include <pulsestats>
 #include <pulsestats_game>
@@ -94,7 +93,7 @@ public void OnPluginStart()
 /** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
 public void OnPluginEnd()
 {
-	if (GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent") == FeatureStatus_Available)
+	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") == FeatureStatus_Available)
 		FlushPending();
 }
 
@@ -139,10 +138,10 @@ public void OnMapStart()
 		g_bHasStartedMap = true;
 		return;
 	}
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("map_start");
 	data.SetString("map", g_sMap);
 	data.SetBool("is_change", g_bHasStartedMap);
-	PulseStats_PushJsonEvent("map_start", data);
+	data.Send();
 	g_bHasStartedMap = true;
 }
 
@@ -186,7 +185,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// (client 0 would be every line: a victim who is gone already had theirs sent when they left)
 	if (victim > 0)
 		FlushHits(victim);
-	PulseStats_PushCssDeath(event, PulseStats_ShowConfiguredEvent);
+	PulseStats_PushCssDeath(event);
 
 	if (attacker < 1 || attacker == victim)
 		return;
@@ -223,20 +222,20 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	PulseStats_AddHit(attacker, victim, "", event.GetInt("hitgroup"), event.GetInt("dmg_health"));
 }
 
-bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = INVALID_FUNCTION, any callbackData = 0)
+bool PulseStats_PushCssDeath(Event event)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "victim", victim))
+	PulseStatsEvent data = new PulseStatsEvent("player_death");
+	if (!data.SetClient("victim", victim))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return false;
 	}
 	// If the attacker is a player but not authorized then stop
-	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
+	if (attacker > 0 && !data.SetClient("attacker", attacker))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return false;
 	}
 
@@ -249,15 +248,13 @@ bool PulseStats_PushCssDeath(Event event, PulseStats_EventCallback callback = IN
 	data.SetBool("headshot", event.GetBool("headshot"));
 	data.SetBool("attacker_present", attackerPresent);
 	data.SetString("map", g_sMap);
-	if (callback != INVALID_FUNCTION)
-		return PulseStats_PushJsonEvent("player_death", data, callback, callbackData);
-	return PulseStats_PushJsonEvent("player_death", data);
+	return data.Send();
 }
 
 /** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all (no attacker for the world). */
 bool PulseStats_PushCssHurt(PulseStatsHits hit)
 {
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("player_hurt");
 	if (hit.attackerId[0] != '\0')
 		data.SetString("attacker", hit.attackerId);
 	data.SetString("victim", hit.victimId);
@@ -265,7 +262,7 @@ bool PulseStats_PushCssHurt(PulseStatsHits hit)
 	data.SetInt("hits", hit.hits);
 	data.SetInt("hitgroup", hit.hitgroup);
 	data.SetString("map", g_sMap);
-	return PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+	return data.Send();
 }
 
 /** Push the pending hits: all of them (client 0), or the ones this client is the attacker or the victim of. */
@@ -328,12 +325,12 @@ void PushCssShots(int client)
 	if (client < 1 || client > MaxClients || g_iShots[client] == 0)
 		return;
 
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("weapon_fire");
 	data.SetString("attacker", g_sShooterId[client]);
 	data.SetInt("shots", g_iShots[client]);
 	data.SetString("map", g_sMap);
 	g_iShots[client] = 0;
-	PulseStats_PushJsonEvent("weapon_fire", data);
+	data.Send();
 }
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
@@ -443,15 +440,15 @@ bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 
 	if (!PulseStats_ShouldPushPoints(name))
 		return false;
 
-	JSON_Object data = new JSON_Object();
-	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
+	PulseStatsEvent data = new PulseStatsEvent(name);
+	if (attacker > 0 && !data.SetClient("attacker", attacker))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return false;
 	}
-	if (victim > 0 && !PulseStats_SetClient(data, "victim", victim))
+	if (victim > 0 && !data.SetClient("victim", victim))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return false;
 	}
 	if (includeTeam)
@@ -462,17 +459,14 @@ bool PulseStats_PushCssAction(const char[] name, int attacker = 0, int victim = 
 			data.SetString("team", "t");
 		else
 		{
-			json_cleanup_and_delete(data);
+			data.Cancel();
 			return false;
 		}
 	}
 	if (includeMap)
 		data.SetString("map", g_sMap);
 
-	if (attacker < 1)
-		return PulseStats_PushJsonEvent(name, data);
-
-	return PulseStats_PushJsonEvent(name, data, PulseStats_ShowConfiguredEvent, 0);
+	return data.Send();
 }
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
@@ -551,10 +545,10 @@ void PushTeamScore(int team)
 	char team_str[5];
 	GetTeamNameShortened(team, team_str, sizeof(team_str));
 
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("team_score");
 	data.SetString("team", team_str);
 	data.SetInt("score", GetTeamScore(team));
-	PulseStats_PushJsonEvent("team_score", data);
+	data.Send();
 }
 
 void PushPlayerScore(int client)
@@ -562,32 +556,32 @@ void PushPlayerScore(int client)
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
 
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent data = new PulseStatsEvent("player_score");
+	if (!data.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 	data.SetInt("score", GetClientFrags(client));
 	data.SetInt("deaths", GetClientDeaths(client));
-	PulseStats_PushJsonEvent("player_score", data);
+	data.Send();
 }
 
 void PulseStats_PushCssRoundEnd(const char[] winner, const char[] team = "")
 {
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("round_end");
 	data.SetString("winner", winner);
 	data.SetString("map", g_sMap);
 	if (team[0] != '\0')
 		data.SetString("team", team);
-	PulseStats_PushJsonEvent("round_end", data);
+	data.Send();
 }
 
 void PulseStats_PushCssRoundStart()
 {
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("round_start");
 	data.SetString("map", g_sMap);
-	PulseStats_PushJsonEvent("round_start", data);
+	data.Send();
 }
 
 /**
@@ -601,15 +595,10 @@ void PulseStats_PushTeamReward(const char[] action, int team)
 	if (!PulseStats_ShouldPushPoints(action))            // #254
 		return;
 
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent(action);
 	data.SetString("team", team == TEAM_T ? "t" : "ct");
 
-	PulseStats_PushJsonEvent(action, data, PulseStats_ShowTeamReward, 0);
-}
-
-public void PulseStats_ShowTeamReward(const char[] name, bool success, const char[] result, any data)
-{
-	PulseStats_ShowConfiguredEvent(name, success, result, data);
+	data.Send();
 }
 
 public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
@@ -632,10 +621,10 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 	if (team == -1)
 		team = GetClientTeam(client);
 
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent data = new PulseStatsEvent("player_team");
+	if (!data.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 
@@ -644,7 +633,7 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 	GetTeamNameShortened(oldteam, oldteam_str, sizeof(oldteam_str));
 	data.SetString("team", team_str);
 	data.SetString("oldteam", oldteam_str);
-	PulseStats_PushJsonEvent("player_team", data);
+	data.Send();
 }
 
 void GetTeamNameShortened(int team_id, char[] buff, int max_len)

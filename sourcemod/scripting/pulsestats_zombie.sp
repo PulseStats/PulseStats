@@ -40,7 +40,6 @@
 
 #include <sourcemod>
 #include <sdktools>
-#include <json>
 #include <multicolors>
 #include <zombiereloaded>
 #include <pulsestats>
@@ -97,7 +96,7 @@ public void OnPluginStart()
 /** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
 public void OnPluginEnd()
 {
-	if (GetFeatureStatus(FeatureType_Native, "PulseStats_PushEvent") == FeatureStatus_Available)
+	if (GetFeatureStatus(FeatureType_Native, "PulseStatsEvent.Send") == FeatureStatus_Available)
 		FlushHits();
 }
 
@@ -148,10 +147,10 @@ public void OnMapStart()
 		g_bHasStartedMap = true;
 		return;
 	}
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("map_start");
 	data.SetString("map", g_sMap);
 	data.SetBool("is_change", g_bHasStartedMap);
-	PulseStats_PushJsonEvent("map_start", data);
+	data.Send();
 	g_bHasStartedMap = true;
 }
 
@@ -183,10 +182,10 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	}
 	// what this human did before they turned, before the infection that ends it
 	FlushHits(client);
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "victim", client))
+	PulseStatsEvent data = new PulseStatsEvent("player_infect");
+	if (!data.SetClient("victim", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 
@@ -194,7 +193,7 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	if (!motherInfect && attacker > 0 && attacker != client)
 	{
 		PulseStats_MarkPlaying(attacker);           // infecting somebody is being there (PulseStats_MarkPlaying)
-		PulseStats_SetClient(data, "attacker", attacker);
+		data.SetClient("attacker", attacker);
 		// g_iInfectedBy holds a userid (it survives a reconnect into another slot), so the chain is only
 		// credited once that userid still resolves to somebody in the game
 		int infectedBy = GetClientOfUserId(g_iInfectedBy[attacker]);
@@ -204,9 +203,9 @@ public void ZR_OnClientInfected(int client, int attacker, bool motherInfect, boo
 	}
 	data.SetBool("mother", motherInfect);
 	if (superClient > 0)
-		PulseStats_SetClient(data, "super", superClient);
+		data.SetClient("super", superClient);
 
-	PulseStats_PushJsonEvent("player_infect", data, PulseStats_ShowInfectionChanges, 0);
+	data.Send();
 
 	g_iInfectedBy[client] = (attacker > 0 && attacker != client) ? GetClientUserId(attacker) : 0;
 	g_fInfectedAt[client] = GetGameTime();
@@ -237,15 +236,15 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	PulseStats_MarkPlaying(attacker);               // killing somebody is being there (PulseStats_MarkPlaying)
 	if (!PulseStats_ShouldPushPoints("player_death"))       // #254
 		return;
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "victim", victim))
+	PulseStatsEvent data = new PulseStatsEvent("player_death");
+	if (!data.SetClient("victim", victim))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
-	if (attacker > 0 && !PulseStats_SetClient(data, "attacker", attacker))
+	if (attacker > 0 && !data.SetClient("attacker", attacker))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 	char weapon[64];
@@ -253,17 +252,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	if (weapon[0] != '\0')
 		data.SetString("weapon", weapon);
 
-	PulseStats_PushJsonEvent("player_death", data, PulseStats_ShowEventChanges, 0);
-}
-
-stock void PulseStats_ShowEventChanges(const char[] name, bool success, const char[] result, any data)
-{
-	PulseStats_ShowConfiguredEvent(name, success, result, data);
-}
-
-stock void PulseStats_ShowInfectionChanges(const char[] name, bool success, const char[] result, any data)
-{
-	PulseStats_ShowConfiguredEvent(name, success, result, data);
+	data.Send();
 }
 
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
@@ -296,14 +285,14 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 /** One line of added-up hits as one player_hurt: `hits` of them, `damage` in all. */
 void PushZombieHurt(PulseStatsHits hit)
 {
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("player_hurt");
 	data.SetString("victim", hit.victimId);
 	data.SetString("attacker", hit.attackerId);
 	data.SetString("weapon", hit.weapon);
 	data.SetInt("damage", hit.damage);
 	data.SetInt("hits", hit.hits);
 	data.SetInt("hitgroup", hit.hitgroup);
-	PulseStats_PushJsonEvent("player_hurt", data, PulseStats_ShowConfiguredEvent, 0);
+	data.Send();
 }
 
 /** Push the pending hits: all of them (client 0), or the ones this client is the attacker or the victim of. */
@@ -338,9 +327,9 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 		g_fInfectedAt[client] = 0.0;
 	}
 
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("round_start");
 	data.SetString("map", g_sMap);
-	PulseStats_PushJsonEvent("round_start", data);
+	data.Send();
 	PushScores();
 }
 
@@ -375,10 +364,10 @@ void PushTeamScore(int team)
 	char teamStr[8];
 	GetZombieTeamName(team, teamStr, sizeof(teamStr));
 
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("team_score");
 	data.SetString("team", teamStr);
 	data.SetInt("score", GetTeamScore(team));
-	PulseStats_PushJsonEvent("team_score", data);
+	data.Send();
 }
 
 void PushPlayerScore(int client)
@@ -386,15 +375,15 @@ void PushPlayerScore(int client)
 	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
 
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent data = new PulseStatsEvent("player_score");
+	if (!data.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 	data.SetInt("score", GetClientFrags(client));
 	data.SetInt("deaths", GetClientDeaths(client));
-	PulseStats_PushJsonEvent("player_score", data);
+	data.Send();
 }
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
@@ -402,7 +391,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 	// the round's damage belongs to the round period round_end closes
 	FlushHits();
 	int winner = event.GetInt("winner");
-	JSON_Object data = new JSON_Object();
+	PulseStatsEvent data = new PulseStatsEvent("round_end");
 	data.SetString("map", g_sMap);
 	switch (winner)
 	{
@@ -421,7 +410,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 			data.SetString("winner", "none");
 		}
 	}
-	PulseStats_PushJsonEvent("round_end", data, PulseStats_ShowEventChanges, 0);
+	data.Send();
 	// after the round has been counted, not during it: see PushScores(). NO_MAPCHANGE so a round that ends the
 	// map does not push the scores the next map has already reset.
 	CreateTimer(1.0, Timer_PushScores, 0, TIMER_FLAG_NO_MAPCHANGE);
@@ -478,16 +467,16 @@ public void Frame_PushPodiums()
 
 void PushPodiumPlace(const char[] name, int client, int rank, const char[] team)
 {
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent data = new PulseStatsEvent(name);
+	if (!data.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 	data.SetString("team", team);
 	data.SetString("map", g_sMap);
 	data.SetInt("rank", rank);
-	PulseStats_PushJsonEvent(name, data);
+	data.Send();
 }
 
 /** Another plugin's cvar, or `fallback` when it is not loaded. */
@@ -512,10 +501,10 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 	if (team == -1)
 		team = GetClientTeam(client);
 
-	JSON_Object data = new JSON_Object();
-	if (!PulseStats_SetClient(data, "player", client))
+	PulseStatsEvent data = new PulseStatsEvent("player_team");
+	if (!data.SetClient("player", client))
 	{
-		json_cleanup_and_delete(data);
+		data.Cancel();
 		return;
 	}
 
@@ -524,7 +513,7 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 	GetZombieTeamName(oldteam, oldTeamStr, sizeof(oldTeamStr));
 	data.SetString("team", teamStr);
 	data.SetString("oldteam", oldTeamStr);
-	PulseStats_PushJsonEvent("player_team", data);
+	data.Send();
 }
 
 void GetZombieTeamName(int team_id, char[] buff, int max_len)

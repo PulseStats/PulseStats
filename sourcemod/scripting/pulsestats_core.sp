@@ -227,6 +227,41 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("PulseStatsEvent.SetClient", Native_EventBuilder_SetClient);
 	CreateNative("PulseStatsEvent.Send", Native_EventBuilder_Send);
 	CreateNative("PulseStatsEvent.Cancel", Native_EventBuilder_Cancel);
+	CreateNative("PulseStatsJson.PulseStatsJson", Native_Json_New);
+	CreateNative("PulseStatsJson.Parse", Native_Json_Parse);
+	CreateNative("PulseStatsJson.Close", Native_Json_Close);
+	CreateNative("PulseStatsJson.Length.get", Native_Json_Length);
+	CreateNative("PulseStatsJson.IsArray.get", Native_Json_IsArray);
+	CreateNative("PulseStatsJson.GetKey", Native_Json_GetKey);
+	CreateNative("PulseStatsJson.HasKey", Native_Json_HasKey);
+	CreateNative("PulseStatsJson.GetType", Native_Json_GetType);
+	CreateNative("PulseStatsJson.GetString", Native_Json_GetString);
+	CreateNative("PulseStatsJson.GetInt", Native_Json_GetInt);
+	CreateNative("PulseStatsJson.GetInt64", Native_Json_GetInt64);
+	CreateNative("PulseStatsJson.GetFloat", Native_Json_GetFloat);
+	CreateNative("PulseStatsJson.GetBool", Native_Json_GetBool);
+	CreateNative("PulseStatsJson.GetObject", Native_Json_GetObject);
+	CreateNative("PulseStatsJson.SetString", Native_Json_SetString);
+	CreateNative("PulseStatsJson.SetInt", Native_Json_SetInt);
+	CreateNative("PulseStatsJson.SetFloat", Native_Json_SetFloat);
+	CreateNative("PulseStatsJson.SetBool", Native_Json_SetBool);
+	CreateNative("PulseStatsJson.SetClient", Native_Json_SetClient);
+	CreateNative("PulseStatsJson.SetObject", Native_Json_SetObject);
+	CreateNative("PulseStatsJson.EncodeSize", Native_Json_EncodeSize);
+	CreateNative("PulseStatsJson.Encode", Native_Json_Encode);
+	CreateNative("PulseStatsJsonArray.PulseStatsJsonArray", Native_JsonArray_New);
+	CreateNative("PulseStatsJsonArray.GetType", Native_JsonArray_GetType);
+	CreateNative("PulseStatsJsonArray.GetString", Native_JsonArray_GetString);
+	CreateNative("PulseStatsJsonArray.GetInt", Native_JsonArray_GetInt);
+	CreateNative("PulseStatsJsonArray.GetInt64", Native_JsonArray_GetInt64);
+	CreateNative("PulseStatsJsonArray.GetFloat", Native_JsonArray_GetFloat);
+	CreateNative("PulseStatsJsonArray.GetBool", Native_JsonArray_GetBool);
+	CreateNative("PulseStatsJsonArray.GetObject", Native_JsonArray_GetObject);
+	CreateNative("PulseStatsJsonArray.PushString", Native_JsonArray_PushString);
+	CreateNative("PulseStatsJsonArray.PushInt", Native_JsonArray_PushInt);
+	CreateNative("PulseStatsJsonArray.PushFloat", Native_JsonArray_PushFloat);
+	CreateNative("PulseStatsJsonArray.PushBool", Native_JsonArray_PushBool);
+	CreateNative("PulseStatsJsonArray.PushObject", Native_JsonArray_PushObject);
 
 	g_fwdOnStart = new GlobalForward("PulseStats_OnStart", ET_Ignore, Param_Cell);
 	g_fwdOnStop = new GlobalForward("PulseStats_OnStop", ET_Ignore);
@@ -384,6 +419,7 @@ public void OnNotifyPluginUnloaded(Handle plugin)
 	ForgetCallbacksOf(g_smCallbacks, plugin);
 	ForgetCallbacksOf(g_smEventCallbacks, plugin);
 	ForgetBuildersOf(plugin);
+	ForgetJsonOf(plugin);
 }
 
 /** Delete the callbacks of `plugin` in `callbacks` (key -> DataPack whose first cell is the plugin). */
@@ -1402,6 +1438,543 @@ void ForgetBuildersOf(Handle plugin)
 			FreeBuilder(builder, key);
 	}
 	delete keys;
+}
+
+// ==================================================================================================
+// PulseStatsJson: sm-json values lent to the other plugins (pulsestats.inc), so only the core needs sm-json
+// ==================================================================================================
+// A lent value's id is its sm-json handle: the core keeps which plugin holds it and the root of its tree. A root
+// is closed by its plugin (Close) or with it (unload); the parts of its tree that were handed out (GetObject) are
+// forgotten with it, so an id that outlives its tree is refused rather than read after it was freed.
+#define PS_JSON_KEY 256
+
+enum struct JsonLease
+{
+	Handle plugin;
+	int root;                             // the id of its tree's root: its own for a root
+}
+
+StringMap g_smJsonLeases;                 // id -> JsonLease
+StringMap g_smJsonParts;                  // id of a root -> ArrayList of the ids of its parts that were handed out
+
+int LendJson(JSON_Object value, Handle plugin, int root = 0)
+{
+	if (value == null)
+		return 0;
+	if (g_smJsonLeases == null)
+	{
+		g_smJsonLeases = new StringMap();
+		g_smJsonParts = new StringMap();
+	}
+	int id = view_as<int>(value);
+	char key[16];
+	IntToString(id, key, sizeof(key));
+	JsonLease lease;
+	if (g_smJsonLeases.GetArray(key, lease, sizeof(lease)))
+		return id;                        // the same part asked for again: one lease, however often
+	lease.plugin = plugin;
+	lease.root = root != 0 ? root : id;
+	g_smJsonLeases.SetArray(key, lease, sizeof(lease));
+	if (root != 0)
+		JsonParts(root).Push(id);
+	return id;
+}
+
+ArrayList JsonParts(int root)
+{
+	char key[16];
+	IntToString(root, key, sizeof(key));
+	ArrayList parts;
+	if (!g_smJsonParts.GetValue(key, parts))
+	{
+		parts = new ArrayList();
+		g_smJsonParts.SetValue(key, parts);
+	}
+	return parts;
+}
+
+/** The value a native's parameter (1: this) names, or null with an error. */
+JSON_Object LentJson(JsonLease lease, int param = 1)
+{
+	int id = GetNativeCell(param);
+	char key[16];
+	IntToString(id, key, sizeof(key));
+	if (id == 0 || g_smJsonLeases == null || !g_smJsonLeases.GetArray(key, lease, sizeof(lease)))
+	{
+		ThrowNativeError(SP_ERROR_NATIVE, "Invalid PulseStatsJson %x (closed, or freed with its root?)", id);
+		return null;
+	}
+	return view_as<JSON_Object>(id);
+}
+
+/** ...and the same for an array: null with an error for an object. */
+JSON_Array LentJsonArray(JsonLease lease)
+{
+	JSON_Object value = LentJson(lease);
+	if (value != null && !value.IsArray)
+	{
+		ThrowNativeError(SP_ERROR_NATIVE, "PulseStatsJson %x is not an array", view_as<int>(value));
+		return null;
+	}
+	return view_as<JSON_Array>(value);
+}
+
+void FreeJson(int root)
+{
+	char key[16];
+	IntToString(root, key, sizeof(key));
+	ArrayList parts;
+	if (g_smJsonParts.GetValue(key, parts))
+	{
+		char part[16];
+		for (int i = 0; i < parts.Length; i++)
+		{
+			IntToString(parts.Get(i), part, sizeof(part));
+			g_smJsonLeases.Remove(part);
+		}
+		delete parts;
+		g_smJsonParts.Remove(key);
+	}
+	g_smJsonLeases.Remove(key);
+	JSON_Object value = view_as<JSON_Object>(root);
+	json_cleanup_and_delete(value);
+}
+
+/** Whether the native's parameter is a root of the caller's that can be put into the tree of "root". */
+bool CanGraftJson(Handle plugin, int param, int root, int &id)
+{
+	JsonLease lease;
+	if (LentJson(lease, param) == null)
+		return false;
+	id = GetNativeCell(param);
+	if (lease.root != id || lease.plugin != plugin)
+		return ThrowNativeError(SP_ERROR_NATIVE, "Only a root of your own (new PulseStatsJson, Parse) can be put into another one: %x is not", id) != 0;
+	if (id == root)
+		return ThrowNativeError(SP_ERROR_NATIVE, "A PulseStatsJson cannot be put into itself") != 0;
+	return true;
+}
+
+/** "id" (a root) and the parts of it that were handed out are parts of "root" from now on. */
+void GraftJson(int id, int root)
+{
+	ArrayList target = JsonParts(root);
+	char key[16], part[16];
+	JsonLease lease;
+	IntToString(id, key, sizeof(key));
+	ArrayList parts;
+	if (g_smJsonParts.GetValue(key, parts))
+	{
+		for (int i = 0; i < parts.Length; i++)
+		{
+			IntToString(parts.Get(i), part, sizeof(part));
+			if (g_smJsonLeases.GetArray(part, lease, sizeof(lease)))
+			{
+				lease.root = root;
+				g_smJsonLeases.SetArray(part, lease, sizeof(lease));
+			}
+			target.Push(parts.Get(i));
+		}
+		delete parts;
+		g_smJsonParts.Remove(key);
+	}
+	g_smJsonLeases.GetArray(key, lease, sizeof(lease));
+	lease.root = root;
+	g_smJsonLeases.SetArray(key, lease, sizeof(lease));
+	target.Push(id);
+}
+
+/** Free what a plugin that is unloaded still held. */
+void ForgetJsonOf(Handle plugin)
+{
+	if (g_smJsonLeases == null)
+		return;
+	StringMapSnapshot keys = g_smJsonLeases.Snapshot();
+	ArrayList roots = new ArrayList();
+	char key[16];
+	JsonLease lease;
+	for (int i = 0; i < keys.Length; i++)
+	{
+		keys.GetKey(i, key, sizeof(key));
+		if (g_smJsonLeases.GetArray(key, lease, sizeof(lease)) && lease.plugin == plugin
+			&& lease.root == StringToInt(key))
+			roots.Push(lease.root);
+	}
+	delete keys;
+	for (int i = 0; i < roots.Length; i++)
+		FreeJson(roots.Get(i));
+	delete roots;
+}
+
+PulseStatsJsonType JsonTypeOf(JSONCellType type)
+{
+	switch (type)
+	{
+		case JSON_Type_String: return PulseStatsJson_String;
+		case JSON_Type_Int:    return PulseStatsJson_Int;
+#if SM_INT64_SUPPORTED
+		case JSON_Type_Int64:  return PulseStatsJson_Int64;
+#endif
+		case JSON_Type_Float:  return PulseStatsJson_Float;
+		case JSON_Type_Bool:   return PulseStatsJson_Bool;
+		case JSON_Type_Object: return PulseStatsJson_Object;
+	}
+	return PulseStatsJson_Invalid;
+}
+
+public any Native_Json_New(Handle plugin, int numParams)
+{
+	return LendJson(new JSON_Object(), plugin);
+}
+
+public any Native_JsonArray_New(Handle plugin, int numParams)
+{
+	return LendJson(new JSON_Array(), plugin);
+}
+
+public any Native_Json_Parse(Handle plugin, int numParams)
+{
+	int length;
+	GetNativeStringLength(1, length);
+	char[] text = new char[length + 1];
+	GetNativeString(1, text, length + 1);
+	return LendJson(json_decode(text), plugin);
+}
+
+public any Native_Json_Close(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	if (LentJson(lease) == null)
+		return 0;
+	int id = GetNativeCell(1);
+	if (lease.root != id)
+		return 0;                         // a part: freed with its root
+	if (lease.plugin != plugin)
+		return ThrowNativeError(SP_ERROR_NATIVE, "PulseStatsJson %x is another plugin's", id);
+	FreeJson(id);
+	return 0;
+}
+
+public any Native_Json_Length(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	return value != null ? value.Length : 0;
+}
+
+public any Native_Json_IsArray(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	return value != null && value.IsArray;
+}
+
+public any Native_Json_GetKey(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	int maxlen = GetNativeCell(4);
+	if (value == null || maxlen < 1)
+		return false;
+	char[] buffer = new char[maxlen];
+	if (!value.GetKey(GetNativeCell(2), buffer, maxlen))
+		return false;
+	SetNativeString(3, buffer, maxlen);
+	return true;
+}
+
+public any Native_Json_HasKey(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null && value.HasKey(key);
+}
+
+public any Native_Json_GetType(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null ? JsonTypeOf(value.GetType(key)) : PulseStatsJson_Invalid;
+}
+
+public any Native_Json_GetString(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	int maxlen = GetNativeCell(4);
+	if (value == null || maxlen < 1)
+		return false;
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	char[] buffer = new char[maxlen];
+	if (!value.GetString(key, buffer, maxlen))
+		return false;
+	SetNativeString(3, buffer, maxlen);
+	return true;
+}
+
+public any Native_Json_GetInt(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null ? value.GetInt(key, GetNativeCell(3)) : GetNativeCell(3);
+}
+
+public any Native_Json_GetInt64(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	int number[2];
+	bool found;
+#if SM_INT64_SUPPORTED
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	found = value != null && value.GetInt64(key, number);
+#endif
+	if (found)
+		SetNativeArray(3, number, 2);
+	return found;
+}
+
+public any Native_Json_GetFloat(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	float fallback = view_as<float>(GetNativeCell(3));
+	return value != null ? value.GetFloat(key, fallback) : fallback;
+}
+
+public any Native_Json_GetBool(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null ? value.GetBool(key, GetNativeCell(3)) : GetNativeCell(3);
+}
+
+public any Native_Json_GetObject(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	if (value == null)
+		return 0;
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return LendJson(value.GetObject(key), lease.plugin, lease.root);
+}
+
+public any Native_Json_SetString(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	if (value == null)
+		return false;
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	int length;
+	GetNativeStringLength(3, length);
+	char[] text = new char[length + 1];
+	GetNativeString(3, text, length + 1);
+	return value.SetString(key, text);
+}
+
+public any Native_Json_SetInt(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null && value.SetInt(key, GetNativeCell(3));
+}
+
+public any Native_Json_SetFloat(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null && value.SetFloat(key, view_as<float>(GetNativeCell(3)));
+}
+
+public any Native_Json_SetBool(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	return value != null && value.SetBool(key, GetNativeCell(3));
+}
+
+public any Native_Json_SetClient(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	char key[PS_JSON_KEY], id[PS_ID_SIZE];
+	GetNativeString(2, key, sizeof(key));
+	if (value == null || !PulseStats_GetClientId(GetNativeCell(3), id, sizeof(id)))
+		return false;
+	return value.SetString(key, id);
+}
+
+public any Native_Json_SetObject(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	int child;
+	if (value == null || !CanGraftJson(plugin, 3, lease.root, child))
+		return false;
+	char key[PS_JSON_KEY];
+	GetNativeString(2, key, sizeof(key));
+	if (value.HasKey(key))
+		return ThrowNativeError(SP_ERROR_NATIVE, "PulseStatsJson: \"%s\" is set already (an object is put in once)", key) != 0;
+	if (!value.SetObject(key, view_as<JSON_Object>(child)))
+		return false;
+	GraftJson(child, lease.root);
+	return true;
+}
+
+public any Native_Json_EncodeSize(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	return value != null ? value.EncodeSize() : 0;
+}
+
+public any Native_Json_Encode(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Object value = LentJson(lease);
+	int maxlen = GetNativeCell(3);
+	if (value == null)
+		return false;
+	int size = value.EncodeSize();
+	if (size >= maxlen)
+		return false;
+	char[] buffer = new char[size + 1];
+	value.Encode(buffer, size + 1);
+	SetNativeString(2, buffer, maxlen);
+	return true;
+}
+
+public any Native_JsonArray_GetType(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? JsonTypeOf(value.GetType(GetNativeCell(2))) : PulseStatsJson_Invalid;
+}
+
+public any Native_JsonArray_GetString(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	int maxlen = GetNativeCell(4);
+	if (value == null || maxlen < 1)
+		return false;
+	char[] buffer = new char[maxlen];
+	if (!value.GetString(GetNativeCell(2), buffer, maxlen))
+		return false;
+	SetNativeString(3, buffer, maxlen);
+	return true;
+}
+
+public any Native_JsonArray_GetInt(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? value.GetInt(GetNativeCell(2), GetNativeCell(3)) : GetNativeCell(3);
+}
+
+public any Native_JsonArray_GetInt64(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	int number[2];
+	bool found;
+#if SM_INT64_SUPPORTED
+	found = value != null && value.GetInt64(GetNativeCell(2), number);
+#endif
+	if (found)
+		SetNativeArray(3, number, 2);
+	return found;
+}
+
+public any Native_JsonArray_GetFloat(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	float fallback = view_as<float>(GetNativeCell(3));
+	return value != null ? value.GetFloat(GetNativeCell(2), fallback) : fallback;
+}
+
+public any Native_JsonArray_GetBool(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? value.GetBool(GetNativeCell(2), GetNativeCell(3)) : GetNativeCell(3);
+}
+
+public any Native_JsonArray_GetObject(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	if (value == null)
+		return 0;
+	return LendJson(value.GetObject(GetNativeCell(2)), lease.plugin, lease.root);
+}
+
+public any Native_JsonArray_PushString(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	if (value == null)
+		return -1;
+	int length;
+	GetNativeStringLength(2, length);
+	char[] text = new char[length + 1];
+	GetNativeString(2, text, length + 1);
+	return value.PushString(text);
+}
+
+public any Native_JsonArray_PushInt(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? value.PushInt(GetNativeCell(2)) : -1;
+}
+
+public any Native_JsonArray_PushFloat(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? value.PushFloat(view_as<float>(GetNativeCell(2))) : -1;
+}
+
+public any Native_JsonArray_PushBool(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	return value != null ? value.PushBool(GetNativeCell(2)) : -1;
+}
+
+public any Native_JsonArray_PushObject(Handle plugin, int numParams)
+{
+	JsonLease lease;
+	JSON_Array value = LentJsonArray(lease);
+	int child;
+	if (value == null || !CanGraftJson(plugin, 2, lease.root, child))
+		return -1;
+	int index = value.PushObject(view_as<JSON_Object>(child));
+	if (index >= 0)
+		GraftJson(child, lease.root);
+	return index;
 }
 
 /** How many events at the front of the queue have a seq up to `seq`: numbered events come first, in seq order. */

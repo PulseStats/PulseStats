@@ -131,6 +131,172 @@ methodmap PulseStatsEvent __nullable__
 	public native void Cancel();
 }
 
+/**
+ * ------------------------------------------------------------------------------------------------
+ * PulseStatsJson: JSON without sm-json
+ * ------------------------------------------------------------------------------------------------
+ * The core parses, builds and encodes JSON for the other plugins, so only pulsestats_core needs sm-json. A
+ * request is built with it, a reply read with it:
+ *
+ *   PulseStatsJson get = new PulseStatsJson();
+ *   get.SetString("type", "rank");
+ *   get.SetString("target_name", id);
+ *   PulseStats_SendJson("get", get, OnRank);          // encodes it, sends it and closes it
+ *
+ *   public void OnRank(int request_id, bool success, const char[] response, any data)
+ *   {
+ *       PulseStatsJson reply = PulseStatsJson.Parse(response);
+ *       PulseStatsJson result = reply != null ? reply.GetObject("data") : null;
+ *       int position = result != null ? result.GetInt("position", 0) : 0;
+ *       PulseStatsJsonArray rows = result != null ? result.GetArray("rows") : null;
+ *       for (int i = 0; rows != null && i < rows.Length; i++)
+ *       {
+ *           PulseStatsJson row = rows.GetObject(i);
+ *           ...
+ *       }
+ *       if (reply != null)
+ *           reply.Close();                               // the whole tree: result, rows and every row with it
+ *   }
+ *
+ * It is sm-json's JSON_Object and JSON_Array by other names, so code written for those reads the same. What is
+ * different: a value is the core's, and the plugin holds its id. An object or an array the plugin CREATES (new,
+ * Parse) is a root, which it closes with Close() (not delete: the handle is not the plugin's). One it GETS out of
+ * another (GetObject, GetArray) is a part of that root and is freed with it - closing a part does nothing. A root
+ * given to SetObject / PushObject becomes a part of the tree it is put in. Whatever a plugin still holds when it
+ * is unloaded is freed with it.
+ *
+ * Check the core is there before using it: GetFeatureStatus(FeatureType_Native, "PulseStatsJson.Parse").
+ */
+enum PulseStatsJsonType
+{
+	PulseStatsJson_Invalid = -1,          // no such key or index
+	PulseStatsJson_String = 0,
+	PulseStatsJson_Int,
+	PulseStatsJson_Int64,                 // a number too large for an int: GetInt64
+	PulseStatsJson_Float,
+	PulseStatsJson_Bool,
+	PulseStatsJson_Object                 // an object, an array (IsArray) or null (GetObject returns null)
+}
+
+methodmap PulseStatsJson __nullable__
+{
+	/** A new, empty object. */
+	public native PulseStatsJson();
+
+	/** Parse JSON text: the object or array it is, or null when it is not valid JSON. */
+	public static native PulseStatsJson Parse(const char[] text);
+
+	/** Free it with everything in it (a root). A part of another tree is freed with that tree: this does nothing. */
+	public native void Close();
+
+	/** How many keys an object has, how many elements an array has. */
+	property int Length
+	{
+		public native get();
+	}
+
+	/** True for an array (view_as<PulseStatsJsonArray> it to read it by index). */
+	property bool IsArray
+	{
+		public native get();
+	}
+
+	/** The key at this position, in the order they were set (or parsed). */
+	public native bool GetKey(int index, char[] buffer, int maxlen);
+
+	public native bool HasKey(const char[] key);
+	public native PulseStatsJsonType GetType(const char[] key);
+	public native bool GetString(const char[] key, char[] buffer, int maxlen);
+	public native int GetInt(const char[] key, int defaultValue = -1);
+	public native bool GetInt64(const char[] key, int value[2]);
+	public native float GetFloat(const char[] key, float defaultValue = -1.0);
+	public native bool GetBool(const char[] key, bool defaultValue = false);
+
+	/** The object (or array) at "key", a part of this tree; null when there is none. */
+	public native PulseStatsJson GetObject(const char[] key);
+
+	public native bool SetString(const char[] key, const char[] value);
+	public native bool SetInt(const char[] key, int value);
+	public native bool SetFloat(const char[] key, float value);
+	public native bool SetBool(const char[] key, bool value);
+
+	/** data[key] = the client's PulseStats id. False (nothing set) for world / an invalid or unauthorized client. */
+	public native bool SetClient(const char[] key, int client);
+
+	/** Put a root (new PulseStatsJson / PulseStatsJsonArray) at "key": it is a part of this tree from now on. */
+	public native bool SetObject(const char[] key, PulseStatsJson value);
+
+	/** The size of the encoded text, without its terminating zero. */
+	public native int EncodeSize();
+
+	/** Encode it. False (and nothing written) when the buffer is too small for it. */
+	public native bool Encode(char[] buffer, int maxlen);
+}
+
+methodmap PulseStatsJsonArray < PulseStatsJson
+{
+	/** A new, empty array. */
+	public native PulseStatsJsonArray();
+
+	public native PulseStatsJsonType GetType(int index);
+	public native bool GetString(int index, char[] buffer, int maxlen);
+	public native int GetInt(int index, int defaultValue = -1);
+	public native bool GetInt64(int index, int value[2]);
+	public native float GetFloat(int index, float defaultValue = -1.0);
+	public native bool GetBool(int index, bool defaultValue = false);
+
+	/** The object (or array) at "index", a part of this tree; null when there is none. */
+	public native PulseStatsJson GetObject(int index);
+
+	public native int PushString(const char[] value);
+	public native int PushInt(int value);
+	public native int PushFloat(float value);
+	public native int PushBool(bool value);
+
+	/** Append a root: it is a part of this tree from now on. Returns its index, -1 on failure. */
+	public native int PushObject(PulseStatsJson value);
+}
+
+/** Close `json` when it is not null, and set it to null: sm-json's json_cleanup_and_delete. */
+stock void PulseStats_CloseJson(PulseStatsJson &json)
+{
+	if (json != null)
+		json.Close();
+	json = null;
+}
+
+/** The array at "key" of an object, a part of its tree; null when there is none or it is not an array. */
+stock PulseStatsJsonArray PulseStats_GetJsonArray(PulseStatsJson json, const char[] key)
+{
+	PulseStatsJson value = json != null ? json.GetObject(key) : null;
+	return value != null && value.IsArray ? view_as<PulseStatsJsonArray>(value) : null;
+}
+
+/**
+ * Send a request built with PulseStatsJson and close it. "method" is the request's: "get", "push", "register",
+ * "trigger" or "edit" (RequestManager). Returns the request id, 0 when it was not sent.
+ */
+stock int PulseStats_SendJson(const char[] method, PulseStatsJson request, PulseStats_RequestCallback callback = INVALID_FUNCTION, any data = 0)
+{
+	int size = request.EncodeSize() + 1;
+	char[] encoded = new char[size];
+	bool whole = request.Encode(encoded, size);
+	request.Close();
+	if (!whole)
+		return 0;
+	if (StrEqual(method, "get"))
+		return RequestManager.Get(encoded, callback, data);
+	if (StrEqual(method, "push"))
+		return RequestManager.Push(encoded, callback, data);
+	if (StrEqual(method, "register"))
+		return RequestManager.Register(encoded, callback, data);
+	if (StrEqual(method, "trigger"))
+		return RequestManager.Trigger(encoded, callback, data);
+	if (StrEqual(method, "edit"))
+		return RequestManager.Edit(encoded, callback, data);
+	return 0;
+}
+
 /** True once the daemon accepted this server's token (and until the connection is lost). */
 native bool PulseStats_IsReady();
 
@@ -378,6 +544,41 @@ public void __pl_pulsestats_SetNTVOptional()
 	MarkNativeAsOptional("PulseStatsEvent.SetClient");
 	MarkNativeAsOptional("PulseStatsEvent.Send");
 	MarkNativeAsOptional("PulseStatsEvent.Cancel");
+	MarkNativeAsOptional("PulseStatsJson.PulseStatsJson");
+	MarkNativeAsOptional("PulseStatsJson.Parse");
+	MarkNativeAsOptional("PulseStatsJson.Close");
+	MarkNativeAsOptional("PulseStatsJson.Length.get");
+	MarkNativeAsOptional("PulseStatsJson.IsArray.get");
+	MarkNativeAsOptional("PulseStatsJson.GetKey");
+	MarkNativeAsOptional("PulseStatsJson.HasKey");
+	MarkNativeAsOptional("PulseStatsJson.GetType");
+	MarkNativeAsOptional("PulseStatsJson.GetString");
+	MarkNativeAsOptional("PulseStatsJson.GetInt");
+	MarkNativeAsOptional("PulseStatsJson.GetInt64");
+	MarkNativeAsOptional("PulseStatsJson.GetFloat");
+	MarkNativeAsOptional("PulseStatsJson.GetBool");
+	MarkNativeAsOptional("PulseStatsJson.GetObject");
+	MarkNativeAsOptional("PulseStatsJson.SetString");
+	MarkNativeAsOptional("PulseStatsJson.SetInt");
+	MarkNativeAsOptional("PulseStatsJson.SetFloat");
+	MarkNativeAsOptional("PulseStatsJson.SetBool");
+	MarkNativeAsOptional("PulseStatsJson.SetClient");
+	MarkNativeAsOptional("PulseStatsJson.SetObject");
+	MarkNativeAsOptional("PulseStatsJson.EncodeSize");
+	MarkNativeAsOptional("PulseStatsJson.Encode");
+	MarkNativeAsOptional("PulseStatsJsonArray.PulseStatsJsonArray");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetType");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetString");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetInt");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetInt64");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetFloat");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetBool");
+	MarkNativeAsOptional("PulseStatsJsonArray.GetObject");
+	MarkNativeAsOptional("PulseStatsJsonArray.PushString");
+	MarkNativeAsOptional("PulseStatsJsonArray.PushInt");
+	MarkNativeAsOptional("PulseStatsJsonArray.PushFloat");
+	MarkNativeAsOptional("PulseStatsJsonArray.PushBool");
+	MarkNativeAsOptional("PulseStatsJsonArray.PushObject");
 }
 #endif
 #endif

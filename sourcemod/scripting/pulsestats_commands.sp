@@ -48,7 +48,6 @@
 #pragma dynamic 131072
 
 #include <sourcemod>
-#include <json>
 #include <pulsestats>
 
 #define PS_LINE_LENGTH 150
@@ -315,7 +314,7 @@ public Action Command_GetServer(int client, int args)
 	if (!CanRun(client))
 		return Plugin_Handled;
 
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "server");
 	Send(client, get, OnServer, NewReply(client));
 	return Plugin_Handled;
@@ -349,7 +348,7 @@ void RequestEntity(int client, const char[] type, const char[] target, const cha
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "entity");
 	get.SetString("entity_type", type);
 	if (target[0] != '\0')
@@ -365,7 +364,7 @@ void RequestLeaderboard(int client, const char[] type, const char[] stat, bool e
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "leaderboard");
 	get.SetString("entity_type", type);
 	if (stat[0] != '\0')
@@ -386,7 +385,7 @@ void RequestGroup(int client, const char[] type, const char[] player, const char
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "group");
 	get.SetString("entity_type", type);
 	if (player[0] != '\0')
@@ -406,7 +405,7 @@ void RequestGroups(int client, const char[] type)
 {
 	if (!CanRun(client))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "groups");
 	get.SetString("entity_type", type);
 	get.SetInt("limit", g_cvTopCount.IntValue);
@@ -418,7 +417,7 @@ void RequestRank(int client, const char[] id)
 {
 	if (!CanRun(client))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "rank");
 	get.SetString("entity_type", "player");
 	get.SetString("target_name", id);
@@ -431,7 +430,7 @@ void RequestAwards(int client, const char[] id, const char[] name, bool enforceC
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "awards");
 	get.SetString("entity_type", "player");
 	get.SetString("target_name", id);
@@ -453,7 +452,7 @@ void RequestPeriod(int client, const char[] kind, const char[] id, const char[] 
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "period");
 	if (kind[0] != '\0')
 		get.SetString("kind", kind);
@@ -479,7 +478,7 @@ void RequestSession(int client, const char[] id, const char[] name, bool enforce
 {
 	if (!CanRun(client, enforceCooldown))
 		return;
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "session");
 	get.SetString("entity_type", "player");
 	get.SetString("target_name", id);
@@ -489,7 +488,7 @@ void RequestSession(int client, const char[] id, const char[] name, bool enforce
 	Send(client, get, OnSession, pack);
 }
 
-void AddViewer(JSON_Object get, int client)
+void AddViewer(PulseStatsJson get, int client)
 {
 	get.SetBool("admin", IsStatsAdmin(client));
 	if (client < 1)
@@ -501,7 +500,7 @@ void AddViewer(JSON_Object get, int client)
 
 void RequestPlayerSettings(int client, const char[] id)
 {
-	JSON_Object get = new JSON_Object();
+	PulseStatsJson get = new PulseStatsJson();
 	get.SetString("type", "entity");
 	get.SetString("entity_type", "player");
 	get.SetString("target_name", id);
@@ -518,11 +517,11 @@ void PushPlayerSettings(int client, const char[] hideRank, const char[] hideProf
 		return;
 	}
 
-	JSON_Object player = new JSON_Object();
+	PulseStatsJson player = new PulseStatsJson();
 	player.SetString("unique_id", id);
 	player.SetBool("hide_rank", StringToInt(hideRank) != 0);
 	player.SetBool("hide_profile", StringToInt(hideProfile) != 0);
-	JSON_Object push = new JSON_Object();
+	PulseStatsJson push = new PulseStatsJson();
 	push.SetString("type", "player");
 	push.SetString("action", "privacy");
 	push.SetObject("player", player);
@@ -562,12 +561,12 @@ bool CanRun(int client, bool enforceCooldown = true)
 }
 
 /** Send `get` (and free it). The callback gets `pack`; it is freed here when nothing could be sent. */
-void Send(int client, JSON_Object get, PulseStats_RequestCallback callback, DataPack pack)
+void Send(int client, PulseStatsJson get, PulseStats_RequestCallback callback, DataPack pack)
 {
 	int size = get.EncodeSize() + 1;
 	char[] encoded = new char[size];
 	get.Encode(encoded, size);
-	json_cleanup_and_delete(get);
+	PulseStats_CloseJson(get);
 	if (RequestManager.Get(encoded, callback, pack) == 0)
 	{
 		delete pack;
@@ -575,12 +574,12 @@ void Send(int client, JSON_Object get, PulseStats_RequestCallback callback, Data
 	}
 }
 
-void SendPush(int client, JSON_Object push, PulseStats_RequestCallback callback, DataPack pack)
+void SendPush(int client, PulseStatsJson push, PulseStats_RequestCallback callback, DataPack pack)
 {
 	int size = push.EncodeSize() + 1;
 	char[] encoded = new char[size];
 	push.Encode(encoded, size);
-	json_cleanup_and_delete(push);
+	PulseStats_CloseJson(push);
 	if (RequestManager.Push(encoded, callback, pack) == 0)
 	{
 		delete pack;
@@ -603,8 +602,8 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 		return;                                  // the player left
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else if (IsGroup(result))
@@ -617,7 +616,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 	}
 	else
 	{
-		JSON_Object names = result.GetObject("display_names");
+		PulseStatsJson names = result.GetObject("display_names");
 		UseDisplayValues(result.GetObject("stats"), result.GetObject("display_values"), "stats");
 		if (client > 0)
 		{
@@ -634,8 +633,8 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 				entityTarget[0] = '\0';
 			ShowEntityMenu(client, title, entityType, entityTarget,
 				result.GetObject("stats"), names != null ? names.GetObject("stats") : null,
-				view_as<JSON_Array>(result.GetObject("stat_order")),
-				view_as<JSON_Array>(result.GetObject("leaderboard_stats")),
+				view_as<PulseStatsJsonArray>(result.GetObject("stat_order")),
+				view_as<PulseStatsJsonArray>(result.GetObject("leaderboard_stats")),
 				showInfos ? result.GetObject("infos") : null,
 				showInfos && names != null ? names.GetObject("infos") : null,
 				StrEqual(entityType, "player"));
@@ -650,7 +649,7 @@ public void OnEntity(int request_id, bool success, const char[] response, any da
 		}
 	}
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -664,8 +663,8 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else
@@ -678,10 +677,10 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 		result.GetString("entity_type", type, sizeof(type));
 		result.GetString("display_name", stat, sizeof(stat));
 		// what was ranked ("The Nemesis maps", "Countries"), which is not always what each row is (a map)
-		if (result.GetType("type_name") != JSON_Type_String || !result.GetString("type_name", typeName, sizeof(typeName))
+		if (result.GetType("type_name") != PulseStatsJson_String || !result.GetString("type_name", typeName, sizeof(typeName))
 			|| typeName[0] == '\0')
 			strcopy(typeName, sizeof(typeName), type);
-		JSON_Array rows = view_as<JSON_Array>(result.GetObject("rows"));
+		PulseStatsJsonArray rows = view_as<PulseStatsJsonArray>(result.GetObject("rows"));
 		if (client > 0)
 		{
 			ShowLeaderboardMenu(client, type, typeName, stat, rows, IsGroup(result));
@@ -691,10 +690,10 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 			Reply(client, "Best %s by %s:", typeName, stat);
 			for (int i = 0; rows != null && i < rows.Length; i++)
 			{
-				JSON_Object row = rows.GetObject(i);
+				PulseStatsJson row = rows.GetObject(i);
 				if (row == null)
 					continue;
-				if (row.GetType("name") != JSON_Type_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
+				if (row.GetType("name") != PulseStatsJson_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
 					row.GetString("target_name", name, sizeof(name));
 				FormatValue(row, "value", value, sizeof(value));
 				Reply(client, "%d. %s: %s", i + 1, name, value);
@@ -704,7 +703,7 @@ public void OnLeaderboard(int request_id, bool success, const char[] response, a
 		}
 	}
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -724,8 +723,8 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else
@@ -736,8 +735,8 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 		GetJsonString(result, "name", name, sizeof(name));
 		GetJsonString(result, "display_name", stat, sizeof(stat));
 		FormatValue(result, "value", value, sizeof(value));
-		int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
-		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+		int position = result.GetType("position") == PulseStatsJson_Int ? result.GetInt("position") : 0;
+		int total = result.GetType("total") == PulseStatsJson_Int ? result.GetInt("total") : 0;
 		if (position > 0 && total > 0)
 			Reply(client, "%s: #%d of %d by %s (%s)", name, position, total, stat, value);
 		else if (result.GetBool("hidden"))
@@ -746,7 +745,7 @@ public void OnRank(int request_id, bool success, const char[] response, any data
 			Reply(client, "%s is not ranked yet. %s: %s", name, stat, value);
 	}
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -765,8 +764,8 @@ public void OnGroup(int request_id, bool success, const char[] response, any dat
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client == 0)
@@ -774,25 +773,25 @@ public void OnGroup(int request_id, bool success, const char[] response, any dat
 	else
 		ShowGroup(client, result, player, section);
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
 /** A `get group` / `get groups` reply: its entries are groups of players, not entities with stats of their own. */
-bool IsGroup(JSON_Object result)
+bool IsGroup(PulseStatsJson result)
 {
-	return result.GetType("group") == JSON_Type_Bool && result.GetBool("group");
+	return result.GetType("group") == PulseStatsJson_Bool && result.GetBool("group");
 }
 
 /** "#2 of 14 clans by Points" - its place, or nothing when it has none. */
-void GroupPlace(JSON_Object result, char[] buffer, int maxlen)
+void GroupPlace(PulseStatsJson result, char[] buffer, int maxlen)
 {
 	char stat[128];
 	char typeName[64];
 	GetJsonString(result, "display_name", stat, sizeof(stat));
 	GetJsonString(result, "type_name", typeName, sizeof(typeName));
-	int position = result.GetType("position") == JSON_Type_Int ? result.GetInt("position") : 0;
-	int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+	int position = result.GetType("position") == PulseStatsJson_Int ? result.GetInt("position") : 0;
+	int total = result.GetType("total") == PulseStatsJson_Int ? result.GetInt("total") : 0;
 	if (position > 0 && total > 0)
 		FormatEx(buffer, maxlen, "#%d of %d %s by %s", position, total, typeName, stat);
 	else
@@ -800,14 +799,14 @@ void GroupPlace(JSON_Object result, char[] buffer, int maxlen)
 }
 
 /** "Kills: 1234  (56.5 each)" - a total, and what it is for one member when it adds up (a sum). */
-void GroupStatLine(JSON_Object row, char[] buffer, int maxlen)
+void GroupStatLine(PulseStatsJson row, char[] buffer, int maxlen)
 {
 	char label[128];
 	char text[64];
 	char average[64];
 	GetJsonString(row, "display_name", label, sizeof(label));
 	GetJsonString(row, "text", text, sizeof(text));
-	if (row.GetType("average_text") == JSON_Type_String && row.GetString("average_text", average, sizeof(average))
+	if (row.GetType("average_text") == PulseStatsJson_String && row.GetString("average_text", average, sizeof(average))
 		&& average[0] != '\0')
 		FormatEx(buffer, maxlen, "%s: %s  (%s each)", label, text, average);
 	else
@@ -815,28 +814,28 @@ void GroupStatLine(JSON_Object row, char[] buffer, int maxlen)
 }
 
 /** "Players" - what the members are, as their own type names itself (a group of any type's entities, #319). */
-void GroupMembersName(JSON_Object result, char[] buffer, int maxlen)
+void GroupMembersName(PulseStatsJson result, char[] buffer, int maxlen)
 {
-	JSON_Object type = result.GetObject("members_type");
+	PulseStatsJson type = result.GetObject("members_type");
 	if (type == null || !type.GetString("display_name", buffer, maxlen) || buffer[0] == '\0')
 		strcopy(buffer, maxlen, "Members");
 }
 
 /** A stat's section in the group's stats: the pack's category of it ("Weapon", "Team"), "Other" without one. */
-void GroupStatCategory(JSON_Object row, char[] buffer, int maxlen)
+void GroupStatCategory(PulseStatsJson row, char[] buffer, int maxlen)
 {
-	if (row.GetType("category") != JSON_Type_String || !row.GetString("category", buffer, maxlen) || buffer[0] == '\0')
+	if (row.GetType("category") != PulseStatsJson_String || !row.GetString("category", buffer, maxlen) || buffer[0] == '\0')
 		strcopy(buffer, maxlen, "Other");
 }
 
 /** The categories of the group's stats, in the order their first stat comes (the server's main stat first). */
-ArrayList GroupCategories(JSON_Array stats)
+ArrayList GroupCategories(PulseStatsJsonArray stats)
 {
 	ArrayList categories = new ArrayList(ByteCountToCells(64));
 	char category[64];
 	for (int i = 0; stats != null && i < stats.Length; i++)
 	{
-		JSON_Object row = stats.GetObject(i);
+		PulseStatsJson row = stats.GetObject(i);
 		if (row == null)
 			continue;
 		GroupStatCategory(row, category, sizeof(category));
@@ -860,7 +859,7 @@ ArrayList GroupCategories(JSON_Array stats)
  * The item of each section carries "<section>\t<type>\t<target>", and every sub-menu keeps its way back in a
  * hidden first item, so nothing is stored per client: a choice asks the daemon again (the menu step cooldown).
  */
-void ShowGroup(int client, JSON_Object result, const char[] player, const char[] section)
+void ShowGroup(int client, PulseStatsJson result, const char[] player, const char[] section)
 {
 	char type[64];
 	char target[128];
@@ -875,9 +874,9 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 	GetJsonString(result, "name", name, sizeof(name));
 	GroupPlace(result, place, sizeof(place));
 	GroupMembersName(result, members, sizeof(members));
-	int count = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
-	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
-	JSON_Array favourites = view_as<JSON_Array>(result.GetObject("favourites"));
+	int count = result.GetType("members") == PulseStatsJson_Int ? result.GetInt("members") : 0;
+	PulseStatsJsonArray stats = view_as<PulseStatsJsonArray>(result.GetObject("stats"));
+	PulseStatsJsonArray favourites = view_as<PulseStatsJsonArray>(result.GetObject("favourites"));
 
 	if (player[0] != '\0')
 		FormatEx(title, sizeof(title), "%s  (%s)", name, player);
@@ -914,24 +913,24 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 	if (StrEqual(section, "members"))
 	{
 		char statName[128];
-		JSON_Object stat = result.GetObject("members_stat");
+		PulseStatsJson stat = result.GetObject("members_stat");
 		if (stat != null)
 			stat.GetString("display_name", statName, sizeof(statName));
 		FormatEx(line, sizeof(line), "%s of %s", members, name);
 		if (statName[0] != '\0')
 			Format(statName, sizeof(statName), "by %s", statName);
 		MenuTitle(menu, line, statName);
-		JSON_Object memberType = result.GetObject("members_type");
+		PulseStatsJson memberType = result.GetObject("members_type");
 		char code[64] = "player";
 		if (memberType != null)
 			memberType.GetString("code", code, sizeof(code));
-		JSON_Array listed = view_as<JSON_Array>(result.GetObject("members_list"));
+		PulseStatsJsonArray listed = view_as<PulseStatsJsonArray>(result.GetObject("members_list"));
 		char memberName[MAX_NAME_LENGTH];
 		char memberTarget[128];
 		char value[64];
 		for (int i = 0; listed != null && i < listed.Length; i++)
 		{
-			JSON_Object row = listed.GetObject(i);
+			PulseStatsJson row = listed.GetObject(i);
 			if (row == null)
 				continue;
 			GetJsonString(row, "name", memberName, sizeof(memberName));
@@ -977,7 +976,7 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 			char text[PS_MENU_ITEM_LENGTH];
 			for (int i = 0; stats != null && i < stats.Length; i++)
 			{
-				JSON_Object row = stats.GetObject(i);
+				PulseStatsJson row = stats.GetObject(i);
 				if (row == null)
 					continue;
 				GroupStatCategory(row, rowCategory, sizeof(rowCategory));
@@ -998,7 +997,7 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 		char favTarget[128];
 		for (int i = 0; favourites != null && i < favourites.Length; i++)
 		{
-			JSON_Object row = favourites.GetObject(i);
+			PulseStatsJson row = favourites.GetObject(i);
 			if (row == null)
 				continue;
 			GetJsonString(row, "label", label, sizeof(label));
@@ -1018,14 +1017,14 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 			menu.AddItem("", place, ITEMDRAW_DISABLED);
 		FormatEx(line, sizeof(line), "%s:  %d", members, count);
 		menu.AddItem("", line, ITEMDRAW_DISABLED);
-		if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
+		if (result.GetType("url") == PulseStatsJson_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
 			menu.AddItem("", url, ITEMDRAW_DISABLED);
-		JSON_Array infos = view_as<JSON_Array>(result.GetObject("infos"));
+		PulseStatsJsonArray infos = view_as<PulseStatsJsonArray>(result.GetObject("infos"));
 		char label[128];
 		char text[192];
 		for (int i = 0; infos != null && i < infos.Length; i++)
 		{
-			JSON_Object row = infos.GetObject(i);
+			PulseStatsJson row = infos.GetObject(i);
 			if (row == null)
 				continue;
 			GetJsonString(row, "display_name", label, sizeof(label));
@@ -1040,7 +1039,7 @@ void ShowGroup(int client, JSON_Object result, const char[] player, const char[]
 }
 
 /** The server console: every section of the group, one line each. */
-void PrintGroup(int client, JSON_Object result, const char[] player)
+void PrintGroup(int client, PulseStatsJson result, const char[] player)
 {
 	char name[MAX_NAME_LENGTH * 2];
 	char place[192];
@@ -1050,22 +1049,22 @@ void PrintGroup(int client, JSON_Object result, const char[] player)
 	GetJsonString(result, "name", name, sizeof(name));
 	GroupPlace(result, place, sizeof(place));
 	GroupMembersName(result, members, sizeof(members));
-	int count = result.GetType("members") == JSON_Type_Int ? result.GetInt("members") : 0;
+	int count = result.GetType("members") == PulseStatsJson_Int ? result.GetInt("members") : 0;
 	if (player[0] != '\0')
 		Reply(client, "%s (of %s): %d %s%s%s", name, player, count, members, place[0] != '\0' ? " - " : "", place);
 	else
 		Reply(client, "%s: %d %s%s%s", name, count, members, place[0] != '\0' ? " - " : "", place);
-	if (result.GetType("url") == JSON_Type_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
+	if (result.GetType("url") == PulseStatsJson_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
 		Reply(client, "%s", url);
 
-	JSON_Array listed = view_as<JSON_Array>(result.GetObject("members_list"));
+	PulseStatsJsonArray listed = view_as<PulseStatsJsonArray>(result.GetObject("members_list"));
 	char memberName[MAX_NAME_LENGTH];
 	char value[64];
 	if (listed != null && listed.Length > 0)
 		Reply(client, "%s:", members);
 	for (int i = 0; listed != null && i < listed.Length; i++)
 	{
-		JSON_Object row = listed.GetObject(i);
+		PulseStatsJson row = listed.GetObject(i);
 		if (row == null)
 			continue;
 		GetJsonString(row, "name", memberName, sizeof(memberName));
@@ -1073,7 +1072,7 @@ void PrintGroup(int client, JSON_Object result, const char[] player)
 		Reply(client, "  #%d %s - %s", i + 1, memberName, value);
 	}
 
-	JSON_Array stats = view_as<JSON_Array>(result.GetObject("stats"));
+	PulseStatsJsonArray stats = view_as<PulseStatsJsonArray>(result.GetObject("stats"));
 	ArrayList categories = GroupCategories(stats);
 	char category[64];
 	char rowCategory[64];
@@ -1083,7 +1082,7 @@ void PrintGroup(int client, JSON_Object result, const char[] player)
 		Reply(client, "Their stats - %s:", category);
 		for (int i = 0; stats != null && i < stats.Length; i++)
 		{
-			JSON_Object row = stats.GetObject(i);
+			PulseStatsJson row = stats.GetObject(i);
 			if (row == null)
 				continue;
 			GroupStatCategory(row, rowCategory, sizeof(rowCategory));
@@ -1095,23 +1094,23 @@ void PrintGroup(int client, JSON_Object result, const char[] player)
 	}
 	delete categories;
 
-	JSON_Array favourites = view_as<JSON_Array>(result.GetObject("favourites"));
+	PulseStatsJsonArray favourites = view_as<PulseStatsJsonArray>(result.GetObject("favourites"));
 	char label[128];
 	char favourite[128];
 	for (int i = 0; favourites != null && i < favourites.Length; i++)
 	{
-		JSON_Object row = favourites.GetObject(i);
+		PulseStatsJson row = favourites.GetObject(i);
 		if (row == null)
 			continue;
 		GetJsonString(row, "label", label, sizeof(label));
 		GetJsonString(row, "name", favourite, sizeof(favourite));
 		Reply(client, "%s: %s", label, favourite);
 	}
-	JSON_Array infos = view_as<JSON_Array>(result.GetObject("infos"));
+	PulseStatsJsonArray infos = view_as<PulseStatsJsonArray>(result.GetObject("infos"));
 	char text[192];
 	for (int i = 0; infos != null && i < infos.Length; i++)
 	{
-		JSON_Object row = infos.GetObject(i);
+		PulseStatsJson row = infos.GetObject(i);
 		if (row == null)
 			continue;
 		GetJsonString(row, "display_name", label, sizeof(label));
@@ -1168,8 +1167,8 @@ public void OnAwards(int request_id, bool success, const char[] response, any da
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else
@@ -1178,15 +1177,15 @@ public void OnAwards(int request_id, bool success, const char[] response, any da
 		GetJsonString(result, "name", name, sizeof(name));
 		if (name[0] != '\0' && !StrEqual(name, "-"))
 			strcopy(title, sizeof(title), name);
-		JSON_Array rows = view_as<JSON_Array>(result.GetObject("rows"));
-		int total = result.GetType("total") == JSON_Type_Int ? result.GetInt("total") : 0;
+		PulseStatsJsonArray rows = view_as<PulseStatsJsonArray>(result.GetObject("rows"));
+		int total = result.GetType("total") == PulseStatsJson_Int ? result.GetInt("total") : 0;
 		if (client > 0)
 			ShowAwardsMenu(client, title, rows, total);
 		else
 			PrintAwards(client, title, rows, total);
 	}
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1202,8 +1201,8 @@ public void OnPeriod(int request_id, bool success, const char[] response, any da
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client > 0)
@@ -1211,7 +1210,7 @@ public void OnPeriod(int request_id, bool success, const char[] response, any da
 	else
 		PrintPeriod(client, title, result);
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1227,8 +1226,8 @@ public void OnSession(int request_id, bool success, const char[] response, any d
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client > 0)
@@ -1236,7 +1235,7 @@ public void OnSession(int request_id, bool success, const char[] response, any d
 	else
 		PrintSession(client, title, result);
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1250,8 +1249,8 @@ public void OnServer(int request_id, bool success, const char[] response, any da
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
 	if (result == null)
 		ReplyError(client, reply);
 	else if (client > 0)
@@ -1272,7 +1271,7 @@ public void OnServer(int request_id, bool success, const char[] response, any da
 		PrintValues(client, result.GetObject("config"), null);
 	}
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1286,15 +1285,15 @@ public void OnPlayerSettings(int request_id, bool success, const char[] response
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
-	JSON_Object privacy = result != null ? result.GetObject("privacy") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson privacy = result != null ? result.GetObject("privacy") : null;
 	if (privacy == null)
 		ReplyError(client, reply);
 	else
 		ShowPrivacyMenu(client, privacy.GetBool("hide_rank"), privacy.GetBool("hide_profile"));
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1308,15 +1307,15 @@ public void OnPlayerSettingsUpdated(int request_id, bool success, const char[] r
 		return;
 
 	ReplySource previous = SetCmdReplySource(source);
-	JSON_Object reply = json_decode(response);
-	JSON_Object result = success && reply != null ? reply.GetObject("data") : null;
-	JSON_Object privacy = result != null ? result.GetObject("privacy") : null;
+	PulseStatsJson reply = PulseStatsJson.Parse(response);
+	PulseStatsJson result = success && reply != null ? reply.GetObject("data") : null;
+	PulseStatsJson privacy = result != null ? result.GetObject("privacy") : null;
 	if (privacy == null)
 		ReplyError(client, reply);
 	else
 		ShowPrivacyMenu(client, privacy.GetBool("hide_rank"), privacy.GetBool("hide_profile"));
 	if (reply != null)
-		json_cleanup_and_delete(reply);
+		PulseStats_CloseJson(reply);
 	SetCmdReplySource(previous);
 }
 
@@ -1344,7 +1343,7 @@ void ShowPrivacyMenu(int client, bool hideRank, bool hideProfile)
  * A rank is part of the fact: second place in "best killer" is not "best killer". The scope is the other half
  * - which map it was won on - because a map award means something different on every map.
  */
-void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
+void ShowAwardsMenu(int client, const char[] title, PulseStatsJsonArray rows, int total)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
 	MenuTitle(menu, "Awards", title);
@@ -1352,7 +1351,7 @@ void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
 	int shown = 0;
 	for (int i = 0; rows != null && i < rows.Length; i++)
 	{
-		JSON_Object row = rows.GetObject(i);
+		PulseStatsJson row = rows.GetObject(i);
 		if (row == null)
 			continue;
 		AwardLine(row, line, sizeof(line));
@@ -1370,15 +1369,15 @@ void ShowAwardsMenu(int client, const char[] title, JSON_Array rows, int total)
 }
 
 /** "Best killer (2nd) | ze_mako | 14" - the award, the rank when it is not first, where, and the value. */
-void AwardLine(JSON_Object row, char[] buffer, int maxlen)
+void AwardLine(PulseStatsJson row, char[] buffer, int maxlen)
 {
 	char award[128];
 	char scope[128];
 	char value[64];
 	GetJsonString(row, "display_name", award, sizeof(award));
 	FormatValue(row, "value", value, sizeof(value));
-	int rank = row.GetType("rank_position") == JSON_Type_Int ? row.GetInt("rank_position") : 1;
-	if (row.GetType("scope_target") != JSON_Type_String || !row.GetString("scope_target", scope, sizeof(scope)))
+	int rank = row.GetType("rank_position") == PulseStatsJson_Int ? row.GetInt("rank_position") : 1;
+	if (row.GetType("scope_target") != PulseStatsJson_String || !row.GetString("scope_target", scope, sizeof(scope)))
 		scope[0] = '\0';
 	if (rank > 1)
 	{
@@ -1399,12 +1398,12 @@ void AwardLine(JSON_Object row, char[] buffer, int maxlen)
  * asked; the awards are what is at stake. Every other open period is an entry that opens the same menu for it
  * - "this map" and "today" are the same question of a different window.
  */
-void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
+void ShowPeriodMenu(int client, const char[] title, PulseStatsJson result)
 {
 	char kind[128];
 	char scope[128];
 	GetJsonString(result, "display_name", kind, sizeof(kind));
-	if (result.GetType("scope_target") != JSON_Type_String || !result.GetString("scope_target", scope, sizeof(scope)))
+	if (result.GetType("scope_target") != PulseStatsJson_String || !result.GetString("scope_target", scope, sizeof(scope)))
 		scope[0] = '\0';
 
 	Menu menu = new Menu(MenuHandler_Period);
@@ -1415,7 +1414,7 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 		result.GetInt("seconds") / 60, result.GetInt("players"));
 	MenuLine(menu, line);
 
-	JSON_Array gained = view_as<JSON_Array>(result.GetObject("gained"));
+	PulseStatsJsonArray gained = view_as<PulseStatsJsonArray>(result.GetObject("gained"));
 	if (gained != null && gained.Length > 0)
 	{
 		if (title[0] != '\0')
@@ -1427,7 +1426,7 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 		char value[64];
 		for (int i = 0; i < gained.Length; i++)
 		{
-			JSON_Object entry = gained.GetObject(i);
+			PulseStatsJson entry = gained.GetObject(i);
 			if (entry == null)
 				continue;
 			GetJsonString(entry, "display_name", stat, sizeof(stat));
@@ -1439,7 +1438,7 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 	else if (title[0] != '\0')
 		MenuLine(menu, "Nothing gained in this period yet.");
 
-	JSON_Array awards = view_as<JSON_Array>(result.GetObject("awards"));
+	PulseStatsJsonArray awards = view_as<PulseStatsJsonArray>(result.GetObject("awards"));
 	if (awards != null && awards.Length > 0)
 	{
 		MenuSection(menu, "Would win, if it ended now");
@@ -1447,13 +1446,13 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 	}
 
 	// the other windows that are open: today, this week. The same question of a wider period.
-	JSON_Array others = view_as<JSON_Array>(result.GetObject("open_kinds"));
+	PulseStatsJsonArray others = view_as<PulseStatsJsonArray>(result.GetObject("open_kinds"));
 	char current[64];
 	GetJsonString(result, "kind", current, sizeof(current));
 	int offered = 0;
 	for (int i = 0; others != null && i < others.Length; i++)
 	{
-		JSON_Object entry = others.GetObject(i);
+		PulseStatsJson entry = others.GetObject(i);
 		char other[64];
 		char otherName[128];
 		if (entry == null || !entry.GetString("kind", other, sizeof(other)) || StrEqual(other, current))
@@ -1468,7 +1467,7 @@ void ShowPeriodMenu(int client, const char[] title, JSON_Object result)
 	DisplayPulseMenu(client, menu);
 }
 
-void AddPeriodAwards(Menu menu, JSON_Array awards)
+void AddPeriodAwards(Menu menu, PulseStatsJsonArray awards)
 {
 	char award[128];
 	char name[MAX_NAME_LENGTH];
@@ -1476,20 +1475,20 @@ void AddPeriodAwards(Menu menu, JSON_Array awards)
 	char line[PS_MENU_ITEM_LENGTH];
 	for (int i = 0; i < awards.Length; i++)
 	{
-		JSON_Object entry = awards.GetObject(i);
+		PulseStatsJson entry = awards.GetObject(i);
 		if (entry == null)
 			continue;
 		GetJsonString(entry, "display_name", award, sizeof(award));
-		JSON_Array rows = view_as<JSON_Array>(entry.GetObject("rows"));
+		PulseStatsJsonArray rows = view_as<PulseStatsJsonArray>(entry.GetObject("rows"));
 		for (int r = 0; rows != null && r < rows.Length; r++)
 		{
-			JSON_Object row = rows.GetObject(r);
+			PulseStatsJson row = rows.GetObject(r);
 			if (row == null)
 				continue;
-			if (row.GetType("name") != JSON_Type_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
+			if (row.GetType("name") != PulseStatsJson_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
 				GetJsonString(row, "target_name", name, sizeof(name));
 			FormatValue(row, "value", value, sizeof(value));
-			int rank = row.GetType("rank") == JSON_Type_Int ? row.GetInt("rank") : 1;
+			int rank = row.GetType("rank") == PulseStatsJson_Int ? row.GetInt("rank") : 1;
 			if (rank > 1)
 				FormatEx(line, sizeof(line), "      #%d  %s — %s", rank, name, value);
 			else
@@ -1500,13 +1499,13 @@ void AddPeriodAwards(Menu menu, JSON_Array awards)
 }
 
 /** The console has no menus: the same two halves as lines. */
-void PrintAwards(int client, const char[] title, JSON_Array rows, int total)
+void PrintAwards(int client, const char[] title, PulseStatsJsonArray rows, int total)
 {
 	Reply(client, "Awards of %s (%d):", title, total);
 	char line[PS_MENU_ITEM_LENGTH];
 	for (int i = 0; rows != null && i < rows.Length; i++)
 	{
-		JSON_Object row = rows.GetObject(i);
+		PulseStatsJson row = rows.GetObject(i);
 		if (row == null)
 			continue;
 		AwardLine(row, line, sizeof(line));
@@ -1526,7 +1525,7 @@ void PrintAwards(int client, const char[] title, JSON_Array rows, int total)
  * A gain carries its own printed form (`display_gain`), so a duration reads "1m 54s" and not "114"; the
  * sign is written out, because a stat that went down shown as "Deaths +4" is worse than no number at all.
  */
-void ShowSessionMenu(int client, const char[] title, JSON_Object result)
+void ShowSessionMenu(int client, const char[] title, PulseStatsJson result)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
 	MenuTitle(menu, "This visit", title);
@@ -1537,13 +1536,13 @@ void ShowSessionMenu(int client, const char[] title, JSON_Object result)
 	if (SessionRankLine(result, line, sizeof(line)))
 		MenuLine(menu, line);
 
-	JSON_Array changes = view_as<JSON_Array>(result.GetObject("changes"));
+	PulseStatsJsonArray changes = view_as<PulseStatsJsonArray>(result.GetObject("changes"));
 	if (changes != null && changes.Length > 0)
 	{
 		MenuSection(menu, "Moved since you connected");
 		for (int i = 0; i < changes.Length; i++)
 		{
-			JSON_Object entry = changes.GetObject(i);
+			PulseStatsJson entry = changes.GetObject(i);
 			if (entry == null)
 				continue;
 			SessionChangeLine(entry, line, sizeof(line));
@@ -1557,17 +1556,17 @@ void ShowSessionMenu(int client, const char[] title, JSON_Object result)
 	DisplayPulseMenu(client, menu);
 }
 
-void PrintSession(int client, const char[] title, JSON_Object result)
+void PrintSession(int client, const char[] title, PulseStatsJson result)
 {
 	char line[PS_MENU_ITEM_LENGTH];
 	SessionTimeLine(result, line, sizeof(line));
 	Reply(client, "%s: %s", title[0] != '\0' ? title : "This visit", line);
 	if (SessionRankLine(result, line, sizeof(line)))
 		Reply(client, "%s", line);
-	JSON_Array changes = view_as<JSON_Array>(result.GetObject("changes"));
+	PulseStatsJsonArray changes = view_as<PulseStatsJsonArray>(result.GetObject("changes"));
 	for (int i = 0; changes != null && i < changes.Length; i++)
 	{
-		JSON_Object entry = changes.GetObject(i);
+		PulseStatsJson entry = changes.GetObject(i);
 		if (entry == null)
 			continue;
 		SessionChangeLine(entry, line, sizeof(line));
@@ -1578,11 +1577,11 @@ void PrintSession(int client, const char[] title, JSON_Object result)
 }
 
 /** "Here for 1h 12m, 48 minute(s) playing" - and what it counts from, when that is not their connect. */
-void SessionTimeLine(JSON_Object result, char[] buffer, int maxlen)
+void SessionTimeLine(PulseStatsJson result, char[] buffer, int maxlen)
 {
 	char printed[64];
 	GetJsonString(result, "display_seconds", printed, sizeof(printed));
-	JSON_Object seconds = result.GetObject("seconds");
+	PulseStatsJson seconds = result.GetObject("seconds");
 	int active = seconds != null ? seconds.GetInt("active") : 0;
 	char from[32];
 	GetJsonString(result, "counted_from", from, sizeof(from));
@@ -1592,16 +1591,16 @@ void SessionTimeLine(JSON_Object result, char[] buffer, int maxlen)
 }
 
 /** "Skill 1204  ·  #42 of 1200 (up 3)". False when they have no place in the ranking to report. */
-bool SessionRankLine(JSON_Object result, char[] buffer, int maxlen)
+bool SessionRankLine(PulseStatsJson result, char[] buffer, int maxlen)
 {
-	JSON_Object rank = result.GetObject("rank");
-	if (rank == null || rank.GetType("position") != JSON_Type_Int)
+	PulseStatsJson rank = result.GetObject("rank");
+	if (rank == null || rank.GetType("position") != PulseStatsJson_Int)
 		return false;
 	char stat[128];
 	GetJsonString(rank, "display_name", stat, sizeof(stat));
 	char value[64];
 	FormatValue(rank, "value", value, sizeof(value));
-	int moved = rank.GetType("moved") == JSON_Type_Int ? rank.GetInt("moved") : 0;
+	int moved = rank.GetType("moved") == PulseStatsJson_Int ? rank.GetInt("moved") : 0;
 	// positive is places GAINED: a rank improves as its number falls, and "up 3" is what a player means
 	if (moved > 0)
 		FormatEx(buffer, maxlen, "%s %s  ·  #%d of %d (up %d)",
@@ -1616,14 +1615,14 @@ bool SessionRankLine(JSON_Object result, char[] buffer, int maxlen)
 }
 
 /** "Kills:  +7  (now 1204)", with the gain printed the way the stat is meant to read. */
-void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
+void SessionChangeLine(PulseStatsJson change, char[] buffer, int maxlen)
 {
 	char stat[128];
 	GetJsonString(change, "display_name", stat, sizeof(stat));
 	char printed[64];
 	char now[64];
 	FormatValue(change, "new", now, sizeof(now));
-	if (change.GetType("display_gain") == JSON_Type_String
+	if (change.GetType("display_gain") == PulseStatsJson_String
 		&& change.GetString("display_gain", printed, sizeof(printed)) && printed[0] != '\0')
 	{
 		FormatEx(buffer, maxlen, "%s:  +%s  (now %s)", stat, printed, now);
@@ -1632,11 +1631,9 @@ void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 	// A gain is only a number when the stat is one: the daemon sends null for a bool or a string that
 	// changed, and this JSON library has no null type - a key it cannot type reads as Invalid - so the
 	// test is for the types a gain CAN have, the way every other reply is read here.
-	JSONCellType gain = change.GetType("gain");
-	bool numeric = gain == JSON_Type_Int || gain == JSON_Type_Float;
-#if SM_INT64_SUPPORTED
-	numeric = numeric || gain == JSON_Type_Int64;
-#endif
+	PulseStatsJsonType gain = change.GetType("gain");
+	bool numeric = gain == PulseStatsJson_Int || gain == PulseStatsJson_Float;
+	numeric = numeric || gain == PulseStatsJson_Int64;
 	if (!numeric)
 	{
 		// not a number: then the new value IS the answer
@@ -1647,7 +1644,7 @@ void SessionChangeLine(JSON_Object change, char[] buffer, int maxlen)
 	FormatEx(buffer, maxlen, "%s:  %s%s  (now %s)", stat, printed[0] == '-' ? "" : "+", printed, now);
 }
 
-void PrintPeriod(int client, const char[] title, JSON_Object result)
+void PrintPeriod(int client, const char[] title, PulseStatsJson result)
 {
 	char kind[128];
 	char scope[128];
@@ -1655,29 +1652,29 @@ void PrintPeriod(int client, const char[] title, JSON_Object result)
 	GetJsonString(result, "scope_target", scope, sizeof(scope));
 	Reply(client, "%s (%s): %d minute(s), %d player(s)", kind, scope,
 		result.GetInt("seconds") / 60, result.GetInt("players"));
-	JSON_Array gained = view_as<JSON_Array>(result.GetObject("gained"));
+	PulseStatsJsonArray gained = view_as<PulseStatsJsonArray>(result.GetObject("gained"));
 	char stat[128];
 	char value[64];
 	for (int i = 0; gained != null && i < gained.Length; i++)
 	{
-		JSON_Object entry = gained.GetObject(i);
+		PulseStatsJson entry = gained.GetObject(i);
 		if (entry == null)
 			continue;
 		GetJsonString(entry, "display_name", stat, sizeof(stat));
 		FormatValue(entry, "value", value, sizeof(value));
 		Reply(client, "%s gained %s: %s", title, stat, value);
 	}
-	JSON_Array awards = view_as<JSON_Array>(result.GetObject("awards"));
+	PulseStatsJsonArray awards = view_as<PulseStatsJsonArray>(result.GetObject("awards"));
 	char award[128];
 	char name[MAX_NAME_LENGTH];
 	for (int i = 0; awards != null && i < awards.Length; i++)
 	{
-		JSON_Object entry = awards.GetObject(i);
+		PulseStatsJson entry = awards.GetObject(i);
 		if (entry == null)
 			continue;
 		GetJsonString(entry, "display_name", award, sizeof(award));
-		JSON_Array rows = view_as<JSON_Array>(entry.GetObject("rows"));
-		JSON_Object first = rows != null && rows.Length > 0 ? rows.GetObject(0) : null;
+		PulseStatsJsonArray rows = view_as<PulseStatsJsonArray>(entry.GetObject("rows"));
+		PulseStatsJson first = rows != null && rows.Length > 0 ? rows.GetObject(0) : null;
 		if (first == null)
 			continue;
 		GetJsonString(first, "name", name, sizeof(name));
@@ -1698,8 +1695,8 @@ void PrintPeriod(int client, const char[] title, JSON_Object result)
  * their awards shows theirs. The menu step does not charge the command's cooldown: it is the same question.
  */
 void ShowEntityMenu(int client, const char[] title, const char[] type, const char[] target,
-	JSON_Object stats, JSON_Object statNames, JSON_Array statOrder, JSON_Array leaderboardStats,
-	JSON_Object infos, JSON_Object infoNames, bool isPlayer)
+	PulseStatsJson stats, PulseStatsJson statNames, PulseStatsJsonArray statOrder, PulseStatsJsonArray leaderboardStats,
+	PulseStatsJson infos, PulseStatsJson infoNames, bool isPlayer)
 {
 	Menu menu = new Menu(MenuHandler_Stats);
 	MenuTitle(menu, title, "Pick a stat » to see its top 10");
@@ -1730,8 +1727,8 @@ void ShowEntityMenu(int client, const char[] title, const char[] type, const cha
 	DisplayPulseMenu(client, menu);
 }
 
-int AddStatsToMenu(Menu menu, const char[] type, JSON_Object stats,
-	JSON_Object names, JSON_Array order, JSON_Array leaderboardStats)
+int AddStatsToMenu(Menu menu, const char[] type, PulseStatsJson stats,
+	PulseStatsJson names, PulseStatsJsonArray order, PulseStatsJsonArray leaderboardStats)
 {
 	if (stats == null || order == null)
 		return 0;
@@ -1743,7 +1740,7 @@ int AddStatsToMenu(Menu menu, const char[] type, JSON_Object stats,
 	int shown = 0;
 	for (int i = 0; i < order.Length; i++)
 	{
-		if (!order.GetString(i, key, sizeof(key)) || stats.GetType(key) == JSON_Type_Invalid)
+		if (!order.GetString(i, key, sizeof(key)) || stats.GetType(key) == PulseStatsJson_Invalid)
 			continue;
 		if (names == null || !names.GetString(key, label, sizeof(label)))
 			strcopy(label, sizeof(label), key);
@@ -1766,7 +1763,7 @@ int AddStatsToMenu(Menu menu, const char[] type, JSON_Object stats,
 	return shown;
 }
 
-bool ArrayContainsString(JSON_Array values, const char[] wanted)
+bool ArrayContainsString(PulseStatsJsonArray values, const char[] wanted)
 {
 	char item[64];
 	for (int i = 0; values != null && i < values.Length; i++)
@@ -1781,7 +1778,7 @@ bool ArrayContainsString(JSON_Array values, const char[] wanted)
  * `type` is what each row opens as (a map, a country); `typeName` what was ranked (The Nemesis maps). A group's
  * rows are marked with a '@' before the type - no type code starts with one - so they open as a group.
  */
-void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, const char[] stat, JSON_Array rows,
+void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, const char[] stat, PulseStatsJsonArray rows,
 	bool isGroup)
 {
 	Menu menu = new Menu(MenuHandler_Leaderboard);
@@ -1796,10 +1793,10 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, c
 	char value[64];
 	for (int i = 0; rows != null && i < rows.Length; i++)
 	{
-		JSON_Object row = rows.GetObject(i);
+		PulseStatsJson row = rows.GetObject(i);
 		if (row == null)
 			continue;
-		if (row.GetType("name") != JSON_Type_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
+		if (row.GetType("name") != PulseStatsJson_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
 			row.GetString("target_name", name, sizeof(name));
 		FormatValue(row, "value", value, sizeof(value));
 		char target[128];
@@ -1813,7 +1810,7 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, c
 	DisplayPulseMenu(client, menu);
 }
 
-void ShowServerMenu(int client, JSON_Object result, bool isAdmin)
+void ShowServerMenu(int client, PulseStatsJson result, bool isAdmin)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
 	char name[PS_MENU_ITEM_LENGTH];
@@ -1835,7 +1832,7 @@ void ShowServerMenu(int client, JSON_Object result, bool isAdmin)
 	DisplayPulseMenu(client, menu);
 }
 
-int AddValuesToMenu(Menu menu, const char[] section, JSON_Object values, JSON_Object labels)
+int AddValuesToMenu(Menu menu, const char[] section, PulseStatsJson values, PulseStatsJson labels)
 {
 	if (values == null || values.Length == 0)
 		return 0;
@@ -2037,7 +2034,7 @@ public int MenuHandler_Leaderboard(Menu menu, MenuAction action, int client, int
 	return 0;
 }
 
-void GetJsonString(JSON_Object source, const char[] key, char[] value, int maxlen)
+void GetJsonString(PulseStatsJson source, const char[] key, char[] value, int maxlen)
 {
 	if (source == null || !source.GetString(key, value, maxlen) || value[0] == '\0')
 		strcopy(value, maxlen, "-");
@@ -2047,7 +2044,7 @@ void GetJsonString(JSON_Object source, const char[] key, char[] value, int maxle
  * "Label: value" for each key of `values`, several per line. `labels` gives the display names (the key without it).
  * Returns how many values were shown.
  */
-int PrintValues(int client, JSON_Object values, JSON_Object labels)
+int PrintValues(int client, PulseStatsJson values, PulseStatsJson labels)
 {
 	if (values == null)
 		return 0;
@@ -2083,9 +2080,9 @@ int PrintValues(int client, JSON_Object values, JSON_Object labels)
  * `display_values.<section>` for an entity's stats. Put those strings in place of the numbers, so every menu and
  * chat line shows them without knowing which stat is which type. Without this, "Play time | 7" was seven seconds.
  */
-void UseDisplayValues(JSON_Object values, JSON_Object displayValues, const char[] section)
+void UseDisplayValues(PulseStatsJson values, PulseStatsJson displayValues, const char[] section)
 {
-	JSON_Object shown = values != null && displayValues != null ? displayValues.GetObject(section) : null;
+	PulseStatsJson shown = values != null && displayValues != null ? displayValues.GetObject(section) : null;
 	if (shown == null)
 		return;
 	char key[64];
@@ -2098,25 +2095,23 @@ void UseDisplayValues(JSON_Object values, JSON_Object displayValues, const char[
 	}
 }
 
-void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen)
+void FormatValue(PulseStatsJson source, const char[] key, char[] buffer, int maxlen)
 {
 	// a row's printed value (`display`: a duration or a point in time), when the daemon gave one
-	if (StrEqual(key, "value") && source.GetType("display") == JSON_Type_String
+	if (StrEqual(key, "value") && source.GetType("display") == PulseStatsJson_String
 		&& source.GetString("display", buffer, maxlen) && buffer[0] != '\0')
 		return;
 	switch (source.GetType(key))
 	{
-		case JSON_Type_Int:
+		case PulseStatsJson_Int:
 			IntToString(source.GetInt(key), buffer, maxlen);
-#if SM_INT64_SUPPORTED
-		case JSON_Type_Int64:
+		case PulseStatsJson_Int64:
 		{
 			int value[2];
 			source.GetInt64(key, value);
 			Int64ToString(value, buffer, maxlen);
 		}
-#endif
-		case JSON_Type_Float:
+		case PulseStatsJson_Float:
 		{
 			// an award's value is a float even when it counts kills: "18", not "18.00"
 			float value = source.GetFloat(key);
@@ -2125,18 +2120,18 @@ void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen
 			else
 				FormatEx(buffer, maxlen, "%.2f", value);
 		}
-		case JSON_Type_Bool:
+		case PulseStatsJson_Bool:
 			strcopy(buffer, maxlen, source.GetBool(key) ? "yes" : "no");
-		case JSON_Type_String:
+		case PulseStatsJson_String:
 		{
 			source.GetString(key, buffer, maxlen);
 			if (buffer[0] == '\0')
 				strcopy(buffer, maxlen, "-");
 		}
-		case JSON_Type_Object:
+		case PulseStatsJson_Object:
 		{
 			// an entity info whose entity is in the daemon's memory: {"target_name": "de_dust2", "stats": {...}, ...}
-			JSON_Object entity = source.GetObject(key);
+			PulseStatsJson entity = source.GetObject(key);
 			if (entity == null || !entity.GetString("target_name", buffer, maxlen) || buffer[0] == '\0')
 				strcopy(buffer, maxlen, "-");
 		}
@@ -2145,10 +2140,10 @@ void FormatValue(JSON_Object source, const char[] key, char[] buffer, int maxlen
 	}
 }
 
-void ReplyError(int client, JSON_Object reply)
+void ReplyError(int client, PulseStatsJson reply)
 {
 	char error[256] = "no reply";
-	JSON_Object details = reply != null ? reply.GetObject("error") : null;
+	PulseStatsJson details = reply != null ? reply.GetObject("error") : null;
 	if (details != null)
 		details.GetString("message", error, sizeof(error));
 	Reply(client, "%s", error);
