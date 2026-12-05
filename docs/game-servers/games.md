@@ -25,6 +25,7 @@
 | NeoTokyo | `pulsestats_source` | `nts.json` |
 | CSPromod | `pulsestats_source` | `csp.json` |
 | Fistful of Frags | `pulsestats_source` | `fof.json` |
+| Fortress Forever | `pulsestats_source` | `ff.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -166,6 +167,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `fof.json`: the events every Source game shares, the game's teams (`desperados` (Desperados), `vigilantes` (Vigilantes))
 and its 21 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## Fortress Forever
+
+Runs on `pulsestats_source` with `ff.json`: the events every Source game shares, the game's teams (`ff_team_blue` (Blue Team), `ff_team_red` (Red Team), `ff_team_yellow` (Yellow Team), `ff_team_green` (Green Team), `attackers` (Attackers), `defenders` (Defenders))
+and its 30 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
