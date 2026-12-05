@@ -1,0 +1,2551 @@
+{
+    "_comment": "Pirates, Vikings and Knights II: the Source games' pack (source_default.json) plus the three teams, the classes, the weapons, and the game's own actions - assists, objectives, chests and the grail, the round's MVPs - with what each one is worth. Needs pulsestats_pvkii.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "pirates_time": 1,
+                            "vikings_time": 1,
+                            "knights_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_class",
+            "display_name": "Current class",
+            "description": "The class the player is playing right now",
+            "value_config": {
+                "type": "string",
+                "initial": "",
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "absolute": "event.class_name"
+                    }
+                }
+            }
+        }
+    ],
+    "events": [
+        {
+            "event_name": "kill_assist",
+            "event_displayname": "Kill assist",
+            "description": "Helped kill a player: attacker is the assister, victim the player killed.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "objective_completed",
+            "event_displayname": "Completed an objective",
+            "description": "Completed an objective: an action of the game, pushed by pulsestats_pvkii.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "chest_captured",
+            "event_displayname": "Captured a chest",
+            "description": "Captured a chest: an action of the game, pushed by pulsestats_pvkii.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "chest_defended",
+            "event_displayname": "Defended a chest",
+            "description": "Killed the player carrying a chest: attacker is the killer, victim the carrier.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "grail_defended",
+            "event_displayname": "Defended the grail",
+            "description": "Killed the player carrying the grail: attacker is the killer, victim the carrier.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "mvp_1",
+            "event_displayname": "MVP #1",
+            "description": "MVP #1: an action of the game, pushed by pulsestats_pvkii.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "mvp_2",
+            "event_displayname": "MVP #2",
+            "description": "MVP #2: an action of the game, pushed by pulsestats_pvkii.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "mvp_3",
+            "event_displayname": "MVP #3",
+            "description": "MVP #3: an action of the game, pushed by pulsestats_pvkii.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "player_class",
+            "_comment_dont_save": "dont_save (#253): it only keeps the player's current_class and the lives per class",
+            "dont_save": true,
+            "event_displayname": "Player class",
+            "description": "The class a player plays, sent when they spawn (spawned true).",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "class_name": {
+                    "type": "string",
+                    "required": true
+                },
+                "spawned": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "value_config": {
+                "events": {
+                    "kill_assist": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a kill assist ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "objective_completed": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for completing an objective ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "chest_captured": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for capturing a chest ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "chest_defended": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing a chest carrier ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "grail_defended": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for killing the grail carrier ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "mvp_1": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for being the best player of the round ({format_num(attacker.stats.skill)})."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "pirates_time",
+            "display_name": "Time as a Pirate",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Pirates",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "pirates",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'pirates'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "vikings_time",
+            "display_name": "Time as a Viking",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Vikings",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "vikings",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'vikings'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "knights_time",
+            "display_name": "Time as a Knight",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Knights",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "knights",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'knights'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "pirates_wins",
+            "display_name": "Pirates wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'pirates'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "pirates_wins",
+            "display_name": "Pirates wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'pirates'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "vikings_wins",
+            "display_name": "Vikings wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'vikings'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "vikings_wins",
+            "display_name": "Vikings wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'vikings'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "knights_wins",
+            "display_name": "Knights wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'knights'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "knights_wins",
+            "display_name": "Knights wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'knights'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_zerking",
+            "display_name": "Zerking kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:zerking",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'zerking'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_seaxshield",
+            "display_name": "Langseax & Shield kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:seaxshield",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'seaxshield'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_longbow",
+            "display_name": "Long Bow kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:longbow",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'longbow'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_parrot",
+            "display_name": "Parrot kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:parrot",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'parrot'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_bigaxe",
+            "display_name": "Berserker Axe kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:bigaxe",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'bigaxe'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_cutlass",
+            "display_name": "Cutlass kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:cutlass",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'cutlass'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_twoaxe",
+            "display_name": "Huscarl Axe kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:twoaxe",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'twoaxe'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_spear",
+            "display_name": "Spear kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:spear",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'spear'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_vulture",
+            "display_name": "Vultures kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:vulture",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'vulture'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_shuriken",
+            "display_name": "shuriken kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:shuriken",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'shuriken'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_huscshieldbash",
+            "display_name": "Huscarl Shield Bash kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:huscshieldbash",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'huscshieldbash'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_blunderbuss",
+            "display_name": "Blunderbuss kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:blunderbuss",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'blunderbuss'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_punch_cpt",
+            "display_name": "Punch kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:punch_cpt",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'punch_cpt'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_crossbow",
+            "display_name": "Crossbow kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:crossbow",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'crossbow'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_flintlock",
+            "display_name": "Flintlock Pistols kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:flintlock",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'flintlock'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_throwaxe",
+            "display_name": "Throwing Axes kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:throwaxe",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'throwaxe'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_powderkeg",
+            "display_name": "Powderkeg kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:powderkeg",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'powderkeg'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_axesword",
+            "display_name": "Sword & Axe kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:axesword",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'axesword'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_cutlass2",
+            "display_name": "Captain's Cutlass kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:cutlass2",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'cutlass2'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_vikingshield",
+            "display_name": "Huscarl Sword & Shield kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:vikingshield",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'vikingshield'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_thrownkeg",
+            "display_name": "Thrown Powderkeg kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:thrownkeg",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'thrownkeg'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_archersword",
+            "display_name": "Short Sword kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:archersword",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'archersword'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_twosword",
+            "display_name": "2 Handed Sword kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:twosword",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'twosword'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hook",
+            "display_name": "Hook kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hook",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hook'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hkshieldbash",
+            "display_name": "Heavy Knight Bash kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hkshieldbash",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hkshieldbash'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_javelin",
+            "display_name": "Javelins kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:javelin",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'javelin'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_swordshield",
+            "display_name": "Heavy Knight Sword/Shield kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:swordshield",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'swordshield'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_assist",
+            "display_name": "Kill assist",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_assist": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_objective_completed",
+            "display_name": "Completed an objective",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "objective_completed": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_chest_captured",
+            "display_name": "Captured a chest",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "chest_captured": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_chest_defended",
+            "display_name": "Defended a chest",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "chest_defended": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_grail_defended",
+            "display_name": "Defended the grail",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "grail_defended": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_mvp_1",
+            "display_name": "MVP #1",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "mvp_1": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_mvp_2",
+            "display_name": "MVP #2",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "mvp_2": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_mvp_3",
+            "display_name": "MVP #3",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "mvp_3": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_skirmisher",
+            "display_name": "Kills as Skirmisher",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'skirmisher'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_skirmisher",
+            "display_name": "Deaths as Skirmisher",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'skirmisher'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_skirmisher",
+            "display_name": "Lives as Skirmisher",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'skirmisher' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_captain",
+            "display_name": "Kills as Captain",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'captain'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_captain",
+            "display_name": "Deaths as Captain",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'captain'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_captain",
+            "display_name": "Lives as Captain",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'captain' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_berserker",
+            "display_name": "Kills as Berserker",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'berserker'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_berserker",
+            "display_name": "Deaths as Berserker",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'berserker'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_berserker",
+            "display_name": "Lives as Berserker",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'berserker' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_huscarl",
+            "display_name": "Kills as Huscarl",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'huscarl'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_huscarl",
+            "display_name": "Deaths as Huscarl",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'huscarl'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_huscarl",
+            "display_name": "Lives as Huscarl",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'huscarl' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_gestir",
+            "display_name": "Kills as Gestir",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'gestir'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_gestir",
+            "display_name": "Deaths as Gestir",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'gestir'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_gestir",
+            "display_name": "Lives as Gestir",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'gestir' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_heavy_knight",
+            "display_name": "Kills as Heavy Knight",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'heavy_knight'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_heavy_knight",
+            "display_name": "Deaths as Heavy Knight",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'heavy_knight'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_heavy_knight",
+            "display_name": "Lives as Heavy Knight",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'heavy_knight' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_as_archer",
+            "display_name": "Kills as Archer",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_class == 'archer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths_as_archer",
+            "display_name": "Deaths as Archer",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'archer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spawns_as_archer",
+            "display_name": "Lives as Archer",
+            "description": "How many times the player spawned as this class",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_class": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.class_name == 'archer' and event.spawned",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_assist",
+            "display_name": "Top Kill assist today",
+            "entity_type": "player",
+            "value_expression": "action_kill_assist",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_objective_completed",
+            "display_name": "Top Completed an objective today",
+            "entity_type": "player",
+            "value_expression": "action_objective_completed",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_chest_captured",
+            "display_name": "Top Captured a chest today",
+            "entity_type": "player",
+            "value_expression": "action_chest_captured",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_chest_defended",
+            "display_name": "Top Defended a chest today",
+            "entity_type": "player",
+            "value_expression": "action_chest_defended",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_grail_defended",
+            "display_name": "Top Defended the grail today",
+            "entity_type": "player",
+            "value_expression": "action_grail_defended",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_mvp_1",
+            "display_name": "Top MVP #1 today",
+            "entity_type": "player",
+            "value_expression": "action_mvp_1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_mvp_2",
+            "display_name": "Top MVP #2 today",
+            "entity_type": "player",
+            "value_expression": "action_mvp_2",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_mvp_3",
+            "display_name": "Top MVP #3 today",
+            "entity_type": "player",
+            "value_expression": "action_mvp_3",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_zerking_kills",
+            "display_name": "Most Zerking kills today",
+            "entity_type": "player",
+            "value_expression": "kills_zerking",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_seaxshield_kills",
+            "display_name": "Most Langseax & Shield kills today",
+            "entity_type": "player",
+            "value_expression": "kills_seaxshield",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_longbow_kills",
+            "display_name": "Most Long Bow kills today",
+            "entity_type": "player",
+            "value_expression": "kills_longbow",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_parrot_kills",
+            "display_name": "Most Parrot kills today",
+            "entity_type": "player",
+            "value_expression": "kills_parrot",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_bigaxe_kills",
+            "display_name": "Most Berserker Axe kills today",
+            "entity_type": "player",
+            "value_expression": "kills_bigaxe",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_cutlass_kills",
+            "display_name": "Most Cutlass kills today",
+            "entity_type": "player",
+            "value_expression": "kills_cutlass",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_twoaxe_kills",
+            "display_name": "Most Huscarl Axe kills today",
+            "entity_type": "player",
+            "value_expression": "kills_twoaxe",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_spear_kills",
+            "display_name": "Most Spear kills today",
+            "entity_type": "player",
+            "value_expression": "kills_spear",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_vulture_kills",
+            "display_name": "Most Vultures kills today",
+            "entity_type": "player",
+            "value_expression": "kills_vulture",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_shuriken_kills",
+            "display_name": "Most shuriken kills today",
+            "entity_type": "player",
+            "value_expression": "kills_shuriken",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_huscshieldbash_kills",
+            "display_name": "Most Huscarl Shield Bash kills today",
+            "entity_type": "player",
+            "value_expression": "kills_huscshieldbash",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_blunderbuss_kills",
+            "display_name": "Most Blunderbuss kills today",
+            "entity_type": "player",
+            "value_expression": "kills_blunderbuss",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_punch_cpt_kills",
+            "display_name": "Most Punch kills today",
+            "entity_type": "player",
+            "value_expression": "kills_punch_cpt",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_crossbow_kills",
+            "display_name": "Most Crossbow kills today",
+            "entity_type": "player",
+            "value_expression": "kills_crossbow",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_flintlock_kills",
+            "display_name": "Most Flintlock Pistols kills today",
+            "entity_type": "player",
+            "value_expression": "kills_flintlock",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_throwaxe_kills",
+            "display_name": "Most Throwing Axes kills today",
+            "entity_type": "player",
+            "value_expression": "kills_throwaxe",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_powderkeg_kills",
+            "display_name": "Most Powderkeg kills today",
+            "entity_type": "player",
+            "value_expression": "kills_powderkeg",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_axesword_kills",
+            "display_name": "Most Sword & Axe kills today",
+            "entity_type": "player",
+            "value_expression": "kills_axesword",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_cutlass2_kills",
+            "display_name": "Most Captain's Cutlass kills today",
+            "entity_type": "player",
+            "value_expression": "kills_cutlass2",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_vikingshield_kills",
+            "display_name": "Most Huscarl Sword & Shield kills today",
+            "entity_type": "player",
+            "value_expression": "kills_vikingshield",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_thrownkeg_kills",
+            "display_name": "Most Thrown Powderkeg kills today",
+            "entity_type": "player",
+            "value_expression": "kills_thrownkeg",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_archersword_kills",
+            "display_name": "Most Short Sword kills today",
+            "entity_type": "player",
+            "value_expression": "kills_archersword",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_twosword_kills",
+            "display_name": "Most 2 Handed Sword kills today",
+            "entity_type": "player",
+            "value_expression": "kills_twosword",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hook_kills",
+            "display_name": "Most Hook kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hook",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hkshieldbash_kills",
+            "display_name": "Most Heavy Knight Bash kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hkshieldbash",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_javelin_kills",
+            "display_name": "Most Javelins kills today",
+            "entity_type": "player",
+            "value_expression": "kills_javelin",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_swordshield_kills",
+            "display_name": "Most Heavy Knight Sword/Shield kills today",
+            "entity_type": "player",
+            "value_expression": "kills_swordshield",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "pirates",
+            "display_name": "Pirates",
+            "infos": {
+                "name": "Pirates",
+                "color": "red",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "vikings",
+            "display_name": "Vikings",
+            "infos": {
+                "name": "Vikings",
+                "color": "green",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "knights",
+            "display_name": "Knights",
+            "infos": {
+                "name": "Knights",
+                "color": "blue",
+                "order": 3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "zerking",
+            "display_name": "Zerking",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "slidingdoor",
+            "display_name": "Sliding Door",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "seaxshield",
+            "display_name": "Langseax & Shield",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "longbow",
+            "display_name": "Long Bow",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "chest",
+            "display_name": "Chest",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "parrot",
+            "display_name": "Parrot",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "rocks",
+            "display_name": "Rocks",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "bigaxe",
+            "display_name": "Berserker Axe",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "gatecrush",
+            "display_name": "Gate Crush",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "cutlass",
+            "display_name": "Cutlass",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "twoaxe",
+            "display_name": "Huscarl Axe",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "spear",
+            "display_name": "Spear",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "freeze",
+            "display_name": "Freeze",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "plfall",
+            "display_name": "Falling",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "steam",
+            "display_name": "Steam",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "vulture",
+            "display_name": "Vultures",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "shuriken",
+            "display_name": "shuriken",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "huscshieldbash",
+            "display_name": "Huscarl Shield Bash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "spike",
+            "display_name": "Spike",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "blunderbuss",
+            "display_name": "Blunderbuss",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "punch_cpt",
+            "display_name": "Punch",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "crossbow",
+            "display_name": "Crossbow",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "env_explosion",
+            "display_name": "Explosion",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flintlock",
+            "display_name": "Flintlock Pistols",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "throwaxe",
+            "display_name": "Throwing Axes",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "powderkeg",
+            "display_name": "Powderkeg",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physics",
+            "display_name": "Physics",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "boulder",
+            "display_name": "Boulder",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "drowned",
+            "display_name": "Drowned",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "barrel",
+            "display_name": "Barrel",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "axesword",
+            "display_name": "Sword & Axe",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "cutlass2",
+            "display_name": "Captain's Cutlass",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "flames",
+            "display_name": "Flames",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "vikingshield",
+            "display_name": "Huscarl Sword & Shield",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "thrownkeg",
+            "display_name": "Thrown Powderkeg",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "archersword",
+            "display_name": "Short Sword",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "player",
+            "display_name": "Player",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "worldspawn",
+            "display_name": "World",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "twosword",
+            "display_name": "2 Handed Sword",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hook",
+            "display_name": "Hook",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hkshieldbash",
+            "display_name": "Heavy Knight Bash",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "javelin",
+            "display_name": "Javelins",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "swordshield",
+            "display_name": "Heavy Knight Sword/Shield",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "crusher",
+            "display_name": "Crusher",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_pvkii.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a cutlass kill for pirates",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "pirates",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "cutlass",
+                            "headshot": false,
+                            "map": "bt_island"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_cutlass",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "cutlass",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "pirates"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "bt_island"
+                    }
+                ]
+            },
+            {
+                "name": "a Viking berserker captures a chest and is the round's MVP",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob",
+                    "C": "Carol"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "vikings",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_class",
+                        "data": {
+                            "player": "$A",
+                            "class_name": "berserker",
+                            "spawned": true
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "twoaxe",
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "kill_assist",
+                        "data": {
+                            "attacker": "$C",
+                            "victim": "$B",
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "chest_defended",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "chest_captured",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "bt_island"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "bt_island",
+                            "team": "vikings",
+                            "winner": "vikings"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "vikings"
+                        }
+                    },
+                    {
+                        "event": "mvp_1",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "bt_island"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_as_berserker",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "spawns_as_berserker",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_class",
+                        "equals": "berserker"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_twoaxe",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_chest_captured",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_mvp_1",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "action_kill_assist",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$C",
+                        "stat": "skill",
+                        "equals": 1002
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "vikings",
+                        "stat": "round_wins",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "bt_island",
+                        "stat": "vikings_wins",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
+}

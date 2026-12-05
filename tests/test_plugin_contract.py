@@ -428,6 +428,7 @@ class GamePluginTests(unittest.TestCase):
             "pulsestats_insmod.sp": ("insmod.json",),
             "pulsestats_l4d.sp": ("l4d.json", "l4d2.json"),
             "pulsestats_nd.sp": ("nd.json",),
+            "pulsestats_pvkii.sp": ("pvkii.json",),
             "pulsestats_tf2.sp": ("tf2.json",),
             "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
         })

@@ -56,6 +56,7 @@ periods and awards in one click.
 | Stargate: The Last Stand | `sgtls.json` | `pulsestats_source` |
 | Dystopia | `dystopia.json` | `pulsestats_source` |
 | Nuclear Dawn | `nd.json` | `pulsestats_nd` |
+| Pirates, Vikings and Knights II | `pvkii.json` | `pulsestats_pvkii` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 

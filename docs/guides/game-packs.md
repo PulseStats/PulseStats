@@ -33,6 +33,7 @@ Three are shipped, one per game plugin:
 | `games/sgtls.json` | Stargate: The Last Stand: its teams and its weapons | `pulsestats_source` |
 | `games/dystopia.json` | Dystopia: its teams and its weapons | `pulsestats_source` |
 | `games/nd.json` | Nuclear Dawn: the Consortium and the Empire, the weapons, commanders, structures, resources, the bunker | `pulsestats_nd` |
+| `games/pvkii.json` | Pirates, Vikings and Knights II: the Pirates, the Vikings and the Knights, the classes, the weapons, assists, objectives, chests and the grail, the MVPs | `pulsestats_pvkii` |
 | `games/source_default.json` | any Source game or mod: the events every one of them has. The other games' packs are built on it | `pulsestats_source` |
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 
