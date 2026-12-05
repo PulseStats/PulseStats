@@ -1397,9 +1397,11 @@ public any Native_EventBuilder_Send(Handle plugin, int numParams)
 	}
 	// the daemon's notifications for it go to PulseStats_OnNotify, which the game plugin (pulsestats_css,
 	// pulsestats_zombie) shows: the plugin that sent it needs neither sm-json to read them nor colours to print
-	bool notify = GetNativeCell(2) && EventHasNotifications(builder.name);
-	return QueueEvent(GetMyHandle(), builder.name, data, true,
-	                  notify ? Core_ForwardEventNotifications : INVALID_FUNCTION, 0);
+	// a function in a ternary is null-checked on SourceMod 1.13, INVALID_FUNCTION included: "Null object
+	// reference" for every event sent without notifications. An if picks it instead.
+	if (GetNativeCell(2) && EventHasNotifications(builder.name))
+		return QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0);
+	return QueueEvent(GetMyHandle(), builder.name, data, true, INVALID_FUNCTION, 0);
 }
 
 public any Native_EventBuilder_Cancel(Handle plugin, int numParams)
@@ -1853,13 +1855,14 @@ public any Native_Json_Encode(Handle plugin, int numParams)
 	JsonLease lease;
 	JSON_Object value = LentJson(lease);
 	int maxlen = GetNativeCell(3);
-	if (value == null)
+	if (value == null || maxlen < 1)
 		return false;
-	int size = value.EncodeSize();
-	if (size >= maxlen)
+	// EncodeSize is sm-json's upper bound, not the length: the text itself says whether it fits
+	int size = value.EncodeSize() + 1;
+	char[] buffer = new char[size];
+	value.Encode(buffer, size);
+	if (strlen(buffer) >= maxlen)
 		return false;
-	char[] buffer = new char[size + 1];
-	value.Encode(buffer, size + 1);
 	SetNativeString(2, buffer, maxlen);
 	return true;
 }

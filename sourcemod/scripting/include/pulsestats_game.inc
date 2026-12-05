@@ -116,7 +116,8 @@ stock bool PulseStats_EventShowsSomething(const char[] name)
  */
 stock void PulseStats_ShowConfiguredEvent(const char[] name, bool success, const char[] result, any data)
 {
-	#pragma unused name, data
+	#pragma unused name
+	#pragma unused data
 	if (!success)
 		return;
 

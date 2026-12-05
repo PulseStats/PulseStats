@@ -226,7 +226,7 @@ methodmap PulseStatsJson __nullable__
 	/** Put a root (new PulseStatsJson / PulseStatsJsonArray) at "key": it is a part of this tree from now on. */
 	public native bool SetObject(const char[] key, PulseStatsJson value);
 
-	/** The size of the encoded text, without its terminating zero. */
+	/** At least the size of the encoded text, without its terminating zero (sm-json's estimate: a buffer of this + 1 always fits it). */
 	public native int EncodeSize();
 
 	/** Encode it. False (and nothing written) when the buffer is too small for it. */

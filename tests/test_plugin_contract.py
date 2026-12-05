@@ -233,7 +233,9 @@ class CoreLimitsTests(unittest.TestCase):
         # PulseStatsEvent.Send(true) asks for the report only when the event has a notification
         send = CORE["Native_EventBuilder_Send"][1]
         self.assertIn("EventHasNotifications(builder.name)", send)
-        self.assertIn("notify ? Core_ForwardEventNotifications : INVALID_FUNCTION", send)
+        self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, Core_ForwardEventNotifications, 0)", send)
+        # a function in a ternary is null-checked on SourceMod 1.13, INVALID_FUNCTION too ("Null object reference")
+        self.assertNotRegex(send, r"\?\s*\w+\s*:\s*INVALID_FUNCTION")
         _, shows = HELPERS["PulseStats_EventShowsSomething"]
         # an older core has no such native: every event keeps its callback, as before
         self.assertIn('GetFeatureStatus(FeatureType_Native, "PulseStats_EventHasNotifications")', shows)
@@ -248,7 +250,7 @@ class CoreLimitsTests(unittest.TestCase):
         # PulseStatsEvent.Send encodes in the core: only what fits whole is queued, without a second parse
         send = CORE["Native_EventBuilder_Send"][1]
         self.assertIn("bool fits = size < sizeof(data);", send)
-        self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true,", send)
+        self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, INVALID_FUNCTION, 0)", send)
         _, native = CORE["Native_PushEvent"]
         self.assertIn("numParams >= 5", native)
         self.assertIn("QueueEvent(plugin, name, data, encoded,", native)
