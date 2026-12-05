@@ -20,6 +20,7 @@
 | Insurgency: Modern Infantry Combat | `pulsestats_insmod.smx` | `insmod.json` |
 | Nuclear Dawn | `pulsestats_nd.smx` | `nd.json` |
 | Pirates, Vikings and Knights II | `pulsestats_pvkii.smx` | `pvkii.json` |
+| GoldenEye: Source | `pulsestats_ges.smx` | `ges.json` |
 | Half-Life 2: Deathmatch | `pulsestats_source.smx` | `hl2mp.json` |
 | Half-Life 2 Capture the Flag | `pulsestats_source.smx` | `hl2ctf.json` |
 | Zombie Panic! Source | `pulsestats_source.smx` | `zps.json` |
