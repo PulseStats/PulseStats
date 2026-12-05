@@ -20,6 +20,7 @@
 | Half-Life 2: Deathmatch | `pulsestats_source` | `hl2mp.json` |
 | Half-Life 2 Capture the Flag | `pulsestats_source` | `hl2ctf.json` |
 | Insurgency: Modern Infantry Combat | `pulsestats_insmod` | `insmod.json` |
+| Zombie Panic! Source | `pulsestats_source` | `zps.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -132,6 +133,12 @@ The 2007 Source mod, not the 2014 game. `pulsestats_insmod` adds to the shared e
 - **Objectives**: an objective (A to E) a team takes is one `objective_captured` event naming the team, read from
   the mod's own `ObjMsg` message: 5 team points. A won round is worth 10 team points, as in HLstats.
 - **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat.
+
+## Zombie Panic! Source
+
+Runs on `pulsestats_source` with `zps.json`: the events every Source game shares, the game's teams (`survivor` (Survivors), `undead` (Undead))
+and its 34 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
 

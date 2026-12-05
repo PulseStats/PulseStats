@@ -42,6 +42,7 @@ periods and awards in one click.
 | Half-Life 2: Deathmatch | `hl2mp.json` | `pulsestats_source` |
 | Half-Life 2 Capture the Flag | `hl2ctf.json` | `pulsestats_source` |
 | Insurgency: Modern Infantry Combat | `insmod.json` | `pulsestats_insmod` |
+| Zombie Panic! Source | `zps.json` | `pulsestats_source` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 
