@@ -64,8 +64,8 @@ When it works, the logs say `Server <name> (...) authenticated successfully.` an
 ## Connected, but no stats
 
 - **No game pack.** A server without a pack knows only the built-in types: open the server, **Load a pack**.
-- **The wrong plugin for the pack.** `pulsestats_css` goes with `css_default`, `pulsestats_zombie` with `css_zombie` or
-  `css_ze`. An event the server's pack does not declare is not counted.
+- **The wrong plugin for the pack.** Each game has one plugin and one pack:
+  [Install for your game](../game-servers/install-by-game.md) lists them. An event the server's pack does not declare is not counted.
 - **MinPlayers.** `sm_pulsestats_status` shows whether stats are counted. Fewer players than `MinPlayers`: nothing is
   counted (on purpose). Testing alone? Set it to `0`.
 - **Bots.** Bots and events involving bots are ignored unless `IncludeBotsPlayers` / `IncludeBotsInvoled` are on.
