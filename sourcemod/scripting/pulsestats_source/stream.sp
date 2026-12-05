@@ -26,6 +26,8 @@
  *                              after the kill was sent, and only while points are counted (#254)
  *   PS_GAME_ROUND_START    void Game_OnRoundStart()
  *   PS_GAME_ROUND_END      void Game_OnRoundEnd(int winner)          winner is a team index, 0 for none
+ *   PS_GAME_ROUND_WINNER   int Game_RoundWinner(Event event, const char[] name, int winner)
+ *                              the winner of a round end the stream cannot read (GoldenEye's "teamid", ...)
  *   PS_GAME_TEAM_NAME      bool Game_TeamName(int team, char[] name, int maxlen)    false: the default name
  *   PS_GAME_DEATH_WEAPON   void Game_DeathWeapon(Event event, char[] weapon, int maxlen)
  *   PS_GAME_HEADSHOT       bool Game_IsHeadshot(Event event, int victim)
@@ -107,6 +109,7 @@ void Stream_HookRounds()
 	HookEventEx("teamplay_round_win", Event_RoundEnd);
 	HookEventEx("teamplay_round_stalemate", Event_RoundEnd);
 	HookEventEx("dod_round_win", Event_RoundEnd);
+	HookEventEx("round_win", Event_RoundEnd);                   // Nuclear Dawn
 }
 
 /** A reload loses no hit: what is pending goes to the core's queue (when the core is still there to take it). */
@@ -519,6 +522,9 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		winner = event.GetInt("winner");
 	else if (!StrEqual(name, "teamplay_round_stalemate"))
 		winner = event.GetInt("team");
+#if defined PS_GAME_ROUND_WINNER
+	winner = Game_RoundWinner(event, name, winner);
+#endif
 	if (!Stream_IsPlayingTeam(winner))
 		winner = 0;
 
