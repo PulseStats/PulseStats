@@ -24,6 +24,7 @@
 | Age of Chivalry | `pulsestats_source` | `aoc.json` |
 | NeoTokyo | `pulsestats_source` | `nts.json` |
 | CSPromod | `pulsestats_source` | `csp.json` |
+| Fistful of Frags | `pulsestats_source` | `fof.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -159,6 +160,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `csp.json`: the events every Source game shares, the game's teams (`counter_terrorists` (Counter-Terrorists), `terrorists` (Terrorists))
 and its 11 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## Fistful of Frags
+
+Runs on `pulsestats_source` with `fof.json`: the events every Source game shares, the game's teams (`desperados` (Desperados), `vigilantes` (Vigilantes))
+and its 21 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
