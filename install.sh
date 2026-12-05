@@ -137,7 +137,7 @@ echo "  Game servers   connect to $HOST_IP:$GAME_PORT"
 echo
 echo "  Next:"
 echo "    1. Sign in, open Games: New game, then + Server on that game (copy its token: it is shown once)."
-echo "    2. On the server's page: Load a pack (css_default, css_zombie or css_ze)."
+echo "    2. On the server's page: Load a pack, the one of your game (css_default, source_default...)."
 echo "    3. Settings > PulseStats.WhitelistedIPs: add the game server's public IP, then: docker compose restart pulsestats"
 echo "    4. Install the SourceMod plugins on the game server and set sm_pulsestats_host / _port / _token."
 echo

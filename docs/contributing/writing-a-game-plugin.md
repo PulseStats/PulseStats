@@ -49,6 +49,50 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
   weapon and hit group (`PulseStats_InitHits`, `PulseStats_AddHit`, `PulseStats_TakeHits`) and buffers the chat
   (`PulseStats_HookChat`). `pulsestats_css.sp` shows how they are used.
 
+## A Source game: the shared stream
+
+Most of a Source game's plugin is the same from one game to the next: the kills and the hits, the shots, the kill
+streaks, the rounds, the teams, the scoreboard, the map, the chat. That part is one module,
+`sourcemod/scripting/pulsestats_source/stream.sp`, and a game plugin includes it and adds only what its game has of
+its own:
+
+```sourcepawn
+#include <sourcemod>
+#include <sdktools>
+#include <sdkhooks>
+#include <multicolors>
+#include <pulsestats>
+#include <pulsestats_game>
+
+#define PS_GAME_CONFIG "pulsestats_mygame"      // its cfg/sourcemod/ file
+#define PS_GAME_START                           // it has a Game_OnPluginStart()
+
+#include "pulsestats_source/stream.sp"
+
+void Game_OnPluginStart()
+{
+    HookEvent("flag_captured", Event_FlagCaptured);
+}
+
+public void Event_FlagCaptured(Event event, const char[] name, bool dontBroadcast)
+{
+    Stream_PushAction("flag_captured", GetClientOfUserId(event.GetInt("userid")));
+}
+```
+
+The module owns `OnPluginStart`, `OnMapStart`, `OnClientDisconnect` and the other forwards, and calls the plugin
+back where it says so: each `PS_GAME_*` defined before the `#include` is a function the plugin has. The list, with
+what each one is for, is at the top of `stream.sp` (the weapon of a kill, a headshot, the team names, the damage of
+a hit, the spawn, the death, the round start and end...). It pushes with:
+
+- `Stream_PushAction(name, attacker)` and `Stream_PushPlayerAction(name, attacker, victim)`: an action of a player
+  (and of their victim), with the map. Only while points are counted.
+- `Stream_PushTeamReward(name, team)`: one event naming a team, for the pack to reward each of its players.
+- `Stream_TeamName(team, buffer, maxlen)`: a team's target name, as every event of the stream names it.
+
+Its pack extends `games/source_default.json` (`"extends": "source_default.json"`) and adds the game's teams,
+weapons and actions.
+
 ## Showing the notifications
 
 `Send()` (or `Send(true)`) asks for the notifications the pack's rules render for the event, when it has any. They

@@ -1,0 +1,2596 @@
+{
+    "_comment": "Source games: what every one of them shares - players, weapons, maps, teams, countries, clans, chat, kills, deaths, headshots, kill streaks, dominations and revenges, hit groups, shots, rounds, the game's own scoreboard, periods and awards. A game's own pack extends it with its teams, weapons and actions (games/tf2.json, games/l4d.json, ...), and a Source game or mod that has no pack of its own runs on it as it is, with pulsestats_source. Player action rewards increment the main player stat (skill), team rewards increment team_points.",
+    "entity_types": [
+        {
+            "code": "player",
+            "display_name": "Players",
+            "_comment": "favourites: what decides each favourite on a profile (#172). hitgroup: where they hit people most; map: the one they have played the most times. A game's pack adds the team (the side they spend their time on, from its <team>_time stats) and the weapon (the one they kill with most, from its kills_<weapon> stats)",
+            "data": {
+                "type_image": "/api/images/types/player.svg",
+                "auto_create": true,
+                "_comment_dashboard": "dashboard (#341): the stats the landing page adds up over every server for the last 24 hours",
+                "dashboard": [
+                    "kills",
+                    "headshots"
+                ],
+                "_comment_ranking_columns": "ranking_columns: the columns of the players' ranking tables, in order - stats, infos (info:<key>) and the row's own (@rank, @image, @name, @target_name, @created, @last_seen, @playtime, @activity, @sessions, @ip); an admin changes them from the panel (Columns on the table)",
+                "ranking_columns": [
+                    "@rank",
+                    "@image",
+                    "@name",
+                    "skill",
+                    "@playtime",
+                    "@activity",
+                    "kills",
+                    "deaths",
+                    "kpd",
+                    "headshots",
+                    "@last_seen",
+                    "@sessions",
+                    "@ip"
+                ],
+                "favourites": {
+                    "hitgroup": {
+                        "group": "hitgroup",
+                        "display_name": "Favourite hit group"
+                    },
+                    "map": {
+                        "breakdown": "map",
+                        "display_name": "Favourite map",
+                        "score": {
+                            "periods": 1
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "code": "weapon",
+            "display_name": "Weapons",
+            "data": {
+                "type_image": "/api/images/types/weapon.svg",
+                "image": "/api/images/weapons/light/svg/{target_name_lower}.svg",
+                "auto_create": true
+            }
+        },
+        {
+            "code": "map",
+            "display_name": "Maps",
+            "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
+            "data": {
+                "type_image": "/api/images/types/map.svg",
+                "image_fit": "cover",
+                "auto_create": true,
+                "breakdown": {
+                    "period": "map"
+                }
+            }
+        },
+        {
+            "code": "team",
+            "display_name": "Teams",
+            "data": {
+                "type_image": "/api/images/types/team.svg",
+                "auto_create": true
+            }
+        },
+        {
+            "code": "country",
+            "display_name": "Countries",
+            "data": {
+                "type_image": "/api/images/types/country.svg",
+                "subtype": {
+                    "of": "player",
+                    "rule": "infos.country.target_name == entity.target_name"
+                },
+                "auto_create": true,
+                "image": "/api/images/flags/h32/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "clan",
+            "display_name": "Clans",
+            "_comment": "a player's Steam group, the one they wear the tag of (cl_clanid); named by the group's SteamID64 (#304)",
+            "data": {
+                "type_image": "/api/images/types/clan.svg",
+                "subtype": {
+                    "of": "player",
+                    "rule": "infos.clan.target_name == entity.target_name"
+                },
+                "auto_create": true
+            }
+        },
+        {
+            "code": "chat",
+            "display_name": "Chat messages",
+            "_comment": "keep_in_memory: false - each message is written once and never revisited, so it is not worth keeping cached",
+            "data": {
+                "type_image": "/api/images/types/chat.svg",
+                "auto_create": true,
+                "keep_in_memory": false,
+                "is_log": true
+            }
+        },
+        {
+            "code": "hitgroup",
+            "display_name": "Hit Groups",
+            "data": {
+                "auto_create": false,
+                "type_image": "/api/images/hitgroups/svg/overview.svg"
+            }
+        }
+    ],
+    "infos": [
+        {
+            "entity_type": "player",
+            "info_key": "current_team",
+            "display_name": "Current team",
+            "description": "The team the player is currently on",
+            "value_config": {
+                "initial": "",
+                "type": "entity_team",
+                "events": {
+                    "player_team": {
+                        "role": "player",
+                        "absolute": "team.target_name"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The player's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "scoreboard": 1,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.score"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "current_deaths",
+            "display_name": "Current deaths",
+            "description": "How many times the player has died on the game's scoreboard right now (the website's online list shows it next to the score)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "scoreboard": 2,
+                "events": {
+                    "player_score": {
+                        "role": "player",
+                        "absolute": "event.deaths"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "info_key": "country",
+            "display_name": "Country",
+            "description": "The country the player is from",
+            "value_type": "entity_country",
+            "default_value": ""
+        },
+        {
+            "entity_type": "player",
+            "info_key": "clan",
+            "display_name": "Clan",
+            "description": "The Steam group the player wears the tag of",
+            "value_type": "entity_clan",
+            "default_value": ""
+        },
+        {
+            "entity_type": "weapon",
+            "info_key": "slot",
+            "display_name": "Slot",
+            "description": "Weapon slot",
+            "value_type": "string",
+            "default_value": "unknown"
+        },
+        {
+            "entity_type": "weapon",
+            "info_key": "multiplier",
+            "display_name": "Multiplier",
+            "description": "Multiplier value",
+            "value_type": "float",
+            "default_value": 1.0
+        },
+        {
+            "entity_type": "server",
+            "info_key": "current_map",
+            "display_name": "Current map",
+            "description": "The map the game server is currently running",
+            "value_config": {
+                "initial": "",
+                "type": "entity_map",
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "absolute": "map.target_name"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "info_key": "color",
+            "display_name": "Team Color",
+            "description": "Hex or display color code representing the team",
+            "value_type": "string",
+            "default_value": "#FFFFFF"
+        },
+        {
+            "entity_type": "team",
+            "info_key": "name",
+            "display_name": "Team Name",
+            "description": "The display name of the team",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "team",
+            "info_key": "order",
+            "display_name": "Scoreboard Order",
+            "description": "Where the team belongs on a scoreboard: 1 is the first side, 2 the second. 0 is not a side (spectators)",
+            "value_type": "int",
+            "default_value": 0
+        },
+        {
+            "entity_type": "team",
+            "info_key": "current_score",
+            "display_name": "Current score",
+            "description": "The team's score on the game's scoreboard right now (the website's online list shows it)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_score": {
+                        "role": "team",
+                        "absolute": "event.score"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "country",
+            "info_key": "name",
+            "display_name": "Country Name",
+            "description": "The display name of the country",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "name",
+            "display_name": "Clan Name",
+            "description": "The name of the clan's Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "url",
+            "display_name": "Steam group",
+            "description": "The link to the clan's Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "tag",
+            "display_name": "Tag",
+            "description": "The tag the clan's members wear in game, from its Steam group",
+            "_comment": "ranking 1 (#352): the clans' ranking and listing show the tag beside the name, and not the name and link again",
+            "value_config": {
+                "type": "string",
+                "initial": "",
+                "ranking": 1
+            }
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "headline",
+            "display_name": "Headline",
+            "description": "The headline of the clan's Steam group",
+            "value_type": "string",
+            "default_value": ""
+        },
+        {
+            "entity_type": "clan",
+            "info_key": "members",
+            "display_name": "Members on Steam",
+            "description": "How many members the clan's Steam group has",
+            "value_type": "int",
+            "default_value": 0
+        },
+        {
+            "entity_type": "chat",
+            "info_key": "text",
+            "display_name": "Message",
+            "description": "What was said",
+            "value_config": {
+                "initial": "",
+                "type": "string",
+                "events": {
+                    "chat_message": {
+                        "role": "chat",
+                        "absolute": "event.text"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "chat",
+            "info_key": "player",
+            "display_name": "Sent by",
+            "value_config": {
+                "initial": "",
+                "type": "entity_player",
+                "events": {
+                    "chat_message": {
+                        "role": "chat",
+                        "absolute": "player.target_name"
+                    }
+                }
+            }
+        }
+    ],
+    "events": [
+        {
+            "event_name": "chat_message",
+            "_comment_dont_save": "dont_save (#253): a chat line is already its own `chat` entity; the event row would be the same text a second time",
+            "dont_save": true,
+            "event_displayname": "Chat message",
+            "event_entity_type": "chat",
+            "description": "Buffered by the plugin and pushed every sm_pulsestats_chat_batch_interval seconds (default 5), not per line.",
+            "roles": {
+                "player": "player",
+                "chat": "chat"
+            },
+            "event_data": {
+                "text": {
+                    "type": "string",
+                    "required": true
+                },
+                "team_only": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "player_death",
+            "event_displayname": "Player death",
+            "event_entity_type": "player",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "weapon": "weapon",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "headshot": {
+                    "type": "bool",
+                    "default": false
+                },
+                "attacker_present": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "player_hurt",
+            "_comment_dont_save": "dont_save (#253): batched hits: what anybody reads back are the hit and damage counters",
+            "dont_save": true,
+            "event_displayname": "Player hurt",
+            "description": "Added up per attacker, victim and hitgroup by the game plugin: `hits` is how many hits the event stands for and `damage` their total, so a hit counter increments by event.hits.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "hitgroup": "hitgroup",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "damage": {
+                    "type": "int",
+                    "required": true
+                },
+                "hits": {
+                    "type": "int",
+                    "default": 1
+                }
+            }
+        },
+        {
+            "event_name": "player_team",
+            "event_displayname": "Player team",
+            "roles": {
+                "player": "player",
+                "team": "team",
+                "oldteam": "team"
+            }
+        },
+        {
+            "event_name": "round_start",
+            "event_displayname": "Round start",
+            "roles": {
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "round_end",
+            "event_displayname": "Round end",
+            "roles": {
+                "srv": "server",
+                "team": "team",
+                "map": "map"
+            },
+            "event_data": {
+                "winner": {
+                    "type": "string",
+                    "default": "none"
+                }
+            }
+        },
+        {
+            "event_name": "team_score",
+            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into the team's `current_score`",
+            "dont_save": true,
+            "event_displayname": "Team score",
+            "description": "The team's score on the game's own scoreboard, pushed at the start of a round and once the one that just ended has been counted",
+            "roles": {
+                "team": "team"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "player_score",
+            "_comment_dont_save": "dont_save (#253): mirrors the game's own scoreboard into `current_score` / `current_deaths`",
+            "dont_save": true,
+            "event_displayname": "Player score",
+            "description": "One player's score on the game's own scoreboard, pushed with the team scores",
+            "roles": {
+                "player": "player"
+            },
+            "event_data": {
+                "score": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                },
+                "deaths": {
+                    "type": "int",
+                    "default": 0,
+                    "required": true
+                }
+            }
+        },
+        {
+            "event_name": "map_start",
+            "event_displayname": "Map started",
+            "description": "Opens the 'map' period. The map role is the map name, e.g. {\"map\": \"de_dust2\"}",
+            "roles": {
+                "map": "map",
+                "srv": "server"
+            },
+            "event_data": {
+                "is_change": {
+                    "type": "bool",
+                    "default": false
+                }
+            }
+        },
+        {
+            "event_name": "map_end",
+            "event_displayname": "Map ended",
+            "description": "Closes the 'map' period and gives its awards",
+            "roles": {
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "round_win",
+            "event_displayname": "Round won",
+            "description": "A team reward, pushed once with the team that won the round: rewarded_players gives each of its online players the points.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "headshot",
+            "_comment_dont_save": "dont_save (#253): the death it comes with already says so (player_death.headshot); the row would be the same kill twice",
+            "dont_save": true,
+            "event_displayname": "Headshot",
+            "description": "Individual game action event 'headshot'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_2",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 2",
+            "description": "Individual game action event 'kill_streak_2'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_3",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 3",
+            "description": "Individual game action event 'kill_streak_3'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_4",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 4",
+            "description": "Individual game action event 'kill_streak_4'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_5",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 5",
+            "description": "Individual game action event 'kill_streak_5'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_6",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 6",
+            "description": "Individual game action event 'kill_streak_6'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_7",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 7",
+            "description": "Individual game action event 'kill_streak_7'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_8",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 8",
+            "description": "Individual game action event 'kill_streak_8'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_9",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 9",
+            "description": "Individual game action event 'kill_streak_9'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_10",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 10",
+            "description": "Individual game action event 'kill_streak_10'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_11",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 11",
+            "description": "Individual game action event 'kill_streak_11'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "kill_streak_12",
+            "_comment_dont_save": "dont_save (#253): a streak is the attacker's deaths in a row, already stored; its stats still count, nobody reads the row back",
+            "dont_save": true,
+            "event_displayname": "Kill Streak 12",
+            "description": "Individual game action event 'kill_streak_12'.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "domination",
+            "event_displayname": "Domination",
+            "description": "Individual game action event 'domination'.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "revenge",
+            "event_displayname": "Revenge",
+            "description": "Individual game action event 'revenge'.",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "weapon_fire",
+            "_comment_dont_save": "dont_save (#253): batched shots: what anybody reads back is the shot counter",
+            "dont_save": true,
+            "event_displayname": "Weapon fired",
+            "description": "Added up per shooter by the game plugin: `shots` is how many shots the event stands for, so a shot counter increments by event.shots.",
+            "roles": {
+                "attacker": "player",
+                "srv": "server",
+                "map": "map"
+            },
+            "event_data": {
+                "shots": {
+                    "type": "int",
+                    "default": 1
+                }
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "kills",
+            "display_name": "Kills",
+            "description": "Kills (suicides don't count)",
+            "is_main": true,
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "scoreboard": 3,
+                "events": {
+                    "player_death": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "attacker.target_name != victim.target_name",
+                                    "then": 1
+                                },
+                                {
+                                    "else": 0
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "deaths",
+            "display_name": "Deaths",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "victim",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kpd",
+            "display_name": "KPD",
+            "description": "DERIVED: kills per death (the kills themselves while there is no death yet).",
+            "value_config": {
+                "type": "float",
+                "initial": 0,
+                "formula": "round(stats.kills / stats.deaths, 2) if stats.deaths else stats.kills"
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots",
+            "display_name": "Headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "event.headshot and attacker.target_name != victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "display_name": "Skill",
+            "is_leaderboard": true,
+            "description": "Rating. Both sides are computed from the values BEFORE the kill.",
+            "value_config": {
+                "type": "int",
+                "initial": 1000,
+                "min": 0,
+                "events": {
+                    "player_death": [
+                        {
+                            "role": "attacker",
+                            "variables": {
+                                "skill_ratio": "victim.stats.skill / attacker.stats.skill"
+                            },
+                            "increment": {
+                                "variable": "attacker_skill_change",
+                                "value": [
+                                    {
+                                        "if": "attacker.target_name == victim.target_name",
+                                        "then": 0
+                                    },
+                                    {
+                                        "elif": "config.SkillRatioCap <= 0",
+                                        "then": [
+                                            {
+                                                "if": "int(variables.skill_ratio * 5 * weapon.infos.multiplier) > config.SkillMaxChange",
+                                                "then": "config.SkillMaxChange"
+                                            },
+                                            {
+                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "else": [
+                                            {
+                                                "if": "variables.skill_ratio < 0.7",
+                                                "then": "int(0.7 * 5 * weapon.infos.multiplier)"
+                                            },
+                                            {
+                                                "elif": "variables.skill_ratio > 1.4",
+                                                "then": "int(1.4 * 5 * weapon.infos.multiplier)"
+                                            },
+                                            {
+                                                "else": "int(variables.skill_ratio * 5 * weapon.infos.multiplier)"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            "notification": {
+                                "attacker": "{config.ChatTag} {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing {lightgreen}{victim.current_name}{default} ({format_num(victim.stats.skill)})."
+                            }
+                        },
+                        {
+                            "role": "victim",
+                            "variables": {
+                                "victim_skill_change_raw": [
+                                    {
+                                        "if": "'attacker_skill_change' in variables",
+                                        "then": [
+                                            {
+                                                "if": "config.SkillMode == 1",
+                                                "then": "int(variables.attacker_skill_change * 0.75)"
+                                            },
+                                            {
+                                                "elif": "config.SkillMode == 2",
+                                                "then": "int(variables.attacker_skill_change * 0.5)"
+                                            },
+                                            {
+                                                "elif": "config.SkillMode == 3",
+                                                "then": "int(variables.attacker_skill_change * 0.25)"
+                                            },
+                                            {
+                                                "elif": "config.SkillMode == 4",
+                                                "then": 0
+                                            },
+                                            {
+                                                "else": "variables.attacker_skill_change"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "else": 0
+                                    }
+                                ]
+                            },
+                            "decrement": {
+                                "variable": "victim_skill_change",
+                                "value": [
+                                    {
+                                        "if": "variables.victim_skill_change_raw <= 0",
+                                        "then": 0
+                                    },
+                                    {
+                                        "elif": "variables.victim_skill_change_raw > config.SkillMaxChange",
+                                        "then": "config.SkillMaxChange"
+                                    },
+                                    {
+                                        "else": "variables.victim_skill_change_raw"
+                                    }
+                                ]
+                            },
+                            "notification": {
+                                "victim": {
+                                    "enabled": "attacker",
+                                    "message": "{config.ChatTag} You lost {red}{variables.victim_skill_delta} point(s){default} ({format_num(victim.stats.skill)}): {{attacker.infos.current_team.infos.color if 'infos' in attacker.infos.current_team else 'default'}}{attacker.current_name}{default} ({format_num(attacker.stats.skill)}) got {olive}{variables.attacker_skill_delta} point(s){default} for killing you."
+                                }
+                            }
+                        }
+                    ],
+                    "headshot": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a headshot ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_2": {
+                        "role": "attacker",
+                        "increment": 1,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 2-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_3": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 3-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_4": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 4-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_5": {
+                        "role": "attacker",
+                        "increment": 4,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 5-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_6": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 6-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_7": {
+                        "role": "attacker",
+                        "increment": 6,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 7-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_8": {
+                        "role": "attacker",
+                        "increment": 7,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 8-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_9": {
+                        "role": "attacker",
+                        "increment": 8,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 9-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_10": {
+                        "role": "attacker",
+                        "increment": 9,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 10-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_11": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 11-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "kill_streak_12": {
+                        "role": "attacker",
+                        "increment": 11,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for a 12+-kill streak ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "domination": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for dominating a player ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "revenge": {
+                        "role": "attacker",
+                        "increment": 3,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for getting revenge ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "award_given": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.award_rank == 1",
+                                "then": 10
+                            }
+                        ],
+                        "notification": {
+                            "player": "{config.ChatTag} {player.current_name} earned 10 skill points for receiving the award '{event.award_name}'."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "stat_key": "kills",
+            "display_name": "Kills with this weapon",
+            "is_leaderboard": true,
+            "description": "No role needed: the event has exactly one 'weapon' role",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "connections",
+            "display_name": "Connections",
+            "description": "Uses the BUILT-IN player_connect event (role 'player' is inferred)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_connect": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "playtime",
+            "display_name": "Play time",
+            "description": "Uses the BUILT-IN player_disconnect event: event.playtime is the session length",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "events": {
+                    "player_disconnect": {
+                        "increment": "event.playtime"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "afk_time",
+            "display_name": "Time AFK",
+            "description": "Uses the BUILT-IN player_state event: every span they spent away, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'afk'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "spec_time",
+            "display_name": "Time spectating",
+            "description": "Uses the BUILT-IN player_state event: every span they spent in the spectators, added up as it closes",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "events": {
+                    "player_state": {
+                        "role": "player",
+                        "increment": [
+                            {
+                                "if": "event.previous == 'spec'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "played",
+            "display_name": "Times played",
+            "is_leaderboard": true,
+            "description": "Ranks the maps (!getstats map): map_start has exactly one 'map' role",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_start": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "last_played",
+            "display_name": "Last played",
+            "description": "When this map was last on, so a nomination menu can show the ones nobody has played lately",
+            "value_config": {
+                "type": "time",
+                "initial": "never",
+                "events": {
+                    "map_start": {
+                        "absolute": "now"
+                    },
+                    "map_end": {
+                        "absolute": "now"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "rounds_played",
+            "display_name": "Rounds played",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "round_wins",
+            "display_name": "Round Wins",
+            "description": "Total rounds won by the team",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "period_tracked": true,
+                "events": {
+                    "round_end": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "team_points",
+            "display_name": "Team points",
+            "is_leaderboard": true,
+            "description": "Team reward points earned from the team's actions: a round won here, and what each game's pack adds.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_win": {
+                        "role": "team",
+                        "increment": 2
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "rewarded_players",
+            "display_name": "Players rewarded",
+            "description": "Players of this team given the points of a team reward: the plugin pushes the reward ONCE for the team and this loops over its online players, dead or alive, instead of one event per player (#215).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_win": {
+                        "role": "team",
+                        "increment": {
+                            "for": "player in server.online_players",
+                            "do": [
+                                {
+                                    "if": "player.infos.current_team.target_name == team.target_name",
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 2) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team won the round: you got {olive}2 point(s){default}')) or 1)"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_round_win",
+            "display_name": "Rounds won (rewarded)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_win": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_headshot",
+            "display_name": "Headshot",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "headshot": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_2",
+            "display_name": "Double Kill (2 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_2": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_3",
+            "display_name": "Triple Kill (3 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_3": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_4",
+            "display_name": "Domination (4 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_4": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_5",
+            "display_name": "Rampage (5 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_5": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_6",
+            "display_name": "Mega Kill (6 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_6": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_7",
+            "display_name": "Ownage (7 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_7": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_8",
+            "display_name": "Ultra Kill (8 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_8": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_9",
+            "display_name": "Killing Spree (9 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_9": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_10",
+            "display_name": "Monster Kill (10 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_10": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_11",
+            "display_name": "Unstoppable (11 kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_11": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_kill_streak_12",
+            "display_name": "God Like (12+ kills)",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "kill_streak_12": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_domination",
+            "display_name": "Domination",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "domination": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_revenge",
+            "display_name": "Revenge",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "revenge": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "suicides",
+            "display_name": "Suicides",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name == victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "teamkills",
+            "display_name": "Team kills",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_team != '' and victim.infos.current_team != '' and attacker.infos.current_team.target_name == victim.infos.current_team.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "generic_hits",
+            "display_name": "Generic Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "0",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '0'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "head_hits",
+            "display_name": "Head Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "1",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '1'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "chest_hits",
+            "display_name": "Chest Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "2",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '2'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "stomach_hits",
+            "display_name": "Stomach Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "3",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '3'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_arm_hits",
+            "display_name": "Left-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "4",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '4'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_arm_hits",
+            "display_name": "Right-Arm Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "5",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '5'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "left_leg_hits",
+            "display_name": "Left-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "6",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '6'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "right_leg_hits",
+            "display_name": "Right-Leg Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": {
+                    "entity_type": "hitgroup",
+                    "target_name": "7",
+                    "group": "hitgroup"
+                },
+                "events": {
+                    "player_hurt": [
+                        {
+                            "role": "attacker",
+                            "increment": [
+                                {
+                                    "if": "hitgroup.target_name == '7'",
+                                    "then": "event.hits"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "kills",
+            "display_name": "Kills",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name != victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "rounds",
+            "display_name": "Rounds",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "suicides",
+            "display_name": "Suicides",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name == victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "headshots",
+            "display_name": "Headshots",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name != victim.target_name and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "map_rounds",
+            "display_name": "Map rounds",
+            "description": "Cumulative server-wide sum of this counter across maps.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "map_started",
+            "display_name": "Maps started",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "map_changes",
+            "display_name": "Map changes",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "map_start": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.is_change",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "shots",
+            "display_name": "Shots",
+            "description": "Server-wide cumulative counter (the games that have weapon_fire).",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "weapon_fire": {
+                        "role": "srv",
+                        "increment": "event.shots"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "hits",
+            "display_name": "Hits",
+            "description": "Server-wide cumulative counter.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "attacker",
+                                "then": "event.hits"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "rounds",
+            "display_name": "Rounds",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "kills",
+            "display_name": "Kills",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name != victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "suicides",
+            "display_name": "Suicides",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name == victim.target_name",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "headshots",
+            "display_name": "Headshots",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_death": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.attacker_present and attacker.target_name != victim.target_name and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "shots",
+            "display_name": "Shots",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "weapon_fire": {
+                        "role": "map",
+                        "increment": "event.shots"
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "hits",
+            "display_name": "Hits",
+            "description": "Counter scoped to this map entity.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "attacker",
+                                "then": "event.hits"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "stat_key": "hits_count",
+            "display_name": "Total Hits",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "player_hurt": {
+                        "role": "hitgroup",
+                        "increment": "event.hits"
+                    }
+                }
+            }
+        }
+    ],
+    "period_types": [
+        {
+            "kind": "map",
+            "display_name": "Map",
+            "open_event": "map_start",
+            "close_event": "map_end",
+            "scope_role": "map",
+            "level": 10
+        },
+        {
+            "kind": "day",
+            "display_name": "Day",
+            "interval_days": 1,
+            "level": 30
+        },
+        {
+            "kind": "week",
+            "display_name": "Week",
+            "interval_days": 7,
+            "level": 40
+        },
+        {
+            "kind": "round",
+            "display_name": "Round",
+            "open_event": "round_start",
+            "close_event": "round_end",
+            "scope_role": "map",
+            "level": 20
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "map",
+            "award_key": "best_killer",
+            "display_name": "Best killer",
+            "entity_type": "player",
+            "value_expression": "kills",
+            "top_n": 3
+        },
+        {
+            "period_kind": "day",
+            "award_key": "player_of_the_day",
+            "display_name": "Player of the day",
+            "entity_type": "player",
+            "value_expression": "kills + headshots",
+            "top_n": 3
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_killer",
+            "display_name": "Killer of the week",
+            "entity_type": "player",
+            "value_expression": "kills",
+            "top_n": 3
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_climber",
+            "display_name": "Most skill gained this week",
+            "entity_type": "player",
+            "value_expression": "skill"
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_killer",
+            "display_name": "Most kills today",
+            "entity_type": "player",
+            "value_expression": "kills",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_deaths",
+            "display_name": "Most deaths today",
+            "entity_type": "player",
+            "value_expression": "deaths",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_headshots",
+            "display_name": "Most headshots today",
+            "entity_type": "player",
+            "value_expression": "headshots",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_suicides",
+            "display_name": "Most suicides today",
+            "entity_type": "player",
+            "value_expression": "suicides",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_teamkills",
+            "display_name": "Most team kills today",
+            "entity_type": "player",
+            "value_expression": "teamkills",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_points",
+            "display_name": "Most team points today",
+            "entity_type": "team",
+            "value_expression": "team_points",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_round_win",
+            "display_name": "Most rounds won today",
+            "entity_type": "team",
+            "value_expression": "action_round_win",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_headshot",
+            "display_name": "Top Headshot today",
+            "entity_type": "player",
+            "value_expression": "action_headshot",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_2",
+            "display_name": "Top Double Kill (2 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_2",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_3",
+            "display_name": "Top Triple Kill (3 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_3",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_4",
+            "display_name": "Top Domination (4 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_4",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_5",
+            "display_name": "Top Rampage (5 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_5",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_6",
+            "display_name": "Top Mega Kill (6 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_6",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_7",
+            "display_name": "Top Ownage (7 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_7",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_8",
+            "display_name": "Top Ultra Kill (8 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_8",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_9",
+            "display_name": "Top Killing Spree (9 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_9",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_10",
+            "display_name": "Top Monster Kill (10 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_10",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_11",
+            "display_name": "Top Unstoppable (11 kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_11",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_kill_streak_12",
+            "display_name": "Top God Like (12+ kills) today",
+            "entity_type": "player",
+            "value_expression": "action_kill_streak_12",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_domination",
+            "display_name": "Top Domination today",
+            "entity_type": "player",
+            "value_expression": "action_domination",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_revenge",
+            "display_name": "Top Revenge today",
+            "entity_type": "player",
+            "value_expression": "action_revenge",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "round",
+            "award_key": "best_round_mvp",
+            "display_name": "Round MVP",
+            "entity_type": "player",
+            "value_expression": "kills + headshots",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "map_of_the_day",
+            "display_name": "Map of the day",
+            "description": "The map that was played the most times today. Ranks the maps themselves, not the players on them.",
+            "entity_type": "map",
+            "value_expression": "played",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "week",
+            "award_key": "map_of_the_week",
+            "display_name": "Map of the week",
+            "description": "The map that was played the most times this week.",
+            "entity_type": "map",
+            "value_expression": "played",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "map_most_rounds",
+            "display_name": "Most rounds today",
+            "description": "The map the most rounds were played on today: a map played twice for a full hour beats one played four times and voted off.",
+            "entity_type": "map",
+            "value_expression": "rounds",
+            "top_n": 3,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "most_playtime",
+            "display_name": "Most time played today",
+            "description": "Whoever spent the most time on the server today. A session counts when it ends, so somebody still playing is counted on the day they leave.",
+            "entity_type": "player",
+            "value_expression": "playtime",
+            "top_n": 3,
+            "min_value": 60
+        },
+        {
+            "period_kind": "week",
+            "award_key": "weekly_playtime",
+            "display_name": "Most time played this week",
+            "description": "Whoever spent the most time on the server this week.",
+            "entity_type": "player",
+            "value_expression": "playtime",
+            "top_n": 3,
+            "min_value": 60
+        }
+    ],
+    "server_config": {
+        "MainPlayerStat": "skill",
+        "SkillMinChange": 2,
+        "SkillMaxChange": 25,
+        "SkillRatioCap": 0.0,
+        "SkillMode": 0,
+        "ChatTag": "{green}[PulseStats]{default}"
+    },
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "spec",
+            "display_name": "Spectator",
+            "infos": {
+                "name": "Spectator",
+                "color": "grey"
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "none",
+            "display_name": "None",
+            "infos": {
+                "name": "None"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "0",
+            "display_name": "Generic Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/generic.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "1",
+            "display_name": "Head Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/head.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "2",
+            "display_name": "Chest Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/chest.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "3",
+            "display_name": "Stomach Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/stomach.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "4",
+            "display_name": "Left-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_arm.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "5",
+            "display_name": "Right-Arm Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_arm.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "6",
+            "display_name": "Left-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/left_leg.svg"
+            }
+        },
+        {
+            "entity_type": "hitgroup",
+            "target_name": "7",
+            "display_name": "Right-Leg Hit",
+            "data": {
+                "image": "/api/images/hitgroups/svg/right_leg.svg"
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a headshot with a pistol in a round the red team wins",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "red",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "blue",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": true,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "headshot",
+                        "data": {
+                            "attacker": "$A"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "dm_lockdown",
+                            "team": "red",
+                            "winner": "red"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "red"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "headshots",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_headshot",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1000
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "red"
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "skill",
+                        "less_than": 1000
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "pistol",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "dm_lockdown",
+                        "stat": "rounds",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "red",
+                        "stat": "round_wins",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "red",
+                        "stat": "team_points",
+                        "equals": 2
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "dm_lockdown"
+                    }
+                ]
+            },
+            {
+                "name": "below MinPlayers the kill counts nothing, the teams and the map still follow the game",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "MinPlayers": 3
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "red",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 0
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "red"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "dm_lockdown"
+                    }
+                ]
+            }
+        ]
+    }
+}

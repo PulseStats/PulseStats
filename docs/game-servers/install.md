@@ -26,11 +26,13 @@ addons/sourcemod/
 └── plugins/
     ├── pulsestats_core.smx                <- always
     ├── pulsestats_css.smx                 <- CS:S classic, OR
-    ├── pulsestats_zombie.smx              <- zombie mods and Zombie Escape (never both game plugins)
+    ├── pulsestats_zombie.smx              <- zombie mods and Zombie Escape, OR
+    ├── pulsestats_source.smx              <- any other Source game: or that game's own plugin (Supported games)
     └── pulsestats_commands.smx            <- optional: !stats, !top, !rank...
 ```
 
-Change the map once: SourceMod creates `cfg/sourcemod/pulsestats_core.cfg`.
+Only **one** game plugin, the one of your game ([Supported games](games.md)): two of them would send every kill
+twice. Change the map once: SourceMod creates `cfg/sourcemod/pulsestats_core.cfg`.
 
 ## Configure
 
