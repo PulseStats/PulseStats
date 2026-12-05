@@ -19,6 +19,7 @@
 | Counter-Strike: Global Offensive | `pulsestats_csgo` | `csgo.json` |
 | Half-Life 2: Deathmatch | `pulsestats_source` | `hl2mp.json` |
 | Half-Life 2 Capture the Flag | `pulsestats_source` | `hl2ctf.json` |
+| Insurgency: Modern Infantry Combat | `pulsestats_insmod` | `insmod.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -121,6 +122,17 @@ whose last bullet hit the head, and the damage of a hit is worked out from the h
 `hl2ctf.json` is Half-Life 2 Capture the Flag: `hl2mp.json` plus the mod's turrets and guns. The mod's flag events
 are not sent, so the captures are not counted.
 
+## Insurgency: Modern Infantry Combat
+
+The 2007 Source mod, not the 2014 game. `pulsestats_insmod` adds to the shared events:
+
+- **Teams**: the mod plays team 1 (the U.S. Marines) and team 2 (the Iraqi Insurgents) and watches from 3, where
+  every other Source game watches from 1. They are `marines`, `insurgents` and `spec`, and `pulsestats_core`
+  finds the spectators by the name the game gives them.
+- **Objectives**: an objective (A to E) a team takes is one `objective_captured` event naming the team, read from
+  the mod's own `ObjMsg` message: 5 team points. A won round is worth 10 team points, as in HLstats.
+- **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat.
+
 ## Any other Source game
 
 `pulsestats_source` reads the events the Source engine and almost every game on it share:
@@ -132,8 +144,8 @@ are not sent, so the captures are not counted.
 - where a player was hit, from the game's `hitgroup` or, when it has none, from the bullet itself, and a headshot
   from the game's `headshot` or from a kill whose last bullet hit the head.
 
-Teams are named after the game's own names, in lower case: `red` and `blue`, `survivor` and `infected`, `allies`
-and `axis`. Spectators are `spec` and no team at all is `none`. A won round is also one `round_win` event naming
+Teams are named after the game's own names, in lower case, each run of other characters one underscore: `red` and
+`blue`, `survivor` and `infected`, `allies` and `axis`, `#FF_TEAM_YELLOW` is `ff_team_yellow`. Spectators are `spec` and no team at all is `none`. A won round is also one `round_win` event naming
 the team, which gives each of its players the points (`team.rewarded_players`).
 
 `games/source_default.json` has every stat these events can fill. It knows nothing about a game's weapons: they are

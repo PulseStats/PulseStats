@@ -478,7 +478,7 @@ bool Stream_PushPlayerAction(const char[] name, int attacker, int victim)
  */
 void Stream_PushTeamReward(const char[] action, int team)
 {
-	if (team < 2 || !PulseStats_ShouldPushPoints(action))            // #254
+	if (!Stream_IsPlayingTeam(team) || !PulseStats_ShouldPushPoints(action))            // #254
 		return;
 
 	char team_str[PS_TEAM_NAME];
@@ -519,7 +519,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		winner = event.GetInt("winner");
 	else if (!StrEqual(name, "teamplay_round_stalemate"))
 		winner = event.GetInt("team");
-	if (winner < 2 || winner >= GetTeamCount())
+	if (!Stream_IsPlayingTeam(winner))
 		winner = 0;
 
 	PulseStatsEvent data = new PulseStatsEvent("round_end");
@@ -551,8 +551,11 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
  */
 void PushScores()
 {
-	for (int team = 2; team < GetTeamCount(); team++)
-		PushTeamScore(team);
+	for (int team = 1; team < GetTeamCount(); team++)
+	{
+		if (Stream_IsPlayingTeam(team))
+			PushTeamScore(team);
+	}
 	for (int client = 1; client <= MaxClients; client++)
 		PushPlayerScore(client);
 }
@@ -626,8 +629,9 @@ void PushClientTeam(int client, int team = -1, int oldteam = -1)
 
 /**
  * The target name of a team: "spec" for 1, "none" for no team, and for the others the game's own name in lower
- * case, every character that is not a letter or a digit an underscore ("Red" -> "red", "Survivor" ->
- * "survivor"). A plugin whose pack names its teams otherwise answers first (PS_GAME_TEAM_NAME).
+ * case, each run of characters that are not letters or digits one underscore, none at either end ("Red" -> "red",
+ * "U.S. Marines" -> "u_s_marines", "#FF_TEAM_YELLOW" -> "ff_team_yellow"). A plugin whose pack names its teams
+ * otherwise, or whose game numbers them otherwise, answers first (PS_GAME_TEAM_NAME).
  */
 void Stream_TeamName(int team, char[] buffer, int maxlen)
 {
@@ -645,15 +649,40 @@ void Stream_TeamName(int team, char[] buffer, int maxlen)
 		strcopy(buffer, maxlen, "none");
 		return;
 	}
-	GetTeamName(team, buffer, maxlen);
-	int length = strlen(buffer);
-	for (int i = 0; i < length; i++)
+	char raw[PS_TEAM_NAME];
+	GetTeamName(team, raw, sizeof(raw));
+	int length = 0;
+	bool separator = false;
+	for (int i = 0; raw[i] != '\0' && length < maxlen - 1; i++)
 	{
-		if (IsCharAlpha(buffer[i]))
-			buffer[i] = CharToLower(buffer[i]);
-		else if (!IsCharNumeric(buffer[i]))
-			buffer[i] = '_';
+		if (!IsCharAlpha(raw[i]) && !IsCharNumeric(raw[i]))
+		{
+			separator = true;
+			continue;
+		}
+		if (separator && length > 0)
+		{
+			if (length >= maxlen - 2)
+				break;
+			buffer[length++] = '_';
+		}
+		separator = false;
+		if (IsCharAlpha(raw[i]))
+			buffer[length++] = CharToLower(raw[i]);
+		else
+			buffer[length++] = raw[i];
 	}
+	buffer[length] = '\0';
 	if (buffer[0] == '\0')
 		strcopy(buffer, maxlen, "none");
+}
+
+/** A team that plays: any but the spectators and no team at all, by the name the stream gives it. */
+bool Stream_IsPlayingTeam(int team)
+{
+	if (team < 0 || team >= GetTeamCount())
+		return false;
+	char name[PS_TEAM_NAME];
+	Stream_TeamName(team, name, sizeof(name));
+	return !StrEqual(name, "spec") && !StrEqual(name, "none");
 }

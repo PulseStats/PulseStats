@@ -21,6 +21,7 @@ Three are shipped, one per game plugin:
 | `games/csgo.json` | CS:GO: the terrorists and the counter-terrorists, the weapons, the bomb, the hostages, the round's MVP and the team rewards | `pulsestats_csgo` |
 | `games/hl2mp.json` | Half-Life 2: Deathmatch: the Combine and the Rebels, the weapons | `pulsestats_source` |
 | `games/hl2ctf.json` | Half-Life 2 Capture the Flag: `hl2mp.json` plus the mod's weapons | `pulsestats_source` |
+| `games/insmod.json` | Insurgency (the Source mod): the Marines and the Insurgents, the weapons, the objectives | `pulsestats_insmod` |
 | `games/source_default.json` | any Source game or mod: the events every one of them has. The other games' packs are built on it | `pulsestats_source` |
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 
