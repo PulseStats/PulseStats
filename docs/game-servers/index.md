@@ -13,6 +13,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | `pulsestats_tf2` | Team Fortress 2, on the shared stream: classes, the game's weapon log names, its headshots, no Dead Ringer deaths, and its actions (flags, control points, buildings, sappers, assists, ubercharges, backstabs, MVPs...). With `games/tf2.json`. See [Supported games](games.md#team-fortress-2). |
 | `pulsestats_l4d` | Left 4 Dead and Left 4 Dead 2, on the shared stream: special infected killed (bots included, credited to the killer), the horde added up, healing, reviving, rescuing, Witches, pounces, grabs, bile, Jockeys and Chargers, friendly fire, classes, melee weapons by name. With `games/l4d.json` or `games/l4d2.json`. See [Supported games](games.md#left-4-dead-and-left-4-dead-2). |
 | `pulsestats_dods` | Day of Defeat: Source, on the shared stream: areas captured and blocked, bombs planted and defused, planters and defusers killed, shots from `dod_stats_weapon_attack`. With `games/dods.json`. See [Supported games](games.md#day-of-defeat-source). |
+| `pulsestats_csgo` | Counter-Strike: Global Offensive, on the shared stream: the bomb, the hostages, the round's MVP and the team rewards, under the CS:S pack's names. With `games/csgo.json`. See [Supported games](games.md#counter-strike-global-offensive). |
 | `pulsestats_commands` | Menu-based player commands for every game: `!stats`, `!rank`, `!top`, `!getstats`, `!getserver`, `!awards`, `!session`, `!periods` and `!ps_settings` ([Chat, hits and shots](chat-hits-and-shots.md)). The first ones read all-time totals; `!rank` answers "where am I" for the player who is not in the top ten, `!awards` is the only way in game to learn what somebody has won, `!session` is what one player has done since they connected and `!periods` is the period being played, whose counters are in the daemon's memory and nowhere else. `!stats` on a player also offers their awards, their visit and the running period, so none of them has to be known about to be found. Each one also answers to a `ps` name no other plugin takes (`!psstats`, `!psrank`, `!pstop`, `!psawards`, `!pssession`, `!psperiods`), for a server where GunGame, HLstatsX or RankMe already owns `!top` and `!rank`. Optional. |
 
 ## Which plugins do I need?
@@ -25,6 +26,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Team Fortress 2 | `pulsestats_core` + `pulsestats_tf2` | `tf2.json` |
 | Left 4 Dead / Left 4 Dead 2 | `pulsestats_core` + `pulsestats_l4d` | `l4d.json` / `l4d2.json` |
 | Day of Defeat: Source | `pulsestats_core` + `pulsestats_dods` | `dods.json` |
+| Counter-Strike: Global Offensive | `pulsestats_core` + `pulsestats_csgo` | `csgo.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 

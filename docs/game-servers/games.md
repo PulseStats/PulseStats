@@ -16,6 +16,7 @@
 | Left 4 Dead | `pulsestats_l4d` | `l4d.json` |
 | Left 4 Dead 2 | `pulsestats_l4d` | `l4d2.json` |
 | Day of Defeat: Source | `pulsestats_dods` | `dods.json` |
+| Counter-Strike: Global Offensive | `pulsestats_csgo` | `csgo.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -91,6 +92,22 @@ being worth 5 team points as in HLstats):
 
 The teams are `allies` and `axis`. The game has no `weapon_fire`: its shots are `dod_stats_weapon_attack`. Its
 kills say nothing about headshots, so a headshot is a kill whose last bullet hit the head.
+
+## Counter-Strike: Global Offensive
+
+`pulsestats_csgo` adds to the shared events (the game's own headshots, dominations and revenges included) what
+CS:GO has of its own, under the names `css_default.json` gives them, so a CS:S and a CS:GO server read alike. The
+teams are `t` and `ct`.
+
+| Event | Points | |
+|---|---|---|
+| `planted_the_bomb` / `defused_the_bomb` | 10 | planting also gives the Ts 2 team points (`team_planted_the_bomb`) |
+| `spawned_with_the_bomb` / `got_the_bomb` / `dropped_the_bomb` | 2 / 2 / −2 | dropping it by dying does not count |
+| `rescued_a_hostage` / `killed_a_hostage` | 5 / −15 | |
+| `begin_bomb_defuse_with_kit` / `_without_kit`, `touched_a_hostage`, `round_mvp` | 0 | counted, worth nothing |
+| `target_bombed` / `bomb_defused` / `all_hostages_rescued` | 5 / 5 / 10 | team rewards: every player of the team, and as many team points |
+
+CS2 is not supported yet.
 
 ## Any other Source game
 
