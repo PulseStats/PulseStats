@@ -40,6 +40,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | The Hidden: Source | `pulsestats_core` + `pulsestats_source` | `hidden.json` |
 | Battle Grounds 2 | `pulsestats_core` + `pulsestats_source` | `bg2.json` |
 | Stargate: The Last Stand | `pulsestats_core` + `pulsestats_source` | `sgtls.json` |
+| Dystopia | `pulsestats_core` + `pulsestats_source` | `dystopia.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 
