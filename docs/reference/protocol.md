@@ -66,7 +66,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "alive", "player": {"unique_id": "76561198000000001", "alive": true}}}
-{"method": "push", "push": {"type": "player", "action": "clan", "player": {"unique_id": "76561198000000001", "clan_id": "4242"}}}
+{"method": "push", "push": {"type": "player", "action": "clan", "player": {"unique_id": "76561198000000001", "clan_id": "4242", "clan_tag": "EOD |", "clan_name": "Elite Of Dust"}}}
 {"method": "push", "push": {"type": "player", "action": "disconnect", "player": {"unique_id": "76561198000000001"}}}
 {"method": "push", "push": {"type": "server", "server": {"max_players": 64}}}
 {"method": "push", "push": {"type": "entity", "entity_type": "boss", "target_name": "ze_boss_mako", "display_name": "Mako", "image": "/img/bosses/mako.png"}}
@@ -93,6 +93,11 @@ out: it is always the server that sends the request, and another name is refused
   is no clan. A player's clan changes at most once every 5 minutes, reconnects included: a change that comes sooner
   is answered `"accepted": 0` and applied when its turn comes if they are still connected, the latest one winning.
   Going back to the clan they have, or to none, is never held back. Steam is asked about two groups at a time.
+  `clan_tag` and `clan_name` (optional, on `connect` and `clan`) are what the game says the group is called: a
+  CS:S or CS:GO client sends them itself (`ClanTagChanged`), and pulsestats_core passes them on. They name the clan
+  while Steam has not answered about it, or for good when it never does (steamcommunity.com unreachable, a private
+  group), the way HLstats names a clan by its tag. Steam is asked again on every member's connect, and its answer
+  replaces them; a name given in the panel is kept either way.
 - **Events** (up to 1000 per push): `seq` numbers them per server. The daemon ignores a `seq` it already processed,
   and the handshake's `last_seq` tells the plugin where to resume after a reconnection. A role is a SteamID64 / target
   name, or a `userid` of a connected player. `STEAM_ID_PENDING`, `STEAM_ID_LAN` and `"0"` are never tracked. A bad

@@ -44,6 +44,11 @@ _UNTRACKABLE_IDS = {"STEAM_ID_PENDING", "STEAM_ID_LAN", "STEAM_ID_STOP_IGNORING_
 CLAN_CHANGE_SECONDS = 300.0
 
 
+def _clan_text(value: Any, limit: int) -> str:
+    """A tag or a group name the game sent: printable, trimmed, at most `limit` characters."""
+    return "".join(c for c in str(value or "") if ord(c) >= 32).strip()[:limit]
+
+
 # re-exported: it lives in utils/common so Player can answer `is_bot` without importing this module
 __all__ = ["PlayerManager", "PlayerSession", "is_bot_id", "normalize_unique_id"]
 
@@ -218,7 +223,7 @@ class PlayerManager:
     # ----------------------------------------------------------------------------------
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
-        resumed: bool = False, clan_id: Any = None,
+        resumed: bool = False, clan_id: Any = None, clan_tag: Any = None, clan_name: Any = None,
     ) -> PlayerSession | None:
         """
         Called when the plugin reports a client as connected+authorized. Returns None if rejected.
@@ -283,9 +288,10 @@ class PlayerManager:
                 self.logger.exception("Could not look up the country of %s", ip)
 
         # their clan (#304): the Steam group they wear the tag of. None is a plugin that does not say, and then
-        # whatever they had stays; "0" is no clan at all.
+        # whatever they had stays; "0" is no clan at all. The tag and the group's name are what the game says
+        # (its ClanTagChanged): the clan's name while Steam does not answer.
         if player is not None and not is_bot and clan_id is not None:
-            await self.change_clan(player, clan_id)
+            await self.change_clan(player, clan_id, clan_tag, clan_name)
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
@@ -565,14 +571,18 @@ class PlayerManager:
         session.player.hide_profile = hide_profile
         return True
 
-    async def set_clan(self, unique_id: Any, userid: Any, clan_id: Any) -> bool:
-        """A connected player changed the clan they wear the tag of (the plugin's `clan` push, #304)."""
+    async def set_clan(self, unique_id: Any, userid: Any, clan_id: Any, clan_tag: Any = None,
+                       clan_name: Any = None) -> bool:
+        """
+        A connected player changed the clan they wear the tag of (the plugin's `clan` push, #304), or the game told
+        the plugin what that clan's tag and name are.
+        """
         session = self.find(unique_id) if unique_id is not None else self.find(userid)
         if session is None or session.player is None or session.is_bot:
             return False
-        return await self.change_clan(session.player, clan_id)
+        return await self.change_clan(session.player, clan_id, clan_tag, clan_name)
 
-    async def change_clan(self, player: Player, clan_id: Any) -> bool:
+    async def change_clan(self, player: Player, clan_id: Any, clan_tag: Any = None, clan_name: Any = None) -> bool:
         """
         apply_clan, at most once per CLAN_CHANGE_SECONDS for each player. A change that comes sooner is kept and
         applied when its turn comes, if they are still connected; a later one replaces it. The clan they already
@@ -585,7 +595,7 @@ class PlayerManager:
         gid = clan_gid(clan_id)
         if gid is None or gid == player.get_info_value(PLAYER_CLAN_INFO):
             self._clan_pending.pop(key, None)              # what waited is moot: this is the latest
-            return await self.apply_clan(player, clan_id)
+            return await self.apply_clan(player, clan_id, clan_tag, clan_name)
         now = time.monotonic()
         last = self._clan_changed.get(key)
         if last is not None and now - last < CLAN_CHANGE_SECONDS:
@@ -594,30 +604,33 @@ class PlayerManager:
                                            name=f"clan-change-{key}")
                 self._clan_tasks.add(task)
                 task.add_done_callback(self._clan_tasks.discard)
-            self._clan_pending[key] = clan_id
+            self._clan_pending[key] = (clan_id, clan_tag, clan_name)
             return False
         self._clan_changed[key] = now
         if len(self._clan_changed) > 256:                  # only the recent ones matter
             self._clan_changed = {k: t for k, t in self._clan_changed.items() if now - t < CLAN_CHANGE_SECONDS}
-        return await self.apply_clan(player, clan_id)
+        return await self.apply_clan(player, clan_id, clan_tag, clan_name)
 
     async def _apply_pending_clan(self, key: str, delay: float) -> None:
         await asyncio.sleep(delay)
         if key not in self._clan_pending:
             return
-        clan_id = self._clan_pending.pop(key)
+        clan_id, clan_tag, clan_name = self._clan_pending.pop(key)
         session = self.sessions.get(key)
         if session is None or session.player is None:
             return                                         # they left: their next connect says which clan it is
         try:
-            await self.change_clan(session.player, clan_id)
+            await self.change_clan(session.player, clan_id, clan_tag, clan_name)
         except Exception:
             self.logger.exception("Could not change the clan of %s", key)
 
-    async def apply_clan(self, player: Player, clan_id: Any) -> bool:
+    async def apply_clan(self, player: Player, clan_id: Any, clan_tag: Any = None, clan_name: Any = None) -> bool:
         """
         Point a player's `clan` info at their Steam group, creating the clan the first time anybody wears it,
         and have Steam fill in its name, link and picture in the background. Returns whether the info changed.
+
+        `clan_tag` and `clan_name` are what the game says the group is called (apply_game_clan): the clan's name
+        until Steam answers, and for good when it never does - the HLstats way, a clan called by its tag.
 
         A pack with no `clan` info on players has no clans: nothing is created for it.
         """
@@ -650,10 +663,52 @@ class PlayerManager:
         if old != gid and player.set_info_value(PLAYER_CLAN_INFO, gid):
             periods.count_info_change(player, PLAYER_CLAN_INFO, old, gid)
             changed = True
+        await self.apply_game_clan(clan, clan_tag, clan_name)
+        # Steam is asked again on every member's connect, so a clan the game named is named by Steam as soon as
+        # Steam answers (SteamGroups keeps a failure for FAILURE_CACHE_SECONDS, not for good)
         task = asyncio.create_task(self.apply_clan_details(clan), name=f"steam-group-{gid}")
         self._avatar_tasks.add(task)
         task.add_done_callback(self._avatar_tasks.discard)
         return changed
+
+    async def apply_game_clan(self, clan: Any, clan_tag: Any, clan_name: Any) -> bool:
+        """
+        Name a clan with what the game says: the tag its members wear and its Steam group's name, which a CS:S or
+        CS:GO client sends the server itself (ClanTagChanged). A clan Steam never named - steamcommunity.com
+        unreachable, a private group, an installation that cannot go out - is then called something rather than
+        a SteamID64 everywhere.
+
+        Steam has the last word: nothing here touches a clan Steam named (`steam_name`), a name or a tag Steam
+        wrote, or a name somebody gave the clan by hand; and the next lookup that works replaces all of it
+        (_apply_clan_details). Returns whether anything changed.
+        """
+        tag, name = _clan_text(clan_tag, 32), _clan_text(clan_name, 128)
+        if not tag and not name:
+            return False
+        data = dict(clan.data or {})
+        if data.get("steam_name"):
+            return False
+        periods = self.server.period_manager
+        changed = False
+        for key, value, mine in ((CLAN_NAME_INFO, name, "game_name"), (CLAN_TAG_INFO, tag, "game_tag")):
+            if not value or key not in clan.type.infos:
+                continue
+            old = clan.get_info_value(key)
+            # only a value nobody else wrote: empty, or the game's own from before
+            if old in (None, "", data.get(mine)) and old != value and clan.set_info_value(key, value):
+                periods.count_info_change(clan, key, old, value)
+                changed = True
+        shown = name or tag
+        written = False
+        if data.get("display_name") in (None, "", data.get("game_name")) and data.get("display_name") != shown:
+            data["display_name"] = shown
+            written = True
+        if data.get("game_name") != shown or data.get("game_tag", "") != tag:
+            data.update({"game_name": shown, "game_tag": tag})
+            written = True
+        if written:
+            await self._store_entity_data(clan, data)
+        return changed or written
 
     def refresh_clans(self) -> int:
         """
@@ -701,7 +756,7 @@ class PlayerManager:
             except Exception:
                 self.logger.exception("Could not look up the Steam group %s", clan.target_name)
                 return
-            if details or clan.get_info_value(CLAN_NAME_INFO):
+            if details or self._named_by_steam(clan):
                 break                                    # found, or it already has a name from an earlier lookup
         if not details:
             return
@@ -721,7 +776,9 @@ class PlayerManager:
         # its name everywhere a name is shown (a leaderboard, a menu), unless somebody named it by hand: a name
         # the daemon wrote is the one Steam gave last time, so a renamed group follows its new name
         name = details.get("name")
-        if name and data.get("display_name") in (None, "", data.get("steam_name")) and data.get("display_name") != name:
+        # ...and the name the game gave it (apply_game_clan) is only standing in for this one
+        if (name and data.get("display_name") in (None, "", data.get("steam_name"), data.get("game_name"))
+                and (data.get("display_name") != name or data.get("steam_name") != name)):
             data.update({"display_name": name, "steam_name": name})
             changed = True
         handler = self.server.pulsestats_handler
@@ -732,6 +789,12 @@ class PlayerManager:
             changed = True
         if changed:
             await self._store_entity_data(clan, data)
+
+    @staticmethod
+    def _named_by_steam(clan: Any) -> bool:
+        """Whether an earlier lookup named the clan: a name the game gave it (apply_game_clan) is not Steam's."""
+        name = clan.get_info_value(CLAN_NAME_INFO)
+        return bool(name) and name != (clan.data or {}).get("game_name")
 
     def evict_unused_clans(self, now: float | None = None) -> int:
         """

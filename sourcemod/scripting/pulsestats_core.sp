@@ -61,6 +61,8 @@
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
 #define PS_CLAN_SIZE          16          // cl_clanid: a Steam group's 32-bit account id, as text
+#define PS_CLAN_TAG_SIZE      48          // the tag the game says the group has (ClanTagChanged), UTF-8
+#define PS_CLAN_NAME_SIZE     192         // ...and the group's name
 #define PS_AUTH_RETRY_DELAY   60.0        // a refused token: retry slowly (the daemon blocks an IP after 5 failures/minute)
 // A daemon that keeps the TCP connection but stops answering (its event loop blocked, a firewall that drops the
 // flow without a reset) is noticed by nothing else: keepalive does not fire while data is sent, and TCP gives up
@@ -87,6 +89,8 @@ enum struct ClientInfo
 	char name[MAX_NAME_LENGTH];           // the name player_connect carried: a client who is still loading has none
 	char state[PS_STATE_SIZE];            // the last state pushed: active / afk / spec
 	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
+	char clanTag[PS_CLAN_TAG_SIZE];       // what the game says that group is called: the clan's name while Steam
+	char clanName[PS_CLAN_NAME_SIZE];     // does not answer (ClanTagChanged)
 	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
 	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
 	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
@@ -1862,10 +1866,55 @@ public void OnClientSettingsChanged(int client)
 	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)) || StrEqual(clanId, g_Clients[client].clanId))
 		return;
 	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	PushClan(client);
+}
+
+/**
+ * The game told the server which tag the client wears and what its Steam group is called: a CS:S or CS:GO client
+ * sends "ClanTagChanged" {"tag", "name"} when it joins and whenever it picks another group. The daemon names the
+ * clan with them while Steam has not answered about it - or for good when Steam never does - and Steam's own
+ * answer replaces them on the next lookup that works (a member connecting).
+ */
+public void OnClientCommandKeyValues_Post(int client, KeyValues kv)
+{
+	if (client < 1 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client))
+		return;
+	char section[32];
+	if (!kv.GetSectionName(section, sizeof(section)) || !StrEqual(section, "ClanTagChanged", false))
+		return;
+	char tag[PS_CLAN_TAG_SIZE];
+	char name[PS_CLAN_NAME_SIZE];
+	kv.GetString("tag", tag, sizeof(tag));
+	kv.GetString("name", name, sizeof(name));
+	if (StrEqual(tag, g_Clients[client].clanTag) && StrEqual(name, g_Clients[client].clanName))
+		return;
+	strcopy(g_Clients[client].clanTag, PS_CLAN_TAG_SIZE, tag);
+	strcopy(g_Clients[client].clanName, PS_CLAN_NAME_SIZE, name);
+	// not announced yet: the connect push carries them
+	if (!g_bReady || !g_Clients[client].announced)
+		return;
+	char clanId[PS_CLAN_SIZE];
+	if (GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
+		strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	PushClan(client);
+}
+
+/** push player "clan": their cl_clanid, with the tag and the group's name the game gave for it when it did. */
+void PushClan(int client)
+{
 	JSON_Object player = new JSON_Object();
 	player.SetString("unique_id", g_Clients[client].id);
-	player.SetString("clan_id", clanId);
+	player.SetString("clan_id", g_Clients[client].clanId);
+	AddClanNames(client, player);
 	PushPlayer("clan", player);
+}
+
+void AddClanNames(int client, JSON_Object player)
+{
+	if (g_Clients[client].clanTag[0] != '\0')
+		player.SetString("clan_tag", g_Clients[client].clanTag);
+	if (g_Clients[client].clanName[0] != '\0')
+		player.SetString("clan_name", g_Clients[client].clanName);
 }
 
 /** Tell the daemon the session is over (once), then forget the client. */
@@ -1889,6 +1938,8 @@ void ForgetClient(int client)
 	g_Clients[client].userid = 0;
 	g_Clients[client].name[0] = '\0';
 	g_Clients[client].clanId[0] = '\0';
+	g_Clients[client].clanTag[0] = '\0';
+	g_Clients[client].clanName[0] = '\0';
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
 	// previous occupant's last input and is AFK from the moment they arrive
@@ -2031,6 +2082,7 @@ void PushPlayerConnect(int client)
 	{
 		player.SetString("clan_id", clanId);
 		strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+		AddClanNames(client, player);
 	}
 	if (g_Clients[client].counted)
 		player.SetBool("resumed", true);
