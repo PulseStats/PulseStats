@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from pulsestats import REPOSITORY_URL, __version__, updater
+from pulsestats import REPOSITORY_URL, __version__, plugin_packages, updater
 from pulsestats.api.web import packs
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
@@ -356,6 +356,10 @@ async def create_server(
         await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
                             {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))
         payload["pack_result"] = {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors}
+    # the game server's half: the zip of this game's plugins, from the release of the daemon that runs
+    package = plugin_packages.by_pack(body.pack) or plugin_packages.by_key(game.short_name)
+    if package is not None:
+        payload["plugins"] = plugin_packages.describe(package, __version__, REPOSITORY_URL)
     return payload
 
 

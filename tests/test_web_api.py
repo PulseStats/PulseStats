@@ -1018,6 +1018,11 @@ class WriteRoutesTests(WebBase):
         self.assertTrue(result["counts"]["stats"])
         created = self.handler.server_manager.servers[response.json()["id"]]
         self.assertIn("kills", created.entity_manager.player_entity_type.stats)
+        # and the game server's half: the zip of the game's plugins, of this daemon's version
+        plugins = response.json()["plugins"]
+        self.assertEqual(plugins["key"], "css")
+        self.assertIn("pulsestats_css", plugins["plugins"])
+        self.assertTrue(plugins["url"].endswith("/pulsestats-plugins-css.zip"))
         actions = [entry["action"] for entry in (await admin.get("/api/audit")).json()["items"]]
         self.assertIn("server.apply_pack", actions)
 

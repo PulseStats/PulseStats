@@ -210,6 +210,17 @@ function packLabel(item: PackChoice): string {
   return `${game ?? item.display_name ?? item.pack} — ${item.pack}`;
 }
 
+/** The zip of a game's plugins (`plugins` in the creation response), from the release of the daemon that runs. */
+interface PluginDownload {
+  key: string;
+  name: string;
+  file: string;
+  url: string;
+  plugins: string[];
+  pack: string;
+  requires: string[];
+}
+
 interface PackResult {
   success: boolean;
   pack: string;
@@ -247,6 +258,7 @@ export function ServerDialog({
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [packResult, setPackResult] = useState<PackResult | null>(null);
+  const [download, setDownload] = useState<PluginDownload | null>(null);
   const toast = useToast();
   // a new server can get its game's pack at once (#489): the same as Load a pack on its page, one step earlier
   const { can } = useAuth();
@@ -283,7 +295,7 @@ export function ServerDialog({
         toast.success(`${name} saved`);
         onSaved();
       } else {
-        const created = await api.post<{ token?: string; pack_result?: PackResult }>("/api/servers", {
+        const created = await api.post<{ token?: string; pack_result?: PackResult; plugins?: PluginDownload }>("/api/servers", {
           game,
           name,
           short_name: shortName,
@@ -299,6 +311,7 @@ export function ServerDialog({
         // the token is returned once and only its hash is stored: do not close over it
         setToken(created.token ?? null);
         setPackResult(created.pack_result ?? null);
+        setDownload(created.plugins ?? null);
         toast.success(`${name} added`);
       }
     } catch (caught) {
@@ -332,6 +345,17 @@ export function ServerDialog({
           Set it as <code>sm_pulsestats_token</code> on the game server. Only its SHA-256 is stored here, so this
           is the only time it can be read — generate a new one from the server's configuration page if it is lost.
         </p>
+        {download && (
+          <div className="notice" role="note">
+            <strong>The game server&rsquo;s plugins:</strong>{" "}
+            <a href={download.url} target="_blank" rel="noreferrer">
+              {download.file}
+            </a>{" "}
+            — {download.plugins.map((plugin) => `${plugin}.smx`).join(", ")}, already in{" "}
+            <code>addons/sourcemod/plugins/</code>: unzip it into the game server&rsquo;s folder. It also needs the
+            socket extension{download.requires.length ? `, ${download.requires.join(", ")}` : ""}.
+          </div>
+        )}
         {packResult ? (
           <div className={`notice ${packResult.success ? "success" : "warn"}`} role="status">
             <strong>

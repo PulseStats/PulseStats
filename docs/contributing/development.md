@@ -93,7 +93,8 @@ git tag v1.2.0 && git push origin v1.2.0
 ```
 
 The tag runs `.github/workflows/release.yml`: it checks the tag matches `tools/version.py`, builds the website and the
-plugins and publishes the release with `pulsestats-1.2.0.tar.gz` (what **Settings → Version** installs) and
-`pulsestats-plugins-1.2.0.zip`. Run again on the same tag (a re-run, or the tag moved), it replaces the assets of the
+plugins and publishes the release with `pulsestats-1.2.0.tar.gz` (what **Settings → Version** installs),
+`pulsestats-plugins-1.2.0.zip` and one `pulsestats-plugins-<game>.zip` per game of `pulsestats/plugin_packages.json`
+(`tools/package_plugins.py`: the core, the game's plugin, the commands and a README; a new game plugin goes in that file). Run again on the same tag (a re-run, or the tag moved), it replaces the assets of the
 release that exists instead of failing; its notes stay as they were. Prefer a new version to moving a published tag:
 a daemon that already installed the release does not download it again.
