@@ -5,7 +5,8 @@
     2. Copy **`pulsestats_core.smx`** and **the one game plugin** on its line into `addons/sourcemod/plugins/`
        (plus the socket extension, see [Install the plugins](install.md#requirements)), and optionally
        `pulsestats_commands.smx` for `!stats`, `!rank`, `!top`.
-    3. On the website, open your server's page, click **Load a pack** and pick the pack on the same line.
+    3. On the website, pick the pack on the same line as **Game pack** when you add the server, or later: open
+       the server's page, click **Load a pack** and pick it there.
 
 | Your game | Game plugin (copy this one only) | Pack to load |
 |---|---|---|

@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from pulsestats import REPOSITORY_URL, __version__, updater
+from pulsestats.api.web import packs
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
@@ -315,8 +316,10 @@ async def create_server(
 ) -> dict:
     """
     Add a game server. The response carries the token ONCE: put it in the plugin's `sm_pulsestats_token`. The new
-    server starts with only the built-in entity types, so give it a schema (the plugin's pack, or clone the game's
-    defaults) before expecting stats.
+    server starts with only the built-in entity types, so give it a schema before expecting stats: `pack` loads a
+    game pack into it right away (#489), as `POST /api/servers/{ref}/apply-pack` would, and the response says what
+    went in (`pack_result`). A pack that is not there, or a viewer who may not load one, refuses the whole request
+    before anything is created.
     """
     game = context.find_game(str(body.game))
     if game is None:
@@ -326,6 +329,11 @@ async def create_server(
     if any(server.ip == body.ip and server.port == body.port
            for server in context.handler.server_manager.servers.values()):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{body.ip}:{body.port} is already registered")
+    if body.pack:
+        if not viewer.can(perms.PERM_DEFINITIONS_MANAGE):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Loading a pack needs definitions.manage")
+        if not packs.exists(body.pack):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{body.pack}' in games/")
 
     token, token_hash = new_server_token()
     server_id = await context.run(repository.create_server, game.id, token_hash, body.name, body.short_name,
@@ -339,6 +347,15 @@ async def create_server(
     payload["token"] = token
     payload["note"] = ("Shown once: set it as sm_pulsestats_token on the game server. Whitelist the server's IP in "
                        "PulseStats.WhitelistedIPs when it is not on this machine.")
+    if body.pack and server is not None:
+        # the server exists whatever happens now: a pack that fails is reported, and Load a pack can try it again
+        try:
+            counts, errors = await packs.apply(context, repository, server, body.pack)
+        except (OSError, ValueError) as e:
+            counts, errors = {}, [str(e)]
+        await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
+                            {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))
+        payload["pack_result"] = {"success": not errors, "pack": body.pack, "counts": counts, "errors": errors}
     return payload
 
 

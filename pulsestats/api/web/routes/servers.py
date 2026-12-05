@@ -316,16 +316,11 @@ async def apply_pack(
     writing them as overrides would freeze them (the same reason `config/copy` only copies overrides).
     """
     try:
-        bundle = packs.load(body.pack)
+        counts, errors = await packs.apply(context, repository, server, body.pack)
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No pack '{body.pack}' in games/") from None
     except ValueError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
-
-    counts, errors = await server.apply_schema_bundle(bundle)
-    extra, more_errors = await packs.apply_rest(context, repository, server, bundle)
-    counts.update(extra)
-    errors += more_errors
 
     await context.audit(viewer, "server.apply_pack", f"server:{server.short_name}",
                         {"pack": body.pack, "counts": counts, "errors": len(errors)}, client_ip(request))

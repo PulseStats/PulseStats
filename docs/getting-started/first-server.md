@@ -17,6 +17,8 @@ minutes. Other games work the same way with their own plugin and game pack.
     - **Name**: what visitors see, e.g. `My Zombie Escape`
     - **Short name**: `ze1` (used in URLs, `/servers/ze1`)
     - **Address** and **Port**: the game server's public IP and port, e.g. `203.0.113.10` and `27015`
+    - **Game pack**: your game's pack (the table below). It is picked for you when the game's short name is the
+      pack's (`css`, `tf2`, `l4d2`...), and loaded into the server the moment it is created
 4. Save. The website shows the server's **token** once:
 
     !!! warning "Copy the token now"
@@ -29,7 +31,8 @@ The daemon loads the new server immediately: no restart.
 ## 2. Load a game pack
 
 A new server knows nothing about the game yet. A **game pack** gives it its entity types, stats, events, rules,
-periods and awards in one click.
+periods and awards in one click. If you picked one in step 1, it is already loaded: the dialog that showed the token
+said what went in, and this step is only for loading another one later.
 
 1. Open the server (its name in the sidebar).
 2. Click **Load a pack** and choose:

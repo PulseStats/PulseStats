@@ -116,6 +116,9 @@ class ServerCreateBody(Body):
     main_player_stat: str | None = Field(None, max_length=64)
     image: str | None = Field(None, max_length=128, description="The server's banner")
     thumbnail: str | None = Field(None, max_length=128, description="The server's small icon")
+    pack: str | None = Field(None, min_length=1, max_length=128,
+                             description="A game pack to load into the new server (a file name from games/, e.g. "
+                                         "tf2.json): what Load a pack does, at creation (#489). Needs definitions.manage")
 
 
 class ServerUpdateBody(Body):

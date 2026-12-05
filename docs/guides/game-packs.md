@@ -54,8 +54,9 @@ mysql pulsestats < tools/clone_defaults.sql                                     
 - `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
-- **Or from the panel:** a server's page has *Load a pack*, which applies any pack (`games/` and `packs/`) to that server
-  directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
+- **Or from the panel:** the *New server* dialog has a **Game pack** field that loads one into the server as it is
+  created (`pack` in `POST /api/servers`), and a server's page has *Load a pack*, which applies any pack (`games/` and
+  `packs/`) to that server directly (`POST /api/servers/<ref>/apply-pack`). It registers rather than replaces, the same way a game plugin's
   own bundle does on every connect, so it is also the "give this server the rest of the pack" button for a server
   that has been counting for months. The pack's `server_config` (the values its rules read, `config.SkillMode`...)
   becomes the defaults of the server's **game** (`pulsestats_servers_config_defaults`), which every server of that
