@@ -22,6 +22,7 @@
 | Insurgency: Modern Infantry Combat | `pulsestats_insmod` | `insmod.json` |
 | Zombie Panic! Source | `pulsestats_source` | `zps.json` |
 | Age of Chivalry | `pulsestats_source` | `aoc.json` |
+| NeoTokyo | `pulsestats_source` | `nts.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
 
 ## Team Fortress 2
@@ -145,6 +146,12 @@ sent as events a SourceMod plugin can read, so they are not counted.
 
 Runs on `pulsestats_source` with `aoc.json`: the events every Source game shares, the game's teams (`the_mason_order` (The Mason Order), `agathia_knights` (Agathia Knights))
 and its 30 weapons with their skill multipliers. The game's own actions are written to its logs, not
+sent as events a SourceMod plugin can read, so they are not counted.
+
+## NeoTokyo
+
+Runs on `pulsestats_source` with `nts.json`: the events every Source game shares, the game's teams (`jinrai` (Jinrai), `nsf` (NSF))
+and its 22 weapons with their skill multipliers. The game's own actions are written to its logs, not
 sent as events a SourceMod plugin can read, so they are not counted.
 
 ## Any other Source game
