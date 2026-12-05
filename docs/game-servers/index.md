@@ -31,6 +31,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Half-Life 2: Deathmatch | `pulsestats_core` + `pulsestats_source` | `hl2mp.json` |
 | Half-Life 2 Capture the Flag | `pulsestats_core` + `pulsestats_source` | `hl2ctf.json` |
 | Insurgency: Modern Infantry Combat | `pulsestats_core` + `pulsestats_insmod` | `insmod.json` |
+| Zombie Panic! Source | `pulsestats_core` + `pulsestats_source` | `zps.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 
