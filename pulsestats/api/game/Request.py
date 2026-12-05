@@ -276,11 +276,12 @@ class PushRequest(Request):
                 session = await pm.add_player(
                     info.get("unique_id"), info.get("name"), info.get("ip", ""), info.get("userid"), bool(info.get("bot", False)),
                     resumed=info.get("resumed") is True, clan_id=info.get("clan_id"),
+                    clan_tag=info.get("clan_tag"), clan_name=info.get("clan_name"),
                 )
                 accepted += 1 if session else 0
-            elif action == "clan":      # {"unique_id" or "userid", "clan_id": their cl_clanid} (#304)
-                accepted += 1 if await pm.set_clan(info.get("unique_id"), info.get("userid"),
-                                                   info.get("clan_id")) else 0
+            elif action == "clan":      # {"unique_id" or "userid", "clan_id": their cl_clanid, "clan_tag", "clan_name"}
+                accepted += 1 if await pm.set_clan(info.get("unique_id"), info.get("userid"), info.get("clan_id"),
+                                                   info.get("clan_tag"), info.get("clan_name")) else 0
             elif action == "name":
                 accepted += 1 if await pm.change_name(info.get("unique_id"), info.get("name")) else 0
             elif action == "privacy":

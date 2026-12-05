@@ -284,3 +284,103 @@ class ClanTests(WebBase):
         clans = {row["target_name"]: (row.get("clan") or {}).get("target_name") for row in payload["items"]}
         self.assertEqual(clans[A], GID)
         self.assertEqual(clans[C], OTHER_GID)
+
+
+class FailingGroups:
+    """Steam unreachable: every lookup fails, and a retry does not wait."""
+
+    FAILURE_CACHE_SECONDS = -5.0
+
+    def __init__(self):
+        self.asked = []
+
+    async def details(self, gid):
+        self.asked.append(gid)
+        return None
+
+
+class GameNamedClanTests(WebBase):
+    """
+    A clan Steam does not answer about is named with what the game says (ClanTagChanged: its tag and its group's
+    name), and Steam replaces that as soon as a member's connect finds it.
+    """
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.groups = self.handler.steam_groups = FailingGroups()
+        self.game_client = await self.client()
+
+    async def connect(self, unique_id, name, userid, clan_id, **game):
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "connect", "player": {
+                "unique_id": unique_id, "name": name, "userid": userid, "ip": "1.2.3.4",
+                "clan_id": str(clan_id), **game}}})
+        self.assertTrue(reply["success"], reply)
+
+    async def settle(self):
+        for _ in range(5):
+            tasks = list(self.server.player_manager._avatar_tasks)
+            if not tasks:
+                return
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def clan(self, gid=GID):
+        return self.server.entity_manager.get_entity_type(code=CLAN_ENTITY_TYPE).get_entity_by_targetname(gid)
+
+    async def test_steam_failing_names_the_clan_from_the_game(self):
+        await self.connect(A, "Alice", 1, GROUP, clan_tag="EOD |", clan_name="Elite Of Dust")
+        await self.settle()
+        clan = self.clan()
+        self.assertEqual(clan.display_name, "Elite Of Dust")
+        self.assertEqual(clan.get_info_value("name"), "Elite Of Dust")
+        self.assertEqual(clan.get_info_value("tag"), "EOD |")
+        self.assertIn(GID, self.groups.asked)              # Steam was asked all the same
+        self.assertFalse(clan.get_info_value("url"))       # and nothing links to a group it never saw
+
+    async def test_only_a_tag_is_still_a_name(self):
+        await self.connect(A, "Alice", 1, GROUP, clan_tag="EOD |")
+        await self.settle()
+        self.assertEqual(self.clan().display_name, "EOD |")
+
+    async def test_the_clan_push_carries_them_too(self):
+        await self.connect(A, "Alice", 1, GROUP)
+        await self.settle()
+        self.assertEqual(self.clan().display_name, GID)    # nobody said anything yet: its id
+        reply = await self.game_client.request({"method": "push", "push": {
+            "type": "player", "action": "clan", "player": {
+                "unique_id": A, "clan_id": str(GROUP), "clan_tag": "EOD |", "clan_name": "Elite Of Dust"}}})
+        self.assertTrue(reply["success"], reply)
+        await self.settle()
+        self.assertEqual(self.clan().display_name, "Elite Of Dust")
+
+    async def test_steam_answering_later_takes_over(self):
+        await self.connect(A, "Alice", 1, GROUP, clan_tag="EOD |", clan_name="Old Name")
+        await self.settle()
+        self.handler.steam_groups = FakeGroups()           # Steam is back: the next member's connect asks again
+        await self.connect(B, "Bob", 2, GROUP, clan_tag="EOD |", clan_name="Old Name")
+        await self.settle()
+        clan = self.clan()
+        self.assertEqual(clan.display_name, f"Group {GID[-4:]}")
+        self.assertEqual(clan.get_info_value("name"), f"Group {GID[-4:]}")
+        self.assertTrue(clan.get_info_value("url").startswith("https://steamcommunity.com/groups/"))
+        # ...and what the game says afterwards does not undo it
+        self.handler.steam_groups = FailingGroups()
+        await self.connect(C, "Carol", 3, GROUP, clan_tag="X", clan_name="Something Else")
+        await self.settle()
+        self.assertEqual(self.clan().display_name, f"Group {GID[-4:]}")
+
+    async def test_a_name_given_by_hand_stays(self):
+        await self.connect(A, "Alice", 1, GROUP, clan_tag="EOD |", clan_name="Elite Of Dust")
+        await self.settle()
+        clan = self.clan()
+        await self.server.player_manager._store_entity_data(clan, {**clan.data, "display_name": "Our friends"})
+        await self.connect(B, "Bob", 2, GROUP, clan_tag="EOD |", clan_name="Renamed")
+        await self.settle()
+        self.assertEqual(self.clan().display_name, "Our friends")
+        self.assertEqual(self.clan().get_info_value("name"), "Renamed")   # the game's own value follows the game
+
+    async def test_control_characters_and_length(self):
+        await self.connect(A, "Alice", 1, GROUP, clan_tag="\x01T\x02" + "x" * 60, clan_name="  N\nme  ")
+        await self.settle()
+        self.assertEqual(self.clan().display_name, "Nme")
+        self.assertEqual(self.clan().get_info_value("tag"), ("T" + "x" * 60)[:32])
