@@ -422,7 +422,7 @@ class GamePluginTests(unittest.TestCase):
         """What PACKS was by hand before #146, read from the packs now: each plugin's own pack comes first."""
         self.assertEqual(PACKS, {
             "pulsestats_css.sp": ("css_default.json",),
-            "pulsestats_source.sp": ("source_default.json", "aoc.json", "bg2.json", "csp.json", "ff.json", "fof.json", "hidden.json", "hl2ctf.json", "hl2mp.json", "nts.json", "sgtls.json", "zps.json"),
+            "pulsestats_source.sp": ("source_default.json", "aoc.json", "bg2.json", "csp.json", "dystopia.json", "ff.json", "fof.json", "hidden.json", "hl2ctf.json", "hl2mp.json", "nts.json", "sgtls.json", "zps.json"),
             "pulsestats_csgo.sp": ("csgo.json",),
             "pulsestats_dods.sp": ("dods.json",),
             "pulsestats_insmod.sp": ("insmod.json",),
