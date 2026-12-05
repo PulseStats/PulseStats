@@ -361,8 +361,8 @@ export default function EntityPage() {
               {isCountry && infoText("tag") && <span className="clan-tag">{infoText("tag")}</span>}
             </h1>
             <p className="muted">
-              <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link> ·{" "}
-              <code>{data.target_name}</code>
+              {/* the target name (a weapon's "ak47", a clan's SteamID64) is in "What this is", not under the name */}
+              <Link to={`/servers/${serverRef}/types/${code}`}>{data.type_display_name}</Link>
               {code === "clan" && typeof steamGroup === "string" && steamGroup.startsWith("https://") && (
                 <>
                   {" · "}
