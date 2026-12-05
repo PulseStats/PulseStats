@@ -1,0 +1,761 @@
+{
+    "_comment": "Battle Grounds 2: the Source games' pack (source_default.json) plus the game's teams and its weapons with their skill multipliers. It runs on pulsestats_source: the game's own actions are written to its logs, not sent as events a SourceMod plugin can read, so they are not counted.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "americans_time": 1,
+                            "british_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "americans_time",
+            "display_name": "Time as an American",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on The Americans",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "americans",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'americans'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "british_time",
+            "display_name": "Time as a British soldier",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on The British",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "british",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'british'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "americans_wins",
+            "display_name": "The Americans wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'americans'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "americans_wins",
+            "display_name": "The Americans wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'americans'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "british_wins",
+            "display_name": "The British wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'british'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "british_wins",
+            "display_name": "The British wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'british'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_brownbess",
+            "display_name": "Brown Bess kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:brownbess",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'brownbess'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_brownbess_bayonet",
+            "display_name": "Brown Bess - Bayonet kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:brownbess_bayonet",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'brownbess_bayonet'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_charleville",
+            "display_name": "Charleville kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:charleville",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'charleville'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_charleville_bayonet",
+            "display_name": "Charleville - Bayonet kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:charleville_bayonet",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'charleville_bayonet'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hirschf",
+            "display_name": "Hirschfaenger kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hirschf",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hirschf'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_jaeger",
+            "display_name": "Jaeger Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:jaeger",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'jaeger'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_knife",
+            "display_name": "Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pennsylvania",
+            "display_name": "Pennsylvania kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pennsylvania",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pennsylvania'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol_a",
+            "display_name": "British Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol_a",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol_a'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_pistol_b",
+            "display_name": "American Pistol kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:pistol_b",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'pistol_b'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sabre_a",
+            "display_name": "British Sabre kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sabre_a",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sabre_a'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sabre_b",
+            "display_name": "American Sabre kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sabre_b",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sabre_b'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_brownbess_kills",
+            "display_name": "Most Brown Bess kills today",
+            "entity_type": "player",
+            "value_expression": "kills_brownbess",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_brownbess_bayonet_kills",
+            "display_name": "Most Brown Bess - Bayonet kills today",
+            "entity_type": "player",
+            "value_expression": "kills_brownbess_bayonet",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_charleville_kills",
+            "display_name": "Most Charleville kills today",
+            "entity_type": "player",
+            "value_expression": "kills_charleville",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_charleville_bayonet_kills",
+            "display_name": "Most Charleville - Bayonet kills today",
+            "entity_type": "player",
+            "value_expression": "kills_charleville_bayonet",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hirschf_kills",
+            "display_name": "Most Hirschfaenger kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hirschf",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_jaeger_kills",
+            "display_name": "Most Jaeger Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_jaeger",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_knife_kills",
+            "display_name": "Most Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_knife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pennsylvania_kills",
+            "display_name": "Most Pennsylvania kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pennsylvania",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_a_kills",
+            "display_name": "Most British Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol_a",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_pistol_b_kills",
+            "display_name": "Most American Pistol kills today",
+            "entity_type": "player",
+            "value_expression": "kills_pistol_b",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sabre_a_kills",
+            "display_name": "Most British Sabre kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sabre_a",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sabre_b_kills",
+            "display_name": "Most American Sabre kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sabre_b",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "americans",
+            "display_name": "The Americans",
+            "infos": {
+                "name": "The Americans",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "british",
+            "display_name": "The British",
+            "infos": {
+                "name": "The British",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "brownbess",
+            "display_name": "Brown Bess",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "brownbess_bayonet",
+            "display_name": "Brown Bess - Bayonet",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "charleville",
+            "display_name": "Charleville",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "charleville_bayonet",
+            "display_name": "Charleville - Bayonet",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hirschf",
+            "display_name": "Hirschfaenger",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "jaeger",
+            "display_name": "Jaeger Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife",
+            "display_name": "Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pennsylvania",
+            "display_name": "Pennsylvania",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol_a",
+            "display_name": "British Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "pistol_b",
+            "display_name": "American Pistol",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sabre_a",
+            "display_name": "British Sabre",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sabre_b",
+            "display_name": "American Sabre",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a brownbess kill for americans",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "bg_townguard"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "americans",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "brownbess",
+                            "headshot": true,
+                            "map": "bg_townguard"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_brownbess",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "brownbess",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "americans"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "bg_townguard"
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -49,6 +49,7 @@ periods and awards in one click.
 | Fistful of Frags | `fof.json` | `pulsestats_source` |
 | Fortress Forever | `ff.json` | `pulsestats_source` |
 | The Hidden: Source | `hidden.json` | `pulsestats_source` |
+| Battle Grounds 2 | `bg2.json` | `pulsestats_source` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 

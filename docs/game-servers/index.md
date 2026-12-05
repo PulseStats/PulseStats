@@ -38,6 +38,7 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Fistful of Frags | `pulsestats_core` + `pulsestats_source` | `fof.json` |
 | Fortress Forever | `pulsestats_core` + `pulsestats_source` | `ff.json` |
 | The Hidden: Source | `pulsestats_core` + `pulsestats_source` | `hidden.json` |
+| Battle Grounds 2 | `pulsestats_core` + `pulsestats_source` | `bg2.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 
