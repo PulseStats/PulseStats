@@ -16,7 +16,9 @@ When a newer one is out, an administrator (`*`) clicks **Update**: the daemon do
   installed version.
 - A manual installation needs `updates/` writable by the daemon's user. A panel you serve from your own web server
   instead of `WebAPI.PanelPath` is not updated: rebuild it.
-- Then update the [plugins](#the-plugins): each release has them compiled, `pulsestats-plugins-<version>.zip`.
+- Then update the [plugins](#the-plugins): each release has them compiled, one zip per game
+  (`pulsestats-plugins-<game>.zip`, see [Install for your game](../game-servers/install-by-game.md)) and all of them in
+  `pulsestats-plugins-<version>.zip`.
 
 !!! tip "Back up first"
     A migration cannot be undone. Take a [backup](backup.md) before updating.

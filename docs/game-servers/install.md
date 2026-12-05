@@ -16,9 +16,13 @@
 
 ## Get the `.smx` files
 
-!!! warning "No downloads yet"
-    Ready-made `.smx` files will be attached to each **release** on GitHub. There has been no release yet, so for
-    now you compile them yourself: [Building the plugins](../contributing/building-plugins.md) explains how.
+Every [release](https://github.com/PulseStats/PulseStats/releases) has them compiled:
+
+- `pulsestats-plugins-<game>.zip`: **one per game**, with `pulsestats_core`, that game's plugin and
+  `pulsestats_commands` already in `addons/sourcemod/plugins/`. Which one is yours: [Install for your game](install-by-game.md).
+- `pulsestats-plugins-<version>.zip`: every plugin, for a machine that hosts several games.
+
+To build them yourself: [Building the plugins](../contributing/building-plugins.md).
 
 ## Copy them
 

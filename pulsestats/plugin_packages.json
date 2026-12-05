@@ -1,0 +1,224 @@
+{
+    "_comment": "One download per game (#plugin packages): what tools/package_plugins.py zips for each game at a release - pulsestats_core, the game's plugin(s) and pulsestats_commands - and the pack to load on the website. The New server dialog links a server's download from here. tests/test_plugin_packages.py checks it against the plugins, the packs and docs/game-servers/install-by-game.md.",
+    "always": [
+        "pulsestats_core",
+        "pulsestats_commands"
+    ],
+    "packages": [
+        {
+            "key": "css",
+            "name": "Counter-Strike: Source",
+            "plugins": [
+                "pulsestats_css"
+            ],
+            "pack": "css_default.json"
+        },
+        {
+            "key": "css_zombie",
+            "name": "Counter-Strike: Source, zombie mods (ZombieReloaded)",
+            "plugins": [
+                "pulsestats_zombie"
+            ],
+            "pack": "css_zombie.json",
+            "requires": [
+                "ZombieReloaded"
+            ]
+        },
+        {
+            "key": "css_ze",
+            "name": "Counter-Strike: Source, Zombie Escape",
+            "plugins": [
+                "pulsestats_zombie"
+            ],
+            "pack": "css_ze.json",
+            "requires": [
+                "ZombieReloaded",
+                "srcdslab's BossHP 2.1.0 or newer"
+            ]
+        },
+        {
+            "key": "csgo",
+            "name": "Counter-Strike: Global Offensive",
+            "plugins": [
+                "pulsestats_csgo"
+            ],
+            "pack": "csgo.json"
+        },
+        {
+            "key": "tf2",
+            "name": "Team Fortress 2",
+            "plugins": [
+                "pulsestats_tf2"
+            ],
+            "pack": "tf2.json"
+        },
+        {
+            "key": "l4d",
+            "name": "Left 4 Dead",
+            "plugins": [
+                "pulsestats_l4d"
+            ],
+            "pack": "l4d.json"
+        },
+        {
+            "key": "l4d2",
+            "name": "Left 4 Dead 2",
+            "plugins": [
+                "pulsestats_l4d"
+            ],
+            "pack": "l4d2.json"
+        },
+        {
+            "key": "dods",
+            "name": "Day of Defeat: Source",
+            "plugins": [
+                "pulsestats_dods"
+            ],
+            "pack": "dods.json"
+        },
+        {
+            "key": "insmod",
+            "name": "Insurgency: Modern Infantry Combat",
+            "plugins": [
+                "pulsestats_insmod"
+            ],
+            "pack": "insmod.json"
+        },
+        {
+            "key": "nd",
+            "name": "Nuclear Dawn",
+            "plugins": [
+                "pulsestats_nd"
+            ],
+            "pack": "nd.json"
+        },
+        {
+            "key": "pvkii",
+            "name": "Pirates, Vikings and Knights II",
+            "plugins": [
+                "pulsestats_pvkii"
+            ],
+            "pack": "pvkii.json"
+        },
+        {
+            "key": "ges",
+            "name": "GoldenEye: Source",
+            "plugins": [
+                "pulsestats_ges"
+            ],
+            "pack": "ges.json"
+        },
+        {
+            "key": "dinodday",
+            "name": "Dino D-Day",
+            "plugins": [
+                "pulsestats_dinodday"
+            ],
+            "pack": "dinodday.json"
+        },
+        {
+            "key": "hl2mp",
+            "name": "Half-Life 2: Deathmatch",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "hl2mp.json"
+        },
+        {
+            "key": "hl2ctf",
+            "name": "Half-Life 2 Capture the Flag",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "hl2ctf.json"
+        },
+        {
+            "key": "zps",
+            "name": "Zombie Panic! Source",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "zps.json"
+        },
+        {
+            "key": "aoc",
+            "name": "Age of Chivalry",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "aoc.json"
+        },
+        {
+            "key": "nts",
+            "name": "NeoTokyo",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "nts.json"
+        },
+        {
+            "key": "csp",
+            "name": "CSPromod",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "csp.json"
+        },
+        {
+            "key": "fof",
+            "name": "Fistful of Frags",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "fof.json"
+        },
+        {
+            "key": "ff",
+            "name": "Fortress Forever",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "ff.json"
+        },
+        {
+            "key": "hidden",
+            "name": "The Hidden: Source",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "hidden.json"
+        },
+        {
+            "key": "bg2",
+            "name": "Battle Grounds 2",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "bg2.json"
+        },
+        {
+            "key": "sgtls",
+            "name": "Stargate: The Last Stand",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "sgtls.json"
+        },
+        {
+            "key": "dystopia",
+            "name": "Dystopia",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "dystopia.json"
+        },
+        {
+            "key": "source",
+            "name": "Any other Source game or mod",
+            "plugins": [
+                "pulsestats_source"
+            ],
+            "pack": "source_default.json"
+        }
+    ]
+}

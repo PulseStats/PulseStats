@@ -11,7 +11,9 @@
 The plugin only reports what happens. What an event is worth, which stats and infos exist, which notifications are
 sent: that is the game pack (`games/*.json`), loaded into the server from the panel (**Load a pack**) or imported
 into the game's defaults (`tools/import_pack_to_defaults.py`). Every event a plugin sends, and every key of its data,
-must be declared in the pack: `tests/test_plugin_contract.py` checks it for the plugins in this repository.
+must be declared in the pack: `tests/test_plugin_contract.py` checks it for the plugins in this repository. A new
+game also gets a line in `pulsestats/plugin_packages.json` (its release download, `pulsestats-plugins-<game>.zip`) and
+in [Install for your game](../game-servers/install-by-game.md): `tests/test_plugin_packages.py` checks both.
 
 ## Sending an event
 
