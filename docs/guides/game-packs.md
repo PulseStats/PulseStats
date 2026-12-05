@@ -15,6 +15,7 @@ Three are shipped, one per game plugin:
 |---|---|---|
 | `games/css_default.json` | Counter-Strike: Source | `pulsestats_css` |
 | `games/css_zombie.json` | a zombie mod (zombiereloaded): infections, the damage humans deal to zombies, zombie kills, rounds | `pulsestats_zombie` |
+| `games/tf2.json` | Team Fortress 2: classes, weapons and the game's actions, on `source_default.json` | `pulsestats_tf2` |
 | `games/source_default.json` | any Source game or mod: the events every one of them has. The other games' packs are built on it | `pulsestats_source` |
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 

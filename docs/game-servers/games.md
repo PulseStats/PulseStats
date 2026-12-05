@@ -12,7 +12,38 @@
 | Counter-Strike: Source | `pulsestats_css` | `css_default.json` |
 | Counter-Strike: Source, zombie mods (ZombieReloaded) | `pulsestats_zombie` | `css_zombie.json` |
 | Counter-Strike: Source, Zombie Escape | `pulsestats_zombie` + srcdslab's `BossHP` | `css_ze.json` |
+| Team Fortress 2 | `pulsestats_tf2` | `tf2.json` |
 | Any other Source game or mod | `pulsestats_source` | `source_default.json` |
+
+## Team Fortress 2
+
+`pulsestats_tf2` adds what Team Fortress 2 has of its own to the shared events:
+
+- **Classes**: a `player_class` event when a player spawns or changes class keeps their `current_class` info, and
+  each class has its kills, deaths and lives (`kills_as_<class>`, `deaths_as_<class>`, `spawns_as_<class>`).
+- **Kills**: the weapon is the game's log name (`sniperrifle`, `tf_projectile_rocket`, `obj_sentrygun3`...), so every
+  unlock is a weapon of its own. A headshot is the game's own (`customkill`). A spy's **Dead Ringer** death is no
+  death at all. The shots are the attacks (TF2 has no `weapon_fire`).
+- **Actions**, each with its own stat, its award of the day and its points:
+
+| Event | Points | |
+|---|---|---|
+| `flag_picked_up` / `flag_captured` / `flag_defended` / `flag_dropped` | 2 / 5 / 1 / −2 | dropping it by dying does not count |
+| `point_captured` | 5 | each capper; `team_point_captured` gives the team 5 team points |
+| `capture_blocked` | 1 | |
+| `built_sentrygun` / `built_minisentry` / `built_dispenser` / `built_teleporter` | 3 / 3 / 3 / 2 | |
+| `destroyed_sentrygun` / `destroyed_minisentry` / `destroyed_dispenser` / `destroyed_teleporter` | 4 / 4 / 3 / 2 | not an engineer's own |
+| `sapper_placed` / `sapper_removed` | 2 / 1 | |
+| `kill_assist` / `kill_assist_medic` | 2 / 3 | |
+| `backstab` / `headshot` / `first_blood` / `killed_charged_medic` | 2 / 2 / 1 / 1 | |
+| `domination` / `revenge` | 5 / 3 | |
+| `charge_deployed` | 1 | |
+| `mvp_1` / `mvp_2` / `mvp_3` | 5 / 3 / 2 | the round's end panel |
+| `sandvich_stolen` / `jarate` / `extinguished_teammate` / `teleporter_used` / `defended_medic` / `buff_deployed` / `escort_score` | 2 / 1 / 1 / 1 / 1 / 1 / 1 | |
+| `crit_kill` / `stun` | 0 | counted, worth nothing |
+
+Teams are `red` and `blue`, with their time played (`red_time`, `blue_time`) and their round wins per map and per
+server. A won round (`teamplay_round_win`, a mini-round included) is the shared `round_win` team reward.
 
 ## Any other Source game
 
