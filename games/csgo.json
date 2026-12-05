@@ -1,0 +1,3405 @@
+{
+    "_comment": "Counter-Strike: Global Offensive: the Source games' pack (source_default.json) plus the terrorists and the counter-terrorists, the weapons with their skill multipliers, and the game's actions - the bomb, the hostages, the round's MVP, and the team rewards - with what each one is worth. Needs pulsestats_csgo.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "ct_time": 1,
+                            "t_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [
+        {
+            "event_name": "planted_the_bomb",
+            "event_displayname": "Planted the bomb",
+            "description": "Planted the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "team_planted_the_bomb",
+            "event_displayname": "Team planted the bomb",
+            "description": "Team planted the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "defused_the_bomb",
+            "event_displayname": "Defused the bomb",
+            "description": "Defused the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "begin_bomb_defuse_with_kit",
+            "event_displayname": "Started a defuse with a kit",
+            "description": "Started a defuse with a kit: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "begin_bomb_defuse_without_kit",
+            "event_displayname": "Started a defuse without a kit",
+            "description": "Started a defuse without a kit: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "spawned_with_the_bomb",
+            "event_displayname": "Spawned with the bomb",
+            "description": "Spawned with the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "got_the_bomb",
+            "event_displayname": "Picked up the bomb",
+            "description": "Picked up the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "dropped_the_bomb",
+            "event_displayname": "Dropped the bomb",
+            "description": "Dropped the bomb: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "touched_a_hostage",
+            "event_displayname": "Touched a hostage",
+            "description": "Touched a hostage: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "rescued_a_hostage",
+            "event_displayname": "Rescued a hostage",
+            "description": "Rescued a hostage: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "killed_a_hostage",
+            "event_displayname": "Killed a hostage",
+            "description": "Killed a hostage: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "round_mvp",
+            "event_displayname": "Round MVP",
+            "description": "Round MVP: an action of the game, pushed by pulsestats_csgo.sp.",
+            "roles": {
+                "attacker": "player",
+                "map": "map"
+            }
+        },
+        {
+            "event_name": "target_bombed",
+            "event_displayname": "Target bombed",
+            "description": "A team reward, pushed once with the team when the bomb explodes: rewarded_players gives each of its online players the points.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "bomb_defused",
+            "event_displayname": "Bomb defused",
+            "description": "A team reward, pushed once with the team when the bomb is defused: rewarded_players gives each of its online players the points.",
+            "roles": {
+                "team": "team"
+            }
+        },
+        {
+            "event_name": "all_hostages_rescued",
+            "event_displayname": "All hostages rescued",
+            "description": "A team reward, pushed once with the team when every hostage is rescued: rewarded_players gives each of its online players the points.",
+            "roles": {
+                "team": "team"
+            }
+        }
+    ],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "skill",
+            "value_config": {
+                "events": {
+                    "planted_the_bomb": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for planting the bomb ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "defused_the_bomb": {
+                        "role": "attacker",
+                        "increment": 10,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for defusing the bomb ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "spawned_with_the_bomb": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for spawning with the bomb ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "got_the_bomb": {
+                        "role": "attacker",
+                        "increment": 2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for picking up the bomb ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "dropped_the_bomb": {
+                        "role": "attacker",
+                        "increment": -2,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for dropping the bomb ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "rescued_a_hostage": {
+                        "role": "attacker",
+                        "increment": 5,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You got {olive}{variables.attacker_skill_delta} point(s){default} for rescuing a hostage ({format_num(attacker.stats.skill)})."
+                        }
+                    },
+                    "killed_a_hostage": {
+                        "role": "attacker",
+                        "increment": -15,
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing a hostage ({format_num(attacker.stats.skill)})."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "team_points",
+            "value_config": {
+                "events": {
+                    "team_planted_the_bomb": {
+                        "role": "team",
+                        "increment": 2
+                    },
+                    "target_bombed": {
+                        "role": "team",
+                        "increment": 5
+                    },
+                    "bomb_defused": {
+                        "role": "team",
+                        "increment": 5
+                    },
+                    "all_hostages_rescued": {
+                        "role": "team",
+                        "increment": 10
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "rewarded_players",
+            "value_config": {
+                "events": {
+                    "target_bombed": {
+                        "role": "team",
+                        "increment": {
+                            "for": "player in server.online_players",
+                            "do": [
+                                {
+                                    "if": "player.infos.current_team.target_name == team.target_name",
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team bombed the target: you got {olive}5 point(s){default}')) or 1)"
+                                }
+                            ]
+                        }
+                    },
+                    "bomb_defused": {
+                        "role": "team",
+                        "increment": {
+                            "for": "player in server.online_players",
+                            "do": [
+                                {
+                                    "if": "player.infos.current_team.target_name == team.target_name",
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 5) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team defused the bomb: you got {olive}5 point(s){default}')) or 1)"
+                                }
+                            ]
+                        }
+                    },
+                    "all_hostages_rescued": {
+                        "role": "team",
+                        "increment": {
+                            "for": "player in server.online_players",
+                            "do": [
+                                {
+                                    "if": "player.infos.current_team.target_name == team.target_name",
+                                    "then": "entity_manager.set_entity_stat('player', player, 'skill', 'increment', 10) and (player_manager.send_notification(player, concat(config.ChatTag, ' Your team rescued all the hostages: you got {olive}10 point(s){default}')) or 1)"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "ct_time",
+            "display_name": "Time as a CT",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Counter-Terrorists",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "ct",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'ct'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "t_time",
+            "display_name": "Time as a T",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Terrorists",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "t",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 't'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "ct_wins",
+            "display_name": "Counter-Terrorists wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'ct'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "ct_wins",
+            "display_name": "Counter-Terrorists wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'ct'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "t_wins",
+            "display_name": "Terrorists wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 't'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "t_wins",
+            "display_name": "Terrorists wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 't'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ak47",
+            "display_name": "Kalashnikov AK-47 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_ak47",
+            "display_name": "Kalashnikov AK-47 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m4a1",
+            "display_name": "M4A4 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m4a1",
+            "display_name": "M4A4 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m4a1_silencer",
+            "display_name": "M4A1-S kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1_silencer",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1_silencer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m4a1_silencer",
+            "display_name": "M4A1-S headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1_silencer",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1_silencer' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_awp",
+            "display_name": "AWP kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:awp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'awp'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_awp",
+            "display_name": "AWP headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:awp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'awp' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_deagle",
+            "display_name": "Desert Eagle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:deagle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'deagle'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_deagle",
+            "display_name": "Desert Eagle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:deagle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'deagle' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_revolver",
+            "display_name": "R8 Revolver kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:revolver",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'revolver'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_revolver",
+            "display_name": "R8 Revolver headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:revolver",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'revolver' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hkp2000",
+            "display_name": "P2000 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hkp2000",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hkp2000'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_hkp2000",
+            "display_name": "P2000 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hkp2000",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hkp2000' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_usp_silencer",
+            "display_name": "USP-S kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:usp_silencer",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'usp_silencer'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_usp_silencer",
+            "display_name": "USP-S headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:usp_silencer",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'usp_silencer' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_glock",
+            "display_name": "Glock-18 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:glock",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'glock'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_glock",
+            "display_name": "Glock-18 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:glock",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'glock' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p250",
+            "display_name": "P250 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p250",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p250'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_p250",
+            "display_name": "P250 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p250",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p250' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_fiveseven",
+            "display_name": "FN Five-Seven kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fiveseven",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fiveseven'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_fiveseven",
+            "display_name": "FN Five-Seven headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:fiveseven",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'fiveseven' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_tec9",
+            "display_name": "Tec-9 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tec9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tec9'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_tec9",
+            "display_name": "Tec-9 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:tec9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'tec9' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_cz75a",
+            "display_name": "CZ75-Auto kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:cz75a",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'cz75a'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_cz75a",
+            "display_name": "CZ75-Auto headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:cz75a",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'cz75a' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_elite",
+            "display_name": "Dual Berretta Elites kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:elite",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'elite'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_elite",
+            "display_name": "Dual Berretta Elites headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:elite",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'elite' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_galilar",
+            "display_name": "Galil kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:galilar",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'galilar'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_galilar",
+            "display_name": "Galil headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:galilar",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'galilar' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_famas",
+            "display_name": "FAMAS kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:famas",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'famas'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_famas",
+            "display_name": "FAMAS headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:famas",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'famas' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_aug",
+            "display_name": "Steyr Aug kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:aug",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'aug'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_aug",
+            "display_name": "Steyr Aug headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:aug",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'aug' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sg556",
+            "display_name": "SG 553 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sg556",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sg556'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_sg556",
+            "display_name": "SG 553 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sg556",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sg556' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ssg08",
+            "display_name": "SSG 08 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ssg08",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ssg08'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_ssg08",
+            "display_name": "SSG 08 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ssg08",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ssg08' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_scar20",
+            "display_name": "Scar-20 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:scar20",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'scar20'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_scar20",
+            "display_name": "Scar-20 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:scar20",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'scar20' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_g3sg1",
+            "display_name": "H&K G3/SG1 Sniper Rifle kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:g3sg1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'g3sg1'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_g3sg1",
+            "display_name": "H&K G3/SG1 Sniper Rifle headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:g3sg1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'g3sg1' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp9",
+            "display_name": "MP9 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp9'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mp9",
+            "display_name": "MP9 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp9",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp9' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mac10",
+            "display_name": "MAC-10 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mac10",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mac10'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mac10",
+            "display_name": "MAC-10 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mac10",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mac10' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp7",
+            "display_name": "MP7 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp7",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp7'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mp7",
+            "display_name": "MP7 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp7",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp7' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp5sd",
+            "display_name": "MP5-SD kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp5sd",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp5sd'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mp5sd",
+            "display_name": "MP5-SD headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp5sd",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp5sd' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ump45",
+            "display_name": "H&K UMP45 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ump45",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ump45'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_ump45",
+            "display_name": "H&K UMP45 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ump45",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ump45' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_p90",
+            "display_name": "FN P90 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_p90",
+            "display_name": "FN P90 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:p90",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'p90' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_bizon",
+            "display_name": "PP-Bizon kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:bizon",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'bizon'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_bizon",
+            "display_name": "PP-Bizon headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:bizon",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'bizon' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_nova",
+            "display_name": "Nova kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:nova",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'nova'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_nova",
+            "display_name": "Nova headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:nova",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'nova' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_xm1014",
+            "display_name": "XM1014 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:xm1014",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'xm1014'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_xm1014",
+            "display_name": "XM1014 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:xm1014",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'xm1014' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_sawedoff",
+            "display_name": "Sawed-Off kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sawedoff",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sawedoff'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_sawedoff",
+            "display_name": "Sawed-Off headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:sawedoff",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'sawedoff' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mag7",
+            "display_name": "MAG-7 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mag7",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mag7'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_mag7",
+            "display_name": "MAG-7 headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mag7",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mag7' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m249",
+            "display_name": "M249 PARA Light Machine Gun kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m249",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm249'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_m249",
+            "display_name": "M249 PARA Light Machine Gun headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m249",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm249' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_negev",
+            "display_name": "Negev kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:negev",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'negev'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "headshots_negev",
+            "display_name": "Negev headshots",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:negev",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'negev' and event.headshot",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_knife",
+            "display_name": "Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hegrenade",
+            "display_name": "High Explosive Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hegrenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hegrenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_inferno",
+            "display_name": "Incendiary Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:inferno",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'inferno'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_taser",
+            "display_name": "Zeus x27 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:taser",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'taser'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_planted_the_bomb",
+            "display_name": "Planted the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "planted_the_bomb": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_team_planted_the_bomb",
+            "display_name": "Team planted the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "team_planted_the_bomb": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_defused_the_bomb",
+            "display_name": "Defused the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "defused_the_bomb": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_begin_bomb_defuse_with_kit",
+            "display_name": "Started a defuse with a kit",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "begin_bomb_defuse_with_kit": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_begin_bomb_defuse_without_kit",
+            "display_name": "Started a defuse without a kit",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "begin_bomb_defuse_without_kit": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_spawned_with_the_bomb",
+            "display_name": "Spawned with the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "spawned_with_the_bomb": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_got_the_bomb",
+            "display_name": "Picked up the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "got_the_bomb": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_dropped_the_bomb",
+            "display_name": "Dropped the bomb",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "dropped_the_bomb": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_touched_a_hostage",
+            "display_name": "Touched a hostage",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "touched_a_hostage": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_rescued_a_hostage",
+            "display_name": "Rescued a hostage",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "rescued_a_hostage": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_killed_a_hostage",
+            "display_name": "Killed a hostage",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "killed_a_hostage": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "action_round_mvp",
+            "display_name": "Round MVP",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_mvp": {
+                        "role": "attacker",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_target_bombed",
+            "display_name": "Target bombed",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "target_bombed": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_bomb_defused",
+            "display_name": "Bomb defused",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "bomb_defused": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "team",
+            "stat_key": "action_all_hostages_rescued",
+            "display_name": "All hostages rescued",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "all_hostages_rescued": {
+                        "role": "team",
+                        "increment": 1
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_action_planted_the_bomb",
+            "display_name": "Top Planted the bomb today",
+            "entity_type": "player",
+            "value_expression": "action_planted_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_team_planted_the_bomb",
+            "display_name": "Top Team planted the bomb today",
+            "entity_type": "team",
+            "value_expression": "action_team_planted_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_defused_the_bomb",
+            "display_name": "Top Defused the bomb today",
+            "entity_type": "player",
+            "value_expression": "action_defused_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_begin_bomb_defuse_with_kit",
+            "display_name": "Top Started a defuse with a kit today",
+            "entity_type": "player",
+            "value_expression": "action_begin_bomb_defuse_with_kit",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_begin_bomb_defuse_without_kit",
+            "display_name": "Top Started a defuse without a kit today",
+            "entity_type": "player",
+            "value_expression": "action_begin_bomb_defuse_without_kit",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_spawned_with_the_bomb",
+            "display_name": "Top Spawned with the bomb today",
+            "entity_type": "player",
+            "value_expression": "action_spawned_with_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_got_the_bomb",
+            "display_name": "Top Picked up the bomb today",
+            "entity_type": "player",
+            "value_expression": "action_got_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_dropped_the_bomb",
+            "display_name": "Top Dropped the bomb today",
+            "entity_type": "player",
+            "value_expression": "action_dropped_the_bomb",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_touched_a_hostage",
+            "display_name": "Top Touched a hostage today",
+            "entity_type": "player",
+            "value_expression": "action_touched_a_hostage",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_rescued_a_hostage",
+            "display_name": "Top Rescued a hostage today",
+            "entity_type": "player",
+            "value_expression": "action_rescued_a_hostage",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_killed_a_hostage",
+            "display_name": "Top Killed a hostage today",
+            "entity_type": "player",
+            "value_expression": "action_killed_a_hostage",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_action_round_mvp",
+            "display_name": "Top Round MVP today",
+            "entity_type": "player",
+            "value_expression": "action_round_mvp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_target_bombed",
+            "display_name": "Top Target bombed today",
+            "entity_type": "team",
+            "value_expression": "action_target_bombed",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_bomb_defused",
+            "display_name": "Top Bomb defused today",
+            "entity_type": "team",
+            "value_expression": "action_bomb_defused",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_team_action_all_hostages_rescued",
+            "display_name": "Top All hostages rescued today",
+            "entity_type": "team",
+            "value_expression": "action_all_hostages_rescued",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ak47_kills",
+            "display_name": "Most Kalashnikov AK-47 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ak47",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m4a1_kills",
+            "display_name": "Most M4A4 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m4a1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m4a1_silencer_kills",
+            "display_name": "Most M4A1-S kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m4a1_silencer",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_awp_kills",
+            "display_name": "Most AWP kills today",
+            "entity_type": "player",
+            "value_expression": "kills_awp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_deagle_kills",
+            "display_name": "Most Desert Eagle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_deagle",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_revolver_kills",
+            "display_name": "Most R8 Revolver kills today",
+            "entity_type": "player",
+            "value_expression": "kills_revolver",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hkp2000_kills",
+            "display_name": "Most P2000 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hkp2000",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_usp_silencer_kills",
+            "display_name": "Most USP-S kills today",
+            "entity_type": "player",
+            "value_expression": "kills_usp_silencer",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_glock_kills",
+            "display_name": "Most Glock-18 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_glock",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p250_kills",
+            "display_name": "Most P250 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p250",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_fiveseven_kills",
+            "display_name": "Most FN Five-Seven kills today",
+            "entity_type": "player",
+            "value_expression": "kills_fiveseven",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_tec9_kills",
+            "display_name": "Most Tec-9 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_tec9",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_cz75a_kills",
+            "display_name": "Most CZ75-Auto kills today",
+            "entity_type": "player",
+            "value_expression": "kills_cz75a",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_elite_kills",
+            "display_name": "Most Dual Berretta Elites kills today",
+            "entity_type": "player",
+            "value_expression": "kills_elite",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_galilar_kills",
+            "display_name": "Most Galil kills today",
+            "entity_type": "player",
+            "value_expression": "kills_galilar",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_famas_kills",
+            "display_name": "Most FAMAS kills today",
+            "entity_type": "player",
+            "value_expression": "kills_famas",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_aug_kills",
+            "display_name": "Most Steyr Aug kills today",
+            "entity_type": "player",
+            "value_expression": "kills_aug",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sg556_kills",
+            "display_name": "Most SG 553 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sg556",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ssg08_kills",
+            "display_name": "Most SSG 08 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ssg08",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_scar20_kills",
+            "display_name": "Most Scar-20 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_scar20",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_g3sg1_kills",
+            "display_name": "Most H&K G3/SG1 Sniper Rifle kills today",
+            "entity_type": "player",
+            "value_expression": "kills_g3sg1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp9_kills",
+            "display_name": "Most MP9 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp9",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mac10_kills",
+            "display_name": "Most MAC-10 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mac10",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp7_kills",
+            "display_name": "Most MP7 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp7",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp5sd_kills",
+            "display_name": "Most MP5-SD kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp5sd",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ump45_kills",
+            "display_name": "Most H&K UMP45 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ump45",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_p90_kills",
+            "display_name": "Most FN P90 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_p90",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_bizon_kills",
+            "display_name": "Most PP-Bizon kills today",
+            "entity_type": "player",
+            "value_expression": "kills_bizon",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_nova_kills",
+            "display_name": "Most Nova kills today",
+            "entity_type": "player",
+            "value_expression": "kills_nova",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_xm1014_kills",
+            "display_name": "Most XM1014 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_xm1014",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_sawedoff_kills",
+            "display_name": "Most Sawed-Off kills today",
+            "entity_type": "player",
+            "value_expression": "kills_sawedoff",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mag7_kills",
+            "display_name": "Most MAG-7 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mag7",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m249_kills",
+            "display_name": "Most M249 PARA Light Machine Gun kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m249",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_negev_kills",
+            "display_name": "Most Negev kills today",
+            "entity_type": "player",
+            "value_expression": "kills_negev",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_knife_kills",
+            "display_name": "Most Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_knife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hegrenade_kills",
+            "display_name": "Most High Explosive Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hegrenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_inferno_kills",
+            "display_name": "Most Incendiary Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_inferno",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_taser_kills",
+            "display_name": "Most Zeus x27 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_taser",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "ct",
+            "display_name": "Counter-Terrorists",
+            "infos": {
+                "name": "Counter-Terrorists",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "t",
+            "display_name": "Terrorists",
+            "infos": {
+                "name": "Terrorists",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ak47",
+            "display_name": "Kalashnikov AK-47",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4a1",
+            "display_name": "M4A4",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4a1_silencer",
+            "display_name": "M4A1-S",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "awp",
+            "display_name": "AWP",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "deagle",
+            "display_name": "Desert Eagle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "revolver",
+            "display_name": "R8 Revolver",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hkp2000",
+            "display_name": "P2000",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "galilar",
+            "display_name": "Galil",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "glock",
+            "display_name": "Glock-18",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "bizon",
+            "display_name": "PP-Bizon",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p90",
+            "display_name": "FN P90",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "aug",
+            "display_name": "Steyr Aug",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp7",
+            "display_name": "MP7",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "elite",
+            "display_name": "Dual Berretta Elites",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ssg08",
+            "display_name": "SSG 08",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sg553",
+            "display_name": "SG 553",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "nova",
+            "display_name": "Nova",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "p250",
+            "display_name": "P250",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife",
+            "display_name": "Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "bayonet",
+            "display_name": "Bayonet",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_butterfly",
+            "display_name": "Butterfly Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_falchion",
+            "display_name": "Falchion Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_flip",
+            "display_name": "Flip Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_gut",
+            "display_name": "Gut Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_tactical",
+            "display_name": "Huntsman Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_karambit",
+            "display_name": "Karambit",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_m9_bayonet",
+            "display_name": "M9 Bayonet",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_push",
+            "display_name": "Shadow Daggers",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_survival_bowie",
+            "display_name": "Bowie Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_ursus",
+            "display_name": "Ursus Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_gypsy_jackknife",
+            "display_name": "Navaja Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_stiletto",
+            "display_name": "Stiletto Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_widowmaker",
+            "display_name": "Talon Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_outdoor",
+            "display_name": "Nomad Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_skeleton",
+            "display_name": "Skeleton Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_canis",
+            "display_name": "Survival Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_cord",
+            "display_name": "Paracord Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife_css",
+            "display_name": "Classic Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ump45",
+            "display_name": "H&K UMP45",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sawedoff",
+            "display_name": "Sawed-Off",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mag7",
+            "display_name": "MAG-7",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hegrenade",
+            "display_name": "High Explosive Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp9",
+            "display_name": "MP9",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "tec9",
+            "display_name": "Tec-9",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "scar20",
+            "display_name": "Scar-20",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "xm1014",
+            "display_name": "XM1014",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "fiveseven",
+            "display_name": "FN Five-Seven",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "negev",
+            "display_name": "Negev",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mac10",
+            "display_name": "MAC-10",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.5
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "g3sg1",
+            "display_name": "H&K G3/SG1 Sniper Rifle",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 0.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m249",
+            "display_name": "M249 PARA Light Machine Gun",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "inferno",
+            "display_name": "Incendiary Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "taser",
+            "display_name": "Zeus x27",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp5sd",
+            "display_name": "MP5-SD",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "usp_silencer",
+            "display_name": "USP-S",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "cz75a",
+            "display_name": "CZ75-Auto",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.3
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "famas",
+            "display_name": "FAMAS",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "sg556",
+            "display_name": "SG 553",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [
+            "pulsestats_csgo.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a T plants, the bomb explodes, the Ts win",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "de_mirage"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "t",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$B",
+                            "team": "ct",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "round_start",
+                        "data": {
+                            "map": "de_mirage"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "headshot": true,
+                            "map": "de_mirage"
+                        }
+                    },
+                    {
+                        "event": "planted_the_bomb",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "de_mirage"
+                        }
+                    },
+                    {
+                        "event": "team_planted_the_bomb",
+                        "data": {
+                            "team": "t"
+                        }
+                    },
+                    {
+                        "event": "target_bombed",
+                        "data": {
+                            "team": "t"
+                        }
+                    },
+                    {
+                        "event": "round_end",
+                        "data": {
+                            "map": "de_mirage",
+                            "team": "t",
+                            "winner": "t"
+                        }
+                    },
+                    {
+                        "event": "round_win",
+                        "data": {
+                            "team": "t"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_ak47",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "headshots_ak47",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_planted_the_bomb",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "greater_than": 1010
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "t",
+                        "stat": "team_points",
+                        "equals": 9
+                    },
+                    {
+                        "entity_type": "team",
+                        "target_name": "t",
+                        "stat": "action_target_bombed",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "map",
+                        "target_name": "de_mirage",
+                        "stat": "t_wins",
+                        "equals": 1
+                    }
+                ]
+            }
+        ]
+    }
+}

@@ -38,6 +38,7 @@ periods and awards in one click.
 | Team Fortress 2 | `tf2.json` | `pulsestats_tf2` |
 | Left 4 Dead / Left 4 Dead 2 | `l4d.json` / `l4d2.json` | `pulsestats_l4d` |
 | Day of Defeat: Source | `dods.json` | `pulsestats_dods` |
+| Counter-Strike: Global Offensive | `csgo.json` | `pulsestats_csgo` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 
