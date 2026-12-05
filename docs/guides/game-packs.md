@@ -23,6 +23,7 @@ Three are shipped, one per game plugin:
 | `games/hl2ctf.json` | Half-Life 2 Capture the Flag: `hl2mp.json` plus the mod's weapons | `pulsestats_source` |
 | `games/insmod.json` | Insurgency (the Source mod): the Marines and the Insurgents, the weapons, the objectives | `pulsestats_insmod` |
 | `games/zps.json` | Zombie Panic! Source: its teams and its weapons | `pulsestats_source` |
+| `games/aoc.json` | Age of Chivalry: its teams and its weapons | `pulsestats_source` |
 | `games/source_default.json` | any Source game or mod: the events every one of them has. The other games' packs are built on it | `pulsestats_source` |
 | `games/css_ze.json` | Zombie Escape: the zombie pack **plus** the boss fights and the round's podiums | `pulsestats_zombie`, and srcdslab's `BossHP` (2.1.0 or newer) |
 
