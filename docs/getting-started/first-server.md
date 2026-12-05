@@ -35,6 +35,7 @@ periods and awards in one click.
 |---|---|---|
 | Counter-Strike: Source (classic modes) | `css_default.json` | `pulsestats_css` |
 | a zombie mod with ZombieReloaded (Zombie Riot, Zombie Plague...) | `css_zombie.json` | `pulsestats_zombie` |
+| Team Fortress 2 | `tf2.json` | `pulsestats_tf2` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 

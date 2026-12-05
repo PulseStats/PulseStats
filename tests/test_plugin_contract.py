@@ -423,6 +423,7 @@ class GamePluginTests(unittest.TestCase):
         self.assertEqual(PACKS, {
             "pulsestats_css.sp": ("css_default.json",),
             "pulsestats_source.sp": ("source_default.json",),
+            "pulsestats_tf2.sp": ("tf2.json",),
             "pulsestats_zombie.sp": ("css_zombie.json", "css_ze.json"),
         })
 
@@ -495,6 +496,40 @@ class GamePluginTests(unittest.TestCase):
                         continue
                     with self.subTest(pack=pack_name, event=name):
                         self.assertTrue(events[name].get("ignore_min_players"), name)
+
+    def test_every_event_a_source_games_pack_adds_is_one_its_plugin_sends(self):
+        """
+        A game's pack built on games/source_default.json adds the game's own events (a flag captured, a building
+        destroyed...): an event of the pack that its plugin never sends is a stat and an award that stay at zero.
+        The names are read off the plugin's pushes: Stream_PushAction / Stream_PushPlayerAction /
+        Stream_PushTeamReward and new PulseStatsEvent, with the event's name written out.
+        """
+        base = {d["event_name"] for d in json.loads((ROOT / "games" / "source_default.json").read_text(encoding="utf-8"))["events"]}
+        checked = False
+        for plugin in PLUGINS:
+            raw = json.loads(plugin.pack_path.read_text(encoding="utf-8"))
+            if raw.get("extends") != "source_default.json":
+                continue
+            # every name a push can take, the two of a `cond ? "a" : "b"` included
+            sent = {name for call in re.findall(r"Stream_Push(?:Action|PlayerAction|TeamReward)\((.*?)\);", plugin.source)
+                    for name in re.findall(r'"(\w+)"', call)}
+            sent |= set(re.findall(r'new PulseStatsEvent\("(\w+)"\)', plugin.source))
+            own = {d["event_name"] for d in raw.get("events") or []} - base
+            with self.subTest(plugin=plugin.name, pack=plugin.pack_path.name):
+                self.assertEqual(own - sent, set(), "events of the pack the plugin never sends")
+            checked = True
+        self.assertTrue(checked, "no Source game's pack is built on source_default.json any more")
+
+    def test_the_tf2_plugin_reads_its_game(self):
+        """A Dead Ringer death is nobody's kill, a kill's weapon is the game's log name, its headshot the game's own."""
+        plugin = one("pulsestats_tf2.sp")
+        self.assertIn("TF_DEATH_DEAD_RINGER", plugin.code["Game_IgnoreDeath"][1])
+        death = plugin.code["Event_PlayerDeath"][1]
+        self.assertLess(death.index("Game_IgnoreDeath(event)"), death.index("GetClientOfUserId"))
+        self.assertIn('"weapon_logclassname"', plugin.code["Game_DeathWeapon"][1])
+        self.assertIn("TF_CUSTOM_HEADSHOT", plugin.code["Game_IsHeadshot"][1])
+        # TF2 has no weapon_fire: its attacks are its shots
+        self.assertIn("Stream_AddShot(client)", plugin.code["TF2_CalcIsAttackCritical"][1])
 
     def test_a_plugin_of_a_whole_game_pushes_its_deaths(self):
         """The reader is regular expressions over the source: this is what says it still reads a push."""

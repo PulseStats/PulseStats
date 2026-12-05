@@ -21,6 +21,7 @@
  *   PS_GAME_MAP_START      void Game_OnMapStart()
  *   PS_GAME_DISCONNECT     void Game_OnClientDisconnect(int client)
  *   PS_GAME_SPAWN          void Game_OnPlayerSpawn(Event event, int client)
+ *   PS_GAME_IGNORE_DEATH   bool Game_IgnoreDeath(Event event)        true: not a death at all (TF2's Dead Ringer)
  *   PS_GAME_DEATH          void Game_OnPlayerDeath(Event event, int attacker, int victim)
  *                              after the kill was sent, and only while points are counted (#254)
  *   PS_GAME_ROUND_START    void Game_OnRoundStart()
@@ -217,6 +218,11 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
+#if defined PS_GAME_IGNORE_DEATH
+	// a death the game fakes (a spy's Dead Ringer) is nobody's kill and ends nobody's streak
+	if (Game_IgnoreDeath(event))
+		return;
+#endif
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
