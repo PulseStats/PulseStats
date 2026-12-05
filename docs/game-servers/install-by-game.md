@@ -40,7 +40,7 @@
 | Any other Source game or mod | [`pulsestats-plugins-source.zip`](https://github.com/PulseStats/PulseStats/releases/latest/download/pulsestats-plugins-source.zip) | `pulsestats_source.smx` | `source_default.json` |
 
 - **Only one game plugin.** Two of them would send every kill twice: a game's zip has only its own.
-- **The downloads** are attached to every release from the one after 1.2.0 on: the links above are the latest
+- **The downloads** are attached to every release from 1.3.0 on: the links above are the latest
   release's. `pulsestats-plugins-<version>.zip` still has every plugin at once, for a machine that hosts several games.
 - **Not sure which pack?** The pack is named after the game: `tf2.json` for Team Fortress 2, `l4d2.json` for
   Left 4 Dead 2. A Source game that is not in the table still works with `pulsestats_source` and
