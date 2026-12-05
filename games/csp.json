@@ -1,0 +1,720 @@
+{
+    "_comment": "CSPromod: the Source games' pack (source_default.json) plus the game's teams and its weapons with their skill multipliers. It runs on pulsestats_source: the game's own actions are written to its logs, not sent as events a SourceMod plugin can read, so they are not counted.",
+    "extends": "source_default.json",
+    "entity_types": [
+        {
+            "code": "player",
+            "data": {
+                "favourites": {
+                    "team": {
+                        "group": "playtime",
+                        "display_name": "Favourite team",
+                        "score": {
+                            "counter_terrorists_time": 1,
+                            "terrorists_time": 1
+                        }
+                    },
+                    "weapon": {
+                        "group": "weapon",
+                        "display_name": "Favourite weapon"
+                    }
+                }
+            }
+        }
+    ],
+    "infos": [],
+    "events": [],
+    "stats": [
+        {
+            "entity_type": "player",
+            "stat_key": "counter_terrorists_time",
+            "display_name": "Time as a CT",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Counter-Terrorists",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "counter_terrorists",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'counter_terrorists'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "terrorists_time",
+            "display_name": "Time as a T",
+            "description": "Uses the BUILT-IN player_team_time event: the daemon times every span a player spends on a team, and this adds up the ones on Terrorists",
+            "value_config": {
+                "type": "duration",
+                "initial": 0,
+                "period_tracked": true,
+                "category": {
+                    "entity_type": "team",
+                    "target_name": "terrorists",
+                    "group": "playtime"
+                },
+                "events": {
+                    "player_team_time": {
+                        "increment": [
+                            {
+                                "if": "event.team == 'terrorists'",
+                                "then": "event.seconds"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "counter_terrorists_wins",
+            "display_name": "Counter-Terrorists wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'counter_terrorists'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "counter_terrorists_wins",
+            "display_name": "Counter-Terrorists wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'counter_terrorists'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
+            "stat_key": "terrorists_wins",
+            "display_name": "Terrorists wins",
+            "description": "Rounds won by this team, server-wide.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'terrorists'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "map",
+            "stat_key": "terrorists_wins",
+            "display_name": "Terrorists wins",
+            "description": "Rounds won by this team on this map.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "map",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'terrorists'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_knife",
+            "display_name": "Bundeswehr Advanced Combat Knife kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:knife",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_usp",
+            "display_name": "H&K USP .45 Tactical kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:usp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'usp'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_glock",
+            "display_name": "Glock 18 Select Fire kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:glock",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'glock'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_deagle",
+            "display_name": "Desert Eagle .50AE kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:deagle",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'deagle'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_mp5navy",
+            "display_name": "H&K MP5-Navy kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:mp5navy",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'mp5navy'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_m4a1",
+            "display_name": "Colt M4A1 Carbine kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:m4a1",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'm4a1'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_ak47",
+            "display_name": "Kalashnikov AK-47 kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:ak47",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'ak47'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_awp",
+            "display_name": "Arctic Warfare Magnum (Police) kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:awp",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'awp'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_hegrenade",
+            "display_name": "High Explosive Grenade kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:hegrenade",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'hegrenade'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_famas",
+            "display_name": "Fusil Automatique kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:famas",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'famas'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "kills_galil",
+            "display_name": "Galil kills",
+            "is_leaderboard": true,
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "category": "weapon:galil",
+                "events": {
+                    "player_death": {
+                        "role": "attacker",
+                        "increment": [
+                            {
+                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'galil'",
+                                "then": 1
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "awards": [
+        {
+            "period_kind": "day",
+            "award_key": "best_knife_kills",
+            "display_name": "Most Bundeswehr Advanced Combat Knife kills today",
+            "entity_type": "player",
+            "value_expression": "kills_knife",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_usp_kills",
+            "display_name": "Most H&K USP .45 Tactical kills today",
+            "entity_type": "player",
+            "value_expression": "kills_usp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_glock_kills",
+            "display_name": "Most Glock 18 Select Fire kills today",
+            "entity_type": "player",
+            "value_expression": "kills_glock",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_deagle_kills",
+            "display_name": "Most Desert Eagle .50AE kills today",
+            "entity_type": "player",
+            "value_expression": "kills_deagle",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_mp5navy_kills",
+            "display_name": "Most H&K MP5-Navy kills today",
+            "entity_type": "player",
+            "value_expression": "kills_mp5navy",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_m4a1_kills",
+            "display_name": "Most Colt M4A1 Carbine kills today",
+            "entity_type": "player",
+            "value_expression": "kills_m4a1",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_ak47_kills",
+            "display_name": "Most Kalashnikov AK-47 kills today",
+            "entity_type": "player",
+            "value_expression": "kills_ak47",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_awp_kills",
+            "display_name": "Most Arctic Warfare Magnum (Police) kills today",
+            "entity_type": "player",
+            "value_expression": "kills_awp",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_hegrenade_kills",
+            "display_name": "Most High Explosive Grenade kills today",
+            "entity_type": "player",
+            "value_expression": "kills_hegrenade",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_famas_kills",
+            "display_name": "Most Fusil Automatique kills today",
+            "entity_type": "player",
+            "value_expression": "kills_famas",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        },
+        {
+            "period_kind": "day",
+            "award_key": "best_galil_kills",
+            "display_name": "Most Galil kills today",
+            "entity_type": "player",
+            "value_expression": "kills_galil",
+            "sort_order": "desc",
+            "top_n": 1,
+            "min_value": 1
+        }
+    ],
+    "entities": [
+        {
+            "entity_type": "team",
+            "target_name": "counter_terrorists",
+            "display_name": "Counter-Terrorists",
+            "infos": {
+                "name": "Counter-Terrorists",
+                "color": "blue",
+                "order": 1
+            }
+        },
+        {
+            "entity_type": "team",
+            "target_name": "terrorists",
+            "display_name": "Terrorists",
+            "infos": {
+                "name": "Terrorists",
+                "color": "red",
+                "order": 2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "knife",
+            "display_name": "Bundeswehr Advanced Combat Knife",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 2.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "usp",
+            "display_name": "H&K USP .45 Tactical",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "glock",
+            "display_name": "Glock 18 Select Fire",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.4
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "deagle",
+            "display_name": "Desert Eagle .50AE",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "mp5navy",
+            "display_name": "H&K MP5-Navy",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.2
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "m4a1",
+            "display_name": "Colt M4A1 Carbine",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "ak47",
+            "display_name": "Kalashnikov AK-47",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "awp",
+            "display_name": "Arctic Warfare Magnum (Police)",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "hegrenade",
+            "display_name": "High Explosive Grenade",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.8
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "famas",
+            "display_name": "Fusil Automatique",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.0
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "galil",
+            "display_name": "Galil",
+            "infos": {
+                "slot": "unknown",
+                "multiplier": 1.1
+            }
+        }
+    ],
+    "tests": {
+        "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
+        "plugins": [],
+        "shared_plugins": [
+            "pulsestats_source.sp"
+        ],
+        "scenarios": [
+            {
+                "name": "a knife kill for counter_terrorists",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "counter_terrorists",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "knife",
+                            "headshot": true,
+                            "map": "de_dust2"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_knife",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "deaths",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "knife",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "info": "current_team",
+                        "equals": "counter_terrorists"
+                    },
+                    {
+                        "entity_type": "server",
+                        "target_name": "test1",
+                        "info": "current_map",
+                        "equals": "de_dust2"
+                    }
+                ]
+            }
+        ]
+    }
+}

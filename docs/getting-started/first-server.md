@@ -45,6 +45,7 @@ periods and awards in one click.
 | Zombie Panic! Source | `zps.json` | `pulsestats_source` |
 | Age of Chivalry | `aoc.json` | `pulsestats_source` |
 | NeoTokyo | `nts.json` | `pulsestats_source` |
+| CSPromod | `csp.json` | `pulsestats_source` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 
