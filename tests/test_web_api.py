@@ -1006,6 +1006,37 @@ class WriteRoutesTests(WebBase):
         # the existing server was not rebuilt by the reload
         self.assertIs(self.handler.server_manager.servers[1], self.server)
 
+    async def test_a_server_created_with_a_pack_has_its_schema_at_once(self):
+        """#489: the pack is chosen in the New server dialog and loaded with the server, as Load a pack would."""
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers", {"game": "css", "name": "CS:S #2", "short_name": "packed",
+                                                     "ip": "203.0.113.11", "port": 27015, "pack": "css_default.json"})
+        self.assertEqual(response.status, 201, response.text)
+        result = response.json()["pack_result"]
+        self.assertTrue(result["success"], result["errors"])
+        self.assertEqual(result["pack"], "css_default.json")
+        self.assertTrue(result["counts"]["stats"])
+        created = self.handler.server_manager.servers[response.json()["id"]]
+        self.assertIn("kills", created.entity_manager.player_entity_type.stats)
+        actions = [entry["action"] for entry in (await admin.get("/api/audit")).json()["items"]]
+        self.assertIn("server.apply_pack", actions)
+
+    async def test_a_server_with_a_pack_that_is_not_there_is_not_created(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers", {"game": "css", "name": "nope", "short_name": "nope",
+                                                     "ip": "203.0.113.12", "port": 27015, "pack": "nope.json"})
+        self.assertEqual(response.status, 404, response.text)
+        self.assertIsNone(self.context.find_server("nope"))
+
+    async def test_a_server_without_a_pack_has_no_pack_result(self):
+        admin = await self.as_admin()
+        response = await admin.post("/api/servers", {"game": "css", "name": "bare", "short_name": "bare",
+                                                     "ip": "203.0.113.13", "port": 27015})
+        self.assertEqual(response.status, 201, response.text)
+        self.assertNotIn("pack_result", response.json())
+        created = self.handler.server_manager.servers[response.json()["id"]]
+        self.assertNotIn("kills", created.entity_manager.player_entity_type.stats)
+
     async def test_duplicate_server_address_is_refused(self):
         admin = await self.as_admin()
         response = await admin.post("/api/servers", {"game": "css", "name": "dup", "short_name": "dup",

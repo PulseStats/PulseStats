@@ -507,6 +507,19 @@ def _entity(code: str, target_name: str, data: dict[str, Any], infos: dict[str, 
     return _compact(entity)
 
 
+async def apply(context: Any, repository: Any, server: Any, name: str) -> tuple[dict[str, int], list[str]]:
+    """
+    Load the pack `name` into `server`: its schema (`Server.apply_schema_bundle`), then the rest (`apply_rest`).
+    What `POST .../apply-pack` does, and what a server created with a pack gets (#489). `FileNotFoundError` /
+    `ValueError` as `load`.
+    """
+    bundle = load(name)
+    counts, errors = await server.apply_schema_bundle(bundle)
+    extra, more_errors = await apply_rest(context, repository, server, bundle)
+    counts.update(extra)
+    return counts, errors + more_errors
+
+
 async def apply_rest(context: Any, repository: Any, server: Any,
                      bundle: dict[str, Any]) -> tuple[dict[str, int], list[str]]:
     """

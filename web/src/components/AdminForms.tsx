@@ -15,6 +15,8 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { Game, ServerSummary } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
+import { useApi } from "../hooks/useApi";
 import { ImageInput } from "./ImageInput";
 import { CopyButton, Field, Modal, SwitchRow, errorText, useToast } from "./ui";
 
@@ -170,6 +172,51 @@ export function GameDialog({
   );
 }
 
+/** A pack file as `GET /api/packs` lists it: what the New server dialog offers to load (#489). */
+interface PackChoice {
+  pack: string;
+  display_name: string | null;
+  description: string | null;
+  error?: string;
+}
+
+/** The pack of a game whose short name is not the pack's own: HLstats' codes, and the CS:S packs. */
+const PACK_OF_GAME: Record<string, string> = {
+  css: "css_default.json",
+  cstrike: "css_default.json",
+  cssze: "css_ze.json",
+  ze: "css_ze.json",
+  zr: "css_zombie.json",
+  zombie: "css_zombie.json",
+  tf: "tf2.json",
+  l4dii: "l4d2.json",
+  nucleardawn: "nd.json",
+  neotokyo: "nts.json",
+  cspromod: "csp.json",
+  ddd: "dinodday.json",
+  source: "source_default.json",
+};
+
+/** The pack a new server of this game most likely wants: its alias, `<game>.json`, `<game>_default.json`, or none. */
+export function suggestPack(game: string, packs: { pack: string }[]): string {
+  const short = game.toLowerCase();
+  const names = new Set(packs.map((item) => item.pack));
+  return [PACK_OF_GAME[short], `${short}.json`, `${short}_default.json`].find((name) => name && names.has(name)) ?? "";
+}
+
+/** "Dino D-Day — dinodday.json": the game a pack's comment starts with, else its file-derived name. */
+function packLabel(item: PackChoice): string {
+  const game = item.description?.match(/^(.{2,60}?):\s(?:the|games\/|what)\b/)?.[1];
+  return `${game ?? item.display_name ?? item.pack} — ${item.pack}`;
+}
+
+interface PackResult {
+  success: boolean;
+  pack: string;
+  counts: Record<string, number>;
+  errors: string[];
+}
+
 export function ServerDialog({
   existing,
   games,
@@ -199,7 +246,17 @@ export function ServerDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [packResult, setPackResult] = useState<PackResult | null>(null);
   const toast = useToast();
+  // a new server can get its game's pack at once (#489): the same as Load a pack on its page, one step earlier
+  const { can } = useAuth();
+  const offerPacks = !existing && can("definitions.manage");
+  const packList = useApi<{ items: PackChoice[] }>(offerPacks ? "/api/packs" : null);
+  const packChoices = (packList.data?.items ?? []).filter((item) => !item.error);
+  // null until the user picks: the suggestion follows the game until then
+  const [pickedPack, setPickedPack] = useState<string | null>(null);
+  const pack = pickedPack ?? suggestPack(game, packChoices);
+  const packInfo = packChoices.find((item) => item.pack === pack);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -226,7 +283,7 @@ export function ServerDialog({
         toast.success(`${name} saved`);
         onSaved();
       } else {
-        const created = await api.post<{ token?: string }>("/api/servers", {
+        const created = await api.post<{ token?: string; pack_result?: PackResult }>("/api/servers", {
           game,
           name,
           short_name: shortName,
@@ -237,9 +294,11 @@ export function ServerDialog({
           main_player_stat: mainStat || null,
           image: image || null,
           thumbnail: thumbnail || null,
+          ...(offerPacks && pack ? { pack } : {}),
         });
         // the token is returned once and only its hash is stored: do not close over it
         setToken(created.token ?? null);
+        setPackResult(created.pack_result ?? null);
         toast.success(`${name} added`);
       }
     } catch (caught) {
@@ -273,9 +332,34 @@ export function ServerDialog({
           Set it as <code>sm_pulsestats_token</code> on the game server. Only its SHA-256 is stored here, so this
           is the only time it can be read — generate a new one from the server's configuration page if it is lost.
         </p>
+        {packResult ? (
+          <div className={`notice ${packResult.success ? "success" : "warn"}`} role="status">
+            <strong>
+              {packResult.success
+                ? `${packResult.pack} is loaded`
+                : `${packResult.pack} was loaded with ${packResult.errors.length} problem(s)`}
+            </strong>
+            {": "}
+            {Object.entries(packResult.counts)
+              .filter(([, count]) => count)
+              .map(([key, count]) => `${count} ${key.replace(/_/g, " ")}`)
+              .join(", ") || "nothing to register"}
+            {packResult.errors.length > 0 && (
+              <ul className="pack-errors">
+                {packResult.errors.map((line) => (
+                  <li key={line}>
+                    <code>{line}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
         <p className="muted">
-          If the game server is not on this machine, add its address to <code>PulseStats.WhitelistedIPs</code>. The
-          new server starts with only the built-in entity types: its plugin registers the rest when it connects.
+          If the game server is not on this machine, add its address to <code>PulseStats.WhitelistedIPs</code>.{" "}
+          {packResult
+            ? "Load another pack, or the same one again, from the server's page whenever you want."
+            : "The new server starts with only the built-in entity types: load your game's pack from its page (Load a pack)."}
         </p>
       </Modal>
     );
@@ -315,6 +399,30 @@ export function ServerDialog({
               {games.map((candidate) => (
                 <option key={candidate.short_name} value={candidate.short_name}>
                   {candidate.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {offerPacks && packChoices.length > 0 && (
+          <Field
+            label="Game pack"
+            htmlFor="server-pack"
+            hint={
+              packInfo?.description ??
+              "Loaded into the server as soon as it is created: its teams, weapons, actions, stats and awards. You can load one later from the server's page too."
+            }
+          >
+            <select
+              id="server-pack"
+              className="input"
+              value={pack}
+              onChange={(event) => setPickedPack(event.target.value)}
+            >
+              <option value="">None for now (load one later from the server's page)</option>
+              {packChoices.map((item) => (
+                <option key={item.pack} value={item.pack}>
+                  {packLabel(item)}
                 </option>
               ))}
             </select>
