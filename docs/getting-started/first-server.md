@@ -39,6 +39,8 @@ periods and awards in one click.
 | Left 4 Dead / Left 4 Dead 2 | `l4d.json` / `l4d2.json` | `pulsestats_l4d` |
 | Day of Defeat: Source | `dods.json` | `pulsestats_dods` |
 | Counter-Strike: Global Offensive | `csgo.json` | `pulsestats_csgo` |
+| Half-Life 2: Deathmatch | `hl2mp.json` | `pulsestats_source` |
+| Half-Life 2 Capture the Flag | `hl2ctf.json` | `pulsestats_source` |
 | another Source game or mod (see [Supported games](../game-servers/games.md)) | its own pack, or `source_default.json` | its own plugin, or `pulsestats_source` |
 | Zombie Escape | `css_ze.json` | `pulsestats_zombie` + srcdslab's `BossHP` (2.1.0 or newer) |
 

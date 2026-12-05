@@ -27,6 +27,8 @@ The game servers talk to PulseStats through **SourceMod plugins**. `pulsestats_c
 | Left 4 Dead / Left 4 Dead 2 | `pulsestats_core` + `pulsestats_l4d` | `l4d.json` / `l4d2.json` |
 | Day of Defeat: Source | `pulsestats_core` + `pulsestats_dods` | `dods.json` |
 | Counter-Strike: Global Offensive | `pulsestats_core` + `pulsestats_csgo` | `csgo.json` |
+| Half-Life 2: Deathmatch | `pulsestats_core` + `pulsestats_source` | `hl2mp.json` |
+| Half-Life 2 Capture the Flag | `pulsestats_core` + `pulsestats_source` | `hl2ctf.json` |
 | Any other Source game or mod | `pulsestats_core` + `pulsestats_source` | `source_default.json` |
 | any of them | `pulsestats_commands` for the player commands (optional) | |
 
