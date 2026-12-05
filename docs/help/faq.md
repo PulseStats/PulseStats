@@ -21,9 +21,13 @@ Yes. The daemon is light next to a game server; MySQL is what takes the most mem
 
 ### Which games are supported?
 
-Counter-Strike: Source out of the box, with three game packs: classic modes, zombie mods (ZombieReloaded) and
-Zombie Escape. The daemon knows nothing about any game: another Source game needs a small game plugin and a game
-pack. See [Writing a game plugin](../contributing/writing-a-game-plugin.md) and [Game packs](../guides/game-packs.md).
+Every Source game HLstatsX:CE supports: Counter-Strike: Source (classic, zombie mods, Zombie Escape), CS:GO, Team
+Fortress 2, Left 4 Dead 1 and 2, Day of Defeat: Source, Half-Life 2: Deathmatch and Capture the Flag, Insurgency
+(the mod), Nuclear Dawn, Zombie Panic! Source, Age of Chivalry, NeoTokyo, CSPromod, Fistful of Frags, Fortress
+Forever, The Hidden, Battle Grounds 2, Stargate: The Last Stand and Dystopia. Any other Source game works with
+`pulsestats_source` and `source_default.json`. Which plugin and pack each takes: [Install for your game](../game-servers/install-by-game.md);
+what each counts: [Supported games](../game-servers/games.md). GoldSrc games (CS 1.6...) cannot run SourceMod. CS2 is
+not supported yet.
 
 ### Can one PulseStats serve several game servers?
 
