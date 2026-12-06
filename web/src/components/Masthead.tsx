@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 
 import type { ServerSummary, WebsiteSettings } from "../api/types";
+import { SignInButton } from "../auth/SignIn";
 import { IconChevronDown, IconTheme } from "./icons";
 import type { NavChild, NavItem } from "./Layout";
 import { OnlineDot, Thumb } from "./ui";
@@ -33,7 +34,7 @@ interface MastheadProps {
   adminItems: NavItem[];
   /** The theme picker, or null when the operator forced a theme. */
   themePicker: ReactNode;
-  account: { signedIn: boolean; name: string; role: string; signInTo: string; onSignOut: () => void };
+  account: { signedIn: boolean; name: string; role: string; onSignOut: () => void };
 }
 
 export default function Masthead({
@@ -114,9 +115,7 @@ export default function Masthead({
                   <div className="mh-themes">{themePicker}</div>
                 </Menu>
               )}
-              <Link to={account.signInTo} className="button mh-signin">
-                Sign in
-              </Link>
+              <SignInButton className="button mh-signin" />
             </>
           )}
         </div>
