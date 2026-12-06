@@ -7,6 +7,7 @@ much lost to deaths. Other stats are not logged (the periods already count them)
 Every type's main stat is, not only the players': a weapon's kills, a map's rounds.
 """
 import unittest
+from datetime import timedelta
 
 from tests.test_integration import A, B, death
 from tests.test_web_api import WebBase
@@ -130,6 +131,48 @@ class MainStatLogTests(WebBase):
         self.assertGreaterEqual(weapon["total"], 1)                    # the weapon's kills, from the same kills
         bad = await self.web.get(url, reason="player_death", order="nope")
         self.assertEqual(bad.status, 422)
+        # #500: within a time
+        stamps = sorted(row["changed_at"] for row in self.repo.stat_changes)
+        later = (stamps[-1] + timedelta(seconds=1)).isoformat() + "Z"
+        self.assertEqual((await self.web.get(url, reason="player_death", since=later)).json()["total"], 0)
+        self.assertEqual((await self.web.get(url, reason="player_death", until=later)).json()["total"], payload["total"])
+
+    async def test_the_log_can_be_searched(self):
+        """#500: a time range or a period, gains or losses only, the order - and the reasons follow the search."""
+        await self.game.push_events(death(1, A, B), death(2, A, B))
+        await self.game.request({"method": "push", "push": {
+            "type": "entity_stat", "entity_type": "player", "target_name": A, "stat_key": "skill",
+            "operation": "decrement", "value": 4, "reason": "penalty"}})
+        await self.server.flush()
+        url = f"/api/servers/test1/players/{A}/stat-changes"
+
+        gained = (await self.web.get(url, direction="gained")).json()
+        self.assertEqual((gained["total"], [entry["reason"] for entry in gained["reasons"]]), (2, ["player_death"]))
+        lost = (await self.web.get(url, direction="lost")).json()
+        self.assertEqual(([item["delta"] for item in lost["items"]], [entry["reason"] for entry in lost["reasons"]]),
+                         ([-4.0], ["penalty"]))
+        biggest_loss = (await self.web.get(url, order="lost")).json()
+        self.assertEqual(biggest_loss["items"][0]["reason"], "penalty")
+        oldest = (await self.web.get(url, order="oldest")).json()
+        self.assertEqual(oldest["items"][-1]["reason"], "penalty")
+
+        stamps = sorted(row["changed_at"] for row in self.logged(A))
+        later = stamps[-1] + timedelta(seconds=1)
+        self.assertEqual((await self.web.get(url, since=later.isoformat() + "Z")).json()["total"], 0)
+        window = (await self.web.get(url, since=stamps[0].isoformat() + "Z", until=later.isoformat() + "Z")).json()
+        self.assertEqual(window["total"], 3)
+        future = (await self.web.get(url, since=later.isoformat() + "Z")).json()
+        self.assertEqual(future["reasons"], [])
+
+        # a period is the time it was open
+        self.repo.periods[9999] = {"id": 9999, "kind": "map", "server_id": self.server.id,
+                                   "started_at": stamps[0], "ended_at": later}
+        during = (await self.web.get(url, period=9999)).json()
+        self.assertEqual((during["total"], during["search"]["period"]["id"]), (3, 9999))
+        self.repo.periods[9999]["started_at"] = later
+        self.assertEqual((await self.web.get(url, period=9999)).json()["total"], 0)
+        self.assertEqual((await self.web.get(url, period=123456)).status, 404)
+        self.assertEqual((await self.web.get(url, direction="sideways")).status, 422)
 
     async def test_old_rows_go_with_the_cleanup(self):
         await self.game.push_events(death(1, A, B))

@@ -1044,7 +1044,7 @@ async def _settle_loading(server: Any, entity_type: Any, target_name: str) -> No
 async def entity_stat_changes(
     code: str,
     target_name: str,
-    reason: str | None = Query(None, description="Only the changes of this reason (an event's name)"),
+    search: player_routes.StatChangeSearch = Depends(player_routes.stat_change_search),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -1057,7 +1057,7 @@ async def entity_stat_changes(
     weapon's kills, a map's rounds, whatever `main_stat` ranks the type by.
 
     A group of players (a country, a clan) counts nothing of its own: its answer is its members' changes together,
-    each saying whose it was (#385).
+    each saying whose it was (#385), and `player` narrows it to one of them. The same search as a player's (#500).
     """
     entity_type = get_entity_type(server, code, viewer)
     _require(viewer, _read_permission(entity_type))
@@ -1067,7 +1067,7 @@ async def entity_stat_changes(
         members_type, ids = group
         if not members_type.is_player:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{code}' is no group of players")
-        return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, reason,
+        return await player_routes.stat_changes_payload(context, repository, server, members_type, ids, search,
                                                         paging, viewer)
 
     row = await context.run(repository.get_entity_row, entity_type.id, target_name)
@@ -1078,7 +1078,7 @@ async def entity_stat_changes(
         profile = await context.run(repository.get_player, int(row["id"]))
         if profile and profile.get("hide_profile"):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
-    return await player_routes.stat_changes_payload(context, repository, server, entity_type, int(row["id"]), reason,
+    return await player_routes.stat_changes_payload(context, repository, server, entity_type, int(row["id"]), search,
                                                     paging)
 
 
@@ -1093,6 +1093,9 @@ async def stat_change_ranking(
                        description="What to rank by: the net change, what was gained, what was lost, how often"),
     group_type: str | None = Query(None, max_length=64, description="Only the members of one group: its type..."),
     group: str | None = Query(None, max_length=128, description="...and its target name (a country's code)"),
+    since: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes from this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes before this moment")] = None,
+    period: int | None = Query(None, ge=1, description="Only the changes made while this period was open"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -1102,7 +1105,8 @@ async def stat_change_ranking(
     """
     The entities of a type ranked by what one reason did to their main stat: who got the most skill from a kill,
     who lost the most to deaths, which weapon got the most kills from headshots - the leaderboard behind a reason
-    of a "Stat changes" tab (#363). `group_type` + `group` narrow it to a clan's or a country's members.
+    of a "Stat changes" tab (#363). `group_type` + `group` narrow it to a clan's or a country's members, and
+    `since`/`until` or a `period` to a time (#500): who got the most from a kill this week, on that map.
     Players who hide their rank are left out, as on every leaderboard.
     """
     entity_type = get_entity_type(server, code, viewer)
@@ -1124,8 +1128,9 @@ async def stat_change_ranking(
                          "target_name": group,
                          "name": group_entity.display_name if group_entity is not None else group}
     hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
+    since, until, period_row = await player_routes.period_window(context, repository, server, period, since, until)
     rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
-                                    order, paging.limit, paging.offset, entity_ids, hide)
+                                    order, paging.limit, paging.offset, entity_ids, hide, since, until)
     names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
     items = []
     for index, row in enumerate(rows):
@@ -1142,4 +1147,7 @@ async def stat_change_ranking(
     return {"entity_type": entity_type.code, "type_name": entity_type.display_name, "is_player": entity_type.is_player,
             "stat": {"stat_key": main.stat_key, "display_name": main.display_name},
             "reason": reason, "name": player_routes.reason_label(server, reason), "order": order,
-            "group": group_payload, **ser.page(items, total, paging.limit, paging.offset)}
+            "group": group_payload,
+            "period": player_routes.period_summary(period_row, {entry["kind"]: entry["display_name"]
+                                                                for entry in ser.period_kinds(server)}),
+            **ser.page(items, total, paging.limit, paging.offset)}

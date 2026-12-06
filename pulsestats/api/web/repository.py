@@ -50,6 +50,40 @@ def _placeholders(values: Collection[Any]) -> str:
     return ", ".join(["%s"] * len(values))
 
 
+# How a page of the stat changes log can be ordered (#500)
+STAT_CHANGE_LOG_ORDERS = {
+    "newest": "changed_at DESC, id DESC",
+    "oldest": "changed_at ASC, id ASC",
+    "gained": "delta DESC, changed_at DESC, id DESC",       # the biggest gains first
+    "lost": "delta ASC, changed_at DESC, id DESC",          # the biggest losses first
+}
+STAT_CHANGE_DIRECTIONS = ("gained", "lost")
+
+
+def _stat_change_condition(server_id: int, ids: list[int], stat_id: int, reason: str | None,
+                           since: datetime | None, until: datetime | None,
+                           direction: str | None) -> tuple[str, list[Any]]:
+    """The WHERE of the stat changes log and of its reasons: the same search for both (#500)."""
+    condition = f"server_id = %s AND entity_id IN ({_placeholders(ids)}) AND stat_id = %s"
+    params: list[Any] = [int(server_id), *ids, int(stat_id)]
+    if reason:
+        condition += " AND reason = %s"
+        params.append(reason)
+    if since is not None:
+        condition += " AND changed_at >= %s"
+        params.append(since)
+    if until is not None:
+        condition += " AND changed_at < %s"
+        params.append(until)
+    if direction == "gained":
+        condition += " AND delta > 0"
+    elif direction == "lost":
+        condition += " AND delta < 0"
+    elif direction:
+        raise ValueError(f"Unknown direction {direction!r}")
+    return condition, params
+
+
 def _entity_ids(entity_id: int | Collection[int]) -> list[int]:
     """One entity id, or a group's members' (#385), as the list an `IN (...)` reads."""
     if isinstance(entity_id, int):
@@ -926,24 +960,26 @@ class WebRepository:
         return rows
 
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
-                            reason: str | None = None, with_total: bool = True) -> tuple[list[dict[str, Any]], int]:
+                            reason: str | None = None, with_total: bool = True, *, since: datetime | None = None,
+                            until: datetime | None = None, direction: str | None = None,
+                            order: str = "newest") -> tuple[list[dict[str, Any]], int]:
         """
         The main stat's log of one player (#363), newest first, optionally of one reason. `player_id` may be a
         list of them: the members of a group (#385), every row then saying whose it is (`entity_id`).
         `with_total=False` skips the COUNT(*) (the total is then 0): a group's page takes it from its reasons.
+        The search (#500): `since`/`until` a time range, `direction` gained or lost, `order` one of
+        STAT_CHANGE_LOG_ORDERS.
         """
         ids = _entity_ids(player_id)
         if not ids:
             return [], 0
-        condition = f"server_id = %s AND entity_id IN ({_placeholders(ids)}) AND stat_id = %s"
-        params: list[Any] = [int(server_id), *ids, int(stat_id)]
-        if reason:
-            condition += " AND reason = %s"
-            params.append(reason)
+        if order not in STAT_CHANGE_LOG_ORDERS:
+            raise ValueError(f"Cannot order by {order!r}")
+        condition, params = _stat_change_condition(server_id, ids, stat_id, reason, since, until, direction)
         rows = self.db.fetch_all(
             f"SELECT id, entity_id, reason, delta, value, changed_at, period_id FROM pulsestats_stat_changes "
             f"WHERE {condition} "
-            "ORDER BY changed_at DESC, id DESC LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
+            f"ORDER BY {STAT_CHANGE_LOG_ORDERS[order]} LIMIT %s OFFSET %s", (*params, int(limit), int(offset)))
         if not with_total:
             return rows, 0
         row = self.db.fetch_one(f"SELECT COUNT(*) AS n FROM pulsestats_stat_changes WHERE {condition}", tuple(params))
@@ -962,7 +998,8 @@ class WebRepository:
 
     def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
                             limit: int = 50, offset: int = 0, entity_ids: Collection[int] | None = None,
-                            exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
+                            exclude_hidden_players: bool = True, since: datetime | None = None,
+                            until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities of one type ranked by what one reason did to their main stat (#363): who got the most skill
         from a kill, which weapon the most kills from a headshot. `order` is total, gained, lost or changes;
@@ -978,6 +1015,12 @@ class WebRepository:
             ids = [int(one) for one in entity_ids]
             conditions += f" AND sc.entity_id IN ({_placeholders(ids)})"
             params += ids
+        if since is not None:
+            conditions += " AND sc.changed_at >= %s"
+            params.append(since)
+        if until is not None:
+            conditions += " AND sc.changed_at < %s"
+            params.append(until)
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         grouped = (
             "SELECT sc.entity_id, SUM(sc.delta) AS total, "
@@ -991,17 +1034,22 @@ class WebRepository:
                                  (*params, int(limit), int(offset)))
         return rows, int(total["n"]) if total else 0
 
-    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict[str, Any]]:
-        """What each reason added up to, for one player's main stat (#363) - or a group's members' (#385)."""
+    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int, *,
+                                   since: datetime | None = None, until: datetime | None = None,
+                                   direction: str | None = None) -> list[dict[str, Any]]:
+        """
+        What each reason added up to, for one player's main stat (#363) - or a group's members' (#385) - within
+        the same search as the log (#500): a time range, gains or losses only.
+        """
         ids = _entity_ids(player_id)
         if not ids:
             return []
+        condition, params = _stat_change_condition(server_id, ids, stat_id, None, since, until, direction)
         return self.db.fetch_all(
             "SELECT reason, SUM(delta) AS total, COUNT(*) AS changes, "
             "SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS gained, "
             "SUM(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS lost "
-            f"FROM pulsestats_stat_changes WHERE server_id = %s AND entity_id IN ({_placeholders(ids)}) "
-            "AND stat_id = %s GROUP BY reason ORDER BY SUM(delta) DESC", (int(server_id), *ids, int(stat_id)))
+            f"FROM pulsestats_stat_changes WHERE {condition} GROUP BY reason ORDER BY SUM(delta) DESC", tuple(params))
 
     def count_player_sessions(self, player_id: int) -> int:
         row = self.db.fetch_one("SELECT COUNT(*) AS n FROM pulsestats_player_sessions WHERE player_id = %s",
