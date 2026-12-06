@@ -14,7 +14,7 @@ The shipped packs keep their numbers in the server's **config**, so most changes
 
 1. Open the server, then **Configuration**.
 2. Find the key, e.g. `css_zescape.zombie_kill_skill_points` (Zombie Escape: points for killing a zombie), and
-   change its value.
+   change its value. Each key says what it does under its name, and the search finds a key by that text too.
 3. Save. It applies to the next event, no restart.
 
 The keys a pack reads are listed in its `server_config` section. A rule reads one as
