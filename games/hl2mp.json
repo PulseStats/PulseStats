@@ -20,6 +20,18 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/hl2mp/weapons/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/hl2mp/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [],
@@ -915,6 +927,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.15
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -942,6 +957,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 3
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {

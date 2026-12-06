@@ -20,6 +20,12 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/zps/weapons/{target_name_lower}.png"
+            }
         }
     ],
     "infos": [],
@@ -1514,6 +1520,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.5
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1523,6 +1532,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1532,6 +1544,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1541,6 +1556,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.5
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1550,6 +1568,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.5
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1559,6 +1580,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -1577,6 +1601,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         }
     ],

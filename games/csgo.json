@@ -20,6 +20,18 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/csgo/weapons/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/csgo/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [],

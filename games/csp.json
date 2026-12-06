@@ -20,6 +20,18 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/csp/weapons/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/csp/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [],

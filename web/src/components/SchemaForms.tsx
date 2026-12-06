@@ -248,7 +248,7 @@ export function EntityTypeDialog({
             >
               <ImageInput
                 id="type-image"
-                placeholder="/api/images/weapons/light/svg/{target_name_lower}.svg"
+                placeholder="/api/images/games/css/weapons/{target_name_lower}.png"
                 value={image}
                 onChange={setImage}
                 previewName={displayName || code}

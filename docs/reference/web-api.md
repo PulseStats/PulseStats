@@ -155,19 +155,19 @@ country all need their type to exist), so it carries their icons itself — `Con
 `migrations/010_type_images.sql` gave the types that already existed theirs, once. Only a type being *created*
 is given one; an existing type keeps whatever it has, which may be somebody's own choice.
 
-The `weapon` type takes a **pattern** instead, `/api/images/weapons/light/svg/{target_name_lower}.svg`, so all
-29 weapons of either pack get their own drawing without a single `image` set by hand. The repository's weapon
-set is named after the same target names the game sends, and the two the set did not have —
-`smokegrenade_projectile` (the entity `player_death` names for a smoke) and `prop_physics` (crushed by a prop,
-which has no weapon to draw) — now ship as the smoke drawing and the set's own `unknown`, in every size and
-both inks. `weapons/dark/` is the same set with darker ink for a light background; the packs use `light`, and a
-server that prefers the other only edits the type's `image`.
+The `weapon` and `map` types take a **pattern** instead, `/api/images/games/css/weapons/{target_name_lower}.png`
+and `/api/images/games/css/maps/{target_name_lower}.jpg`, so every weapon and map of a pack gets its own picture
+without a single `image` set by hand. `pulsestats_images/games/<game>/` holds the kill icons, map screenshots and
+class pictures of HLstatsX:CE for every game a pack ships for (`tf2`, `dods`, `l4d`, `csgo`...), named after the
+target names the game sends, and each game's pack points its types at its own folder. A weapon or a map with no
+picture there shows its initials, as any entity without one does. The older drawn CS:S silhouettes are still in
+`weapons/light/` and `weapons/dark/` for a server that prefers them: it only edits the type's `image`.
 
 A pack's default entity can carry its own `data` for exactly that reason:
 `{"entity_type": "hitgroup", "target_name": "1", "display_name": "Head Hit", "data": {"image": "/api/images/hitgroups/svg/head.svg"}}`.
 
 The daemon serves the repository's `pulsestats_images/` (flags, weapons, hit groups) under `/api/images/`
-(`WebAPI.ImagesPath`), so `/api/images/weapons/light/svg/ak47.svg` works with nothing else hosted. A picture of
+(`WebAPI.ImagesPath`), so `/api/images/games/css/weapons/ak47.png` works with nothing else hosted. A picture of
 your own goes in the same place **from the panel**: every image field has *Upload*, which stores the file under
 `uploads/` in that folder and writes the path it answers into the field (and *Choose* offers what is already
 there, so the same icon is not uploaded once per server). What is stored is still only the text — there are no
