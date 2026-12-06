@@ -5144,26 +5144,24 @@ td.pack-holds {
   text-transform: none;
 }
 
-/* the rail: icons and pictures only, the names open with it */
+/* the rail: icons and pictures only, the names open with it. Opening it widens its column of the grid, so the
+   page moves over to make room rather than being covered: drawn over the page, it hid the left of every table. */
 @media (min-width: 961px) {
   :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell {
     grid-template-columns: 60px minmax(0, 1fr);
+    /* it closes at once and opens after a beat, so a pointer crossing it on its way somewhere does not open it */
+    transition: grid-template-columns 0.16s ease;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell:has(> .sidebar:hover, > .sidebar:focus-within) {
+    grid-template-columns: 280px minmax(0, 1fr);
+    transition-delay: 0.12s;
   }
 
   :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar {
     overflow-x: hidden;
     padding-inline: 10px;
-    /* it closes at once and opens after a beat, so a pointer crossing it on its way somewhere does not open it */
-    transition: width 0.16s ease, box-shadow 0.16s ease;
-    width: 60px;
-    z-index: 40;
-  }
-
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:hover,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:focus-within {
-    box-shadow: var(--shadow-lg);
-    transition-delay: 0.12s;
-    width: 280px;
+    width: 100%;
   }
 
   :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-item,
@@ -5214,6 +5212,7 @@ td.pack-holds {
 }
 
 @media (min-width: 961px) and (prefers-reduced-motion: reduce) {
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell,
   :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar,
   :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar * {
     transition: none;
