@@ -1288,7 +1288,7 @@ export interface Setting {
 export interface WebsiteSettings {
   title: string;
   tagline: string;
-  /** The logo beside the name; empty falls back to the first letter of the title. */
+  /** The logo beside the name; empty shows the PulseStats logo. */
   logo: string;
   /** The browser tab's icon; empty keeps the built-in one. */
   icon: string;

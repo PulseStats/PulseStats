@@ -94,7 +94,7 @@ class Config:
         "Website": {
             "Title": "PulseStats",
             "Tagline": "",                       # a line under the title on the dashboard
-            "Logo": "",                          # the picture beside the title; "" = the first letter of it
+            "Logo": "",                          # the picture beside the title; "" = the PulseStats logo
             "Icon": "",                          # the browser tab's icon; "" = the panel's own
             "Theme": "system",                   # system | a panel theme (dark, light, nebula, sandstone) | custom-...
             "ThemeForced": False,                # True = everyone gets Theme, the visitor's picker is hidden
@@ -166,7 +166,7 @@ class Config:
         "Steam.RequestTimeoutSeconds": "How long to wait for Steam before giving up on a lookup.",
         "Website.Title": "The site's name, in the sidebar and the browser tab.",
         "Website.Tagline": "A line under the title on the dashboard (empty for none).",
-        "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the first letter.",
+        "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the PulseStats logo.",
         "Website.Icon": "The browser tab's icon (a path or a URL to a .png/.ico/.svg); empty uses the built-in one.",
         "Website.Theme": "The theme a visitor gets before they pick one: system (dark or light, as their device "
                          "prefers), dark, light, nebula, sandstone, or a theme imported on the Website page (custom-...).",

@@ -17,7 +17,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import type { WebsiteSettings } from "../api/types";
-import { onlySiteFields, useSite } from "../site/SiteContext";
+import { DEFAULT_ICON, onlySiteFields, useSite } from "../site/SiteContext";
 import { ImageInput } from "../components/ImageInput";
 import CustomThemes from "../components/CustomThemes";
 import { ThemeSwatch } from "../components/ThemePicker";
@@ -141,10 +141,10 @@ export default function WebsitePage() {
           <Field
             label="Logo"
             htmlFor="site-logo"
-            hint="Shown beside the name. Upload one (it can be cropped on the way) or paste a path; a path is read from the site's root, so /logo.png and logo.png are the same. Empty uses the first letter of the name."
+            hint="Shown beside the name. Upload one (it can be cropped on the way) or paste a path; a path is read from the site's root, so /logo.png and logo.png are the same. Empty uses the PulseStats logo."
           >
             <div className="row">
-              <Thumb src={draft.logo} name={draft.title || "PulseStats"} size="md" />
+              <Thumb src={draft.logo || DEFAULT_ICON} name={draft.title || "PulseStats"} size="md" />
               <ImageInput
                 id="site-logo"
                 value={draft.logo}
