@@ -94,7 +94,7 @@ class Config:
             "Tagline": "",                       # a line under the title on the dashboard
             "Logo": "",                          # the picture beside the title; "" = the PulseStats logo
             "Icon": "",                          # the browser tab's icon; "" = the panel's own
-            "Theme": "system",                   # system | a panel theme (dark, light, nebula, sandstone, armory, horizon) | custom-...
+            "Theme": "armory",                   # system | a panel theme (dark, light, nebula, sandstone, armory, horizon) | custom-...
             "ThemeForced": False,                # True = everyone gets Theme, the visitor's picker is hidden
             "Accent": "",                        # a hex colour (#4c8dff) that replaces the panel's own, "" = keep it
             "Message": "",                       # a notice shown on the dashboard ("" = none)
@@ -168,8 +168,9 @@ class Config:
         "Website.Tagline": "A line under the title on the dashboard (empty for none).",
         "Website.Logo": "The site's logo, shown beside its name (a path or a URL); empty uses the PulseStats logo.",
         "Website.Icon": "The browser tab's icon (a path or a URL to a .png/.ico/.svg); empty uses the built-in one.",
-        "Website.Theme": "The theme a visitor gets before they pick one: system (dark or light, as their device "
-                         "prefers), dark, light, nebula, sandstone, armory, horizon, or a theme imported on the Website page (custom-...).",
+        "Website.Theme": "The theme a visitor gets before they pick one (armory by default): system (dark or light, "
+                         "as their device prefers), dark, light, nebula, sandstone, armory, horizon, or a theme "
+                         "imported on the Website page (custom-...).",
         "Website.ThemeForced": "Give everyone the default theme: the visitors' theme picker is hidden.",
         "Website.Accent": "A hex colour (#4c8dff) used for links, buttons and charts; empty keeps the built-in one.",
         "Website.Message": "A notice shown on the dashboard — an announcement, a maintenance window (empty for none).",

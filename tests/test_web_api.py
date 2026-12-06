@@ -3658,7 +3658,7 @@ class WebsiteSettingsTests(WebBase):
         self.assertEqual(response.status, 200, response.text)
         payload = response.json()
         self.assertEqual(payload["title"], "PulseStats")
-        self.assertEqual(payload["theme"], "system")
+        self.assertEqual(payload["theme"], "armory")       # the shipped default theme
         self.assertEqual(payload["message"], "")
 
     async def test_saving_is_live_for_the_next_visitor(self):

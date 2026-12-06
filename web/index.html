@@ -10,8 +10,9 @@
       // Apply the theme before the first paint (no flash of the wrong palette). The same rule as
       // src/site/themes.ts (resolveTheme), from localStorage alone - /api/website has not answered yet, so the
       // site's own choice is the copy SiteContext cached last time: a forced theme wins, then the visitor's
-      // choice, then the site's default. Nothing usable, or storage refused (private window): leave data-theme
-      // unset and the CSS follows prefers-color-scheme. An id the stylesheet does not know only paints Dark
+      // choice, then the site's default - Armory (DEFAULT_THEME) on a first visit, when nothing is cached yet. A
+      // site on "system", or storage refused (private window): leave data-theme unset and the CSS follows
+      // prefers-color-scheme. An id the stylesheet does not know only paints Dark
       // until the panel loads and corrects it.
       // Imported themes (#229): their CSS is the copy the last visit cached (site/themes.ts, installCustomCss),
       // put in a <style> here, and their base goes in data-base-theme from the cached list of them.
@@ -26,7 +27,7 @@
         function valid(id) {
           return typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id) && id !== "system";
         }
-        var site = read("pulsestats.site-theme") || {};
+        var site = read("pulsestats.site-theme") || { theme: "armory" };
         var visitor = read("pulsestats.theme");
         var theme = site.forced ? site.theme : valid(visitor) ? visitor : site.theme;
         if (!valid(theme)) return;

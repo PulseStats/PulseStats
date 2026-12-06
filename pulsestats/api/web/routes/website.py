@@ -308,7 +308,8 @@ async def delete_custom_theme(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     """
-    Delete an imported theme. When it was the site's default, the default goes back to system and is no longer
+    Delete an imported theme. When it was the site's default, the default goes back to the shipped one (Armory)
+    and is no longer
     forced: forcing a theme that does not exist would force nothing. A visitor who had picked it gets the
     site's default (the panel drops an id it does not know).
     """
@@ -320,7 +321,7 @@ async def delete_custom_theme(
     stored = await _stored(context, repository)
     reset = stored.get("Website.Theme") == theme_id
     if reset:
-        await context.run(repository.update_setting, "Website.Theme", SYSTEM_THEME)
+        await context.run(repository.update_setting, "Website.Theme", Config.flat_defaults()["Website.Theme"])
         await context.run(repository.update_setting, "Website.ThemeForced", False)
         context.invalidate(("website_settings",))
     await context.audit(viewer, "website.theme.delete", "website", {"id": theme_id, "default_reset": reset},

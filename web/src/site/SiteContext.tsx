@@ -23,6 +23,7 @@ import { useStored } from "../hooks/useApi";
 import type { CustomThemeInfo, WebsitePayload, WebsiteSettings } from "../api/types";
 import {
   applyTheme,
+  DEFAULT_THEME,
   cachedCustomCss,
   cachedSiteTheme,
   cacheSiteTheme,
@@ -42,7 +43,7 @@ const DEFAULT_SITE: WebsiteSettings = {
   tagline: "",
   logo: "",
   icon: "",
-  theme: "system",
+  theme: DEFAULT_THEME,
   theme_forced: false,
   accent: "",
   message: "",
