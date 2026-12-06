@@ -47,11 +47,24 @@ not only what they have ever done:
 | `.is_alive` | the same flag as `<role>.is_alive`, read from the same place |
 | `.state`, `.is_active`, `.is_afk`, `.is_spec` | what they are doing (see above) |
 | `.team`, `.team_seconds` | which side they are on, and the seconds on each one this visit |
+| `.current_team_seconds` | the seconds on the side they are on right now (0 on none) |
 | `.seconds` | `total`, `active`, `afk`, `spec` so far, the state they are in right now included |
+| `.state_seconds` | how long they have been in the state they are in now (AFK for 300 s...) |
+| `.joined_at` | when they connected, in unix seconds like the rule's `now`: `now - player.session.joined_at` |
+| `.stats` | what this visit has done: every numeric stat's **gain** since they connected (`player.session.stats.kills`), 0 when it did not move |
+| `.start` | where the visit started: `.start.stats` (the values when they joined), `.start.rank` (their place then, `null` for none) and `.start.resumed` (`true` when the daemon restarted mid-visit and the numbers count from there) |
 
 A player who is not connected reads `session: null`, `is_alive: false` and `is_online: false`, so a rule can ask
 either question of anybody without checking first. The entity's own `stats` and `infos` are never shadowed by
 any of it — they are the pack's namespaces.
+
+`.stats` and `.start` are the same snapshot `!session` answers from, and are only worked out when something
+reads them. They are in every place a player is read: the roles of a rule, `this`, each `server.online_players`,
+the notifications and the [event listeners](rules-actions.md#doing-something-on-an-event-without-a-stat-listeners).
+
+```json
+{"if": "attacker.session.stats.kills == 10", "then": 1}
+```
 
 **Not in it on purpose:** the player's `ip` (a rule's context is what a notification interpolates, and a chat
 line must not be able to print somebody's address), the session row id, and the monotonic clocks — they are not

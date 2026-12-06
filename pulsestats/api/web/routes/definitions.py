@@ -531,9 +531,9 @@ async def replace_event_type(
 ) -> dict:
     """
     Replace an event type. Its logged events keep pointing at it (they reference its id), so renaming is refused
-    for the same reason a stat cannot be renamed. Built-in events (the daemon fires them itself) are read-only,
-    except `is_active` and `event_override_name`, which `PATCH` on the server's event list is not - use a mod
-    event with `event_override_name` to replace one.
+    for the same reason a stat cannot be renamed. Built-in events (the daemon fires them itself) are read-only
+    except their `listeners`: a PUT on one saves its `listeners` and nothing else - use a mod event with
+    `event_override_name` to replace one.
     """
     existing = server.event_manager.get_event_by_name(event_name)
     if existing is None:
@@ -542,6 +542,15 @@ async def replace_event_type(
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "An event cannot be renamed (its logged events reference it): add the new one and "
                             "deactivate this one")
+    if existing.builtin:
+        listeners = body.model_dump().get("listeners") or []
+        try:
+            await server.event_manager.set_builtin_listeners(event_name, {"listeners": listeners})
+        except ValueError as error:
+            raise _bad_request(error) from None
+        await context.audit(viewer, "event_type.update", f"server:{server.short_name}/{event_name}",
+                            {"listeners": listeners}, client_ip(request))
+        return ser.event_type(existing)
     return await _save_event(context, server, viewer, request, body, "event_type.update")
 
 

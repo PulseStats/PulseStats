@@ -73,6 +73,40 @@ class ListenerTests(ReportBase):
         self.assertEqual([n["target_name"] for n in told], [B])
         self.assertTrue(told[0]["message"].endswith("got you"))
 
+    async def test_a_built_in_event_takes_listeners_and_they_read_the_session(self):
+        """player_state is the daemon's, but what it DOES is the pack's: tell somebody they went AFK."""
+        counts, errors = await self.server.apply_schema_bundle({"events": [{
+            "event_name": "player_state", "_comment": "a comment is fine",
+            "listeners": [{
+                "enabled": "event.state == 'afk' and player.session.is_afk",
+                "notification": {"player": "AFK after {event.seconds}s {event.previous}, "
+                                           "{player.session.seconds.total}s here"}}]}]})
+        self.assertEqual(errors, [])
+        self.assertEqual(counts["events"], 1)
+        event = self.server.event_manager.get_event_by_name("player_state")
+        self.assertTrue(event.builtin)
+        self.assertEqual(len(event.parsed_listeners), 1)
+        await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "state", "player": {"unique_id": A, "state": "afk"}}})
+        told = self.sent("player_state")
+        self.assertEqual([n["target_name"] for n in told], [A])
+        self.assertTrue(told[0]["message"].startswith("AFK after "), told[0])
+        self.assertIn("active", told[0]["message"])
+
+    async def test_a_built_in_event_keeps_everything_else(self):
+        _counts, errors = await self.server.apply_schema_bundle({"events": [{
+            "event_name": "player_connect", "event_displayname": "Mine", "listeners": []}]})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("only its 'listeners'", errors[0])
+        with self.assertRaisesRegex(ValueError, "only its 'listeners'"):
+            await self.server.event_manager.edit_event("player_connect", {"description": "x"})
+        await self.listen("player_connect", [{"notification": {"player": "hi {event.name}"}}])
+        event = self.server.event_manager.get_event_by_name("player_connect")
+        self.assertEqual(event.event_displayname, "Player connected")
+        self.assertEqual(len(event.parsed_listeners), 1)
+        with self.assertRaisesRegex(ValueError, "recipient"):
+            await self.listen("player_connect", [{"notification": {"victim": "x"}}])
+
     async def test_a_failing_listener_does_not_stop_the_next_one(self):
         await self.listen("round_end", [{"run": "1 / 0"}, {"notification": {"broadcast": "still here"}}])
         await self.c.push_events(self.round_end(1))
