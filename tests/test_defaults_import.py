@@ -149,6 +149,27 @@ class ValidationTests(unittest.TestCase):
             "{variables.attacker_kills_change} {variables.victim_deaths_old} {event.headshot}")}
         self.assertEqual(imp.validate_pack(bundle), [])
 
+    def test_event_listeners_are_checked(self):
+        """#497: what an event does on its own is checked like a rule: its recipients and the config it reads."""
+        valid = [{"enabled": "victim", "run": "1",
+                  "notification": {"broadcast": "{config.css_zescape.human_damage_points} {event.name}",
+                                   "victim": "Got by {attacker.current_name}"}}]
+        bundle = mini()
+        bundle["events"][2]["listeners"] = [{"notification": {"broadcast": "New map"}}]
+        bundle["events"][0]["listeners"] = valid
+        self.assertEqual(imp.validate_pack(bundle), [])
+        cases = {
+            "a recipient that is not a role": ([{"notification": {"nobody": "x"}}], "player role"),
+            "a recipient that is not a player": ([{"notification": {"weapon": "x"}}], "player role"),
+            "a config key the pack has not": ([{"run": "config.nothing + 1"}], "config 'nothing'"),
+            "a shape": ([{"run": "1", "increment": 1}], "events[player_death]"),
+        }
+        for label, (listeners, expected) in cases.items():
+            with self.subTest(label):
+                bundle = mini()
+                bundle["events"][0]["listeners"] = listeners
+                self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+
     def test_notification_enabled_is_checked(self):
         cases = {
             "evnt.headshot": "evnt",
@@ -323,7 +344,7 @@ for suffix, owner in (("_defaults", "game_id"), ("", "server_id")):
         table(f"pulsestats_entity_types{suffix}", f"{owner} INT, code TEXT, display_name TEXT, data TEXT", f"{owner}, code"),
         table(f"pulsestats_info_definitions{suffix}", f"{owner} INT, entity_type_id INT, info_key TEXT, display_name TEXT, description TEXT, value_type TEXT, default_value TEXT, value_config TEXT, is_hidden INT, web_only INT", "entity_type_id, info_key"),
         table(f"pulsestats_stat_definitions{suffix}", f"{owner} INT, entity_type_id INT, stat_key TEXT, display_name TEXT, description TEXT, value_config TEXT, is_main INT, is_leaderboard INT, is_hidden INT", "entity_type_id, stat_key"),
-        table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, dont_save INT DEFAULT 0, ignore_min_players INT DEFAULT 0, is_active INT", f"{owner}, event_name"),
+        table(f"pulsestats_event_types{suffix}", f"{owner} INT, event_name TEXT, event_displayname TEXT, event_entity_type_id INT, event_data TEXT, event_override_name TEXT, description TEXT, dont_save INT DEFAULT 0, ignore_min_players INT DEFAULT 0, is_active INT, listeners TEXT", f"{owner}, event_name"),
         table(f"pulsestats_event_roles{suffix}", "event_type_id INT, role_key TEXT, role_entity_type_id INT", "event_type_id, role_key"),
         table(f"pulsestats_period_types{suffix}", f"{owner} INT, kind TEXT, display_name TEXT, open_event TEXT, close_event TEXT, scope_role TEXT, interval_days INT, level INT, requires_kind TEXT, is_active INT", f"{owner}, kind"),
         table(f"pulsestats_award_definitions{suffix}", f"{owner} INT, period_kind TEXT, award_key TEXT, display_name TEXT, description TEXT, entity_type_id INT, value_expression TEXT, value_config TEXT, image TEXT, sort_order TEXT, min_value REAL, top_n INT, scope_target TEXT, is_active INT", f"{owner}, period_kind, award_key, scope_target"),
@@ -379,7 +400,8 @@ class SqliteStore:
                              "event_override_name": d.get("event_override_name"), "description": d.get("description"),
                              "dont_save": int(d.get("dont_save", False)),
                              "ignore_min_players": int(d.get("ignore_min_players", False)),
-                             "is_active": int(d.get("is_active", True))})
+                             "is_active": int(d.get("is_active", True)),
+                             "listeners": json.dumps(d["listeners"]) if d.get("listeners") else None})
 
     def replace_roles(self, event_id, roles):
         self.c.execute("DELETE FROM pulsestats_event_roles_defaults WHERE event_type_id = ?", (event_id,))

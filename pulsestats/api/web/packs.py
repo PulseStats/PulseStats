@@ -455,6 +455,8 @@ def _event_fields(event: Any) -> dict[str, Any]:
             fields.pop(key, None)
     if not fields.get("roles"):
         fields.pop("roles", None)
+    if not fields.get("listeners"):
+        fields.pop("listeners", None)
     return fields
 
 

@@ -315,6 +315,10 @@ export default function EventsPage() {
                       {candidate.dont_save && <Badge>not logged</Badge>}
                       {/* #254: MinPlayers does not hold it back, and the plugins keep sending it */}
                       {candidate.ignore_min_players && <Badge>counts when empty</Badge>}
+                      {/* #497: it does something on its own, without a stat */}
+                      {candidate.definition.listeners?.length > 0 && (
+                        <Badge tone="info">{candidate.definition.listeners.length} listener(s)</Badge>
+                      )}
                     </td>
                     <td className="shrink">
                       <div className="row nowrap">

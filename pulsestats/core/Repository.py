@@ -367,7 +367,7 @@ class Repository:
     def load_event_types(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
             "SELECT e.id, e.event_name, e.event_displayname, t.code AS event_entity_type_code, e.event_data, "
-            "e.event_override_name, e.description, e.dont_save, e.ignore_min_players, e.is_active "
+            "e.event_override_name, e.description, e.dont_save, e.ignore_min_players, e.is_active, e.listeners "
             "FROM pulsestats_event_types e LEFT JOIN pulsestats_entity_types t ON t.id = e.event_entity_type_id "
             "WHERE e.server_id = %s",
             (server_id,),
@@ -377,6 +377,7 @@ class Repository:
             row["is_active"] = bool(row["is_active"])
             row["dont_save"] = bool(row["dont_save"])
             row["ignore_min_players"] = bool(row["ignore_min_players"])
+            row["listeners"] = json_loads_maybe(row.get("listeners"), []) or []
         return rows
 
     def load_event_roles(self, server_id: int) -> list[dict[str, Any]]:
@@ -393,21 +394,22 @@ class Repository:
     def upsert_event_type(
         self, server_id: int, event_name: str, event_displayname: str, event_entity_type_id: int | None,
         event_data: dict, event_override_name: str | None, description: str | None, is_active: bool,
-        dont_save: bool = False, ignore_min_players: bool = False,
+        dont_save: bool = False, ignore_min_players: bool = False, listeners: list | None = None,
     ) -> int:
         with self.db.transaction() as cur:
             cur.execute(
                 "INSERT INTO pulsestats_event_types "
                 "(server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, "
-                "description, dont_save, ignore_min_players, is_active) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "description, dont_save, ignore_min_players, is_active, listeners) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), "
                 "event_entity_type_id = VALUES(event_entity_type_id), event_data = VALUES(event_data), "
                 "event_override_name = VALUES(event_override_name), description = VALUES(description), "
                 "dont_save = VALUES(dont_save), ignore_min_players = VALUES(ignore_min_players), "
-                "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+                "is_active = VALUES(is_active), listeners = VALUES(listeners), id = LAST_INSERT_ID(id)",
                 (server_id, event_name, event_displayname, event_entity_type_id, json.dumps(event_data),
-                 event_override_name, description, int(dont_save), int(ignore_min_players), int(is_active)),
+                 event_override_name, description, int(dont_save), int(ignore_min_players), int(is_active),
+                 json.dumps(listeners) if listeners else None),
             )
             return int(cur.lastrowid)
 

@@ -1032,6 +1032,7 @@ interface EventDefinition {
   dont_save: boolean;
   ignore_min_players: boolean;
   is_active: boolean;
+  listeners: Record<string, unknown>[];
 }
 
 const FIELD_TYPES = ["int", "float", "string", "bool"];
@@ -1063,6 +1064,8 @@ export function EventTypeDialog({
     dont_save: existing?.definition.dont_save ?? false,
     ignore_min_players: existing?.definition.ignore_min_players ?? false,
     is_active: existing?.definition.is_active ?? true,
+    // kept as they are by the form (they are edited in the JSON view): a save must not drop them
+    listeners: existing?.definition.listeners ?? [],
   }));
   const [view, setView] = useState<"form" | "json">("form");
   const { busy, error, save } = useSave(onSaved, "event type");
@@ -1375,6 +1378,12 @@ export function EventTypeDialog({
               checked={definition.ignore_min_players}
               onChange={(value) => set("ignore_min_players", value)}
             />
+
+            <p className="field-hint">
+              {definition.listeners?.length
+                ? `${definition.listeners.length} listener(s): what the event does on its own, without a stat — a broadcast, a rule to run. Edit them in the JSON view.`
+                : "Listeners — what the event does on its own, without a stat (a broadcast on round_start, a rule to run) — are added in the JSON view, as \"listeners\": [...]."}
+            </p>
           </>
         )}
       </form>

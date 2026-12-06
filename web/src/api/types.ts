@@ -217,6 +217,8 @@ export interface EventType {
     ignore_min_players: boolean;
     is_active: boolean;
     roles: Record<string, string>;
+    /** What the event does on its own, without a stat (#497): see Event listeners in the docs. */
+    listeners: Record<string, unknown>[];
   };
 }
 

@@ -377,6 +377,10 @@ class EventTypeBody(Body):
     dont_save: bool = Field(False, description="Process it but keep no row in the event log (a chat line, a hit)")
     ignore_min_players: bool = Field(False, description="Its stats count however empty the server is (a boss fight)")
     is_active: bool = True
+    listeners: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=16,
+        description="What the event does on its own, without a stat (#497): [{enabled?, variables?, run?, "
+                    "notification?}], see Event listeners in the docs")
 
 
 # ---- entities ---------------------------------------------------------------------------------------
