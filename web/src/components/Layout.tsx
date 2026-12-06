@@ -17,11 +17,12 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
+import Masthead from "./Masthead";
 import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { DEFAULT_ICON, useSite } from "../site/SiteContext";
-import { SIDEBAR_KEY } from "../site/themes";
+import { findTheme, SIDEBAR_KEY } from "../site/themes";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
@@ -58,7 +59,7 @@ import {
   Thumb,
 } from "./ui";
 
-interface NavItem {
+export interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
@@ -71,7 +72,7 @@ interface NavItem {
 }
 
 /** An entry under a nav item; the sub-types of a type (#328) are entries under it in their turn, behind a toggle. */
-interface NavChild {
+export interface NavChild {
   to: string;
   label: string;
   image?: string | null;
@@ -96,7 +97,10 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
-  const { site, visitorTheme, setVisitorTheme } = useSite();
+  const { site, visitorTheme, setVisitorTheme, theme, themes } = useSite();
+  // A theme laid out across the top (Horizon) has a header with the navigation instead of a sidebar, on a
+  // computer; a phone gets the drawer in every theme (Masthead.tsx).
+  const across = findTheme(theme, themes)?.layout === "top";
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
@@ -246,7 +250,37 @@ export default function Layout() {
   }
 
   return (
-    <div className="shell" data-sidebar={iconsOnly ? "icons" : "names"}>
+    <div
+      className="shell"
+      data-layout={across ? "top" : "side"}
+      data-sidebar={across ? undefined : iconsOnly ? "icons" : "names"}
+    >
+      {across && (
+        <Masthead
+          site={site}
+          mark={<SiteMark site={site} />}
+          servers={can("servers.view") ? gameServers : []}
+          serversLabel={severalGames ? (gameName ?? "Servers") : "Servers"}
+          currentServer={can("servers.view") ? currentServer : undefined}
+          serverItems={allowed(serverItems)}
+          adminItems={allowed(adminItems)}
+          themePicker={
+            site.theme_forced ? null : (
+              <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
+            )
+          }
+          account={{
+            signedIn,
+            name: me?.display_name || me?.username || "",
+            role: me?.role ?? "",
+            signInTo: loginHref(location),
+            onSignOut: async () => {
+              await logout();
+              navigate("/");
+            },
+          }}
+        />
+      )}
       <header className="topbar">
         <button
           type="button"

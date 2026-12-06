@@ -42,6 +42,9 @@
  *   armory     --text 11.6-15.4:1 · --text-muted 5.9-7.8:1 · --accent 6.9-9.2:1 · --danger 5.6-7.5:1
  *              --online 7.3-9.8:1 · --focus 7.5-9.9:1 · --offline-text 5.0-6.6:1 · medals 5.5-11.6:1
  *              its dark --accent-text on --accent-strong 8.95:1, on --danger-strong 6.38:1
+ *   horizon    --text 14.1-17.0:1 · --text-muted 6.6-7.9:1 · --accent 6.8-8.2:1 · --danger 5.9-7.1:1
+ *              --online 9.1-11.0:1 · --focus 10.7-13.0:1 · --offline-text 5.2-6.3:1 · medals 7.7-13.3:1
+ *              its dark --accent-text on --accent-strong 8.17:1, on --danger-strong 7.09:1
  * Hovered filled buttons get darker (brightness < 1), which only raises those ratios. --warn is used for borders,
  * badges and tinted notices, never as body text on --bg.
  */
@@ -315,6 +318,51 @@
   --shadow: 0 2px 0 rgb(0 0 0 / 35%), 0 10px 24px -14px rgb(0 0 0 / 70%);
   --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / 85%);
   --overlay: rgb(6 9 12 / 74%);
+  color-scheme: dark;
+}
+
+
+/* ---- Horizon: deep night blue, periwinkle and mint - a different site, laid out across the top (see the end) */
+[data-theme="horizon"],
+[data-base-theme="horizon"] {
+  --bg: #0b0f17;
+  /* the light the header stands in: periwinkle from above, a breath of mint from the right */
+  --bg-image: radial-gradient(1300px 560px at 50% -220px, rgb(124 140 255 / 17%), transparent 70%), radial-gradient(
+      760px 420px at 105% -10%, rgb(94 234 212 / 7%), transparent 70%);
+  --bg-elevated: #121826;
+  --bg-raised: #1a2233;
+  --bg-input: #0d121c;
+  --border: #222b3d;
+  --border-strong: #323d55;
+  --text: #eef1f8;
+  --text-muted: #9ca7bf;
+  --accent: #93a4ff;
+  --accent-strong: #93a4ff;
+  --accent-text: #0a0f1f;
+  --mark-tint: #5eead4;
+  --online: #4ade80;
+  --offline: #5b6478;
+  --offline-text: #8b94aa;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+  --danger-strong: #fb7185;
+  --focus: #5eead4;
+  --gold: #fcd34d;
+  --silver: #cbd5e1;
+  --bronze: #f0a46b;
+  --tint-saturation: 42%;
+  --tint-lightness: 22%;
+  --radius: 18px;
+  --radius-sm: 14px;
+  --radius-xs: 10px;
+  --radius-2xs: 7px;
+  --radius-mark: 10px;
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "SF Pro Text", Inter, system-ui, sans-serif;
+  --font-heading: "Segoe UI Variable Display", "Segoe UI Variable", "SF Pro Display", Inter, system-ui, sans-serif;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow: 0 1px 0 rgb(255 255 255 / 3%) inset, 0 14px 34px -18px rgb(0 0 0 / 75%);
+  --shadow-lg: 0 30px 80px -24px rgb(0 0 0 / 85%);
+  --overlay: rgb(5 8 14 / 70%);
   color-scheme: dark;
 }
 
@@ -2084,6 +2132,360 @@ a + .dot-label {
   gap: 0.6rem;
   justify-content: center;
   margin-bottom: var(--space-4);
+}
+
+/* ---- a theme laid out across the top: the header (Masthead.tsx) ------------------------------------------
+   A theme whose definition says layout "top" (Horizon) puts data-layout="top" on .shell: on a computer the
+   sidebar gives way to a header of two rows - where to go, then the pages of the server being looked at as tabs -
+   and the page is centred under it. Written with the tokens only, so an imported theme based on one gets it too.
+   A phone keeps the drawer (the next section). */
+.masthead {
+  display: none;
+}
+
+@media (min-width: 961px) {
+  .shell[data-layout="top"] {
+    display: block;
+  }
+
+  .shell[data-layout="top"] > .sidebar {
+    display: none;
+  }
+
+  .shell[data-layout="top"] .masthead {
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    backdrop-filter: blur(16px) saturate(1.4);
+    background: color-mix(in srgb, var(--bg) 74%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+
+  .shell[data-layout="top"] .content {
+    max-width: 1280px;
+    padding: var(--space-6) var(--space-6) var(--space-6);
+  }
+}
+
+.mh-row {
+  align-items: center;
+  display: flex;
+  gap: var(--space-5);
+  margin-inline: auto;
+  max-width: 1280px;
+  min-height: 64px;
+  padding-inline: var(--space-6);
+}
+
+.mh-brand {
+  align-items: center;
+  color: var(--text);
+  display: flex;
+  flex: none;
+  font-family: var(--font-heading);
+  font-size: 1.08rem;
+  font-weight: 700;
+  gap: 0.6rem;
+  letter-spacing: -0.02em;
+  max-width: 16rem;
+  min-width: 0;
+}
+
+.mh-brand:hover {
+  text-decoration: none;
+}
+
+.mh-nav {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mh-link {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 560;
+  gap: 0.4rem;
+  max-width: 18rem;
+  padding: 0.45rem 0.85rem;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.mh-link:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.mh-link.active,
+.mh-link[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--text);
+}
+
+.mh-link.icon-only {
+  padding: 0.45rem 0.6rem;
+}
+
+.mh-link svg {
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+
+.mh-link .mh-caret {
+  height: 14px;
+  opacity: 0.7;
+  transition: transform 0.2s ease;
+  width: 14px;
+}
+
+.mh-link[aria-expanded="true"] .mh-caret {
+  transform: rotate(180deg);
+}
+
+.mh-end {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.mh-account .mh-link {
+  padding: 0.3rem 0.7rem 0.3rem 0.3rem;
+}
+
+.mh-signin {
+  border-radius: var(--radius-pill);
+}
+
+.mh-menu {
+  position: relative;
+}
+
+.mh-pop {
+  animation: mh-pop-in 0.14s ease-out;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  left: 0;
+  max-height: min(70vh, 540px);
+  min-width: 250px;
+  overflow-y: auto;
+  padding: 6px;
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 60;
+}
+
+.mh-pop.end {
+  left: auto;
+  right: 0;
+}
+
+@keyframes mh-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.mh-item {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.6rem;
+  padding: 0.5rem 0.65rem;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.mh-item:hover {
+  background: var(--bg-raised);
+  text-decoration: none;
+}
+
+.mh-item.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.mh-item svg {
+  color: var(--text-muted);
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+
+.mh-item-all {
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  margin-bottom: 4px;
+}
+
+.mh-item-meta {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: var(--fs-xs);
+  gap: 0.3rem;
+  margin-left: auto;
+  padding-left: var(--space-3);
+}
+
+.mh-who {
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+  padding: 0.55rem 0.65rem 0.7rem;
+}
+
+.mh-themes {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  padding: 0.5rem 0.2rem 0.7rem;
+}
+
+.mh-sub {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.mh-sub .mh-row {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-height: 50px;
+}
+
+.mh-server {
+  align-items: center;
+  border-right: 1px solid var(--border);
+  color: var(--text);
+  display: flex;
+  flex: none;
+  font-weight: 650;
+  gap: 0.55rem;
+  max-width: 15rem;
+  min-width: 0;
+  padding-right: var(--space-4);
+}
+
+.mh-server:hover {
+  text-decoration: none;
+}
+
+.mh-tabs {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mh-tab {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-weight: 560;
+  padding: 0.85rem 0.7rem;
+  position: relative;
+  transition: color 0.14s ease;
+  white-space: nowrap;
+}
+
+.mh-tab:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.mh-tab.active {
+  color: var(--text);
+}
+
+/* the tab of the page on screen: a line of the accent along the header's foot */
+.mh-tab.active::after {
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+  bottom: -1px;
+  content: "";
+  height: 2px;
+  left: 0.7rem;
+  position: absolute;
+  right: 0.7rem;
+}
+
+.mh-tab-group {
+  align-items: center;
+  display: inline-flex;
+}
+
+.mh-tab-group .mh-tab {
+  padding-right: 0.25rem;
+}
+
+.mh-tab-group .mh-tab.active::after {
+  right: 0.25rem;
+}
+
+.mh-tab-caret {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-2xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  margin-right: 0.3rem;
+  padding: 0.25rem;
+}
+
+.mh-tab-caret:hover,
+.mh-tab-caret[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.mh-tab-caret svg {
+  height: 14px;
+  transition: transform 0.2s ease;
+  width: 14px;
+}
+
+.mh-tab-caret[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mh-pop,
+  .mh-link,
+  .mh-tab,
+  .mh-link .mh-caret,
+  .mh-tab-caret svg {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* ---- the sidebar's two widths: with its names, or a rail of icons ---------------------------------------
@@ -5459,4 +5861,120 @@ td.pack-holds {
 .theme-swatch[data-theme="armory"],
 .theme-swatch[data-theme="armory"] > span {
   border-radius: 2px;
+}
+
+/* ---- Horizon's own components ---------------------------------------------------------------------------
+   What makes it read as another site, beyond its header: open panels with a faint top light instead of boxed
+   cards, big tight headings and numbers, pill buttons and tabs, tables without a boxed header row, toolbars that
+   are a row of controls rather than a tray. Scoped like Armory's (an imported theme based on it gets them). */
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) h1 {
+  font-size: 2.35rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) h2 {
+  font-size: 1.06rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) h4,
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .stat-label,
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .page-head {
+  margin-bottom: var(--space-6);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .card,
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .stat {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-elevated) 94%, white), var(--bg-elevated) 120px);
+  border-color: color-mix(in srgb, var(--border) 65%, transparent);
+  box-shadow: var(--shadow);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .card {
+  margin-bottom: var(--space-5);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .card-head {
+  border-bottom: 0;
+  padding: var(--space-4) var(--space-5) var(--space-2);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .card-body {
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .card-body.flush {
+  padding: 0;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .stat {
+  gap: 6px;
+  padding: var(--space-4) var(--space-5);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .stat-label {
+  font-size: var(--fs-sm);
+  font-weight: 550;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .stat-value {
+  font-family: var(--font-heading);
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) th {
+  background: transparent;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) th,
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) td {
+  border-bottom-color: color-mix(in srgb, var(--border) 70%, transparent);
+  padding-block: 0.7rem;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) tbody tr:hover > td {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .button {
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  padding: 0.5rem 1.05rem;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .button.small {
+  padding: 0.32rem 0.8rem;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .tabs {
+  border-radius: var(--radius-pill);
+  padding: 4px;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .tab {
+  border-radius: var(--radius-pill);
+  padding: 0.35rem 0.9rem;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .toolbar {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) .banner {
+  border-radius: 24px;
+  min-height: 170px;
 }

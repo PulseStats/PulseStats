@@ -39,6 +39,11 @@ export interface ThemeDefinition {
   description: string;
   /** Imported themes only (#229): the built-in theme whatever the imported file does not set comes from. */
   base?: string;
+  /**
+   * "top": the theme's navigation is a header across the top of the page (Masthead.tsx) rather than the sidebar,
+   * on a computer. An imported theme is laid out like its base.
+   */
+  layout?: "top";
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
@@ -47,6 +52,8 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: "nebula", label: "Nebula", scheme: "dark", description: "Deep violet with a cyan edge and a soft glow." },
   { id: "sandstone", label: "Sandstone", scheme: "light", description: "Warm paper, terracotta links, serif headings." },
   { id: "armory", label: "Armory", scheme: "dark", description: "Gunmetal and brass, cut panels, condensed numbers." },
+  { id: "horizon", label: "Horizon", scheme: "dark", layout: "top",
+    description: "A different site: the menu across the top, open panels, big type." },
 ];
 
 /** The operator's "no theme in particular": Dark or Light, whichever the device asks for. */
@@ -82,6 +89,7 @@ export function withImported(imported: readonly CustomThemeInfo[]): ThemeDefinit
         scheme: base.scheme,
         description: theme.description || `Imported, based on ${base.label}.`,
         base: base.id,
+        layout: base.layout,
       };
     }),
   ];
