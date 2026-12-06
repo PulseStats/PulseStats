@@ -1133,6 +1133,26 @@ class CommandPluginTests(unittest.TestCase):
         # what !session is about heads the menu: the time and the rank are in its title, on every page
         self.assertIn('MenuTitle(menu, "This visit", head)', commands["ShowSessionMenu"][1])
 
+    def test_every_menu_page_fits_what_a_radio_menu_holds(self):
+        """
+        A radio menu page is at most 511 bytes (SourceMod's display_pkt[512]) and the end is cut: seven long stat
+        lines under a clan's name lost the page's Exit, Next and Previous. Every menu is shown through FitPages,
+        which puts fewer on a page, and a name or a line is cut between two characters so that two always fit.
+        """
+        source = code(SCRIPTING / "pulsestats_commands.sp")
+        commands = functions(source)
+        defines = dict(DEFINE_RE.findall(source))
+        self.assertEqual(defines["PS_MENU_PAGE_BYTES"], "511")
+        self.assertIn("FitPages(menu);", commands["DisplayPulseMenu"][1])
+        self.assertIn("menu.Pagination = perPage", commands["FitPages"][1])
+        self.assertIn("FitText(line, sizeof(line), PS_MENU_LINE_BYTES)", commands["MenuLine"][1])
+        self.assertIn("0xC0) == 0x80", commands["FitText"][1])
+        self.assertEqual(source.count(".Display(client"), 1)          # only DisplayPulseMenu shows a menu
+        # the longest title (a 64-byte name, a player, a place, the rule) and two of the longest lines still fit
+        title = len("PulseStats » ") + 64 + 3 + 32 + 1 + 1 + 48 + 1 + len("—".encode()) * 15
+        self.assertLessEqual(title + 1 + 2 * (int(defines["PS_MENU_LINE_BYTES"]) + 6) + 2 * 5
+                             + int(defines["PS_MENU_CONTROLS"]), 511)
+
     def test_ps_session_is_session(self):
         """!ps_settings is written with an underscore, so a player tries !ps_session: it is !session too."""
         source = read(SCRIPTING / "pulsestats_commands.sp")

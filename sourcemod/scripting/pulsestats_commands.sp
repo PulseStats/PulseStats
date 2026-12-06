@@ -52,6 +52,16 @@
 
 #define PS_LINE_LENGTH 150
 #define PS_MENU_ITEM_LENGTH 256
+// A radio menu page (CS:S, DoD:S, HL2DM...) is one string of at most 511 bytes (SourceMod's display_pkt[512]): what
+// is past it is cut, and what is last on a page is its Previous / Next / Exit. PS_MENU_CONTROLS is what those take,
+// with room for a translation longer than the English ("Предыдущая" is 20 bytes).
+#define PS_MENU_PAGE_BYTES 511
+#define PS_MENU_CONTROLS 64
+// The most a name (a clan, a member, a favourite) and a line to read take in a menu, so that two of them and the
+// title always fit one page: a Steam group's name is 64 characters, 192 bytes in a 3-byte script, and seven
+// clans of that were a 761-byte page.
+#define PS_MENU_NAME_BYTES 64
+#define PS_MENU_LINE_BYTES 96
 
 public Plugin myinfo =
 {
@@ -872,9 +882,12 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 	char title[PS_MENU_ITEM_LENGTH];
 	char line[PS_MENU_ITEM_LENGTH];
 	char info[PS_MENU_ITEM_LENGTH];
+	char fullName[MAX_NAME_LENGTH * 2];
 	GetJsonString(result, "entity_type", type, sizeof(type));
 	GetJsonString(result, "target_name", target, sizeof(target));
-	GetJsonString(result, "name", name, sizeof(name));
+	GetJsonString(result, "name", fullName, sizeof(fullName));
+	strcopy(name, sizeof(name), fullName);
+	FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
 	GroupPlace(result, place, sizeof(place));
 	GroupMembersName(result, members, sizeof(members));
 	int count = result.GetType("members") == PulseStatsJson_Int ? result.GetInt("members") : 0;
@@ -939,17 +952,18 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 			GetJsonString(row, "name", memberName, sizeof(memberName));
 			GetJsonString(row, "target_name", memberTarget, sizeof(memberTarget));
 			GetJsonString(row, "text", value, sizeof(value));
+			FitText(memberName, sizeof(memberName), PS_MENU_NAME_BYTES);
 			FormatEx(info, sizeof(info), "%s\t%s", code, memberTarget);
 			FormatEx(line, sizeof(line), "#%d  %s — %s", i + 1, memberName[0] != '\0' ? memberName : memberTarget, value);
 			menu.AddItem(info, line);
 		}
 		int hidden = count - (listed != null ? listed.Length : 0);
 		if (listed == null || listed.Length == 0)
-			menu.AddItem("", "Nobody is ranked yet.", ITEMDRAW_DISABLED);
+			MenuLine(menu, "Nobody is ranked yet.");
 		else if (hidden > 0)
 		{
 			FormatEx(line, sizeof(line), "…and %d more", hidden);
-			menu.AddItem("", line, ITEMDRAW_DISABLED);
+			MenuLine(menu, line);
 		}
 	}
 	else if (StrEqual(section, "stats") || inCategory)
@@ -968,7 +982,7 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 				menu.AddItem(info, category);
 			}
 			if (categories.Length == 0)
-				menu.AddItem("", "Nothing yet.", ITEMDRAW_DISABLED);
+				MenuLine(menu, "Nothing yet.");
 		}
 		else
 		{
@@ -986,7 +1000,7 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 				if (!StrEqual(rowCategory, category))
 					continue;
 				GroupStatLine(row, text, sizeof(text));
-				menu.AddItem("", text, ITEMDRAW_DISABLED);
+				MenuLine(menu, text);
 			}
 		}
 		delete categories;
@@ -1007,6 +1021,7 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 			GetJsonString(row, "name", favourite, sizeof(favourite));
 			GetJsonString(row, "entity_type", favType, sizeof(favType));
 			GetJsonString(row, "target_name", favTarget, sizeof(favTarget));
+			FitText(favourite, sizeof(favourite), PS_MENU_NAME_BYTES);
 			FormatEx(info, sizeof(info), "%s\t%s", favType, favTarget);
 			FormatEx(line, sizeof(line), "%s:  %s", label, favourite);
 			menu.AddItem(info, line);
@@ -1017,14 +1032,16 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 		MenuTitle(menu, title, "About");
 		char url[192];
 		if (place[0] != '\0')
-			menu.AddItem("", place, ITEMDRAW_DISABLED);
+			MenuLine(menu, place);
 		FormatEx(line, sizeof(line), "%s:  %d", members, count);
-		menu.AddItem("", line, ITEMDRAW_DISABLED);
+		MenuLine(menu, line);
 		if (result.GetType("url") == PulseStatsJson_String && result.GetString("url", url, sizeof(url)) && url[0] != '\0')
-			menu.AddItem("", url, ITEMDRAW_DISABLED);
+			MenuLine(menu, url);
 		PulseStatsJsonArray infos = view_as<PulseStatsJsonArray>(result.GetObject("infos"));
 		char label[128];
-		char text[192];
+		// as long as the name can be: a 64-character name in a 3-byte script did not fit 192 bytes, so it was
+		// not seen to be the name and was listed again, cut
+		char text[MAX_NAME_LENGTH * 2];
 		for (int i = 0; infos != null && i < infos.Length; i++)
 		{
 			PulseStatsJson row = infos.GetObject(i);
@@ -1032,10 +1049,10 @@ void ShowGroup(int client, PulseStatsJson result, const char[] player, const cha
 				continue;
 			GetJsonString(row, "display_name", label, sizeof(label));
 			GetJsonString(row, "text", text, sizeof(text));
-			if (StrEqual(text, url) || StrEqual(text, name))
+			if (StrEqual(text, url) || StrEqual(text, fullName))
 				continue;                            // already the link, or the title
 			FormatEx(line, sizeof(line), "%s:  %s", label, text);
-			menu.AddItem("", line, ITEMDRAW_DISABLED);
+			MenuLine(menu, line);
 		}
 	}
 	DisplayPulseMenu(client, menu);
@@ -1806,6 +1823,7 @@ void ShowLeaderboardMenu(int client, const char[] type, const char[] typeName, c
 			continue;
 		if (row.GetType("name") != PulseStatsJson_String || !row.GetString("name", name, sizeof(name)) || name[0] == '\0')
 			row.GetString("target_name", name, sizeof(name));
+		FitText(name, sizeof(name), PS_MENU_NAME_BYTES);
 		FormatValue(row, "value", value, sizeof(value));
 		char target[128];
 		GetJsonString(row, "target_name", target, sizeof(target));
@@ -1888,10 +1906,24 @@ void MenuSection(Menu menu, const char[] text)
 	menu.AddItem("", line, ITEMDRAW_DISABLED);
 }
 
-/** A line to read, not to select. */
+/** A line to read, not to select (PS_MENU_LINE_BYTES at most, see FitPages). */
 void MenuLine(Menu menu, const char[] text)
 {
-	menu.AddItem("", text, ITEMDRAW_DISABLED);
+	char line[PS_MENU_ITEM_LENGTH];
+	strcopy(line, sizeof(line), text);
+	FitText(line, sizeof(line), PS_MENU_LINE_BYTES);
+	menu.AddItem("", line, ITEMDRAW_DISABLED);
+}
+
+/** Cuts `text` to `maxBytes` between two characters, ending it with "…" when it had to. */
+void FitText(char[] text, int maxlen, int maxBytes)
+{
+	if (strlen(text) <= maxBytes)
+		return;
+	int cut = maxBytes - 3;                   // "…" is three bytes
+	while (cut > 0 && (text[cut] & 0xC0) == 0x80)
+		cut--;                                // a continuation byte: back to where its character starts
+	strcopy(text[cut], maxlen - cut, "…");
 }
 
 /** A blank line (it takes a slot, as every line a Menu draws does). */
@@ -1909,7 +1941,42 @@ void DisplayPulseMenu(int client, Menu menu)
 {
 	if (!HasSlotItem(menu))
 		menu.AddItem("", " ", ITEMDRAW_SPACER);
+	FitPages(menu);
 	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+/**
+ * Fewer items a page when a page of the longest of them would not fit the 511 bytes a radio menu page is.
+ *
+ * Seven lines like "Arctic Warfare Magnum (Police) headshots: 7  (1.17 each)" under a clan's long name came to
+ * 520-550 bytes, and SourceMod cut the end: the page showed no Exit, Next or Previous, or half of one. The title
+ * is on every page and every item is counted as long as the longest, so each page fits whatever it holds.
+ */
+void FitPages(Menu menu)
+{
+	char title[PS_MENU_PAGE_BYTES + 1];
+	menu.GetTitle(title, sizeof(title));
+	char info[4];
+	char display[PS_MENU_ITEM_LENGTH];
+	int style;
+	int longest = 0;
+	for (int i = 0; i < menu.ItemCount; i++)
+	{
+		menu.GetItem(i, info, sizeof(info), style, display, sizeof(display));
+		if ((style & ITEMDRAW_IGNORE) == ITEMDRAW_IGNORE)
+			continue;
+		int bytes = strlen(display) + 6;          // "->7. " before it, a newline after it
+		if (bytes > longest)
+			longest = bytes;
+	}
+	if (longest == 0)
+		return;
+	int perPage = menu.Pagination;
+	// a page that is not full is padded with blank lines up to the seventh slot, two bytes each
+	while (perPage > 2 && strlen(title) + 1 + perPage * longest + 2 * (7 - perPage) + PS_MENU_CONTROLS > PS_MENU_PAGE_BYTES)
+		perPage--;
+	if (perPage < menu.Pagination)
+		menu.Pagination = perPage;
 }
 
 bool HasSlotItem(Menu menu)
