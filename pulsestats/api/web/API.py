@@ -266,8 +266,12 @@ def _mount_images(app: fastapi.FastAPI, folder: Any) -> None:
     if not path.is_dir():
         logger.warning("WebAPI.ImagesPath %r is not a folder: %s/ serves nothing", text, IMAGES_URL_PATH)
         return
-    app.mount(IMAGES_URL_PATH, _ImageFiles(directory=path.resolve()), name="images")
-    logger.info("Serving the pictures of %s under %s/", path.resolve(), IMAGES_URL_PATH)
+    folders = updater.images_folders(path.resolve())
+    files = _ImageFiles(directory=folders[0])
+    # an installed update's pictures first, the installation's own (the uploads) behind them: updater.images_folders
+    files.all_directories = folders
+    app.mount(IMAGES_URL_PATH, files, name="images")
+    logger.info("Serving the pictures of %s under %s/", ", ".join(map(str, folders)), IMAGES_URL_PATH)
 
 
 def _web_repository(handler: PulseStatsHandler) -> WebRepository | None:

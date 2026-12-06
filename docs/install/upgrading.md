@@ -8,7 +8,9 @@ When a newer one is out, an administrator (`*`) clicks **Update**: the daemon do
 
 - Nothing you own is overwritten: the database (its migrations are applied on start, as always), the uploaded
   pictures, the GeoIP file, the game packs loaded on your servers and the packs made on the website (`packs/`)
-  stay as they are. The shipped packs (`games/`) are those of the version that runs.
+  stay as they are. The shipped packs (`games/`) are those of the version that runs, and so are the shipped
+  pictures (`pulsestats_images/`: flags, hit groups, every game's weapons and maps): the release's are served
+  first, your installation's folder behind them, which is where the uploads stay.
 - The daemon must be restarted by a service manager when it exits: Docker (`restart: unless-stopped`) and the
   systemd unit of the [manual installation](manual.md) (`Restart=on-failure`, the daemon exits with 75) do.
 - Docker keeps `updates/` in its own volume, so a recreated container still runs the update. A newer image (or a

@@ -8,6 +8,9 @@ when it is newer than the installed code. So:
 
 * nothing the operator owns is touched: the database, the uploaded pictures (`pulsestats_images/uploads`), the
   geoip folder and the game packs loaded on the servers stay where they are;
+* the pictures the release ships (its `pulsestats_images/`: flags, hit groups, every game's weapons and maps) are
+  served before the installation's own folder, which still answers for the uploads and anything else
+  (`images_folders`);
 * rebuilding the Docker image or `git pull` of a newer version simply wins (it is newer), and an older folder in
   `updates/` is then ignored; deleting `updates/<version>/` goes back to the installed code.
 
@@ -103,6 +106,20 @@ def panel_folder(configured: Path) -> Path:
     if release and configured == (origin_root() / "web" / "dist").resolve() and (release / "web/dist/index.html").is_file():
         return release / "web" / "dist"
     return configured
+
+
+def images_folders(configured: Path) -> list[Path]:
+    """
+    The folders WebAPI.ImagesPath is served from, first match wins. Running an installed release while the setting
+    names the installation's `pulsestats_images/` (the default), that is the release's copy first - the pictures
+    its packs name, which an older installation does not have - then the installation's, which keeps the uploads
+    (the release archive has none). Anything else is the configured folder alone.
+    """
+    release = running_release()
+    shipped = release / "pulsestats_images" if release else None
+    if shipped is not None and shipped.is_dir() and configured == (origin_root() / "pulsestats_images").resolve():
+        return [shipped.resolve(), configured]
+    return [configured]
 
 
 # --- GitHub releases ------------------------------------------------------------------------------------------
