@@ -1118,6 +1118,26 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn("view_as<PulseStatsJsonArray>(result.GetObject(\"stat_order\"))", source)
         self.assertIn("PushPlayerSettings(client, values[0], values[1])", source)
 
+    def test_a_menu_draws_every_line_it_is_given(self):
+        """
+        SourceMod's RenderMenu draws only slot items: a raw line (ITEMDRAW_RAWLINE) added to a Menu is skipped
+        without a word, which left !session - every line of it a raw line - showing its title and nothing else.
+        A line to read is a disabled item, in every plugin.
+        """
+        for path in sorted(SCRIPTING.rglob("*.sp")):
+            with self.subTest(plugin=path.name):
+                self.assertNotRegex(code(path), r"AddItem\([^;\n]*ITEMDRAW_RAWLINE")
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        self.assertIn("ITEMDRAW_DISABLED", commands["MenuLine"][1])
+        self.assertIn("ITEMDRAW_DISABLED", commands["MenuSection"][1])
+        # what !session is about heads the menu: the time and the rank are in its title, on every page
+        self.assertIn('MenuTitle(menu, "This visit", head)', commands["ShowSessionMenu"][1])
+
+    def test_ps_session_is_session(self):
+        """!ps_settings is written with an underscore, so a player tries !ps_session: it is !session too."""
+        source = read(SCRIPTING / "pulsestats_commands.sp")
+        self.assertIn('RegConsoleCmd("sm_ps_session", Command_Session', source)
+
     def test_clans_and_countries_open_their_members_stats(self):
         """
         #381: a group opens as its members' stats together and per member, from a leaderboard too - as a menu of
