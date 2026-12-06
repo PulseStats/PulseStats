@@ -326,9 +326,9 @@
 [data-theme="horizon"],
 [data-base-theme="horizon"] {
   --bg: #0b0f17;
-  /* the light the header stands in: periwinkle from above, a breath of mint from the right */
-  --bg-image: radial-gradient(1300px 560px at 50% -220px, rgb(124 140 255 / 17%), transparent 70%), radial-gradient(
-      760px 420px at 105% -10%, rgb(94 234 212 / 7%), transparent 70%);
+  /* its light is drawn at the top of the page instead (Horizon's own components, below): a --bg-image is fixed to
+     the window, and a fixed backdrop is painted again on every frame of a scroll */
+  --bg-image: none;
   --bg-elevated: #121826;
   --bg-raised: #1a2233;
   --bg-input: #0d121c;
@@ -2152,10 +2152,10 @@ a + .dot-label {
     display: none;
   }
 
+  /* no frosted glass: a backdrop-filter is painted again on every frame the page scrolls under it, which over a
+     long table made the whole site lag. Nearly opaque reads the same. */
   .shell[data-layout="top"] .masthead {
-    -webkit-backdrop-filter: blur(16px) saturate(1.4);
-    backdrop-filter: blur(16px) saturate(1.4);
-    background: color-mix(in srgb, var(--bg) 74%, transparent);
+    background: color-mix(in srgb, var(--bg) 95%, transparent);
     border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
     display: block;
     position: sticky;
@@ -5867,6 +5867,14 @@ td.pack-holds {
    What makes it read as another site, beyond its header: open panels with a faint top light instead of boxed
    cards, big tight headings and numbers, pill buttons and tabs, tables without a boxed header row, toolbars that
    are a row of controls rather than a tray. Scoped like Armory's (an imported theme based on it gets them). */
+/* the light the header stands in, periwinkle from above and a breath of mint from the right: at the top of the
+   page and scrolling away with it, so it is painted once */
+:root:is([data-theme="horizon"], [data-base-theme="horizon"]) body {
+  background: radial-gradient(1300px 560px at 50% -220px, rgb(124 140 255 / 17%), transparent 70%) no-repeat,
+    radial-gradient(760px 420px at 105% -10%, rgb(94 234 212 / 7%), transparent 70%) no-repeat, var(--bg);
+  background-attachment: scroll;
+}
+
 :root:is([data-theme="horizon"], [data-base-theme="horizon"]) h1 {
   font-size: 2.35rem;
   font-weight: 700;
