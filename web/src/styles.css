@@ -5110,8 +5110,8 @@ td.pack-holds {
 
 /* ---- Armory's own structure ---------------------------------------------------------------------------
    Every other theme is a palette over the same page. Armory changes the page too, and only while the page is in
-   it (or in an imported theme based on it, which carries data-base-theme="armory"): the sidebar is a rail of
-   icons that opens over the page on hover or keyboard focus, panels are square with one corner cut and a brass
+   it (or in an imported theme based on it, which carries data-base-theme="armory"): the sidebar can be a rail of
+   icons (the visitor's choice, see "the rail" below), panels are square with one corner cut and a brass
    edge on the cut, numbers and headings are condensed, and labels are in sentence case rather than capitals.
    The rules are written against the classes the rest of the file defines and change nothing else. */
 :root:is([data-theme="armory"], [data-base-theme="armory"]) body {
@@ -5144,78 +5144,106 @@ td.pack-holds {
   text-transform: none;
 }
 
-/* the rail: icons and pictures only, the names open with it. Opening it widens its column of the grid, so the
-   page moves over to make room rather than being covered: drawn over the page, it hid the left of every table. */
+/* the rail: Armory's sidebar is icons only, or icons with their names, as the visitor chooses with the button at
+   its top (Layout.tsx: data-sidebar on .shell, set only in a theme whose definition offers it, themes.ts). It used
+   to open on hover, over the page and then pushing it, and a choice that stays put reads better than either. */
+.sidebar-mode {
+  display: none;
+}
+
 @media (min-width: 961px) {
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell {
+  .sidebar-mode {
+    align-items: center;
+    background: none;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    height: 28px;
+    justify-content: center;
+    margin-left: auto;
+    padding: 0;
+    width: 28px;
+  }
+
+  .sidebar-mode:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .sidebar-mode svg {
+    height: 16px;
+    width: 16px;
+  }
+
+  .shell[data-sidebar="icons"] {
     grid-template-columns: 60px minmax(0, 1fr);
-    /* it closes at once and opens after a beat, so a pointer crossing it on its way somewhere does not open it */
-    transition: grid-template-columns 0.16s ease;
   }
 
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell:has(> .sidebar:hover, > .sidebar:focus-within) {
-    grid-template-columns: 280px minmax(0, 1fr);
-    transition-delay: 0.12s;
-  }
-
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar {
+  .shell[data-sidebar="icons"] .sidebar {
     overflow-x: hidden;
     padding-inline: 10px;
-    width: 100%;
   }
 
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-item,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .brand a {
+  /* the mark over the button, both in the rail's middle */
+  .shell[data-sidebar="icons"] .brand {
+    align-items: center;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0;
+  }
+
+  .shell[data-sidebar="icons"] .sidebar-mode {
+    margin-left: 0;
+  }
+
+  .shell[data-sidebar="icons"] .brand a > span,
+  .shell[data-sidebar="icons"] .side-label,
+  .shell[data-sidebar="icons"] .nav-count,
+  .shell[data-sidebar="icons"] .nav-server-state,
+  .shell[data-sidebar="icons"] .nav-toggle,
+  .shell[data-sidebar="icons"] .theme-picker,
+  .shell[data-sidebar="icons"] .who-name,
+  .shell[data-sidebar="icons"] .who .button,
+  .shell[data-sidebar="icons"] .sidebar-foot > .button {
+    display: none;
+  }
+
+  /* the names are kept (a screen reader reads them, and each item carries its name as a tooltip) but not drawn:
+     the first letters of each would show beside its icon. The icons keep their colour, otherwise the item's own. */
+  .shell[data-sidebar="icons"] .nav-item {
+    color: transparent;
     white-space: nowrap;
   }
 
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .nav-item.active::before {
-    left: -10px;
-  }
-
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .side-label,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-count,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-server-state,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-toggle,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar-foot > * {
-    transition: opacity 0.12s ease;
-  }
-
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .side-label,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-count,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-server-state,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-toggle,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .sidebar-foot > * {
-    opacity: 0;
-  }
-
-  /* closed, the names are there (they are what a screen reader reads) but not drawn: the first letters of each
-     would show beside its icon. The icons keep their colour, which is otherwise the item's own. */
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .brand a {
-    color: transparent;
-  }
-
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item svg {
+  .shell[data-sidebar="icons"] .nav-item svg {
     color: var(--text-muted);
   }
 
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item.active svg {
+  .shell[data-sidebar="icons"] .nav-item:hover svg {
+    color: var(--text);
+  }
+
+  .shell[data-sidebar="icons"] .nav-item.active svg {
     color: var(--accent);
   }
 
-  /* closed, a nested list is the same icons one step in: closer to the rail's line, so none is cut */
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-children {
+  .shell[data-sidebar="icons"] .nav-item.active::before {
+    left: -10px;
+  }
+
+  /* a nested list is the same icons one step in: closer to the rail's line, so none is cut */
+  .shell[data-sidebar="icons"] .nav-children {
     margin-left: 0;
     padding-left: 0;
   }
-}
 
-@media (min-width: 961px) and (prefers-reduced-motion: reduce) {
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar,
-  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar * {
-    transition: none;
+  .shell[data-sidebar="icons"] .who {
+    background: none;
+    justify-content: center;
+    padding: 0;
   }
 }
 
