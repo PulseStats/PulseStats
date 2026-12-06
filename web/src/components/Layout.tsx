@@ -354,7 +354,7 @@ export default function Layout() {
                   {item.children && item.children.length > 0 && (
                     <div className="nav-children">
                       {item.children.map((child) => (
-                        <NavChildItem key={child.to} child={child} />
+                        <NavChildItem key={child.to} child={child} rail={rail} />
                       ))}
                     </div>
                   )}
@@ -505,7 +505,7 @@ export function ServerHeader({ server, children }: { server: ServerSummary; chil
  * One entry under a nav item, and its own entries behind a toggle (#328): the sub-types of a type. The toggle
  * starts open when the page being looked at is one of them, so where you are is never hidden.
  */
-function NavChildItem({ child }: { child: NavChild }) {
+function NavChildItem({ child, rail = false }: { child: NavChild; rail?: boolean }) {
   const location = useLocation();
   const parts = child.children ?? [];
   const inside = parts.some((part) => location.pathname === part.to || location.pathname.startsWith(`${part.to}/`));
@@ -515,18 +515,18 @@ function NavChildItem({ child }: { child: NavChild }) {
   }, [inside]);
   if (parts.length === 0) {
     return (
-      <NavLink to={child.to} className="nav-item nav-child">
+      <NavLink to={child.to} className="nav-item nav-child" data-tip={child.label}>
         <Thumb src={child.image} name={child.label} size="xs" />
-        <span className="truncate">{child.label}</span>
+        <span className="truncate nav-label">{child.label}</span>
       </NavLink>
     );
   }
   return (
     <div className="nav-group">
       <div className="nav-child-row">
-        <NavLink to={child.to} className="nav-item nav-child">
+        <NavLink to={child.to} className="nav-item nav-child" data-tip={child.label}>
           <Thumb src={child.image} name={child.label} size="xs" />
-          <span className="truncate">{child.label}</span>
+          <span className="truncate nav-label">{child.label}</span>
         </NavLink>
         <button
           type="button"
@@ -539,10 +539,11 @@ function NavChildItem({ child }: { child: NavChild }) {
           <IconChevronDown />
         </button>
       </div>
-      {open && (
+      {/* the rail has no room for the toggle, so its sub-types are always there */}
+      {(open || rail) && (
         <div className="nav-children">
           {parts.map((part) => (
-            <NavChildItem key={part.to} child={part} />
+            <NavChildItem key={part.to} child={part} rail={rail} />
           ))}
         </div>
       )}
