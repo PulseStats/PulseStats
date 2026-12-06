@@ -20,7 +20,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import { useApi } from "../hooks/useApi";
+import { useApi, useDebounced } from "../hooks/useApi";
+import type { Page, Period, PlayerRow } from "../api/types";
 import { useUrlState } from "../hooks/useUrlState";
 import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, formatAgo, formatDate } from "./ui";
 
@@ -69,6 +70,7 @@ const SEARCH = {
   sc_direction: "",
   sc_order: "newest",
   sc_player: "",
+  sc_player_name: "",
 };
 
 function asMoment(value: string): string | undefined {
@@ -142,7 +144,8 @@ export default function StatChanges({
   const filters = [url.sc_since, url.sc_until, url.sc_period, direction, group ? url.sc_player : ""].filter(
     Boolean,
   ).length;
-  const clear = () => search({ sc_since: "", sc_until: "", sc_period: "", sc_direction: "", sc_player: "" });
+  const clear = () =>
+    search({ sc_since: "", sc_until: "", sc_period: "", sc_direction: "", sc_player: "", sc_player_name: "" });
 
   if (page.error) return <ErrorBox error={page.error} onRetry={page.reload} />;
   if (!page.data) return <Spinner />;
@@ -158,7 +161,8 @@ export default function StatChanges({
   const choose = (next: string) => search({ sc_reason: next === reason ? "" : next });
   const period = page.data.search?.period ?? null;
   const memberName = url.sc_player
-    ? (items.find((change) => change.player?.target_name === url.sc_player)?.player?.name ?? url.sc_player)
+    ? url.sc_player_name ||
+      (items.find((change) => change.player?.target_name === url.sc_player)?.player?.name ?? url.sc_player)
     : "";
 
   return (
@@ -224,14 +228,22 @@ export default function StatChanges({
               <option value="lost">Biggest losses first</option>
             </select>
           </Field>
+          <Field label="Period" htmlFor="sc-period-kind" hint="A day, a map, a week…: the changes made while it was open.">
+            <PeriodPicker
+              serverRef={serverRef}
+              value={url.sc_period}
+              since={asMoment(url.sc_since)}
+              until={asMoment(url.sc_until)}
+              onChange={(id) => search({ sc_period: id })}
+            />
+          </Field>
           {group && (
-            <Field label="Member" htmlFor="sc-player" hint="Their SteamID, or pick one with the filter button of a row.">
-              <input
-                id="sc-player"
-                className="input mono"
-                value={url.sc_player}
-                placeholder="STEAM_0:1:…"
-                onChange={(event) => search({ sc_player: event.target.value.trim() })}
+            <Field label="Member" htmlFor="sc-player" hint="Type a name and pick them.">
+              <MemberPicker
+                serverRef={serverRef}
+                group={group}
+                selected={url.sc_player ? memberName : ""}
+                onChange={(target, name) => search({ sc_player: target, sc_player_name: name })}
               />
             </Field>
           )}
@@ -247,7 +259,7 @@ export default function StatChanges({
           </button>
         )}
         {group && url.sc_player && (
-          <button type="button" className="button ghost small" title="Every member" onClick={() => search({ sc_player: "" })}>
+          <button type="button" className="button ghost small" title="Every member" onClick={() => search({ sc_player: "", sc_player_name: "" })}>
             {memberName} ×
           </button>
         )}
@@ -319,7 +331,9 @@ export default function StatChanges({
                           type="button"
                           className="button quiet small"
                           title={`Only ${change.player.name}'s changes`}
-                          onClick={() => search({ sc_player: change.player?.target_name ?? "" })}
+                          onClick={() =>
+                            search({ sc_player: change.player?.target_name ?? "", sc_player_name: change.player?.name ?? "" })
+                          }
                         >
                           only
                         </button>
@@ -364,5 +378,149 @@ export default function StatChanges({
         <Pager total={page.data.total} limit={page.data.limit} offset={offset} onChange={setOffset} />
       </Card>
     </>
+  );
+}
+
+/**
+ * A group's member, found by name (#500): what is typed searches the group's players (`/players?search=` with
+ * the group), and picking one filters by them. The SteamID is what the API is given, never what anybody types.
+ */
+function MemberPicker({
+  serverRef,
+  group,
+  selected,
+  onChange,
+}: {
+  serverRef: string;
+  group: { type: string; target: string };
+  selected: string;
+  onChange: (target: string, name: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const typed = useDebounced(text.trim());
+  const found = useApi<Page<PlayerRow>>(open && typed ? serverPath(serverRef, "/players") : null, {
+    search: typed,
+    group_type: group.type,
+    group: group.target,
+    sort: "name",
+    order: "asc",
+    limit: 8,
+  });
+  if (selected && !open) {
+    return (
+      <div className="row nowrap">
+        <span className="input picker-chosen">{selected}</span>
+        <button type="button" className="button ghost small" onClick={() => onChange("", "")}>
+          Every member
+        </button>
+      </div>
+    );
+  }
+  const rows = found.data?.items ?? [];
+  return (
+    <div className="picker">
+      <input
+        id="sc-player"
+        className="input"
+        autoComplete="off"
+        placeholder="A member's name"
+        value={text}
+        role="combobox"
+        aria-expanded={open && rows.length > 0}
+        aria-controls="sc-player-list"
+        onFocus={() => setOpen(true)}
+        // after a pick's click has landed
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setOpen(true);
+        }}
+      />
+      {open && typed && (
+        <ul id="sc-player-list" className="picker-list" role="listbox">
+          {found.loading && rows.length === 0 && <li className="muted">Searching…</li>}
+          {!found.loading && rows.length === 0 && <li className="muted">No member is called that.</li>}
+          {rows.map((row) => (
+            <li key={row.target_name} role="option" aria-selected={false}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(row.target_name, row.name);
+                  setText("");
+                  setOpen(false);
+                }}
+              >
+                {row.name} <span className="muted mono">{row.target_name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+interface PeriodPage extends Page<Period> {
+  kinds: { kind: string; display_name: string }[];
+}
+
+/**
+ * A period, picked as people think of one (#500): its kind (a day, a map, a week…), then which one - the newest
+ * first, narrowed to the From/Until of the search when it has them, so "a map of last Tuesday" is two picks.
+ */
+function PeriodPicker({
+  serverRef,
+  value,
+  since,
+  until,
+  onChange,
+}: {
+  serverRef: string;
+  value: string;
+  since?: string;
+  until?: string;
+  onChange: (id: string) => void;
+}) {
+  const [kind, setKind] = useState("");
+  const kinds = useApi<PeriodPage>(serverPath(serverRef, "/periods"), { limit: 1 });
+  const list = useApi<PeriodPage>(kind ? serverPath(serverRef, "/periods") : null, { kind, since, until, limit: 100 });
+  if (kinds.error) return <span className="muted">You may not see the periods.</span>;
+  const label = (period: Period) =>
+    [period.scope_target_name, formatDate(period.started_at), period.is_open ? "(now)" : ""].filter(Boolean).join(" · ");
+  const periods = list.data?.items ?? [];
+  return (
+    <div className="row nowrap">
+      <select
+        id="sc-period-kind"
+        className="input"
+        aria-label="Period kind"
+        value={kind}
+        onChange={(event) => setKind(event.target.value)}
+      >
+        <option value="">{value ? "Chosen below" : "Any time"}</option>
+        {(kinds.data?.kinds ?? []).map((entry) => (
+          <option key={entry.kind} value={entry.kind}>
+            {entry.display_name}
+          </option>
+        ))}
+      </select>
+      {kind && (
+        <select
+          className="input"
+          aria-label="Which one"
+          value={periods.some((period) => String(period.id) === value) ? value : ""}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">{list.loading ? "Loading…" : periods.length ? "Which one?" : "None in that time"}</option>
+          {periods.map((period) => (
+            <option key={period.id} value={String(period.id)}>
+              {label(period)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 }

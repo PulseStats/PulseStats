@@ -5007,3 +5007,55 @@ td.pack-holds {
   border-bottom: 1px solid var(--border);
   padding: var(--space-2) 0;
 }
+
+/* a text field with suggestions under it (the stat changes' member, #500) */
+.picker {
+  position: relative;
+}
+
+.picker-list {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  inset-inline: 0;
+  list-style: none;
+  margin: 2px 0 0;
+  max-block-size: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  position: absolute;
+  z-index: 20;
+}
+
+.picker-list li {
+  padding: 0;
+}
+
+.picker-list li.muted {
+  padding: 6px 8px;
+}
+
+.picker-list button {
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+  padding: 6px 8px;
+  text-align: start;
+  width: 100%;
+}
+
+.picker-list button:hover,
+.picker-list button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.picker-chosen {
+  align-items: center;
+  display: inline-flex;
+}
