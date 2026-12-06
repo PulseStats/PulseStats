@@ -133,7 +133,8 @@ class ServerManager:
         """The server's overrides and its game's defaults (a pack's server_config), from the database."""
         repo = self.pulsestats_handler.repository
         overrides = await asyncio.to_thread(repo.load_server_config, server.id)
-        server.config.set_overrides(overrides)
+        own = getattr(repo, "load_server_config_descriptions", None)
+        server.config.set_overrides(overrides, await asyncio.to_thread(own, server.id) if own is not None else {})
         game_id = getattr(getattr(server, "game", None), "id", None)
         loader = getattr(repo, "load_game_config_defaults", None)
         if game_id is not None and loader is not None:

@@ -69,6 +69,8 @@ class ServerConfig:
         # what each of the game's defaults is for (a pack's server_config_descriptions, #499)
         self._game_descriptions: dict[str, str] = {}
         self._overrides: dict[str, Any] = {}
+        # what this server's own keys are for, given when one was added from the panel
+        self._override_descriptions: dict[str, str] = {}
         # to_context() is read by every rule of every event and changes only when one of the layers does (#263):
         # built once, then handed out until a setter below drops it
         self._context: dict[str, Any] | None = None
@@ -113,10 +115,13 @@ class ServerConfig:
 
     def description_of(self, key: str) -> str | None:
         """
-        What `key` is for (#499): the game's (a pack's `server_config_descriptions`), else the one a plugin
+        What `key` is for (#499): the one this server gave its own key, else the game's (a pack's
+        `server_config_descriptions`), else the one a plugin
         registered with it, else the shipped packs' one for the key, else the daemon's own for a
         `ServerConfig_Default.*` setting.
         """
+        if self._override_descriptions.get(key):
+            return self._override_descriptions[key]
         if self._game_descriptions.get(key):
             return self._game_descriptions[key]
         definition = self._definitions.get(key)
@@ -155,9 +160,16 @@ class ServerConfig:
         return "plugin" if key in self._definitions else ""
 
     # ---- overrides (database) ------------------------------------------------------------------
-    def set_overrides(self, overrides: Mapping[str, Any]) -> None:
+    def set_overrides(self, overrides: Mapping[str, Any], descriptions: Mapping[str, str] | None = None) -> None:
         self._overrides = {k: v for k, v in overrides.items() if self.valid_key(k)}
+        self._override_descriptions = {k: str(v) for k, v in (descriptions or {}).items() if k in self._overrides and v}
         self._changed()
+
+    def set_override_description(self, key: str, description: str | None) -> None:
+        if description:
+            self._override_descriptions[key] = description
+        else:
+            self._override_descriptions.pop(key, None)
 
     def set_override(self, key: str, value: Any) -> None:
         if not self.valid_key(key):
@@ -167,6 +179,7 @@ class ServerConfig:
 
     def clear_override(self, key: str) -> None:
         self._overrides.pop(key, None)
+        self._override_descriptions.pop(key, None)
         self._changed()
 
     # ---- reading ----------------------------------------------------------------------------------

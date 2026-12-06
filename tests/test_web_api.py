@@ -4100,6 +4100,42 @@ class ApplyPackTests(WebBase):
         await self.client()
         self.assertEqual(self.server.config.description_of("SkillMaxChange"), "The most a kill gives.")
 
+    async def test_a_key_added_from_the_panel_says_what_it_is_for(self):
+        put = await self.admin.put("/api/servers/test1/config",
+                                   {"values": {"mine.boss_points": 5},
+                                    "descriptions": {"mine.boss_points": "  Points for the boss: 0 turns it off.  "}})
+        self.assertEqual(put.status, 200, put.text)
+        self.assertEqual(self.repo.server_config_descriptions[self.server.id]["mine.boss_points"],
+                         "Points for the boss: 0 turns it off.")
+        described = {item["key"]: item["description"]
+                     for item in (await self.admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual(described["mine.boss_points"], "Points for the boss: 0 turns it off.")
+        # read again when the server connects
+        self.server.config.set_overrides({})
+        await self.client()
+        self.assertEqual(self.server.config.description_of("mine.boss_points"), "Points for the boss: 0 turns it off.")
+        # changed alone, then cleared
+        await self.admin.put("/api/servers/test1/config", {"descriptions": {"mine.boss_points": "Boss points."}})
+        self.assertEqual(self.server.config.description_of("mine.boss_points"), "Boss points.")
+        await self.admin.put("/api/servers/test1/config", {"descriptions": {"mine.boss_points": None}})
+        self.assertIsNone(self.server.config.description_of("mine.boss_points"))
+        self.assertNotIn("mine.boss_points", self.repo.server_config_descriptions[self.server.id])
+
+    async def test_only_a_key_of_the_servers_own_can_be_described(self):
+        response = await self.admin.put("/api/servers/test1/config", {"descriptions": {"nobody.has_it": "x"}})
+        self.assertEqual(response.status, 400, response.text)
+        too_long = await self.admin.put("/api/servers/test1/config",
+                                        {"values": {"mine.knob": 1}, "descriptions": {"mine.knob": "x" * 256}})
+        self.assertEqual(too_long.status, 400, too_long.text)
+        self.assertNotIn("mine.knob", self.repo.server_config.get(self.server.id, {}))
+
+    async def test_removing_a_key_drops_its_description(self):
+        await self.admin.put("/api/servers/test1/config",
+                             {"values": {"mine.knob": 1}, "descriptions": {"mine.knob": "A knob."}})
+        await self.admin.put("/api/servers/test1/config", {"values": {"mine.knob": None}})
+        self.assertIsNone(self.server.config.description_of("mine.knob"))
+        self.assertNotIn("mine.knob", self.repo.server_config_descriptions.get(self.server.id, {}))
+
     async def test_a_game_whose_pack_came_without_descriptions_gets_the_shipped_ones(self):
         """A pack applied before #499 stored no descriptions: SkillMode still says what each value does."""
         self.repo.game_config_defaults[self.server.game.id] = {"SkillMode": 0}
