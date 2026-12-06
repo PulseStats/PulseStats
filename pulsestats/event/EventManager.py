@@ -19,10 +19,11 @@ from pulsestats.Constants import SERVER_ENTITY_TYPE
 from pulsestats.core.Batch import STAT_CHANGE_REASON, BufferedEvent
 from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
+from pulsestats.event.listeners import evaluate as evaluate_listener_value, parse_listeners
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
 from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
-from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token
+from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token, operand_loops
 from pulsestats.server.Connection import RateLimiter
 from pulsestats.utils.common import check_patch_keys, from_unix, merge_patch, now_ts, validate_data
 
@@ -196,6 +197,12 @@ class EventManager:
             except ValueError as e:
                 self.logger.error("Skipping invalid event '%s': %s", row["event_name"], e)
                 continue
+            try:
+                event.set_listeners(row.get("listeners") or [])
+            except ValueError as e:
+                # the event still counts: only what it does on its own is left out until somebody fixes it
+                self.logger.error("[%s] the listeners of '%s' are ignored: %s", self.server.short_name,
+                                  event.event_name, e)
             event.set_roles(roles_by_event.get(event.id, {}))
             self._add_event(event)
 
@@ -218,9 +225,10 @@ class EventManager:
                 fields["is_active"], fields["event_override_name"] = existing.is_active, existing.event_override_name
                 fields["dont_save"] = existing.dont_save
                 fields["ignore_min_players"] = existing.ignore_min_players
+                fields["listeners"] = existing.listeners
                 wanted = {**prepared["candidate"].persisted_fields(), "is_active": existing.is_active,
                           "event_override_name": existing.event_override_name, "dont_save": existing.dont_save,
-                          "ignore_min_players": existing.ignore_min_players}
+                          "ignore_min_players": existing.ignore_min_players, "listeners": existing.listeners}
                 if existing.persisted_fields() == wanted:
                     continue
 
@@ -228,7 +236,7 @@ class EventManager:
                 self.server.id, name, fields["event_displayname"], event_entity_type.id if event_entity_type else None,
                 fields["event_data"],
                 fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
-                fields["ignore_min_players"],
+                fields["ignore_min_players"], fields["listeners"],
             )
             self.repository.replace_event_roles(event_id, [(k, t.id) for k, t in roles.items()])
             if existing is None:
@@ -527,6 +535,19 @@ class EventManager:
         if type_code and event_entity_type is None:
             raise ValueError(f"Unknown event_entity_type '{type_code}'")
 
+        listeners = data.get("listeners") or []
+        for index, listener in enumerate(parse_listeners(listeners, name)):
+            for recipient in listener.notification:
+                role = roles.get(recipient)
+                if recipient != "broadcast" and (role is None or not role.is_player):
+                    raise ValueError(f"listeners[{index}] of '{name}': notification recipient '{recipient}' must be "
+                                     f"a player role of the event or 'broadcast'")
+            for operand in [*listener.variables.values(), *listener.run]:
+                for loop in operand_loops(operand):
+                    if loop.variable in roles:
+                        raise ValueError(f"listeners[{index}] of '{name}': the loop variable '{loop.variable}' "
+                                         f"would hide the role of the same name")
+
         override_name = data.get("event_override_name")
         if override_name:
             if override_name == name:
@@ -543,6 +564,7 @@ class EventManager:
             "dont_save": data.get("dont_save", False),
             "ignore_min_players": data.get("ignore_min_players", False),
             "is_active": data.get("is_active", True),
+            "listeners": listeners,
         }
         candidate = Event(0, name, event_entity_type=event_entity_type, **fields)
         candidate.set_roles(roles)
@@ -562,7 +584,7 @@ class EventManager:
             event_entity_type.id if event_entity_type else None,
             fields["event_data"],
             fields["event_override_name"], fields["description"], fields["is_active"], fields["dont_save"],
-            fields["ignore_min_players"],
+            fields["ignore_min_players"], fields["listeners"],
         )
         await asyncio.to_thread(
             self.repository.replace_event_roles, event_id, [(key, t.id) for key, t in roles.items()]
@@ -574,6 +596,7 @@ class EventManager:
             event.event_override_name, event.description = fields["event_override_name"], fields["description"]
             event.is_active, event.event_entity_type = fields["is_active"], event_entity_type
             event.dont_save, event.ignore_min_players = fields["dont_save"], fields["ignore_min_players"]
+            event.set_listeners(fields["listeners"])
         else:
             event = Event(event_id, name, event_entity_type=event_entity_type, **fields)
             self._add_event(event)
@@ -584,7 +607,7 @@ class EventManager:
     # everything `register` accepts for an event, except its name
     EDITABLE = (
         "event_displayname", "event_entity_type", "event_data",
-        "event_override_name", "description", "dont_save", "ignore_min_players", "is_active", "roles",
+        "event_override_name", "description", "dont_save", "ignore_min_players", "is_active", "roles", "listeners",
     )
 
     async def edit_event(self, event_name: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -870,6 +893,9 @@ class EventManager:
             exempt = period_event or event.ignore_min_players
             below_minimum = not exempt and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
             changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+            # what the event does on its own (#497): after the stats, so a listener reads what the event left
+            if event.parsed_listeners:
+                self._run_listeners(event, payload, participants)
         finally:
             _RULE_NOTIFICATIONS.reset(token)
         # before the periods: a period_end this event closes sends its own messages, and they read after these
@@ -881,6 +907,55 @@ class EventManager:
         if not period_event:              # fired by the period manager itself: a period type bound to it could loop
             await server.period_manager.handle_event(event.event_name, participants, occurred)
         return changes
+
+    def _run_listeners(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> None:
+        """
+        The event's own listeners (#497, event/listeners.py), in order. Each one has its own `variables`; a
+        listener that fails is logged once and the next one still runs, the way one stat's rule failing does not
+        stop the others. What they send joins the event's notify frame (send_notification).
+        """
+        server = self.server
+        resolver = ContextResolver({"now": now_ts()})
+        resolver.add_object("event", {"name": event.event_name, **payload})
+        for key in event.roles:
+            resolver.add_object(key, participants.get(key))
+        resolver.add_object("server", server)
+        resolver.add_object("config", server.config.to_context())
+        for namespace, functions in server.namespaces.items():
+            resolver.add_object(namespace, functions)
+        base = resolver.build()
+        if any(listener.reads_online_players for listener in event.parsed_listeners):
+            load_online_players(base)
+
+        for index, listener in enumerate(event.parsed_listeners):
+            context = {**base, "variables": {}}
+            try:
+                if not Evaluator.evaluate_condition(listener.enabled, context):
+                    continue
+                for name, value in listener.variables.items():
+                    matched, result = evaluate_listener_value(value, context)
+                    if matched:
+                        context["variables"][name] = result
+                for value in listener.run:
+                    evaluate_listener_value(value, context)
+                if not listener.notification or not Evaluator.evaluate_condition(listener.notification_enabled,
+                                                                                 context):
+                    continue
+                for recipient, template in listener.notification.items():
+                    if not Evaluator.evaluate_condition(listener.recipient_enabled.get(recipient, 1), context):
+                        continue
+                    target = "broadcast" if recipient == "broadcast" else context.get(recipient)
+                    if target is None:
+                        continue            # a role that did not resolve: nobody to send it to
+                    message = TEMPLATE_TOKEN.sub(
+                        lambda match, token_context=context: self._format_template_token(
+                            match.group(1), token_context, event.event_name),
+                        template,
+                    )
+                    self.send_notification(target, message)
+            except (EvaluationError, ValueError, TypeError, ArithmeticError) as e:
+                self._warn_once(("listener", event.event_name, index, str(e)), "[%s] listener %d of '%s': %s",
+                                server.short_name, index, event.event_name, e)
 
     def _apply_rules(self, event: Event, payload: dict[str, Any], participants: dict[str, Entity]) -> list[StatChange]:
         server = self.server

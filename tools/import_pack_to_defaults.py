@@ -35,10 +35,12 @@ from pulsestats.entity.info.info import EntityInfoDefinition             # noqa:
 from pulsestats.Constants import ValueType                                # noqa: E402
 from pulsestats.entity.stat.stat import EntityStatDefinition, StatCategory  # noqa: E402
 from pulsestats.event.Event import Event                                  # noqa: E402
+from pulsestats.event.listeners import parse_listeners                    # noqa: E402
 from pulsestats.event.builtin import BUILTIN_EVENTS, BUILTIN_EVENT_NAMES  # noqa: E402
 from pulsestats.period.PeriodManager import award_config, parse_award_config  # noqa: E402
 from pulsestats.resolvers.Evaluator import Evaluator                     # noqa: E402
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, is_color_token  # noqa: E402
+from pulsestats.resolvers.ValueResolver import operand_expressions as value_expressions  # noqa: E402
 from pulsestats.utils.common import valid_target_name, validate_data     # noqa: E402
 from pulsestats.utils.packfile import read_pack                         # noqa: E402
 
@@ -254,6 +256,11 @@ def validate_pack(bundle: dict) -> list[str]:
             ev = Event(0, name, item["event_displayname"], event_data=item.get("event_data"),
                        event_override_name=item.get("event_override_name"))
             ev.set_roles(roles)
+            for index, listener in enumerate(parse_listeners(item.get("listeners"), name)):
+                for recipient in listener.notification:
+                    if recipient != "broadcast" and (recipient not in roles or not roles[recipient].is_player):
+                        raise ValueError(f"listeners[{index}]: notification recipient '{recipient}' must be a "
+                                         f"player role of the event or 'broadcast'")
             events[name] = ev
         guard(label, check)
 
@@ -350,6 +357,25 @@ def validate_pack(bundle: dict) -> list[str]:
             unknown = variables_used(token) - generated
             if unknown:
                 raise ValueError(f"{where} reads unknown variables {sorted(unknown)} (a template has <role>_<stat>_change, _delta, _old, _new)")
+
+    # ---- event listeners (#497): a config key they read must be the pack's, as for a rule ---------------------
+    for item in bundle.get("events") or []:
+        if not item.get("listeners") or item.get("event_name") not in events:
+            continue
+        def check_listener_config(item=item):
+            for index, listener in enumerate(parse_listeners(item["listeners"], item["event_name"])):
+                expressions = [expression for operand in [*listener.variables.values(), *listener.run]
+                               for expression in value_expressions(operand)]
+                for condition in (listener.enabled, listener.notification_enabled, *listener.recipient_enabled.values()):
+                    if isinstance(condition, str):
+                        expressions.append(condition)
+                for template in listener.notification.values():
+                    expressions += [token for token in TEMPLATE_TOKEN.findall(template) if not is_color_token(token)]
+                for expression in expressions:
+                    for path in config_refs(expression):
+                        if path not in config_keys:
+                            raise ValueError(f"listeners[{index}] reads config '{path}', which is not in server_config")
+        guard(f"events[{item.get('event_name')}]", check_listener_config)
 
     seen = set()
     for item in bundle.get("stats") or []:
@@ -868,16 +894,17 @@ class MysqlStore:
         self.cur.execute(
             "INSERT INTO pulsestats_event_types_defaults "
             "(game_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description, "
-            "dont_save, ignore_min_players, is_active) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "dont_save, ignore_min_players, is_active, listeners) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON DUPLICATE KEY UPDATE event_displayname = VALUES(event_displayname), event_entity_type_id = VALUES(event_entity_type_id), "
             "event_data = VALUES(event_data), event_override_name = VALUES(event_override_name), description = VALUES(description), "
             "dont_save = VALUES(dont_save), ignore_min_players = VALUES(ignore_min_players), "
-            "is_active = VALUES(is_active), id = LAST_INSERT_ID(id)",
+            "is_active = VALUES(is_active), listeners = VALUES(listeners), id = LAST_INSERT_ID(id)",
             (game_id, d["event_name"], d["event_displayname"], type_id,
              json.dumps(d.get("event_data") or {}),
              d.get("event_override_name"), d.get("description"), int(d.get("dont_save", False)),
-             int(d.get("ignore_min_players", False)), int(d.get("is_active", True))))
+             int(d.get("ignore_min_players", False)), int(d.get("is_active", True)),
+             json.dumps(d["listeners"]) if d.get("listeners") else None))
         return int(self.cur.lastrowid)
 
     def replace_roles(self, event_id, roles):

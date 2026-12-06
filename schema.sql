@@ -325,6 +325,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types (
     dont_save            TINYINT(1) NOT NULL DEFAULT 0,   -- 1: process it, never keep the row (see event/EventManager.py)
     ignore_min_players   TINYINT(1) NOT NULL DEFAULT 0,   -- 1: its stats count however empty the server is (#254)
     is_active            TINYINT(1) NOT NULL DEFAULT 1,
+    listeners            JSON NULL,                       -- what it does on its own (#497), see event/listeners.py
     created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -802,6 +803,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_event_types_defaults (
     dont_save            TINYINT(1) NOT NULL DEFAULT 0,
     ignore_min_players   TINYINT(1) NOT NULL DEFAULT 0,
     is_active            TINYINT(1) NOT NULL DEFAULT 1,
+    listeners            JSON NULL,
 
     UNIQUE KEY uq_event_type_default (game_id, event_name),
     FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT,

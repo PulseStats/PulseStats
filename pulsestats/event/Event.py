@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import MAX_STRING_LENGTH, ValueType
+from pulsestats.event.listeners import EventListener, check_listeners, parse_listeners
 from pulsestats.resolvers.Evaluator import Evaluator
 from pulsestats.utils.common import is_identifier
 
@@ -169,6 +170,13 @@ class Event:
             "validator": lambda x: isinstance(x, bool),
             "error_msg": "is_active must be a boolean",
         },
+        # what the event does on its own, without a stat (#497): see event/listeners.py
+        "listeners": {
+            "essential": False,
+            "validator": check_listeners,
+            "error_msg": "listeners must be a list of {enabled?, variables?, run?, notification?} objects "
+                         "(see Event listeners in the docs)",
+        },
     }
 
     def __init__(
@@ -183,6 +191,7 @@ class Event:
         dont_save: bool = False,
         ignore_min_players: bool = False,
         is_active: bool = True,
+        listeners: list[dict[str, Any]] | None = None,
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
     ):
@@ -204,6 +213,9 @@ class Event:
         # it is what tells a game plugin which of its events it must keep sending while nothing else counts.
         self.ignore_min_players: bool = ignore_min_players
         self.is_active: bool = is_active
+        # #497: kept as written (what is stored and edited) and parsed (what runs)
+        self.listeners: list[dict[str, Any]] = list(listeners or [])
+        self.parsed_listeners: list[EventListener] = parse_listeners(self.listeners, event_name)
         self.created_at = created_at
         self.updated_at = updated_at
         self.roles: dict[str, EventRole] = {}
@@ -243,8 +255,13 @@ class Event:
             "dont_save": self.dont_save,
             "ignore_min_players": self.ignore_min_players,
             "is_active": self.is_active,
+            "listeners": self.listeners,
             "roles": {key: role.entity_type.code for key, role in self.roles.items()},
         }
+
+    def set_listeners(self, listeners: list[dict[str, Any]] | None) -> None:
+        parsed = parse_listeners(listeners or [], self.event_name)      # raises before anything changes
+        self.listeners, self.parsed_listeners = list(listeners or []), parsed
 
     # ----------------------------------------------------------------------------------
     # Payload validation

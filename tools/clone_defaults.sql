@@ -75,9 +75,9 @@ WHERE d.game_id = @game AND JSON_EXTRACT(d.infos, CONCAT('$.', di.info_key)) IS 
 -- 6. event types
 INSERT IGNORE INTO pulsestats_event_types
     (server_id, event_name, event_displayname, event_entity_type_id, event_data, event_override_name, description,
-     dont_save, ignore_min_players, is_active)
+     dont_save, ignore_min_players, is_active, listeners)
 SELECT @srv, e.event_name, e.event_displayname, t.id, e.event_data, e.event_override_name, e.description,
-       e.dont_save, e.ignore_min_players, e.is_active
+       e.dont_save, e.ignore_min_players, e.is_active, e.listeners
 FROM pulsestats_event_types_defaults e
 LEFT JOIN pulsestats_entity_types_defaults dt ON dt.id = e.event_entity_type_id
 LEFT JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
@@ -99,6 +99,14 @@ UPDATE pulsestats_event_types
 SET ignore_min_players = (SELECT de.ignore_min_players FROM pulsestats_event_types_defaults de
                           WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name)
 WHERE server_id = @srv AND ignore_min_players = 0
+  AND EXISTS (SELECT 1 FROM pulsestats_event_types_defaults de
+              WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name);
+
+-- and the pack's listeners (#497) for an event cloned before it had any: a server's own are left as they are
+UPDATE pulsestats_event_types
+SET listeners = (SELECT de.listeners FROM pulsestats_event_types_defaults de
+                 WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name)
+WHERE server_id = @srv AND listeners IS NULL
   AND EXISTS (SELECT 1 FROM pulsestats_event_types_defaults de
               WHERE de.game_id = @game AND de.event_name = pulsestats_event_types.event_name);
 

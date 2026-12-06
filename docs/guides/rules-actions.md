@@ -141,3 +141,46 @@ event does not name, like each winner of a round, or one that does not wait for 
   message to the same recipient is sent once per event (a `"role": "this"` rule that broadcasts sends it once,
   not once per player), a server sends at most **64** of them a second, and the messages of one event fit in
   **128 KiB**. What goes over is dropped and logged once.
+
+## Doing something on an event without a stat (`listeners`)
+
+A stat's rule runs on an event to change that stat. When an event should *do* something that is not about one stat
+of its own (a broadcast when a round starts, a bonus for the round's MVP, a stat moved on another entity) give the
+event type a list of `listeners`:
+
+```json
+{
+    "event_name": "round_start",
+    "event_displayname": "Round start",
+    "roles": {"srv": "server", "map": "map"},
+    "listeners": [
+        {
+            "description": "Say who is playing",
+            "enabled": "len(server.online_players) >= 2",
+            "variables": {"online": "len(server.online_players)"},
+            "notification": {
+                "broadcast": "{config.ChatTag} Round started on {map.target_name} with {variables.online} players"
+            }
+        }
+    ]
+}
+```
+
+Each listener can have:
+
+| Key | What it is |
+|---|---|
+| `enabled` | a condition: the listener does nothing when it is false |
+| `variables` | worked out in order and read as `variables.<name>` by what follows; a value is what a rule's is (an expression, an `if`/`elif`/`else` list, a `for` loop) |
+| `run` | a list of values worked out for what they **do**: `entity_manager.set_entity_stat(...)`, `player_manager.send_notification(...)`... What they give is thrown away |
+| `notification` | the same object as a rule's: `broadcast` or a **player role** of the event, each a template, with `enabled` conditions. Sent whether or not any stat moved |
+| `description` | what it is for, for whoever reads the pack |
+
+A listener needs a `run` or a `notification`, and an event has at most 16 of them. They run in order **after** the
+event's stat rules, so they read the values the event left, and one that fails is logged once and the next one still
+runs. **MinPlayers does not hold them back**: they are not stats. A listener that changes a stat should check the
+server itself in its `enabled` (`len(server.online_players) >= 4`).
+
+In a pack, `listeners` goes on the event as above; on the website it is in an event's JSON view (*Events* → the
+event → *JSON*), and the list marks an event that has some. The built-in events (`player_connect`...) cannot have
+any, as they cannot be edited.
