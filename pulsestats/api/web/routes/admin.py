@@ -116,7 +116,9 @@ async def list_settings(
             "effective_value": (_mask(context.config.get(key, row["setting_value"])) if secret
                                 else context.config.get(key, row["setting_value"])),
             "default": defaults.get(key),
-            "description": row["description"] or Config.DESCRIPTIONS.get(key),
+            # the daemon's own text first: the row's is the one written when the row was seeded, and goes stale
+            # when a newer version says it better; a row added by hand has only its own
+            "description": Config.DESCRIPTIONS.get(key) or row["description"],
             "updated_at": ser.iso(row["updated_at"]),
             "from_environment": key in overridden,
             "restart_required": key in _RESTART_KEYS,

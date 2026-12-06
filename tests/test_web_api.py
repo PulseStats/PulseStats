@@ -4066,6 +4066,24 @@ class ApplyPackTests(WebBase):
         sources = {item["key"]: item["source"] for item in config["items"]}
         self.assertEqual(sources["SkillMode"], "game")
 
+    async def test_each_config_key_says_what_it_is_for(self):
+        """#499: the pack's descriptions, a plugin's, and the daemon's own for its switches."""
+        self.server.config.add_definition("mine.knob", 1, "A knob of my plugin.")
+        await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
+        shipped = load_pack("css_default.json")["server_config_descriptions"]
+        self.assertEqual(self.repo.game_config_descriptions[self.server.game.id]["SkillMode"], shipped["SkillMode"])
+        config = (await self.admin.get("/api/servers/test1/config")).json()
+        described = {item["key"]: item["description"] for item in config["items"]}
+        self.assertEqual(described["SkillMode"], shipped["SkillMode"])
+        self.assertEqual(described["mine.knob"], "A knob of my plugin.")
+        self.assertEqual(described["MinPlayers"], Config.DESCRIPTIONS["ServerConfig_Default.MinPlayers"])
+
+    async def test_the_games_config_descriptions_are_read_when_the_server_connects(self):
+        self.repo.game_config_defaults[self.server.game.id] = {"SkillMaxChange": 30}
+        self.repo.game_config_descriptions[self.server.game.id] = {"SkillMaxChange": "The most a kill gives."}
+        await self.client()
+        self.assertEqual(self.server.config.description_of("SkillMaxChange"), "The most a kill gives.")
+
     async def test_a_server_override_still_wins_over_the_games_default(self):
         await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
         response = await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": 2}})

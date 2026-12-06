@@ -572,6 +572,15 @@ def validate_pack(bundle: dict) -> list[str]:
         for key, value in config.items():
             if not ServerConfig.valid_key(key) or not isinstance(value, (str, int, float, bool)):
                 errors.append(f"server_config[{key}]: key must be dotted identifiers and the value a string, number or boolean")
+    descriptions = bundle.get("server_config_descriptions") or {}
+    if not isinstance(descriptions, dict):
+        errors.append("server_config_descriptions must be an object {'section.key': 'what it is for'}")
+    else:
+        for key, text in descriptions.items():
+            if not isinstance(config, dict) or key not in config:
+                errors.append(f"server_config_descriptions[{key}]: not a key of server_config")
+            elif not isinstance(text, str) or not 0 < len(text) <= 255:
+                errors.append(f"server_config_descriptions[{key}]: must be a text of 1 to 255 characters")
 
     errors.extend(validate_tests(bundle, set(types)))
     return errors
@@ -705,8 +714,9 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
         store.upsert_period_type(game_id, p)
     for a in bundle.get("awards") or []:
         store.upsert_award(game_id, type_ids[a["entity_type"]], award_columns(a))
+    descriptions = bundle.get("server_config_descriptions") or {}
     for key, value in (bundle.get("server_config") or {}).items():
-        store.upsert_server_config(game_id, key, value)
+        store.upsert_server_config(game_id, key, value, descriptions.get(key))
 
     pruned = {}
     if prune:
@@ -724,6 +734,7 @@ class MemoryStore:
     def __init__(self):
         self.types, self.infos, self.stats, self.entities, self.events, self.roles = {}, {}, {}, {}, {}, {}
         self.period_types, self.awards, self.server_config = {}, {}, {}
+        self.server_config_descriptions = {}
         self._n = 0
 
     def _id(self):
@@ -742,8 +753,10 @@ class MemoryStore:
         return self._up(self.period_types, (game_id, d["kind"]), {**d})
     def upsert_award(self, game_id, type_id, d):
         return self._up(self.awards, (game_id, d["period_kind"], d["award_key"], d.get("scope_target", "")), {**d, "entity_type_id": type_id})
-    def upsert_server_config(self, game_id, key, value):
+    def upsert_server_config(self, game_id, key, value, description=None):
         self.server_config[(game_id, key)] = value
+        if description:
+            self.server_config_descriptions[(game_id, key)] = description
     def upsert_info(self, game_id, type_id, d):
         return self._up(self.infos, (type_id, d["info_key"]), {**d})
     def upsert_stat(self, game_id, type_id, d):
@@ -813,10 +826,11 @@ class MysqlStore:
              json.dumps(d["value_config"]), d.get("image") or None,
              d.get("sort_order", "desc"), d.get("min_value", 1), d.get("top_n", 1), d.get("scope_target", ""), int(d.get("is_active", True))))
 
-    def upsert_server_config(self, game_id, key, value):
+    def upsert_server_config(self, game_id, key, value, description=None):
         self.cur.execute(
-            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (%s, %s, %s) "
-            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)", (game_id, key, json.dumps(value)))
+            "INSERT INTO pulsestats_servers_config_defaults (game_id, config_key, config_value, description) VALUES (%s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), description = COALESCE(VALUES(description), description)",
+            (game_id, key, json.dumps(value), description or None))
 
     def upsert_info(self, game_id, type_id, d):
         self.cur.execute(

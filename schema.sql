@@ -828,6 +828,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers_config_defaults (
     game_id      INT NOT NULL,
     config_key   VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     config_value JSON NOT NULL,
+    description  VARCHAR(255) NULL,                  -- what the key is for (a pack's server_config_descriptions)
 
     PRIMARY KEY (game_id, config_key),
     FOREIGN KEY (game_id) REFERENCES pulsestats_games(id) ON DELETE RESTRICT

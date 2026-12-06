@@ -437,6 +437,7 @@ async def generate(context: Any, repository: Any, server: Any, entity_types: lis
             raise ValueError(f"'{code}' is not an entity type a pack can carry the entities of")
         pack["entities"] += await _entities(context, repository, entity_type)
     pack["server_config"] = dict(sorted(server.config.pack_values().items()))
+    pack["server_config_descriptions"] = dict(sorted(server.config.pack_descriptions().items()))
     # the definitions' own value_config / data objects are in there: the pack is the caller's to change
     return copy.deepcopy(pack)
 
@@ -566,10 +567,14 @@ async def apply_rest(context: Any, repository: Any, server: Any,
     if not isinstance(server_config, dict):
         errors.append("server_config: must be an object {'key': value}")
         server_config = {}
+    descriptions = bundle.get("server_config_descriptions") or {}
+    if not isinstance(descriptions, dict):
+        errors.append("server_config_descriptions: must be an object {'key': 'what it is for'}")
+        descriptions = {}
     game = getattr(server, "game", None)
     for key, value in server_config.items():
         try:
-            await _apply_game_config_default(context, repository, server, game, key, value)
+            await _apply_game_config_default(context, repository, server, game, key, value, descriptions.get(key))
             counts["server_config"] += 1
         except Exception as e:                      # noqa: BLE001
             errors.append(f"server_config[{key}]: {_message(e)}")
@@ -578,7 +583,7 @@ async def apply_rest(context: Any, repository: Any, server: Any,
 
 
 async def _apply_game_config_default(context: Any, repository: Any, server: Any, game: Any, key: Any,
-                                     value: Any) -> None:
+                                     value: Any, description: Any = None) -> None:
     """
     One key of the pack's `server_config`, stored as a default of the server's GAME and applied to every
     running server of that game.
@@ -594,12 +599,15 @@ async def _apply_game_config_default(context: Any, repository: Any, server: Any,
         raise ValueError("the key must be dotted identifiers")
     if not isinstance(value, (str, int, float, bool)):
         raise ValueError("the value must be a string, a number or a boolean")
+    if description is not None and (not isinstance(description, str) or len(description) > 255):
+        raise ValueError("its description must be a string of at most 255 characters")
     if game is None:
         raise ValueError("the server has no game")
-    await context.run(repository.set_game_config_default, game.id, key, value)
+    description = (description or "").strip() or None
+    await context.run(repository.set_game_config_default, game.id, key, value, description)
     for other in context.handler.server_manager.servers.values():
         if getattr(getattr(other, "game", None), "id", None) == game.id:
-            other.config.set_game_default(key, value)
+            other.config.set_game_default(key, value, description)
 
 
 async def _apply_award(context: Any, repository: Any, server: Any, row: dict[str, Any]) -> None:

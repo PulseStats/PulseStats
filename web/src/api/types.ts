@@ -1330,9 +1330,11 @@ export interface WebsitePayload extends WebsiteSettings {
 export interface ConfigRow {
   key: string;
   value: unknown;
-  source: "override" | "default" | "plugin";
+  source: "override" | "default" | "game" | "plugin";
   override: unknown;
   default: unknown;
+  /** What the key is for: its game's pack, the plugin that registered it, or the daemon's own (#499). */
+  description: string | null;
 }
 
 export interface User {

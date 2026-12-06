@@ -51,7 +51,7 @@ function expectedKind(row: ConfigRow) {
   return kind === "unknown" ? jsonKind(row.default) : kind;
 }
 
-type Source = "" | "override" | "default" | "plugin";
+type Source = "" | "override" | "default" | "game" | "plugin";
 
 const CONFIG_SEARCH = { q: "", source: "" };
 
@@ -130,7 +130,11 @@ export default function ConfigPage() {
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (config.data?.items ?? []).filter(
-      (row) => (!needle || row.key.toLowerCase().includes(needle)) && (!source || row.source === source),
+      (row) =>
+        (!needle ||
+          row.key.toLowerCase().includes(needle) ||
+          (row.description ?? "").toLowerCase().includes(needle)) &&
+        (!source || row.source === source),
     );
   }, [config.data, filter, source]);
 
@@ -172,16 +176,17 @@ export default function ConfigPage() {
       </header>
 
       <div className="toolbar">
-        <SearchInput value={filter} onChange={setFilter} placeholder="Search a configuration key" />
+        <SearchInput value={filter} onChange={setFilter} placeholder="Search a key or what it does" />
         <AdvancedSearch activeCount={source ? 1 : 0} onClear={() => setSource("")}>
           <Field
             label="Where the value comes from"
-            hint="An override is a row of this server's own; a default comes from the settings or from a plugin."
+            hint="An override is a row of this server's own; a default comes from the settings, the game's pack or a plugin."
           >
             <select className="input" value={source} onChange={(event) => setSource(event.target.value as Source)}>
               <option value="">Anywhere</option>
               <option value="override">This server's override</option>
               <option value="default">The ServerConfig_Default settings</option>
+              <option value="game">The game's defaults (its pack)</option>
               <option value="plugin">A default a plugin registered</option>
             </select>
           </Field>
@@ -227,6 +232,7 @@ export default function ConfigPage() {
                 <tr key={row.key}>
                   <td className="cell-wide">
                     <code className="wrap">{row.key}</code>
+                    {row.description && <div className="muted wrap">{row.description}</div>}
                   </td>
                   <td className="cell-value">
                     <code className="wrap">{formatValue(row.value)}</code>

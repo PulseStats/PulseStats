@@ -148,7 +148,8 @@ async def get_config(
 ) -> dict:
     """
     The effective configuration and where each value comes from: an override row, the
-    `ServerConfig_Default.*` settings, or a default a plugin registered.
+    `ServerConfig_Default.*` settings, or a default a plugin registered. Each key says what it is for when
+    something does (#499): its game's pack, the plugin that registered it, or the daemon for its own switches.
     """
     overrides = {row["config_key"]: row["config_value"] for row in
                  await context.run(repository.server_config_rows, server.id)}
@@ -159,7 +160,8 @@ async def get_config(
         source = "override" if key in overrides else ("default" if key in defaults else
                                                       (server.config.source_of(key) or "plugin"))
         items.append({"key": key, "value": merged[key], "source": source,
-                      "override": overrides.get(key), "default": defaults.get(key)})
+                      "override": overrides.get(key), "default": defaults.get(key),
+                      "description": server.config.description_of(key)})
     return {"items": items, "overrides": overrides}
 
 

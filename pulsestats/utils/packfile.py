@@ -24,7 +24,8 @@ How a child is laid over its parent (the parent being resolved first, so a chain
     parent's item by its key alone (`{"event_name": "round_end"}`) changes nothing in it but places it.
   * `remove` DELETES parent items: per section, a list of keys - a string for the one-field keys, an object
     for the others. For `server_config`, a list of config keys.
-  * `server_config` is merged key by key.
+  * `server_config` and `server_config_descriptions` are merged key by key; removing a `server_config` key
+    removes its description too.
   * `_comment` and `tests` are the pack's own and are never inherited.
   * `extends` names a file in the same folder (or, for the panel's packs, in the first of its folders that has it).
 
@@ -96,7 +97,7 @@ def merge(parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
 
     out: dict[str, Any] = {key: copy.deepcopy(value) for key, value in parent.items() if key not in OWN_KEYS}
     for key, value in child.items():
-        if key in (EXTENDS, REMOVE) or key in KEYS or key == "server_config":
+        if key in (EXTENDS, REMOVE) or key in KEYS or key in ("server_config", "server_config_descriptions"):
             continue
         out[key] = copy.deepcopy(value)     # _comment, tests, anything else: the child's own
 
@@ -131,6 +132,12 @@ def merge(parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
             config.pop(key)
         config.update(child.get("server_config") or {})
         out["server_config"] = config
+    if "server_config_descriptions" in parent or "server_config_descriptions" in child:
+        descriptions = dict(parent.get("server_config_descriptions") or {})
+        for key in removals.get("server_config") or []:
+            descriptions.pop(key, None)
+        descriptions.update(child.get("server_config_descriptions") or {})
+        out["server_config_descriptions"] = descriptions
     return out
 
 

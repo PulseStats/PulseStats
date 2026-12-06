@@ -6,7 +6,8 @@
 
 
 A pack (`games/css_default.json`) is a whole schema in one file: `entity_types`, `infos`, `stats`, `entities`, `events`,
-`period_types`, `awards` and `server_config` for the defaults. Each entry under `entities` names an entity type and
+`period_types`, `awards` and `server_config` for the defaults (with `server_config_descriptions`, what each of those
+keys is for: `{"SkillMode": "What the victim loses..."}`, shown beside the key on a server's *Configuration* page). Each entry under `entities` names an entity type and
 target name, with optional `display_name` and an `infos` object whose keys must be defined for that type.
 
 Three are shipped, one per game plugin:
@@ -97,7 +98,8 @@ A pack can inherit another pack of the same folder and only say what it does dif
   replacing the whole list, `null` removing a field. `"_replace": true` replaces the parent's item instead.
 - An item the parent does not have is **added**.
 - `remove` **deletes** parent items (a string for the one-field keys, an object for the others) and
-  `server_config` keys. `server_config` itself is merged key by key.
+  `server_config` keys (and their descriptions). `server_config` and `server_config_descriptions` are merged key
+  by key.
 - Order: the parent's items the child does not list come first, then the child's, in the child's order; an item
   listed by its key alone changes nothing but its place.
 - `_comment` and `tests` are never inherited. A parent can extend another one; a circle is an error.
