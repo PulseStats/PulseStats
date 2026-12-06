@@ -29,6 +29,7 @@ from pulsestats.Constants import (
     PLAYER_TEAM_INFO,
 )
 from pulsestats.player.Player import Player
+from pulsestats.resolvers.ContextResolver import LazyView
 from pulsestats.utils.common import VersionedDict, is_bot_id, utcnow
 from pulsestats.utils.geoip import lookup_country
 
@@ -51,6 +52,10 @@ def _clan_text(value: Any, limit: int) -> str:
 
 # re-exported: it lives in utils/common so Player can answer `is_bot` without importing this module
 __all__ = ["PlayerManager", "PlayerSession", "is_bot_id", "normalize_unique_id"]
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def normalize_unique_id(raw: Any) -> str | None:
@@ -129,8 +134,16 @@ class PlayerSession:
           address is a privacy problem a pack could create by accident. Nothing in a rule needs it.
         * `db_id` - the row id of pulsestats_player_sessions, which means nothing to a pack.
         * the monotonic clocks (`connected_at`, `state_since`, `team_since`) - they are not wall-clock times
-          and comparing them to `now` in a rule would be wrong. The seconds below are what they are for.
+          and comparing them to `now` in a rule would be wrong. The seconds below are what they are for, and
+          `joined_at` is the wall-clock time worked out from them, the same clock as the rule's `now`.
+
+        What the visit has DONE is here too (`stats`, `start`): the snapshot `get session` answers from, so a rule
+        or a listener can say "5 kills since you joined" without a period. `stats` is a LazyView: it is in every
+        player context of every event, and working out every stat's gain is only paid by what reads it.
         """
+        totals = self.totals(now)
+        state_seconds = int(max(0.0, now - self.state_since))
+        team_seconds = self.team_totals(now)
         return {
             "unique_id": self.unique_id,
             "name": self.name,
@@ -145,10 +158,45 @@ class PlayerSession:
             "is_spec": self.state == "spec",
             # which side, and how long on each one this visit ({} when the pack has no teams)
             "team": self.team,
-            "team_seconds": self.team_totals(now),
+            "team_seconds": team_seconds,
+            "current_team_seconds": team_seconds.get(self.team, 0) if self.team else 0,
             # total / active / afk / spec, the state they are in right now included
-            "seconds": self.totals(now),
+            "seconds": totals,
+            # how long they have been in the state they are in now (afk for 300 s, active since...)
+            "state_seconds": state_seconds,
+            # when they connected, in unix seconds like the rule's `now` (not the monotonic clock above)
+            "joined_at": int(time.time() - totals["total"]),
+            # what this visit has done: every numeric stat's gain since they connected (0 when it did not move)
+            "stats": LazyView(self.stat_gains),
+            # where it started from: the stats and the rank when they connected; `resumed` when the daemon
+            # was restarted mid-visit and the numbers count from there instead
+            "start": LazyView(lambda: {"stats": dict(self.start_stats), "rank": self.start_rank or None,
+                                       "resumed": self.start_is_resume}),
         }
+
+    def stat_gains(self) -> dict[str, Any]:
+        """
+        `<role>.session.stats`: how much each stored, numeric stat moved since the visit started (start_stats).
+
+        Derived stats are not in the snapshot (they follow the others) and a stat that is not a number (a text,
+        a flag) has no gain, so both are left out. A stat the pack added after they connected counts from its
+        initial value, which is what it was worth to them before it existed.
+        """
+        player = self.player
+        if player is None:
+            return {}
+        gains: dict[str, Any] = {}
+        for definition in player.type.stats.values():
+            if definition.is_derived:
+                continue
+            key = definition.stat_key
+            after = player.get_stat_value(key)
+            before = self.start_stats.get(key, definition.initial_value)
+            if _is_number(after) and _is_number(before):
+                gains[key] = after - before
+            elif _is_number(after):
+                gains[key] = 0
+        return gains
 
 
 class PlayerManager:

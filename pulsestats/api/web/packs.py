@@ -409,9 +409,11 @@ async def generate(context: Any, repository: Any, server: Any, entity_types: lis
         for t in types for d in t.infos.values()
     ]
     pack["events"] = [
-        _compact({"event_name": event.event_name, **_event_fields(event)})
+        # a built-in event is the daemon's, except its listeners: those are the pack's and travel with it
+        ({"event_name": event.event_name, "listeners": event.listeners} if event.builtin
+         else _compact({"event_name": event.event_name, **_event_fields(event)}))
         for event in sorted(server.event_manager.events.values(), key=lambda e: e.event_name)
-        if not event.builtin
+        if not event.builtin or event.listeners
     ]
     pack["stats"] = [
         _compact({"entity_type": t.code, "stat_key": d.stat_key, "display_name": d.display_name,

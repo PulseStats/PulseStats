@@ -29,6 +29,10 @@ type itself:
   template, with `enabled` conditions - sent whether or not any stat moved.
 * `description` (optional): what it is for, for whoever reads the pack.
 
+What a listener reads is what a rule reads: `event.*` (the payload and `event.name`), the roles (a player role with
+its whole session: `player.session.is_afk`, `.session.stats.kills`...), `server`, `config`, `now` - no `this`.
+A built-in event (player_state, player_connect...) takes listeners too, and only them: EventManager.set_builtin_listeners.
+
 A listener needs `run` or `notification`. The listeners of an event run in order, after its stat rules, so they read
 the values the event left. MinPlayers does not hold them back (they are not stats): a listener that changes a stat
 on a quiet server says so in its `enabled`.

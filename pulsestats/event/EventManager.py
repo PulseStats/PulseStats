@@ -536,17 +536,7 @@ class EventManager:
             raise ValueError(f"Unknown event_entity_type '{type_code}'")
 
         listeners = data.get("listeners") or []
-        for index, listener in enumerate(parse_listeners(listeners, name)):
-            for recipient in listener.notification:
-                role = roles.get(recipient)
-                if recipient != "broadcast" and (role is None or not role.is_player):
-                    raise ValueError(f"listeners[{index}] of '{name}': notification recipient '{recipient}' must be "
-                                     f"a player role of the event or 'broadcast'")
-            for operand in [*listener.variables.values(), *listener.run]:
-                for loop in operand_loops(operand):
-                    if loop.variable in roles:
-                        raise ValueError(f"listeners[{index}] of '{name}': the loop variable '{loop.variable}' "
-                                         f"would hide the role of the same name")
+        self._check_listeners(name, listeners, roles)
 
         override_name = data.get("event_override_name")
         if override_name:
@@ -570,7 +560,54 @@ class EventManager:
         candidate.set_roles(roles)
         return {"name": name, "fields": fields, "roles": roles, "event_entity_type": event_entity_type, "candidate": candidate}
 
+    @staticmethod
+    def _check_listeners(name: str, listeners: Any, roles: Mapping[str, Any]) -> None:
+        """The listeners of an event, against its roles ({key: EntityType}). Raises ValueError."""
+        for index, listener in enumerate(parse_listeners(listeners, name)):
+            for recipient in listener.notification:
+                role = roles.get(recipient)
+                if recipient != "broadcast" and (role is None or not role.is_player):
+                    raise ValueError(f"listeners[{index}] of '{name}': notification recipient '{recipient}' must be "
+                                     f"a player role of the event or 'broadcast'")
+            for operand in [*listener.variables.values(), *listener.run]:
+                for loop in operand_loops(operand):
+                    if loop.variable in roles:
+                        raise ValueError(f"listeners[{index}] of '{name}': the loop variable '{loop.variable}' "
+                                         f"would hide the role of the same name")
+
+    async def set_builtin_listeners(self, event_name: str, data: Mapping[str, Any]) -> int:
+        """
+        The listeners of a built-in event, the one thing about it a pack or an admin may set.
+
+        The daemon owns everything else of `player_connect`, `player_state`, `player_alive`... (their payload is
+        what PlayerManager sends), but what an event DOES is the pack's business, and the session events are the
+        ones a pack most wants to react to: a message when somebody goes AFK, a greeting with their rank. So a
+        pack's `events` may hold `{"event_name": "player_state", "listeners": [...]}` and nothing else (keys
+        starting with "_" are comments). It replaces the listeners; the rest of the event is untouched.
+        """
+        event = self._events_by_name[event_name]
+        extra = sorted(key for key in data if key not in ("event_name", "listeners") and not str(key).startswith("_"))
+        if extra:
+            raise ValueError(f"'{event_name}' is a built-in event: only its 'listeners' can be set "
+                             f"(not {', '.join(extra)})")
+        listeners = data.get("listeners") or []
+        self._check_listeners(event_name, listeners,
+                              {key: role.entity_type for key, role in event.roles.items()})
+        if list(listeners) == event.listeners:
+            return event.id
+        await asyncio.to_thread(
+            self.repository.upsert_event_type, self.server.id, event_name, event.event_displayname,
+            event.event_entity_type.id if event.event_entity_type else None, event.event_data,
+            event.event_override_name, event.description, event.is_active, event.dont_save,
+            event.ignore_min_players, list(listeners),
+        )
+        event.set_listeners(listeners)
+        return event.id
+
     async def manage_event_registry(self, data: Mapping[str, Any]) -> int:
+        name = data.get("event_name") if isinstance(data, Mapping) else None
+        if isinstance(name, str) and name in BUILTIN_EVENT_NAMES and name in self._events_by_name:
+            return await self.set_builtin_listeners(name, data)
         prepared = self._prepare(data)
         name, fields, roles = prepared["name"], prepared["fields"], prepared["roles"]
         event_entity_type = prepared["event_entity_type"]
@@ -618,9 +655,12 @@ class EventManager:
         existing = self._events_by_name.get(event_name) if isinstance(event_name, str) else None
         if existing is None:
             raise ValueError(f"Unknown event '{event_name}' (use register to create it)")
-        if existing.builtin:
-            raise ValueError(f"'{event_name}' is a built-in event and cannot be changed")
         check_patch_keys(patch, self.EDITABLE, "event")
+        if existing.builtin:
+            if set(patch) - {"listeners"}:
+                raise ValueError(f"'{event_name}' is a built-in event: only its 'listeners' can be changed")
+            event_id = await self.set_builtin_listeners(existing.event_name, {"listeners": patch.get("listeners")})
+            return event_id, existing.persisted_fields()
         merged = merge_patch(existing.persisted_fields(), patch)
         event_id = await self.manage_event_registry({"event_name": existing.event_name, **merged})
         return event_id, self._events_by_name[existing.event_name].persisted_fields()

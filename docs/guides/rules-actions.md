@@ -176,11 +176,48 @@ Each listener can have:
 | `notification` | the same object as a rule's: `broadcast` or a **player role** of the event, each a template, with `enabled` conditions. Sent whether or not any stat moved |
 | `description` | what it is for, for whoever reads the pack |
 
+A listener reads everything a rule does: `event.*` (the payload, and `event.name`), each **role** of the event
+(`attacker.stats.kills`, `player.session.is_afk`...), `server.*`, `config.*`, `now` and its own `variables.*`. A
+player role carries the whole [session](player-sessions.md) (`.is_alive`, `.session.state`,
+`.session.seconds.total`, `.session.stats.kills` for this visit). There is no `this`: a listener belongs to the
+event, not to a stat of an entity.
+
 A listener needs a `run` or a `notification`, and an event has at most 16 of them. They run in order **after** the
 event's stat rules, so they read the values the event left, and one that fails is logged once and the next one still
 runs. **MinPlayers does not hold them back**: they are not stats. A listener that changes a stat should check the
 server itself in its `enabled` (`len(server.online_players) >= 4`).
 
 In a pack, `listeners` goes on the event as above; on the website it is in an event's JSON view (*Events* → the
-event → *JSON*), and the list marks an event that has some. The built-in events (`player_connect`...) cannot have
-any, as they cannot be edited.
+event → *JSON*), and the list marks an event that has some.
+
+**The built-in events** (`player_connect`, `player_disconnect`, `player_state`, `player_alive`,
+`player_team_time`...) take listeners too, and **only** listeners: the daemon owns the rest of them. In a pack, give
+just the name and the list - the event's payload is what the daemon sends (see the event's page for its fields):
+
+```json
+"events": [
+    {
+        "event_name": "player_state",
+        "listeners": [
+            {
+                "description": "Tell somebody they are marked AFK",
+                "enabled": "event.state == 'afk'",
+                "notification": {"player": "{config.ChatTag} You are AFK after {event.seconds}s {event.previous}"}
+            }
+        ]
+    },
+    {
+        "event_name": "player_connect",
+        "listeners": [
+            {
+                "enabled": "not event.is_bot and event.rank > 0",
+                "notification": {"broadcast": "{config.ChatTag} {event.name} (#{event.rank}) joined"}
+            }
+        ]
+    }
+]
+```
+
+Any other key on a built-in event is refused (`only its 'listeners' can be set`); `_comment` keys are fine. The
+same goes for an `edit` request and for a `PUT` on the website: only `listeners` is saved. An exported pack carries
+the built-in events that have listeners in this short form.

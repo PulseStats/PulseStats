@@ -302,6 +302,30 @@ class AliveAndSessionContextTests(IntegrationBase):
         self.assertIs(session["is_afk"], True)
         self.assertIs(session["is_active"], False)
 
+    async def test_what_the_visit_has_done_and_how_long_each_part_took(self):
+        session_row = self.server.player_manager.sessions[A]
+        player = session_row.player
+        session_row.connected_at -= 600
+        session_row.state_since = session_row.connected_at + 500              # active for the last 100 s
+        before = player.get_stat_value("kills")
+        player.set_stat_value("kills", before + 3)
+        session = self.context()["session"]
+        self.assertEqual(session["stats"]["kills"], 3)                     # gained this visit
+        self.assertEqual(session["start"]["stats"]["kills"], before)       # what they had when they joined
+        self.assertIs(session["start"]["resumed"], False)
+        self.assertEqual(session["state_seconds"], 100)
+        self.assertEqual(session["seconds"]["total"], 600)
+        self.assertAlmostEqual(session["joined_at"], time.time() - 600, delta=2)
+        self.assertEqual(session["current_team_seconds"], 0)               # on no team
+
+    async def test_a_rule_reads_the_gains_of_the_visit(self):
+        from pulsestats.resolvers.Evaluator import Evaluator
+        player = self.server.player_manager.sessions[A].player
+        player.set_stat_value("kills", player.get_stat_value("kills") + 5)
+        context = {"player": self.context(), "now": time.time()}
+        self.assertTrue(Evaluator.evaluate_condition("player.session.stats.kills >= 5", context))
+        self.assertTrue(Evaluator.evaluate_condition("now - player.session.joined_at < 60", context))
+
     async def test_it_never_carries_the_address_or_the_clocks(self):
         """A rule's context is what a notification interpolates: a chat line must not be able to print an IP."""
         session = self.context()["session"]
