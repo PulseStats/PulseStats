@@ -71,6 +71,10 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         self.assertEqual((again["total"], len(again["items"])), (first["total"], 1))
         self.assertEqual(calls, {"reasons": 1, "totals": [False, False]})
 
+        # the member picker finds them by name among the group's players, never by SteamID typed by hand
+        picked = (await self.web.get("/api/servers/test1/players", search="ali", group_type="country", group="FR",
+                                     limit=8)).json()
+        self.assertEqual([row["target_name"] for row in picked["items"]], [A])
         # one member of the group (#500): still a group's log, of their changes only
         alice = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", player=A)).json()
         self.assertEqual(alice["total"], mine[0]["total"])
