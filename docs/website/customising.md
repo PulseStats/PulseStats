@@ -9,17 +9,47 @@ the other settings, these take effect **immediately**, with no restart.
 | **Tagline** | A line under the title on the dashboard. |
 | **Logo** | The picture beside the title (a path or a URL). Empty: the PulseStats logo. |
 | **Icon** | The browser tab's icon (`.png`, `.ico` or `.svg`). |
-| **Theme** | What a visitor gets before choosing one, `armory` unless you pick another: `system` (dark or light like their device), `dark`, `light`, `nebula`, `sandstone`, `armory`, `horizon`, or an imported theme. Horizon is a different site altogether: the navigation is a header across the top with the server's pages as tabs, the panels are open and the type is big. Armory is the one with a layout of its own: panels cut square, condensed numbers. In every theme a visitor can fold the sidebar into a rail of icons with the button at its foot (remembered in their browser). |
+| **Theme** | What a visitor gets before choosing one: one of the [themes](#themes) below (`armory` unless you pick another), `system` (Dark or Light, as their device prefers), or a theme you imported. |
 | **Force the theme** | Everyone gets the theme above and the visitors' theme picker is hidden. |
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
 | **Show games / Show charts** | Whether the dashboard has its games section and its per-server charts. |
+
+## Themes
+
+PulseStats ships **six themes**, four dark and two light. A new site is in **Armory** until you choose another
+default above. A visitor can pick their own with the theme picker, unless you force the theme. The picker is at the
+foot of the sidebar, or in the account menu at the top right in Horizon. Their choice is kept in their browser.
+
+| Theme | |
+|---|---|
+| **Armory** (the default) | Dark. Gunmetal and brass, panels cut square with a brass edge on the cut, condensed headings and numbers. |
+| **Horizon** | Dark, and laid out as a different site. There is no sidebar: a header across the top holds the main pages, a **Servers** and an **Administration** menu, and the account menu. The pages of the server being looked at are a row of tabs under it, with their clans, countries and entity types in small drop-downs. Open panels, big type. |
+| **Dark** | Blue on near-black, the original. |
+| **Nebula** | Dark. Deep violet with a cyan edge and a soft glow. |
+| **Light** | Blue on white, for bright rooms. |
+| **Sandstone** | Light. Warm paper, terracotta links, serif headings. |
+
+`system` is not a seventh theme. It gives each visitor Dark or Light, whichever their device prefers.
+
+**The sidebar.** In every theme with a sidebar, the **Icons only** button at its foot folds it into a narrow rail
+of icons. Each entry's name shows beside it on hover, and the same button opens the names again. The choice is
+kept per browser, and the sidebar has its names by default. On a phone every theme, Horizon included, has the menu
+button and a drawer instead.
+
+!!! note "Upgrading from before Armory was the default"
+    A site keeps the theme it already had: `system`, unless you had picked another. Armory is only the default of
+    a new installation. To switch, choose **Armory** as the theme on the Website page.
 
 ## Your own theme
 
 On the Website page you can **import a `.css` theme**, or start from the starter file (every colour variable with
 the values of the theme it is based on). Edit it with a live check and a preview, try it on the page, then save:
 it joins the theme picker.
+
+An imported theme is based on one of the built-in ones, and whatever it does not set comes from that base, layout
+included. A theme based on **Horizon** has Horizon's header instead of a sidebar, and one based on **Armory** has
+its cut panels. If you delete the imported theme that was your default, the site goes back to Armory.
 
 ## Pictures
 

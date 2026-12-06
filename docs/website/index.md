@@ -25,7 +25,7 @@ real URL: a leaderboard or a player profile can be bookmarked and shared.
 
 ## Signing in
 
-Click **Sign in** at the bottom of the sidebar. The first account, `admin`, is created on the very first start
+Click **Sign in** at the bottom of the sidebar (in the Horizon theme, at the top right of the header). The first account, `admin`, is created on the very first start
 (see [Quick start](../getting-started/quick-start.md#3-sign-in)). Add more accounts on **Panel users** and choose what
 they may do with **Roles**: see [Users, roles and permissions](users-and-roles.md).
 

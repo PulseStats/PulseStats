@@ -14,8 +14,9 @@ every dependency would have been more code than the app. What it does have:
 | `src/hooks/useApi.ts` | `useApi()` (GET with loading/error/reload, optional polling, aborted when the page moves on), `useDebounced`, `useStored` |
 | `src/components/ui.tsx` | `<Can>`, `<Card>`, `<Tile>`, `<Table>`, `<Pager>`, `<Modal>` / `useConfirm()`, `<SearchInput>` / `<AdvancedSearch>`, `<Field>` / `<SwitchRow>`, `<Tabs>`, `<Thumb>` / `<Banner>`, `useToast()`, badges and the value/date formatting |
 | `src/components/icons.tsx` | the icons, as inline SVG: twenty line icons that inherit `currentColor` and the font size of whatever they sit in, instead of an icon package |
-| `src/components/Layout.tsx` | the sidebar (a drawer on phones): the servers of the game being browsed, permission-filtered navigation, the theme picker |
-| `src/site/themes.ts` | the themes (id, name, light or dark) and which one a page is shown in: forced, the visitor's choice, the site's default |
+| `src/components/Layout.tsx` | the sidebar (a drawer on phones): the servers of the game being browsed, permission-filtered navigation, the theme picker, and its fold into a rail of icons (`data-sidebar`, the visitor's choice) |
+| `src/components/Masthead.tsx` | the same navigation as a header across the top, for a theme laid out that way (`layout: "top"`, Horizon): menus, the server's pages as tabs, the account menu |
+| `src/site/themes.ts` | the themes (id, name, light or dark, layout) and which one a page is shown in: forced, the visitor's choice, the site's default (`DEFAULT_THEME`, Armory) |
 | `src/components/RuleBuilder.tsx` | the rule editor: the form half of a stat's or an info's `value_config` |
 | `src/components/JsonEditor.tsx` | a textarea that edits one JSON object, with its parse error under it |
 | `src/components/SchemaForms.tsx` | the dialogs that write a schema: entity type, stat, info, entity, event type |
@@ -316,8 +317,8 @@ are for — and `SiteProvider` reads it once per load. It drives:
   every chart line at once;
 * the **default** theme, and whether it is **forced**. Three layers (`site/themes.ts`): a forced theme is
   everyone's and hides the sidebar's picker; otherwise the visitor's own choice (the picker, kept in their
-  browser) wins, and without one they get the operator's default — `system` meaning Dark or Light as their
-  device prefers. Un-forcing hands visitors back the choice they had made: it is ignored, never deleted.
+  browser) wins, and without one they get the operator's default — Armory unless they chose another, `system`
+  meaning Dark or Light as their device prefers. Un-forcing hands visitors back the choice they had made: it is ignored, never deleted.
 * the **imported themes** (#229, `components/CustomThemes.tsx`): import a `.css` file, or start from the starter
   file (every variable with the values of the theme it is based on), edit it with a live check and a sample
   painted in it (`POST /api/website/themes/preview` saves nothing), try it on the page, save. They join the
@@ -361,11 +362,16 @@ checkbox grid is built from the API's catalog, so a permission added to the daem
 * **Errors are shown, not swallowed.** `<ErrorBox>` prints the API's message, including "your role is missing
   `x.manage`" — a blank page with a console error is never acceptable.
 * **Themes are CSS variables.** Every colour, shadow, radius and font in `src/styles.css` is a token, and a theme
-  is one `[data-theme="<id>"]` block redefining them: Dark (the default), Light, Nebula and Sandstone. The theme
-  goes on `<html>` as `data-theme` (a small script in `index.html` applies it before the first paint, from
-  localStorage, so there is no flash), and no `data-theme` at all means "follow `prefers-color-scheme`" between
-  Dark and Light. Nothing else branches on the theme: a component that needs a colour asks for a token, the
-  charts included, and a thumbnail's tint takes only its hue from the name. **Adding a theme** is an entry in
+  is one `[data-theme="<id>"]` block redefining them. There are six: Armory (the default, `DEFAULT_THEME`),
+  Horizon, Dark, Nebula, Light and Sandstone. The theme goes on `<html>` as `data-theme` (a small script in
+  `index.html` applies it before the first paint, from localStorage, so there is no flash), and no `data-theme`
+  at all means "follow `prefers-color-scheme`" between Dark and Light (the operator's `system`). Nothing else
+  branches on the theme: a component that needs a colour asks for a token, the charts included, and a thumbnail's
+  tint takes only its hue from the name. Two themes are more than a palette, and say so where they do it:
+  **Armory**'s own structure (cut panels, condensed type) is a scoped section at the end of `styles.css`, and
+  **Horizon** has its components there too plus `layout: "top"` in `themes.ts`, which makes `Layout.tsx` draw
+  `Masthead.tsx` in place of the sidebar on a computer. The sidebar's rail of icons is every theme's, the
+  visitor's choice. **Adding a theme** is an entry in
   `src/site/themes.ts`, its block in `src/styles.css`, and its id in `WEBSITE_THEMES`
   (`pulsestats/api/web/schemas.py`), which is what the daemon accepts; `tests/test_panel_styles.py` fails when
   the three disagree. An **imported** theme (#229) is the same block written by an operator, served by the
