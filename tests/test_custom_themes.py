@@ -252,7 +252,7 @@ class CustomThemeRouteTests(WebBase):
         source = (await admin.get("/api/website/themes/custom-ocean")).json()
         self.assertEqual(source["css"], ":root { --bg: #000; }")
 
-    async def test_deleting_the_default_puts_the_site_back_on_system(self):
+    async def test_deleting_the_default_puts_the_site_back_on_the_shipped_default(self):
         admin = await self.as_admin()
         await self.create(admin)
         await admin.put("/api/website", {"theme": "custom-ocean", "theme_forced": True})
@@ -261,7 +261,7 @@ class CustomThemeRouteTests(WebBase):
         self.assertTrue(response.json()["default_reset"])
         payload = (await WebClient(self.app).get("/api/website")).json()
         self.assertEqual((payload["theme"], payload["theme_forced"], payload["custom_themes"]),
-                         ("system", False, []))
+                         ("armory", False, []))
         self.assertEqual((await admin.delete("/api/website/themes/custom-ocean")).status, 404)
 
     async def test_the_preview_checks_without_saving(self):

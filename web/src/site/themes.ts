@@ -56,6 +56,9 @@ export const THEMES: readonly ThemeDefinition[] = [
     description: "A different site: the menu across the top, open panels, big type." },
 ];
 
+/** The theme a site is in until its operator picks another (Website.Theme's default, pulsestats/core/Config.py). */
+export const DEFAULT_THEME = "armory";
+
 /** The operator's "no theme in particular": Dark or Light, whichever the device asks for. */
 export const SYSTEM_THEME = "system";
 
@@ -144,7 +147,7 @@ export function cachedSiteTheme(): CachedSiteTheme {
   } catch {
     /* nothing cached, or storage refused */
   }
-  return { theme: SYSTEM_THEME, forced: false, imported: [] };
+  return { theme: DEFAULT_THEME, forced: false, imported: [] };
 }
 
 /** Remember the site's choice for the next first paint (index.html reads it before React exists). */
