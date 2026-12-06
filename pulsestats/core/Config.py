@@ -32,8 +32,6 @@ import os
 from pathlib import Path
 from typing import Any, Mapping
 
-from dotenv import load_dotenv
-
 from pulsestats.utils.common import deep_merge, flatten_dict, unflatten_dict
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]      # the folder that contains pulsestats/ and schema.sql
@@ -224,6 +222,9 @@ class Config:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Config":
         if environ is None:
+            # imported here, not at the top: the pack check of CI (tools/import_pack_to_defaults.py) reaches this
+            # module through ServerConfig with only requirements-dev.txt installed, and never reads a .env
+            from dotenv import load_dotenv
             load_dotenv()
             env = os.environ
         else:
