@@ -11,7 +11,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import { useApi } from "../hooks/useApi";
-import { Card, ErrorBox, Pager, Spinner, Table, Tabs, Thumb } from "../components/ui";
+import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, Tabs, Thumb } from "../components/ui";
 
 type Order = "total" | "gained" | "lost" | "changes";
 
@@ -35,6 +35,8 @@ interface Payload {
   name: string;
   order: Order;
   group: { entity_type: string; type_name: string; target_name: string; name?: string } | null;
+  /** the period it is narrowed to (#500), named */
+  period: { id: number; kind_name: string; label: string } | null;
   items: Row[];
   total: number;
   limit: number;
@@ -60,15 +62,39 @@ export default function StatChangeRankingPage() {
   const order = (params.get("order") as Order | null) ?? "total";
   const groupType = params.get("group_type") ?? undefined;
   const group = params.get("group") ?? undefined;
+  // a time (#500): ISO moments in the address, so the link a "Stat changes" tab opens keeps its search
+  const since = params.get("since") ?? "";
+  const until = params.get("until") ?? "";
+  const periodId = params.get("period") ?? "";
   const [offset, setOffset] = useState(0);
   const page = useApi<Payload>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/stat-change-ranking`), {
     reason,
     order,
     group_type: groupType,
     group,
+    since: since || undefined,
+    until: until || undefined,
+    period: periodId || undefined,
     limit: 50,
     offset,
   });
+
+  const setParam = (key: string, value: string) => {
+    const query = new URLSearchParams(params);
+    if (value) query.set(key, value);
+    else query.delete(key);
+    setParams(query, { replace: true });
+    setOffset(0);
+  };
+  const toLocal = (iso: string) => {
+    const date = new Date(iso);
+    if (!iso || Number.isNaN(date.getTime())) return "";
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  const fromLocal = (local: string) => {
+    const date = new Date(local);
+    return !local || Number.isNaN(date.getTime()) ? "" : date.toISOString();
+  };
 
   const setOrder = (next: Order) => {
     const query = new URLSearchParams(params);
@@ -108,6 +134,44 @@ export default function StatChangeRankingPage() {
           </p>
         </div>
       </header>
+
+      <div className="toolbar">
+        <AdvancedSearch
+          activeCount={[since, until].filter(Boolean).length}
+          onClear={() => {
+            const query = new URLSearchParams(params);
+            query.delete("since");
+            query.delete("until");
+            setParams(query, { replace: true });
+            setOffset(0);
+          }}
+          label="When"
+        >
+          <Field label="From" htmlFor="ranking-since" hint="In your timezone.">
+            <input
+              id="ranking-since"
+              className="input"
+              type="datetime-local"
+              value={toLocal(since)}
+              onChange={(event) => setParam("since", fromLocal(event.target.value))}
+            />
+          </Field>
+          <Field label="Until" htmlFor="ranking-until">
+            <input
+              id="ranking-until"
+              className="input"
+              type="datetime-local"
+              value={toLocal(until)}
+              onChange={(event) => setParam("until", fromLocal(event.target.value))}
+            />
+          </Field>
+        </AdvancedSearch>
+        {data.period && (
+          <button type="button" className="button ghost small" title="Any time" onClick={() => setParam("period", "")}>
+            {data.period.kind_name}: {data.period.label} ×
+          </button>
+        )}
+      </div>
 
       <Card
         title={`${data.total.toLocaleString()} ${data.type_name.toLowerCase()}`}

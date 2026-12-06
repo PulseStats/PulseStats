@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import time
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
@@ -462,10 +463,36 @@ async def list_player_sessions(
     return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset}
 
 
+@dataclass
+class StatChangeSearch:
+    """What a stat changes log is narrowed to (#500): the same for a player, any entity and a group."""
+    reason: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    period: int | None = None
+    direction: str | None = None
+    order: str = "newest"
+    player: str | None = None
+
+
+def stat_change_search(
+    reason: str | None = Query(None, max_length=64, description="Only the changes of this reason (an event's name)"),
+    since: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes from this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC, Query(description="Only the changes before this moment")] = None,
+    period: int | None = Query(None, ge=1, description="Only the changes made while this period was open"),
+    direction: Literal["gained", "lost"] | None = Query(None, description="Only the gains, or only the losses"),
+    order: Literal["newest", "oldest", "gained", "lost"] = Query(
+        "newest", description="newest or oldest first, or the biggest gains / losses first"),
+    player: str | None = Query(None, max_length=128,
+                               description="A group's log: only the changes of this member (their target name)"),
+) -> StatChangeSearch:
+    return StatChangeSearch(reason or None, since, until, period, direction, order, player or None)
+
+
 @router.get("/{server_ref}/players/{target_name}/stat-changes")
 async def list_player_stat_changes(
     target_name: str,
-    reason: str | None = Query(None, description="Only the changes of this reason (an event's name)"),
+    search: StatChangeSearch = Depends(stat_change_search),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(require(perms.PERM_PLAYERS_VIEW)),
@@ -474,7 +501,9 @@ async def list_player_stat_changes(
 ) -> dict:
     """
     Why this player's main stat is what it is (#363): every gameplay change of it, newest first, with the event
-    that caused it, and `reasons`, what each event added up to ("+2 an infection" x 300 = +600).
+    that caused it, and `reasons`, what each event added up to ("+2 an infection" x 300 = +600). Searchable
+    (#500): a reason, a time range or a period, gains or losses only, and the order; `reasons` follows the same
+    search (but for the reason).
     """
     player_type = server.entity_manager.player_entity_type
     row = await context.run(repository.get_entity_row, player_type.id, target_name)
@@ -483,7 +512,7 @@ async def list_player_stat_changes(
     profile = await context.run(repository.get_player, int(row["id"]))
     if profile and profile["hide_profile"] and not _sensitive(viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That player hid their profile")
-    return await stat_changes_payload(context, repository, server, player_type, int(row["id"]), reason, paging)
+    return await stat_changes_payload(context, repository, server, player_type, int(row["id"]), search, paging)
 
 
 def reason_label(server: Any, key: str) -> str:
@@ -506,36 +535,65 @@ def period_summary(row: dict[str, Any] | None, kinds: dict[str, str]) -> dict[st
 
 
 async def stat_changes_payload(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
-                               subject: int | list[int], reason: str | None, paging: Paging,
+                               subject: int | list[int], search: StatChangeSearch | None, paging: Paging,
                                viewer: Viewer | None = None) -> dict:
     """
     The main stat's changes of one entity of `player_type` (`subject` an id: a player, or since then any type's
     entity, a weapon or a map), or of a group's members together (#385, a list of ids):
     then each change also says whose it was (`player`), null for a member who hid their profile from `viewer`.
+    `search` narrows it (#500), and `search` in the answer says the period it was narrowed to.
     """
+    search = search or StatChangeSearch()
+    reason = search.reason
     main = server.main_stat(player_type)
+    empty = {"stat": None, "reasons": [], "items": [], "total": 0, "limit": paging.limit, "offset": paging.offset,
+             "search": {"period": None}}
     if main is None or main.id is None:
-        return {"stat": None, "reasons": [], "items": [], "total": 0, "limit": paging.limit, "offset": paging.offset}
+        return empty
 
     def reason_name(key: str) -> str:
         return reason_label(server, key)
 
-    if isinstance(subject, int):
+    kinds = {entry["kind"]: entry["display_name"] for entry in ser.period_kinds(server)}
+    since, until, period = await period_window(context, repository, server, search.period, search.since,
+                                               search.until)
+    filters = {"since": since, "until": until, "direction": search.direction}
+    searched = {"period": period_summary(period, kinds) if period else None}
+
+    if not isinstance(subject, int) and search.player:
+        # one member of a group: still a group's log (each row says whose it is), of that member only. A member
+        # who hid their profile is no member to a viewer who may not see them, or the filter would say which
+        # rows are theirs.
+        found = await context.run(repository.get_entity_row, player_type.id, search.player)
+        member = int(found["id"]) if found else None
+        if member is not None and (viewer is None or not _sensitive(viewer)):
+            profile = await context.run(repository.get_player, member)
+            if profile and profile.get("hide_profile"):
+                member = None
+        if member is None or member not in set(subject):
+            return {**empty, "stat": {"stat_key": main.stat_key, "display_name": main.display_name},
+                    "search": searched}
+        subject = [member]
+
+    if isinstance(subject, int) or len(subject) == 1 and search.player:
         rows, total = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
-                                        paging.limit, paging.offset, reason or None)
-        reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id))
+                                        paging.limit, paging.offset, reason or None, True,
+                                        order=search.order, **filters)
+        reasons = await context.run(repository.player_stat_change_reasons, server.id, subject, int(main.id),
+                                    **filters)
     else:
         # A group's members (#385): what each reason added up to reads every change of all of them (8 s for a
         # country of 20k players over 2M changes, on a public page), so it is kept a minute, and the page's total
         # is the reasons' count instead of a second pass over the same rows (4.8 s). Only the page is read anew.
-        reasons = await context.cached(("group_stat_change_reasons", server.id, int(main.id), tuple(subject)), 60.0,
-                                       repository.player_stat_change_reasons, server.id, subject, int(main.id))
+        key = ("group_stat_change_reasons", server.id, int(main.id), tuple(subject), since, until, search.direction)
+        reasons = await context.cached(key, 60.0, _group_reasons, repository, server.id, subject, int(main.id),
+                                       filters)
         rows, _ = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
-                                    paging.limit, paging.offset, reason or None, False)
+                                    paging.limit, paging.offset, reason or None, False,
+                                    order=search.order, **filters)
         total = sum(int(entry["changes"] or 0) for entry in reasons if not reason or entry["reason"] == reason)
     # where each happened: the finest period open then - the map it was played on - with a link to it
     periods = await context.run(repository.periods_by_ids, [change.get("period_id") for change in rows])
-    kinds = {entry["kind"]: entry["display_name"] for entry in ser.period_kinds(server)}
     items = [{"id": int(change["id"]), "reason": change["reason"], "name": reason_name(change["reason"]),
               "delta": float(change["delta"]), "value": float(change["value"]),
               "changed_at": ser.iso(change["changed_at"]),
@@ -562,7 +620,30 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
                      "total": float(entry["total"] or 0), "changes": int(entry["changes"] or 0),
                      "gained": float(entry["gained"] or 0), "lost": float(entry["lost"] or 0)} for entry in reasons],
         **ser.page(items, total, paging.limit, paging.offset),
+        "search": searched,
     }
+
+
+async def period_window(context: WebContext, repository: WebRepository, server: Any, period_id: int | None,
+                        since: datetime | None, until: datetime | None) -> tuple[Any, Any, dict[str, Any] | None]:
+    """
+    A period as the time it was open (#500) - a map, but also the day or the week it was part of - laid over a
+    `since`/`until` range: (since, until, the period's row or None). A period of another server is a 404.
+    """
+    if period_id is None:
+        return since, until, None
+    period = await context.run(repository.get_period, period_id)
+    if period is None or int(period.get("server_id") or 0) != int(server.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No period {period_id} on {server.short_name}")
+    started, ended = period.get("started_at"), period.get("ended_at")
+    since = max(since, started) if since and started else (since or started)
+    until = min(until, ended) if until and ended else (until or ended)
+    return since, until, period
+
+
+def _group_reasons(repository: WebRepository, server_id: int, ids: list[int], stat_id: int,
+                   filters: dict[str, Any]) -> list[dict[str, Any]]:
+    return repository.player_stat_change_reasons(server_id, ids, stat_id, **filters)
 
 
 @router.get("/{server_ref}/players/{target_name}")

@@ -630,11 +630,22 @@ class MemoryWebRepository:
         return [row for row in self.repository.stat_changes
                 if row["server_id"] == int(server_id) and row["entity_id"] in ids and row["stat_id"] == int(stat_id)]
 
+    @staticmethod
+    def _searched(row: dict, since: Any, until: Any, direction: str | None) -> bool:
+        return ((since is None or row["changed_at"] >= since) and (until is None or row["changed_at"] < until)
+                and (direction != "gained" or row["delta"] > 0) and (direction != "lost" or row["delta"] < 0))
+
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
-                            reason: str | None = None, with_total: bool = True) -> tuple[list[dict], int]:
+                            reason: str | None = None, with_total: bool = True, *, since: Any = None,
+                            until: Any = None, direction: str | None = None,
+                            order: str = "newest") -> tuple[list[dict], int]:
         rows = [dict(row) for row in self._stat_changes(server_id, player_id, stat_id)
-                if not reason or row["reason"] == reason]
-        rows.sort(key=lambda row: (row["changed_at"], row["id"]), reverse=True)
+                if (not reason or row["reason"] == reason) and self._searched(row, since, until, direction)]
+        rows.sort(key=lambda row: (row["changed_at"], row["id"]), reverse=order != "oldest")
+        if order == "gained":
+            rows.sort(key=lambda row: -row["delta"])
+        elif order == "lost":
+            rows.sort(key=lambda row: row["delta"])
         return rows[offset:offset + limit], len(rows) if with_total else 0
 
     def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict]:
@@ -645,7 +656,8 @@ class MemoryWebRepository:
 
     def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
                             limit: int = 50, offset: int = 0, entity_ids: Any = None,
-                            exclude_hidden_players: bool = True) -> tuple[list[dict], int]:
+                            exclude_hidden_players: bool = True, since: Any = None,
+                            until: Any = None) -> tuple[list[dict], int]:
         if order not in ("total", "gained", "lost", "changes"):
             raise ValueError(f"Cannot rank by {order!r}")
         names = self._entity_ids()
@@ -653,6 +665,8 @@ class MemoryWebRepository:
         totals: dict[int, dict] = {}
         for row in self.repository.stat_changes:
             if (row["server_id"], row["stat_id"], row["reason"]) != (int(server_id), int(stat_id), reason):
+                continue
+            if not self._searched(row, since, until, None):
                 continue
             entity_id = row["entity_id"]
             if names.get(entity_id, (None, None))[0] != int(type_id) or (wanted is not None and entity_id not in wanted):
@@ -668,9 +682,12 @@ class MemoryWebRepository:
         rows = sorted(totals.values(), key=lambda entry: (-entry[order], entry["entity_id"]))
         return rows[offset:offset + limit], len(rows)
 
-    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int) -> list[dict]:
+    def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int, *, since: Any = None,
+                                   until: Any = None, direction: str | None = None) -> list[dict]:
         totals: dict[str, dict] = {}
         for row in self._stat_changes(server_id, player_id, stat_id):
+            if not self._searched(row, since, until, direction):
+                continue
             entry = totals.setdefault(row["reason"], {"reason": row["reason"], "total": 0.0, "changes": 0,
                                                       "gained": 0.0, "lost": 0.0})
             entry["total"] += row["delta"]

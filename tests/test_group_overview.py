@@ -71,6 +71,14 @@ class GroupOverviewTests(CountryCombinedStatsTests):
         self.assertEqual((again["total"], len(again["items"])), (first["total"], 1))
         self.assertEqual(calls, {"reasons": 1, "totals": [False, False]})
 
+        # one member of the group (#500): still a group's log, of their changes only
+        alice = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", player=A)).json()
+        self.assertEqual(alice["total"], mine[0]["total"])
+        self.assertTrue(all(item["player"]["target_name"] == A for item in alice["items"]))
+        nobody = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", player="nobody")).json()
+        self.assertEqual((nobody["total"], nobody["items"]), (0, []))
+        calls.update(reasons=0, totals=[])
+
         reason = first["reasons"][0]["reason"]
         narrowed = (await self.web.get("/api/servers/test1/entities/country/FR/stat-changes", reason=reason)).json()
         self.assertEqual(narrowed["total"], first["reasons"][0]["changes"])

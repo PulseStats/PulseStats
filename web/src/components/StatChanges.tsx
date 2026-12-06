@@ -10,13 +10,19 @@
  * Every entity page has it too, for its type's main stat (a weapon's kills, a map's rounds). A group of players
  * (a clan, a country) has the same tab (#385): its members' changes together, each row
  * saying whose it was.
+ *
+ * It can be searched (#500): a reason, a time range, the period a change was made in (a map, but also the day or
+ * the week around it), gains or losses only, the order, and on a group's page one member. The reasons table
+ * follows the same search, so "where did the points come from this week" is one filter away. The search is in
+ * the address bar (`sc_*`), so it is a link somebody can send.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import { useApi } from "../hooks/useApi";
-import { Card, ErrorBox, Pager, Spinner, Table, formatAgo, formatDate } from "./ui";
+import { useUrlState } from "../hooks/useUrlState";
+import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, formatAgo, formatDate } from "./ui";
 
 interface Reason {
   reason: string;
@@ -47,6 +53,28 @@ interface Payload {
   total: number;
   limit: number;
   offset: number;
+  /** what the search was narrowed to: the period, named */
+  search?: { period: { id: number; kind_name: string; label: string } | null };
+}
+
+type Direction = "" | "gained" | "lost";
+type Order = "newest" | "oldest" | "gained" | "lost";
+
+// prefixed: the tab lives on pages that keep searches of their own in the address bar
+const SEARCH = {
+  sc_reason: "",
+  sc_since: "",
+  sc_until: "",
+  sc_period: "",
+  sc_direction: "",
+  sc_order: "newest",
+  sc_player: "",
+};
+
+function asMoment(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -83,15 +111,38 @@ export default function StatChanges({
       query.set("group_type", group.type);
       query.set("group", group.target);
     }
+    // the leaderboard of the same time (#500): who got the most from it this week, on that map
+    const since = asMoment(url.sc_since);
+    const until = asMoment(url.sc_until);
+    if (since) query.set("since", since);
+    if (until) query.set("until", until);
+    if (url.sc_period) query.set("period", url.sc_period);
     return `/servers/${serverRef}/types/${encodeURIComponent(code)}/reasons?${query}`;
   };
   const [offset, setOffset] = useState(0);
-  const [reason, setReason] = useState("");
+  const [url, setUrl] = useUrlState(SEARCH);
+  const reason = url.sc_reason;
+  const direction = url.sc_direction as Direction;
+  const order = url.sc_order as Order;
+  const search = (changes: Partial<Record<keyof typeof SEARCH, string>>) => {
+    setUrl(changes);
+    setOffset(0);
+  };
   const page = useApi<Payload>(serverPath(serverRef, path ?? `/players/${encodeURIComponent(targetName)}/stat-changes`), {
     limit: 50,
     offset,
     reason: reason || undefined,
+    since: asMoment(url.sc_since),
+    until: asMoment(url.sc_until),
+    period: url.sc_period || undefined,
+    direction: direction || undefined,
+    order: order === "newest" ? undefined : order,
+    player: (group && url.sc_player) || undefined,
   });
+  const filters = [url.sc_since, url.sc_until, url.sc_period, direction, group ? url.sc_player : ""].filter(
+    Boolean,
+  ).length;
+  const clear = () => search({ sc_since: "", sc_until: "", sc_period: "", sc_direction: "", sc_player: "" });
 
   if (page.error) return <ErrorBox error={page.error} onRetry={page.reload} />;
   if (!page.data) return <Spinner />;
@@ -103,14 +154,104 @@ export default function StatChanges({
       </Card>
     );
   }
-  const ofGroup = items.some((change) => change.player !== undefined);
-  const choose = (next: string) => {
-    setReason(next === reason ? "" : next);
-    setOffset(0);
-  };
+  const ofGroup = Boolean(group) || items.some((change) => change.player !== undefined);
+  const choose = (next: string) => search({ sc_reason: next === reason ? "" : next });
+  const period = page.data.search?.period ?? null;
+  const memberName = url.sc_player
+    ? (items.find((change) => change.player?.target_name === url.sc_player)?.player?.name ?? url.sc_player)
+    : "";
 
   return (
     <>
+      <div className="toolbar">
+        <AdvancedSearch activeCount={filters} onClear={clear} label="Search the changes">
+          <Field label="Reason" htmlFor="sc-reason">
+            <select
+              id="sc-reason"
+              className="input"
+              value={reason}
+              onChange={(event) => search({ sc_reason: event.target.value })}
+            >
+              <option value="">Every reason</option>
+              {reasons.map((entry) => (
+                <option key={entry.reason} value={entry.reason}>
+                  {entry.name}
+                </option>
+              ))}
+              {reason && !reasons.some((entry) => entry.reason === reason) && <option value={reason}>{reason}</option>}
+            </select>
+          </Field>
+          <Field label="From" htmlFor="sc-since" hint="In your timezone.">
+            <input
+              id="sc-since"
+              className="input"
+              type="datetime-local"
+              value={url.sc_since}
+              onChange={(event) => search({ sc_since: event.target.value })}
+            />
+          </Field>
+          <Field label="Until" htmlFor="sc-until">
+            <input
+              id="sc-until"
+              className="input"
+              type="datetime-local"
+              value={url.sc_until}
+              onChange={(event) => search({ sc_until: event.target.value })}
+            />
+          </Field>
+          <Field label="Gains or losses" htmlFor="sc-direction">
+            <select
+              id="sc-direction"
+              className="input"
+              value={direction}
+              onChange={(event) => search({ sc_direction: event.target.value })}
+            >
+              <option value="">Both</option>
+              <option value="gained">Only what was gained</option>
+              <option value="lost">Only what was lost</option>
+            </select>
+          </Field>
+          <Field label="Order" htmlFor="sc-order">
+            <select
+              id="sc-order"
+              className="input"
+              value={order}
+              onChange={(event) => search({ sc_order: event.target.value })}
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="gained">Biggest gains first</option>
+              <option value="lost">Biggest losses first</option>
+            </select>
+          </Field>
+          {group && (
+            <Field label="Member" htmlFor="sc-player" hint="Their SteamID, or pick one with the filter button of a row.">
+              <input
+                id="sc-player"
+                className="input mono"
+                value={url.sc_player}
+                placeholder="STEAM_0:1:…"
+                onChange={(event) => search({ sc_player: event.target.value.trim() })}
+              />
+            </Field>
+          )}
+        </AdvancedSearch>
+        {period && (
+          <button
+            type="button"
+            className="button ghost small"
+            title="Every period"
+            onClick={() => search({ sc_period: "" })}
+          >
+            {period.kind_name}: {period.label} ×
+          </button>
+        )}
+        {group && url.sc_player && (
+          <button type="button" className="button ghost small" title="Every member" onClick={() => search({ sc_player: "" })}>
+            {memberName} ×
+          </button>
+        )}
+      </div>
       <Card title={`Where the ${stat.display_name.toLowerCase()} came from`} bodyClassName="flush">
         <Table
           head={["Reason", "Times", "Gained", "Lost", "Total", ""]}
@@ -169,9 +310,21 @@ export default function StatChanges({
               {ofGroup && (
                 <td>
                   {change.player ? (
-                    <Link to={`/servers/${serverRef}/players/${encodeURIComponent(change.player.target_name)}`}>
-                      {change.player.name}
-                    </Link>
+                    <span className="row nowrap">
+                      <Link to={`/servers/${serverRef}/players/${encodeURIComponent(change.player.target_name)}`}>
+                        {change.player.name}
+                      </Link>
+                      {group && url.sc_player !== change.player.target_name && (
+                        <button
+                          type="button"
+                          className="button quiet small"
+                          title={`Only ${change.player.name}'s changes`}
+                          onClick={() => search({ sc_player: change.player?.target_name ?? "" })}
+                        >
+                          only
+                        </button>
+                      )}
+                    </span>
                   ) : (
                     <span className="muted">a hidden player</span>
                   )}
@@ -182,9 +335,21 @@ export default function StatChanges({
               </td>
               <td className="wrap">
                 {change.period ? (
-                  <Link to={`/servers/${serverRef}/periods/${change.period.id}`} title={change.period.kind_name}>
-                    <span className="muted">{change.period.kind_name}:</span> {change.period.label}
-                  </Link>
+                  <span className="row nowrap">
+                    <Link to={`/servers/${serverRef}/periods/${change.period.id}`} title={change.period.kind_name}>
+                      <span className="muted">{change.period.kind_name}:</span> {change.period.label}
+                    </Link>
+                    {String(change.period.id) !== url.sc_period && (
+                      <button
+                        type="button"
+                        className="button quiet small"
+                        title={`Only the changes made during ${change.period.label}`}
+                        onClick={() => search({ sc_period: String(change.period?.id ?? "") })}
+                      >
+                        only
+                      </button>
+                    )}
+                  </span>
                 ) : (
                   <span className="muted">—</span>
                 )}
