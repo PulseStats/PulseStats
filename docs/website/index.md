@@ -16,7 +16,7 @@ Visitors who are not signed in get the **Viewer** role, so they see the stats bu
 | `/servers/<server>/awards` | Who holds which award, and every award given. |
 | `/servers/<server>/events` | The event log (staff only). |
 | `/servers/<server>/schedules`, `/countdowns` | Maintenance jobs and countdowns. |
-| `/servers/<server>/config` | The server's configuration and its token (staff only). |
+| `/servers/<server>/config` | The server's configuration, each key with what it does, and its token (staff only). |
 | `/website` | The site's name, logo, theme and dashboard notice. |
 | `/settings`, `/users`, `/roles`, `/audit` | Administration. |
 
@@ -44,6 +44,20 @@ visitor never sees:
 
 Every listing has a search box, and most have an **advanced search** with the filters that page offers (dates,
 periods, online only...). A filter narrows the query itself, so the pager and the total always match it.
+
+## Stat changes
+
+A player's profile, any entity's page and a group's page (a clan, a country) have a **Stat changes** tab: every
+change of the main stat (skill, in the shipped packs) with the event that caused it, and what each reason added up
+to. **Search the changes** narrows both tables together:
+
+- **Reason**, **From** / **Until**, and **Period**: pick a kind (a day, a map, a week…) and then which one, newest
+  first, narrowed to From/Until when they are set;
+- **Gains or losses**, and the **order** (newest, oldest, biggest gains, biggest losses);
+- on a group's page, **Member**: type a name and pick them from the group's players.
+
+The **only** button beside a row's period (or a group row's player) narrows to it in one click, and a reason's name
+opens its leaderboard for the same time. The search is in the address, so it can be shared as a link.
 
 ## Charts
 

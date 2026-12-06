@@ -26,7 +26,11 @@ it joins the theme picker.
 A game, a server, an entity type and any entity (a map, a weapon, a player...) can have a picture. Set it on its
 page. A picture is a URL, or a path under the images folder the daemon serves at `/api/images/`:
 
-- the repository ships country flags, weapons and hit groups (`/api/images/flags/h32/fr.png`...);
+- the repository ships country flags and hit groups (`/api/images/flags/h32/fr.png`...), and for every game a pack
+  exists for, the HLstatsX:CE weapon icons, map screenshots and class pictures under `/api/images/games/<game>/`
+  (`/api/images/games/tf2/weapons/rocketlauncher.png`). Each pack's weapon and map types already point at their
+  game's folder, so weapons and maps get their pictures without setting one by hand (run **Load a pack** again on a
+  server set up before 1.3.0);
 - pictures you **upload** on the website go into `/api/images/uploads/` (with Docker: the `pulsestats_uploads`
   volume). A picture may be at most 2 MB.
 
