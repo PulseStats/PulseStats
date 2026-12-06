@@ -6,7 +6,8 @@
  * theme is nothing but one block that redefines them: `[data-theme="<id>"]`, matched on <html> for the page and
  * on any element that wants to show a theme in miniature (the theme picker's chips). Nothing below this header
  * branches on the theme - a component that needs a colour asks for a token, and a rule that wrote a literal
- * colour is how one theme ends up with gold text on a cream page.
+ * colour is how one theme ends up with gold text on a cream page. The one exception is Armory, whose own
+ * structure (a rail for the sidebar, cut panels) is a section of its own at the end of the file.
  *
  * The list of themes lives in web/src/site/themes.ts (its id, its name, light or dark) and, for the daemon to
  * validate the operator's choice, in WEBSITE_THEMES (pulsestats/api/web/schemas.py). Adding a theme is one
@@ -38,6 +39,9 @@
  *   sandstone  --text 13.6-15.8:1 · --text-muted 5.5-6.4:1 · --accent 4.9-5.7:1 · --danger 5.6-6.6:1
  *              --online 5.6-6.5:1 · --offline-text 4.6-5.4:1 · medals 5.0-6.4:1
  *              white on --accent-strong 6.28:1, on --danger-strong 6.57:1
+ *   armory     --text 11.6-15.4:1 · --text-muted 5.9-7.8:1 · --accent 6.9-9.2:1 · --danger 5.6-7.5:1
+ *              --online 7.3-9.8:1 · --focus 7.5-9.9:1 · --offline-text 5.0-6.6:1 · medals 5.5-11.6:1
+ *              its dark --accent-text on --accent-strong 8.95:1, on --danger-strong 6.38:1
  * Hovered filled buttons get darker (brightness < 1), which only raises those ratios. --warn is used for borders,
  * badges and tinted notices, never as body text on --bg.
  */
@@ -268,6 +272,50 @@
   --shadow-lg: 0 24px 64px -24px rgb(74 48 18 / 30%);
   --overlay: rgb(42 33 24 / 40%);
   color-scheme: light;
+}
+
+/* ---- Armory: gunmetal and brass, square-cut - the one theme with a structure of its own (see the end) ---- */
+[data-theme="armory"],
+[data-base-theme="armory"] {
+  --bg: #11161b;
+  /* a machined finish: one faint hairline every 7px, at the angle the panels are cut */
+  --bg-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 1.4%) 0 1px, transparent 1px 7px);
+  --bg-elevated: #182029;
+  --bg-raised: #212b35;
+  --bg-input: #0c1014;
+  --border: #2a3542;
+  --border-strong: #3d4b5a;
+  --text: #e3e7eb;
+  --text-muted: #9aa7b4;
+  --accent: #e2aa4e;
+  --accent-strong: #e2aa4e;
+  --accent-text: #17120a;
+  --mark-tint: #7cc4e8;
+  --online: #5ccf86;
+  --offline: #5d6a77;
+  --offline-text: #8d99a6;
+  --warn: #f08a3c;
+  --danger: #ff7a6b;
+  --danger-strong: #f0705f;
+  --focus: #7cc4e8;
+  --gold: #f4c35a;
+  --silver: #b9c4cf;
+  --bronze: #d99058;
+  --tint-saturation: 30%;
+  --tint-lightness: 22%;
+  --radius: 2px;
+  --radius-sm: 2px;
+  --radius-xs: 2px;
+  --radius-2xs: 2px;
+  --radius-mark: 3px;
+  --radius-pill: 2px;
+  --font: Bahnschrift, "DIN Alternate", "DIN Next", Barlow, Roboto, system-ui, sans-serif;
+  --font-heading: Bahnschrift, "DIN Condensed", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --shadow-sm: 0 1px 0 rgb(0 0 0 / 45%);
+  --shadow: 0 2px 0 rgb(0 0 0 / 35%), 0 10px 24px -14px rgb(0 0 0 / 70%);
+  --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / 85%);
+  --overlay: rgb(6 9 12 / 74%);
+  color-scheme: dark;
 }
 
 * {
@@ -5058,4 +5106,221 @@ td.pack-holds {
 .picker-chosen {
   align-items: center;
   display: inline-flex;
+}
+
+/* ---- Armory's own structure ---------------------------------------------------------------------------
+   Every other theme is a palette over the same page. Armory changes the page too, and only while the page is in
+   it (or in an imported theme based on it, which carries data-base-theme="armory"): the sidebar is a rail of
+   icons that opens over the page on hover or keyboard focus, panels are square with one corner cut and a brass
+   edge on the cut, numbers and headings are condensed, and labels are in sentence case rather than capitals.
+   The rules are written against the classes the rest of the file defines and change nothing else. */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) body {
+  font-variant-numeric: tabular-nums;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) h1 {
+  font-size: 2rem;
+  font-stretch: 75%;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) h2 {
+  font-size: 1.02rem;
+  font-stretch: 87.5%;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .side-label,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) th,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .stat-label,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) h4 {
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-stretch: 87.5%;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* the rail: icons and pictures only, the names open with it */
+@media (min-width: 961px) {
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .shell {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar {
+    overflow-x: hidden;
+    padding-inline: 10px;
+    /* it closes at once and opens after a beat, so a pointer crossing it on its way somewhere does not open it */
+    transition: width 0.16s ease, box-shadow 0.16s ease;
+    width: 60px;
+    z-index: 40;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:hover,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:focus-within {
+    box-shadow: var(--shadow-lg);
+    transition-delay: 0.12s;
+    width: 280px;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-item,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .brand a {
+    white-space: nowrap;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .nav-item.active::before {
+    left: -10px;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .side-label,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-count,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-server-state,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar .nav-toggle,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar-foot > * {
+    transition: opacity 0.12s ease;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .side-label,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-count,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-server-state,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-toggle,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .sidebar-foot > * {
+    opacity: 0;
+  }
+
+  /* closed, the names are there (they are what a screen reader reads) but not drawn: the first letters of each
+     would show beside its icon. The icons keep their colour, which is otherwise the item's own. */
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .brand a {
+    color: transparent;
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item svg {
+    color: var(--text-muted);
+  }
+
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-item.active svg {
+    color: var(--accent);
+  }
+
+  /* closed, a nested list is the same icons one step in: closer to the rail's line, so none is cut */
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar:not(:hover, :focus-within) .nav-children {
+    margin-left: 0;
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 961px) and (prefers-reduced-motion: reduce) {
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar,
+  :root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar * {
+    transition: none;
+  }
+}
+
+/* a group of the sidebar is set off by a rule, which still reads when the rail hides the group's name */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .sidebar-section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .nav-item.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* panels: square, the top right corner cut off, and a brass edge where it was cut */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .card,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .stat,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .banner {
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  position: relative;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .card::after,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .stat::after,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .banner::after {
+  background: linear-gradient(45deg, transparent calc(50% - 1px), var(--accent) calc(50% - 1px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px));
+  content: "";
+  height: 14px;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 14px;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .card-head {
+  background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
+  border-bottom-color: var(--border-strong);
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .stat-value {
+  font-family: var(--font-heading);
+  font-size: 2rem;
+  font-stretch: 75%;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .page-head {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-4);
+}
+
+/* tables: every other row a shade up, on the row so that a hovered or picked cell still paints over it */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) th {
+  background: var(--bg-raised);
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--bg-raised) 38%, transparent);
+}
+
+/* buttons: square, the bottom right corner cut, and the ring drawn inside so the cut does not hide it */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .button {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  font-family: var(--font-heading);
+  font-stretch: 87.5%;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .button:focus-visible {
+  outline-offset: -4px;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .button.ghost:focus-visible,
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .button.quiet:focus-visible {
+  outline-offset: -3px;
+}
+
+/* tabs: a line under the one chosen instead of a raised tile */
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .tabs {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  gap: var(--space-4);
+  padding: 0;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .tab {
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 0.4rem 0.1rem;
+}
+
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .tab[aria-selected="true"],
+:root:is([data-theme="armory"], [data-base-theme="armory"]) .tab[aria-pressed="true"] {
+  background: none;
+  border-bottom-color: var(--accent);
+  box-shadow: none;
+}
+
+/* its chip in the theme picker is cut square like its panels */
+.theme-swatch[data-theme="armory"],
+.theme-swatch[data-theme="armory"] > span {
+  border-radius: 2px;
 }

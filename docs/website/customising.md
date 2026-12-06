@@ -9,7 +9,7 @@ the other settings, these take effect **immediately**, with no restart.
 | **Tagline** | A line under the title on the dashboard. |
 | **Logo** | The picture beside the title (a path or a URL). Empty: the PulseStats logo. |
 | **Icon** | The browser tab's icon (`.png`, `.ico` or `.svg`). |
-| **Theme** | What a visitor gets before choosing one: `system` (dark or light like their device), `dark`, `light`, `nebula`, `sandstone`, or an imported theme. |
+| **Theme** | What a visitor gets before choosing one: `system` (dark or light like their device), `dark`, `light`, `nebula`, `sandstone`, `armory`, or an imported theme. Armory is the one with a layout of its own: the menu folds into a rail of icons that opens on hover, and panels are cut square. |
 | **Force the theme** | Everyone gets the theme above and the visitors' theme picker is hidden. |
 | **Accent** | A colour (`#4c8dff`) for links, buttons and charts. |
 | **Message** | A notice on the dashboard (an announcement, a maintenance window), in the tone *info*, *warn* or *danger*. |
