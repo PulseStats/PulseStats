@@ -103,6 +103,9 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_pstop", Command_Top, "sm_pstop [stat] - sm_top");
 	RegConsoleCmd("sm_psawards", Command_Awards, "sm_psawards [player] - sm_awards");
 	RegConsoleCmd("sm_pssession", Command_Session, "sm_pssession [player] - sm_session");
+	// the way !ps_settings is written: a player who knows that one types !ps_session, and an unknown command is
+	// only chat - nothing at all happened
+	RegConsoleCmd("sm_ps_session", Command_Session, "sm_ps_session [player] - sm_session");
 	RegConsoleCmd("sm_psperiods", Command_Periods, "sm_psperiods - sm_periods");
 	RegConsoleCmd("sm_psclan", Command_Clan, "sm_psclan [player] - sm_clan");
 	RegConsoleCmd("sm_psclans", Command_Clans, "sm_psclans - sm_clans");
@@ -1386,9 +1389,9 @@ void AwardLine(PulseStatsJson row, char[] buffer, int maxlen)
 		Format(award, sizeof(award), "%s (%s)", award, place);
 	}
 	if (scope[0] != '\0')
-		FormatEx(buffer, maxlen, "• %s — %s  (%s)", award, value, scope);
+		FormatEx(buffer, maxlen, "%s — %s  (%s)", award, value, scope);
 	else
-		FormatEx(buffer, maxlen, "• %s — %s", award, value);
+		FormatEx(buffer, maxlen, "%s — %s", award, value);
 }
 
 /**
@@ -1407,12 +1410,15 @@ void ShowPeriodMenu(int client, const char[] title, PulseStatsJson result)
 		scope[0] = '\0';
 
 	Menu menu = new Menu(MenuHandler_Period);
-	MenuTitle(menu, kind, scope);
-
 	char line[PS_MENU_ITEM_LENGTH];
-	FormatEx(line, sizeof(line), "Running for %d min · %d player(s)",
-		result.GetInt("seconds") / 60, result.GetInt("players"));
-	MenuLine(menu, line);
+	// how long and how many is the period itself, so it stands in the title on every page
+	if (scope[0] != '\0')
+		FormatEx(line, sizeof(line), "%s\nRunning for %d min · %d player(s)", scope,
+			result.GetInt("seconds") / 60, result.GetInt("players"));
+	else
+		FormatEx(line, sizeof(line), "Running for %d min · %d player(s)",
+			result.GetInt("seconds") / 60, result.GetInt("players"));
+	MenuTitle(menu, kind, line);
 
 	PulseStatsJsonArray gained = view_as<PulseStatsJsonArray>(result.GetObject("gained"));
 	if (gained != null && gained.Length > 0)
@@ -1431,7 +1437,7 @@ void ShowPeriodMenu(int client, const char[] title, PulseStatsJson result)
 				continue;
 			GetJsonString(entry, "display_name", stat, sizeof(stat));
 			FormatValue(entry, "value", value, sizeof(value));
-			FormatEx(line, sizeof(line), "• %s: %s", stat, value);
+			FormatEx(line, sizeof(line), "%s: %s", stat, value);
 			MenuLine(menu, line);
 		}
 	}
@@ -1492,7 +1498,7 @@ void AddPeriodAwards(Menu menu, PulseStatsJsonArray awards)
 			if (rank > 1)
 				FormatEx(line, sizeof(line), "      #%d  %s — %s", rank, name, value);
 			else
-				FormatEx(line, sizeof(line), "• %s:  %s — %s", award, name, value);
+				FormatEx(line, sizeof(line), "%s:  %s — %s", award, name, value);
 			MenuLine(menu, line);
 		}
 	}
@@ -1528,25 +1534,27 @@ void PrintAwards(int client, const char[] title, PulseStatsJsonArray rows, int t
 void ShowSessionMenu(int client, const char[] title, PulseStatsJson result)
 {
 	Menu menu = new Menu(MenuHandler_ReadOnly);
-	MenuTitle(menu, "This visit", title);
 
+	// who, how long and where they stand head every page; what moved is the list under them, as long as it is
+	char name[MAX_NAME_LENGTH * 2];
+	GetJsonString(result, "name", name, sizeof(name));
+	char head[PS_MENU_ITEM_LENGTH];
 	char line[PS_MENU_ITEM_LENGTH];
 	SessionTimeLine(result, line, sizeof(line));
-	MenuLine(menu, line);
+	FormatEx(head, sizeof(head), "%s\n%s", StrEqual(name, "-") ? title : name, line);
 	if (SessionRankLine(result, line, sizeof(line)))
-		MenuLine(menu, line);
+		Format(head, sizeof(head), "%s\n%s", head, line);
+	MenuTitle(menu, "This visit", head);
 
 	PulseStatsJsonArray changes = view_as<PulseStatsJsonArray>(result.GetObject("changes"));
 	if (changes != null && changes.Length > 0)
 	{
-		MenuSection(menu, "Moved since you connected");
 		for (int i = 0; i < changes.Length; i++)
 		{
 			PulseStatsJson entry = changes.GetObject(i);
 			if (entry == null)
 				continue;
 			SessionChangeLine(entry, line, sizeof(line));
-			Format(line, sizeof(line), "• %s", line);
 			MenuLine(menu, line);
 		}
 	}
@@ -1755,7 +1763,7 @@ int AddStatsToMenu(Menu menu, const char[] type, PulseStatsJson stats,
 		}
 		else
 		{
-			FormatEx(line, sizeof(line), "• %s:  %s", label, value);
+			FormatEx(line, sizeof(line), "%s:  %s", label, value);
 			MenuLine(menu, line);
 		}
 		shown++;
@@ -1815,14 +1823,12 @@ void ShowServerMenu(int client, PulseStatsJson result, bool isAdmin)
 	Menu menu = new Menu(MenuHandler_ReadOnly);
 	char name[PS_MENU_ITEM_LENGTH];
 	GetJsonString(result, "name", name, sizeof(name));
-	MenuTitle(menu, "Server", name);
 	char line[PS_MENU_ITEM_LENGTH];
 	char mainStat[PS_MENU_ITEM_LENGTH];
 	GetJsonString(result, "main_player_stat", mainStat, sizeof(mainStat));
-	FormatEx(line, sizeof(line), "Players:  %d / %d", result.GetInt("players"), result.GetInt("max_players"));
-	MenuLine(menu, line);
-	FormatEx(line, sizeof(line), "Ranked by:  %s", mainStat);
-	MenuLine(menu, line);
+	FormatEx(line, sizeof(line), "%s\nPlayers:  %d / %d  ·  ranked by %s", name, result.GetInt("players"),
+		result.GetInt("max_players"), mainStat);
+	MenuTitle(menu, "Server", line);
 	AddValuesToMenu(menu, "Stats", result.GetObject("stats"), null);
 	if (isAdmin)
 	{
@@ -1851,7 +1857,7 @@ int AddValuesToMenu(Menu menu, const char[] section, PulseStatsJson values, Puls
 		if (labels == null || !labels.GetString(key, label, sizeof(label)))
 			strcopy(label, sizeof(label), key);
 		FormatValue(values, key, value, sizeof(value));
-		FormatEx(line, sizeof(line), "• %s:  %s", label, value);
+		FormatEx(line, sizeof(line), "%s:  %s", label, value);
 		MenuLine(menu, line);
 		shown++;
 	}
@@ -1859,8 +1865,11 @@ int AddValuesToMenu(Menu menu, const char[] section, PulseStatsJson values, Puls
 }
 
 // ---- how every menu looks -------------------------------------------------------------------------------
-// A number is a choice: only what can be selected gets one. Headings and the lines to read are raw lines
-// (ITEMDRAW_RAWLINE, no slot), which is what made these menus "3. STATS | Select a ranked stat" before.
+// A choice is "->1." and a line to read is a plain, greyed "1." that cannot be picked (ITEMDRAW_DISABLED).
+// A line to read is NOT a raw line (ITEMDRAW_RAWLINE): SourceMod's RenderMenu draws only slot items, so a raw
+// line added to a Menu is skipped without a word - it is a Panel's thing. That left !session (every line of it
+// a raw line) showing its title and nothing else, and every read-only line of !awards, !periods, !getserver
+// and !stats missing. What heads every page (who, how long) goes in the title instead.
 
 /** "PulseStats » Awards", then what it is about on its own line, and a rule under both. */
 void MenuTitle(Menu menu, const char[] section, const char[] subtitle)
@@ -1871,30 +1880,30 @@ void MenuTitle(Menu menu, const char[] section, const char[] subtitle)
 		menu.SetTitle("PulseStats » %s\n———————————————", section);
 }
 
-/** A heading inside the menu: a blank line above it, then "» Stats". */
+/** A heading inside the menu: "» Stats", a line that cannot be picked. */
 void MenuSection(Menu menu, const char[] text)
 {
 	char line[PS_MENU_ITEM_LENGTH];
-	FormatEx(line, sizeof(line), " \n» %s", text);
-	menu.AddItem("", line, ITEMDRAW_RAWLINE);
+	FormatEx(line, sizeof(line), "» %s", text);
+	menu.AddItem("", line, ITEMDRAW_DISABLED);
 }
 
 /** A line to read, not to select. */
 void MenuLine(Menu menu, const char[] text)
 {
-	menu.AddItem("", text, ITEMDRAW_RAWLINE);
+	menu.AddItem("", text, ITEMDRAW_DISABLED);
 }
 
+/** A blank line (it takes a slot, as every line a Menu draws does). */
 void MenuSpacer(Menu menu)
 {
-	menu.AddItem("", " ", ITEMDRAW_RAWLINE);
+	menu.AddItem("", " ", ITEMDRAW_SPACER);
 }
 
 /**
- * Shows a menu. SourceMod draws only the slot items: a menu made of read-only lines (ITEMDRAW_RAWLINE) and
- * nothing to pick fails to render, so it gets one blank slot to stand on. A menu that cannot be shown all
- * the same is still ended by SourceMod (MenuAction_End), and its handler frees it: deleting it here too
- * freed it twice ("Handle is invalid").
+ * Shows a menu. SourceMod draws only the slot items, and a menu with none fails to render, so a menu with
+ * nothing in it gets one blank slot to stand on. A menu that cannot be shown all the same is still ended by
+ * SourceMod (MenuAction_End), and its handler frees it: deleting it here too freed it twice ("Handle is invalid").
  */
 void DisplayPulseMenu(int client, Menu menu)
 {
