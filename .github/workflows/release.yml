@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag vX.Y.Z (after `python tools/version.py X.Y.Z` on main): this checks the version, builds the website and
 # the plugins and publishes the GitHub release with
-#   pulsestats-X.Y.Z.tar.gz          the daemon + the built website: what Settings > Version installs (pulsestats/updater.py)
+#   pulsestats-X.Y.Z.tar.gz          the daemon + the built website + the pictures: what Settings > Version installs (pulsestats/updater.py)
 #   pulsestats-plugins-X.Y.Z.zip     the compiled plugins (.smx)
 #   pulsestats-plugins-<game>.zip    one per game: the core, that game's plugin and the commands, ready to copy
 #                                    (pulsestats/plugin_packages.json, tools/package_plugins.py)
@@ -59,8 +59,10 @@ jobs:
         run: |
           mkdir -p dist
           echo "$VERSION" > VERSION
-          tar --exclude='__pycache__' -czf "dist/pulsestats-$VERSION.tar.gz" \
-            VERSION pulsestats schema.sql migrations games tools requirements.txt web/dist
+          # pulsestats_images: the pictures the packs name (an update served them from the old installation, which
+          # did not have the new ones); never the uploads, which are the operator's (pulsestats/updater.py)
+          tar --exclude='__pycache__' --exclude='pulsestats_images/uploads' -czf "dist/pulsestats-$VERSION.tar.gz" \
+            VERSION pulsestats schema.sql migrations games tools requirements.txt web/dist pulsestats_images
 
       - uses: actions/download-artifact@v8
         with:
