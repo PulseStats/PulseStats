@@ -25,7 +25,7 @@
             "display_name": "Weapons",
             "data": {
                 "type_image": "/api/images/types/weapon.svg",
-                "image": "/api/images/weapons/light/svg/{target_name_lower}.svg",
+                "image": "/api/images/games/css/weapons/{target_name_lower}.png",
                 "auto_create": true
             }
         },
@@ -35,6 +35,7 @@
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
                 "type_image": "/api/images/types/map.svg",
+                "image": "/api/images/games/css/maps/{target_name_lower}.jpg",
                 "image_fit": "cover",
                 "auto_create": true,
                 "breakdown": {"period": "map"}

@@ -1,5 +1,13 @@
 {
     "_comment": "Half-Life 2 Capture the Flag: games/hl2mp.json plus the mod's own weapons (its turrets, the OICW, the sniper rifle, Alyx's gun). It runs on pulsestats_source: the mod's flag events are not sent, so the captures are not counted.",
+    "entity_types": [
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/hl2ctf/weapons/{target_name_lower}.png"
+            }
+        }
+    ],
     "extends": "hl2mp.json",
     "stats": [
         {
@@ -205,6 +213,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.25
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -214,6 +225,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.25
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -223,6 +237,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -232,6 +249,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.1
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -241,6 +261,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.2
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -250,6 +273,23 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.15
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "physcannon",
+            "data": {
+                "image": "/api/images/types/weapon.svg"
+            }
+        },
+        {
+            "entity_type": "weapon",
+            "target_name": "player",
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         }
     ],

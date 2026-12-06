@@ -20,6 +20,18 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/nts/weapons/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/nts/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [],

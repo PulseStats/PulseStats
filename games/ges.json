@@ -20,6 +20,18 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/ges/weapons/{target_name_lower}.png"
+            }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/ges/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [
@@ -2619,6 +2631,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2790,6 +2805,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2799,6 +2817,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2808,6 +2829,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2817,6 +2841,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2826,6 +2853,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2844,6 +2874,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         },
         {
@@ -2853,6 +2886,9 @@
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.0
+            },
+            "data": {
+                "image": "/api/images/types/weapon.svg"
             }
         }
     ],

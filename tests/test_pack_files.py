@@ -50,7 +50,10 @@ class PackFileTests(unittest.TestCase):
                     pattern = data.get(field)
                     if not isinstance(pattern, str) or not pattern.startswith(prefix):
                         continue
-                    names = ([e["target_name"] for e in entities if e.get("entity_type") == entry["code"]]
+                    # an entity with a picture of its own never reads the type's (serializers.entity_image): a
+                    # weapon HLstatsX:CE has no icon for points at the weapon type's instead
+                    names = ([e["target_name"] for e in entities if e.get("entity_type") == entry["code"]
+                              and not (e.get("data") or {}).get("image")]
                              if "{target_name" in pattern else [None])
                     if not names:
                         # a type whose entities only exist at runtime (country: GeoIP names them, not the pack).

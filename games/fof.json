@@ -20,6 +20,12 @@
                     }
                 }
             }
+        },
+        {
+            "code": "map",
+            "data": {
+                "image": "/api/images/games/fof/maps/{target_name_lower}.jpg"
+            }
         }
     ],
     "infos": [],

@@ -20,6 +20,12 @@
                     }
                 }
             }
+        },
+        {
+            "code": "weapon",
+            "data": {
+                "image": "/api/images/games/bg2/weapons/{target_name_lower}.png"
+            }
         }
     ],
     "infos": [],

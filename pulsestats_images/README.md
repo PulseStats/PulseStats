@@ -1,14 +1,15 @@
 # PulseStats images
 
-Everything the website needs for hit groups, CS:S weapons and country flags. File names match the keys your
-daemon and plugin already use, so `weapon = "ak47"` means `weapons/light/svg/ak47.svg`.
+Everything the website needs for weapons, maps, classes, hit groups and country flags. File names match the keys
+your daemon and plugin already use, so a CS:S `weapon = "ak47"` means `games/css/weapons/ak47.png`.
 
 ## What is inside
 
 | Folder | Content |
 |---|---|
+| `games/<game>/` | the pictures of HLstatsX:CE for every game a pack ships for (see below): `weapons/<name>.png` kill icons, `maps/<name>.jpg` screenshots, `roles/<name>.png` classes and characters, `game.png` the game's icon. Each pack's `weapon` and `map` types point at their game's folder. |
 | `hitgroups/` | 8 body images + an `overview`: `head chest stomach left_arm right_arm left_leg right_leg generic`. `png/` 256px, `png_64/`, `svg/`. Left/right is the PLAYER'S left/right (the viewer's opposite side). Works on light and dark backgrounds. |
-| `weapons/light/` | 34 silhouettes for DARK backgrounds: `png/` 480x180, `png_240/` 240x90, `svg/`. |
+| `weapons/light/` | the older drawn CS:S set: 34 silhouettes for DARK backgrounds: `png/` 480x180, `png_240/` 240x90, `svg/`. No pack uses them any more. |
 | `weapons/dark/` | the same set for LIGHT backgrounds. |
 | `flags/h128` `h64` `h32` | 259 country/territory flags as PNG, named by lower-case ISO 3166-1 alpha-2 code (`us.png`, `ps.png`, `xk.png`...), plus `unknown.png` for "no GeoIP result". Height is 128 / 64 / 32 px. |
 | `countries.json` | `[{"code": "us", "name": "United States"}, ...]` sorted by name (for dropdowns and filters). |
@@ -16,6 +17,7 @@ daemon and plugin already use, so `weapon = "ak47"` means `weapons/light/svg/ak4
 | `hitgroups.json` | display name and damage multiplier per hit group. |
 | `types/` | one icon per entity type a pack defines - `player server country map team weapon boss chat` - as the picture of the TYPE (`data.type_image`), not of its entities. One neutral palette for all of them, because an `<img>` cannot inherit the page's colour and the same file has to read on a light and on a dark panel. |
 | `previews/` | contact sheets so you can see everything at a glance. |
+| `tools/import_hlstats_images.py` | copies `games/` again from an HLstatsX:CE checkout (see below). |
 | `tools/download_flat_flags.py` | optional: downloads rectangular flags (see below). |
 
 Weapon names are the CS:S event names without the `weapon_` prefix: knife glock usp p228 deagle elite fiveseven m3 xm1014
@@ -34,7 +36,35 @@ The daemon's web API serves this folder under `/api/images/` (`WebAPI.ImagesPath
 are `/api/images/flags/h32/ps.png`. An entity type's default image can name the entity, which is how every country
 gets its flag from one setting: `/api/images/flags/h32/{target_name_lower}.png` (see "Images" in the main README).
 
-## Please read: what these images are
+## The game pictures (`games/`)
+
+From HLstatsX Community Edition (`web/hlstatsimg/games`, https://github.com/NomisCZ/hlstatsx-community-edition),
+copied by `tools/import_hlstats_images.py`:
+
+| Folder | HLstatsX:CE folder | Weapons | Maps | Roles |
+|---|---|---|---|---|
+| `css` (css_default, css_ze, css_zombie) | `css` | 29 | 32 | |
+| `tf2` | `tf` | 158 | 50 | 9 classes |
+| `csgo`, `csp`, `dods`, `dinodday`, `ges`, `hidden`, `hl2mp`, `hl2ctf`, `insmod`, `l4d`, `l4d2`, `nd`, `nts`, `pvkii` | same name | yes | yes | where the game has them |
+| `bg2`, `ff`, `zps` | same name | yes | | |
+| `fof` | `fof` | | yes | |
+| `aoc`, `dystopia`, `sgtls` | same name | only `game.png`: HLstatsX:CE has no pictures of their weapons or maps | | |
+
+The names are made the pack's target names (lower case, without the `#` some files start with, GoldenEye:
+Source's `#ge_` and Insurgency's `weapon_`) and each kind is one format (PNG icons, JPEG screenshots), because a type's pattern cannot guess an extension.
+`l4d2` also has the Left 4 Dead pictures it has none of its own for, and `hl2ctf` the Half-Life 2: Deathmatch ones.
+A weapon or map without a file shows its initials on the website. To refresh them:
+
+```bash
+git clone --depth 1 https://github.com/NomisCZ/hlstatsx-community-edition.git
+python pulsestats_images/tools/import_hlstats_images.py hlstatsx-community-edition/web/hlstatsimg
+```
+
+The kill icons are drawn with their name in light ink, for a dark background like HLstatsX's own pages.
+Credits are HLstatsX:CE's (its `IMAGES` file, copied to `games/CREDITS.txt`): the images remain the property of
+their respective owners, and HLstatsX:CE is distributed under the GNU GPL v2.
+
+## Please read: what the other images are
 
 * **Flags** were extracted from Google's Noto Color Emoji font (all 259 flag glyphs it contains, including territories,
   `eu`, `un` and `xk` Kosovo). They are the glossy "waving" emoji style, not flat rectangles. License: Noto Color Emoji
