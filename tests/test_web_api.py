@@ -4100,6 +4100,17 @@ class ApplyPackTests(WebBase):
         await self.client()
         self.assertEqual(self.server.config.description_of("SkillMaxChange"), "The most a kill gives.")
 
+    async def test_a_game_whose_pack_came_without_descriptions_gets_the_shipped_ones(self):
+        """A pack applied before #499 stored no descriptions: SkillMode still says what each value does."""
+        self.repo.game_config_defaults[self.server.game.id] = {"SkillMode": 0}
+        self.repo.game_config_descriptions[self.server.game.id] = {}
+        await self.client()
+        shipped = load_pack("css_default.json")["server_config_descriptions"]["SkillMode"]
+        config = (await self.admin.get("/api/servers/test1/config")).json()
+        described = {item["key"]: item["description"] for item in config["items"]}
+        self.assertEqual(described["SkillMode"], shipped)
+        self.assertIn("SkillMode", self.server.config.pack_descriptions())
+
     async def test_a_server_override_still_wins_over_the_games_default(self):
         await self.admin.post("/api/servers/test1/apply-pack", {"pack": "css_default.json"})
         response = await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": 2}})

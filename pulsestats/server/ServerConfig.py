@@ -13,13 +13,41 @@ Layers, strongest first (the answer to "where does this value come from?"):
 """
 from __future__ import annotations
 
+import functools
+import json
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping
 
 from pulsestats.Constants import ValueType
 from pulsestats.core.Config import Config
 from pulsestats.utils.common import flatten_dict, is_identifier, unflatten_dict
+
+# the packs that ship with the code (games/): server/ServerConfig.py -> server -> pulsestats -> the root
+SHIPPED_PACKS_DIR = Path(__file__).resolve().parent.parent.parent / "games"
+
+
+@functools.cache
+def shipped_descriptions(folder: Path = SHIPPED_PACKS_DIR) -> dict[str, str]:
+    """
+    key -> what it is for, from the `server_config_descriptions` of every shipped pack. A game's description is
+    stored only when a pack is applied, so a game whose pack was applied before #499 (or whose defaults came from
+    clone_defaults.sql) had none: SkillMode was a number nobody could read. The shipped packs agree on every key
+    they share, so one map serves every game.
+    """
+    found: dict[str, str] = {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            bundle = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        descriptions = bundle.get("server_config_descriptions") if isinstance(bundle, dict) else None
+        if isinstance(descriptions, dict):
+            for key, text in descriptions.items():
+                if isinstance(key, str) and isinstance(text, str) and text.strip():
+                    found.setdefault(key, text.strip())
+    return found
 
 
 @dataclass
@@ -86,14 +114,15 @@ class ServerConfig:
     def description_of(self, key: str) -> str | None:
         """
         What `key` is for (#499): the game's (a pack's `server_config_descriptions`), else the one a plugin
-        registered with it, else the daemon's own for a `ServerConfig_Default.*` setting.
+        registered with it, else the shipped packs' one for the key, else the daemon's own for a
+        `ServerConfig_Default.*` setting.
         """
         if self._game_descriptions.get(key):
             return self._game_descriptions[key]
         definition = self._definitions.get(key)
         if definition is not None and definition.description:
             return definition.description
-        return Config.DESCRIPTIONS.get(f"ServerConfig_Default.{key}")
+        return shipped_descriptions().get(key) or Config.DESCRIPTIONS.get(f"ServerConfig_Default.{key}")
 
     def pack_descriptions(self) -> dict[str, str]:
         """The descriptions of `pack_values()`, for a pack's `server_config_descriptions`."""
