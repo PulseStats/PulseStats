@@ -253,7 +253,7 @@ class WebsiteSettingsBody(Body):
     """What `PUT /api/website` takes. Every field is optional: one sent is one changed."""
     title: str | None = Field(None, max_length=64)
     tagline: str | None = Field(None, max_length=160)
-    logo: str | None = Field(None, max_length=256, description="A path or a URL; empty uses the title's letter")
+    logo: str | None = Field(None, max_length=256, description="A path or a URL; empty uses the PulseStats logo")
     icon: str | None = Field(None, max_length=256, description="The browser tab icon; empty uses the built-in one")
     # the pattern is only the shape of an id: whether it is a theme (built in, or imported on the Website page,
     # #229) is checked by the route, which knows the imported ones

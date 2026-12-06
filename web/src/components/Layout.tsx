@@ -20,7 +20,7 @@ import Footer from "./Footer";
 import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
-import { useSite } from "../site/SiteContext";
+import { DEFAULT_ICON, useSite } from "../site/SiteContext";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
@@ -387,16 +387,16 @@ export default function Layout() {
 }
 
 /**
- * The site's logo, or the first letter of its name when nobody set one.
+ * The site's logo, or the PulseStats logo when nobody set one (#498).
  *
- * The letter is not a placeholder to be ashamed of — most installations will never set a logo, so "no logo" has
- * to look deliberate, exactly like `<Thumb>`'s initials. A logo that fails to load falls back to it too.
+ * Most installations never set a logo, so "no logo" shows the project's own mark (web/public/favicon.svg). The
+ * first letter of the title is only the last resort, for a picture that fails to load.
  */
 function SiteMark({ site }: { site: WebsiteSettings }) {
-  const [broken, setBroken] = useState(false);
-  const href = imageSource(site.logo);
-  if (href && !broken) {
-    return <img className="mark-image" src={href} alt="" onError={() => setBroken(true)} />;
+  const [broken, setBroken] = useState<string | null>(null);
+  const href = imageSource(site.logo) || DEFAULT_ICON;
+  if (broken !== href) {
+    return <img className="mark-image" src={href} alt="" onError={() => setBroken(href)} />;
   }
   return (
     <span className="mark" aria-hidden="true">

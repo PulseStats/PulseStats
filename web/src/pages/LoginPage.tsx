@@ -14,6 +14,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { DEFAULT_ICON } from "../site/SiteContext";
 import { Card } from "../components/ui";
 
 /** A same-origin relative path, or null: "//evil.example" and "/\\evil.example" are other hosts to a browser. */
@@ -51,9 +52,7 @@ export default function LoginPage() {
     <div className="login">
       <div className="login-box">
         <div className="login-brand">
-          <span className="mark" aria-hidden="true">
-            P
-          </span>
+          <img className="mark-image" src={DEFAULT_ICON} alt="" />
           <strong style={{ fontSize: "1.15rem" }}>PulseStats</strong>
         </div>
         <Card title="Sign in">
