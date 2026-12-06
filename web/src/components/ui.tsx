@@ -19,7 +19,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation } from "react-router-dom";
+
+import { SignInButton } from "../auth/SignIn";
 
 import { ApiError } from "../api/client";
 import type { ListedStat, TrendMeta } from "../api/types";
@@ -62,17 +63,13 @@ export function Spinner({ label = "Loading…" }: { label?: string }) {
 export function ErrorBox({ error, onRetry }: { error: ApiError | Error | string; onRetry?: () => void }) {
   const message = typeof error === "string" ? error : error.message;
   const status = error instanceof ApiError ? error.status : undefined;
-  const location = useLocation();
   if (status === 401) {
-    // "Try again" cannot help an anonymous visitor: offer the sign-in that comes back here instead
-    const next = `${location.pathname}${location.search}`;
+    // "Try again" cannot help an anonymous visitor: offer the sign-in, over this very page
     return (
       <div className="state" role="alert">
         <strong>Sign in required</strong>
         <span>{message}</span>
-        <Link className="button small" to={`/login?next=${encodeURIComponent(next)}`}>
-          Sign in
-        </Link>
+        <SignInButton />
       </div>
     );
   }
@@ -441,8 +438,30 @@ function alignClass(align: Align | undefined): string | undefined {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Keeps a popup on screen for `ms` after it is told to close, so it can animate out: `shown` says whether to
+ * render it at all, `leaving` that it is on its way out (its CSS plays the exit). Opening again in the middle
+ * of it brings it straight back. Reduced motion is the stylesheet's business: the exit is then instant to the eye.
+ */
+export function usePresence(open: boolean, ms = 180): { shown: boolean; leaving: boolean } {
+  const [shown, setShown] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setShown(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setShown(false), ms);
+    return () => window.clearTimeout(timer);
+  }, [open, ms]);
+  return { shown: open || shown, leaving: !open && shown };
+}
+
+/**
  * A modal dialog: `role="dialog"`, `aria-modal`, the first control focused on open, Tab kept inside, Escape and a
  * click on the backdrop close it, and the focus goes back to what had it before.
+ *
+ * It comes in (the backdrop fades, the dialog rises into place; a sheet slides up on a phone) and goes out the
+ * same way: while it leaves it shows what it showed when it was last open, because a caller's content usually
+ * reads the thing being edited, which is already gone by then.
  */
 export function Modal({
   open,
@@ -463,6 +482,10 @@ export function Modal({
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const { shown, leaving } = usePresence(open);
+  const last = useRef({ title, children, footer });
+  if (open) last.current = { title, children, footer };
+  const view = last.current;
   useEffect(() => {
     close.current = onClose;
   });
@@ -498,9 +521,12 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!shown) return null;
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className={`modal-backdrop${leaving ? " leaving" : ""}`}
+      onMouseDown={(event) => !leaving && event.target === event.currentTarget && onClose()}
+    >
       <div
         className={`modal${wide ? " wide" : ""}`}
         role="dialog"
@@ -510,10 +536,10 @@ export function Modal({
         tabIndex={-1}
       >
         <h2 id={titleId} className="modal-title">
-          {title}
+          {view.title}
         </h2>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
+        <div className="modal-body">{view.children}</div>
+        {view.footer && <div className="modal-foot">{view.footer}</div>}
       </div>
     </div>,
     document.body,
@@ -955,6 +981,7 @@ export function AdvancedSearch({
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const { shown, leaving } = usePresence(open, 200);
   return (
     <>
       <button
@@ -968,18 +995,21 @@ export function AdvancedSearch({
         <IconFilter />
         {label}
         {activeCount > 0 && <span className="badge info">{activeCount}</span>}
-        <IconChevronDown style={{ transform: open ? "rotate(180deg)" : undefined }} />
+        <IconChevronDown className="advanced-caret" />
       </button>
-      {open && (
-        <div id={panelId} className="panel" style={{ flexBasis: "100%" }}>
-          <div className="field-row">{children}</div>
-          <div className="row end">
-            <button type="button" className="button quiet small" onClick={onClear} disabled={activeCount === 0}>
-              {activeCount > 0 ? `Clear ${activeCount} filter(s)` : "Clear filters"}
-            </button>
-            <button type="button" className="button ghost small" onClick={() => setOpen(false)}>
-              Done
-            </button>
+      {/* it unfolds under the toolbar and folds away again (.advanced-panel) */}
+      {shown && (
+        <div className={`advanced-panel${leaving ? " leaving" : ""}`}>
+          <div id={panelId} className="panel">
+            <div className="field-row">{children}</div>
+            <div className="row end">
+              <button type="button" className="button quiet small" onClick={onClear} disabled={activeCount === 0}>
+                {activeCount > 0 ? `Clear ${activeCount} filter(s)` : "Clear filters"}
+              </button>
+              <button type="button" className="button ghost small" onClick={() => setOpen(false)}>
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}

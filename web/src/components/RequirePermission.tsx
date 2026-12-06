@@ -13,11 +13,11 @@
  * This does not replace the API's own check — that is the one that matters, and it is enforced on every route
  * regardless of what the panel renders. This is about not showing somebody a page that was never theirs.
  */
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 
 import { useAuth } from "../auth/AuthContext";
-import { loginHref } from "./Layout";
+import { SignInButton } from "../auth/SignIn";
 import { Spinner } from "./ui";
 
 export default function RequirePermission({
@@ -29,7 +29,6 @@ export default function RequirePermission({
   children: ReactNode;
 }) {
   const { canAny, loading, me, signedIn } = useAuth();
-  const location = useLocation();
 
   // the first /me decides what this viewer may open: waiting beats flashing a page and taking it away
   if (loading && !me) return <Spinner />;
@@ -44,9 +43,7 @@ export default function RequirePermission({
           : "This page is not part of what visitors can see."}
       </span>
       {!signedIn && (
-        <Link className="button small" to={loginHref(location)}>
-          Sign in
-        </Link>
+        <SignInButton />
       )}
       <Link className="button ghost small" to="/">
         Back to the dashboard

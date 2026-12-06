@@ -12,6 +12,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import type { ReactElement } from "react";
 
 import Layout from "./components/Layout";
+import { SignInRoute } from "./components/SignInDialog";
 import RequirePermission from "./components/RequirePermission";
 import AuditPage from "./pages/AuditPage";
 import AwardPage from "./pages/AwardPage";
@@ -25,7 +26,6 @@ import FavouritePage from "./pages/FavouritePage";
 import EventsPage from "./pages/EventsPage";
 import GamesPage from "./pages/GamesPage";
 import HlstatsImportPage from "./pages/HlstatsImportPage";
-import LoginPage from "./pages/LoginPage";
 import PacksPage from "./pages/PacksPage";
 import PeriodPage from "./pages/PeriodPage";
 import PeriodsPage from "./pages/PeriodsPage";
@@ -48,8 +48,9 @@ function guarded(anyOf: string[], element: ReactElement): ReactElement {
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
+        {/* a bookmark or an old link: the page it names, with the sign-in dialog open over it */}
+        <Route path="login" element={<SignInRoute />} />
         <Route index element={<DashboardPage />} />
         <Route path="games" element={guarded(["games.view"], <GamesPage />)} />
         <Route path="games/:gameRef" element={guarded(["games.view"], <GamesPage />)} />

@@ -12,12 +12,14 @@
  * servers are now nav entries like everything else: one click, the current one highlighted, and only the ones
  * of the game the visitor is in (another game's servers are one click away on Games).
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
 import Masthead from "./Masthead";
+import SignInDialog from "./SignInDialog";
+import { SignInButton, SignInProvider } from "../auth/SignIn";
 import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
@@ -88,12 +90,6 @@ function readIconsOnly(): boolean {
   }
 }
 
-/** `/login?next=<here>`, so signing in comes back to the page that needed it. */
-export function loginHref(location: { pathname: string; search: string }): string {
-  const here = `${location.pathname}${location.search}`;
-  return here === "/" || here.startsWith("/login") ? "/login" : `/login?next=${encodeURIComponent(here)}`;
-}
-
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
@@ -106,6 +102,16 @@ export default function Layout() {
   const serverMatch = useMatch("/servers/:serverRef/*");
   const gameMatch = useMatch("/games/:gameRef");
   const [menuOpen, setMenuOpen] = useState(false);
+  // Signing in is a dialog over the page (SignInDialog.tsx): every SignInButton below opens it, and a /login link
+  // arrives here with location state asking for it (SignInRoute), which is then dropped so Back does not reopen it.
+  const [signInOpen, setSignInOpen] = useState(false);
+  const openSignIn = useCallback(() => setSignInOpen(true), []);
+  const askedToSignIn = (location.state as { signIn?: boolean } | null)?.signIn === true;
+  useEffect(() => {
+    if (!askedToSignIn) return;
+    setSignInOpen(true);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [askedToSignIn, location.pathname, location.search, navigate]);
   // The sidebar with its names (the default) or folded to a rail of icons, in every theme, as the visitor chooses
   // with the button at its foot; remembered in this browser. A phone always gets the drawer, with the names.
   const [iconsOnly, setIconsOnly] = useState(readIconsOnly);
@@ -250,6 +256,7 @@ export default function Layout() {
   }
 
   return (
+    <SignInProvider value={openSignIn}>
     <div
       className="shell"
       data-layout={across ? "top" : "side"}
@@ -273,7 +280,6 @@ export default function Layout() {
             signedIn,
             name: me?.display_name || me?.username || "",
             role: me?.role ?? "",
-            signInTo: loginHref(location),
             onSignOut: async () => {
               await logout();
               navigate("/");
@@ -447,10 +453,10 @@ export default function Layout() {
               </button>
             </div>
           ) : (
-            <Link to={loginHref(location)} className="button small sidebar-signin" data-tip="Sign in">
+            <SignInButton className="button small sidebar-signin" data-tip="Sign in">
               <IconSignIn />
               <span className="nav-label">Sign in</span>
-            </Link>
+            </SignInButton>
           )}
         </div>
       </aside>
@@ -459,9 +465,7 @@ export default function Layout() {
         {auth.sessionExpired && (
           <div className="notice warn row" role="alert">
             <span>Your session has ended: you are now browsing as {me?.role || "a visitor"}.</span>
-            <Link to={loginHref(location)} className="button small">
-              Sign in again
-            </Link>
+            <SignInButton>Sign in again</SignInButton>
             <button type="button" className="button ghost small" onClick={auth.dismissSessionExpired}>
               Dismiss
             </button>
@@ -485,7 +489,9 @@ export default function Layout() {
           {tip.text}
         </div>
       )}
+      <SignInDialog open={signInOpen} onClose={() => setSignInOpen(false)} />
     </div>
+    </SignInProvider>
   );
 }
 

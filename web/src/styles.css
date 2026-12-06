@@ -2059,6 +2059,128 @@ a + .dot-label {
   padding: var(--space-3) var(--space-4);
 }
 
+/* A dialog comes in and goes out (Modal, usePresence in ui.tsx): the backdrop fades and the dialog rises into
+   place from a little lower and smaller, with a touch of overshoot; it leaves faster than it came, the same way
+   back. On a phone it is a sheet and slides up from the bottom instead (the small-screens section). */
+.modal-backdrop {
+  animation: backdrop-in 0.2s ease-out both;
+}
+
+.modal {
+  animation: modal-in 0.28s cubic-bezier(0.2, 0.9, 0.25, 1.12) both;
+}
+
+.modal-backdrop.leaving {
+  animation: backdrop-out 0.18s ease-in both;
+}
+
+.modal-backdrop.leaving .modal {
+  animation: modal-out 0.18s ease-in both;
+}
+
+@keyframes backdrop-in {
+  from {
+    background: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+
+@keyframes backdrop-out {
+  to {
+    background: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* Advanced search unfolds under its toolbar and folds away again: its height goes from nothing to its own, the
+   grid-rows way, so nothing needs to know how tall the filters are */
+.advanced-panel {
+  animation: unfold 0.24s cubic-bezier(0.2, 0, 0, 1) both;
+  display: grid;
+  flex-basis: 100%;
+  grid-template-rows: 1fr;
+}
+
+.advanced-panel > .panel {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.advanced-panel.leaving {
+  animation: fold 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.advanced-caret {
+  transition: transform 0.2s ease;
+}
+
+[aria-expanded="true"] > .advanced-caret {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal,
+  .advanced-panel,
+  .advanced-caret {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* the sign-in dialog (SignInDialog.tsx): the mark beside its title, and the form's buttons at its foot */
+.signin-title {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.6rem;
+}
+
+.signin-form .row.end {
+  margin-top: var(--space-3);
+}
+
 /* ---- JSON and code views ------------------------------------------------------------ */
 .json-head {
   align-items: center;
@@ -2107,31 +2229,6 @@ a + .dot-label {
   display: inline-block;
   height: 11px;
   width: 11px;
-}
-
-/* ---- login -------------------------------------------------------------------------- */
-.login {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  min-height: 100vh;
-  padding: var(--space-4);
-}
-
-.login-box {
-  width: min(380px, 100%);
-}
-
-.login .card {
-  margin: 0;
-}
-
-.login-brand {
-  align-items: center;
-  display: flex;
-  gap: 0.6rem;
-  justify-content: center;
-  margin-bottom: var(--space-4);
 }
 
 /* ---- a theme laid out across the top: the header (Masthead.tsx) ------------------------------------------
@@ -2830,10 +2927,15 @@ a + .dot-label {
 
   /* a dialog on a phone is a sheet: full width, anchored to the bottom, with room for the home bar */
   .modal {
+    animation: sheet-in 0.3s cubic-bezier(0.2, 0.9, 0.25, 1) both;
     border-radius: var(--radius) var(--radius) 0 0;
     margin-top: auto;
     max-height: 92vh;
     width: 100%;
+  }
+
+  .modal-backdrop.leaving .modal {
+    animation: sheet-out 0.2s ease-in both;
   }
 
   .modal-foot {
