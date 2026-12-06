@@ -46,6 +46,7 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: "light", label: "Light", scheme: "light", description: "Blue on white, for bright rooms." },
   { id: "nebula", label: "Nebula", scheme: "dark", description: "Deep violet with a cyan edge and a soft glow." },
   { id: "sandstone", label: "Sandstone", scheme: "light", description: "Warm paper, terracotta links, serif headings." },
+  { id: "armory", label: "Armory", scheme: "dark", description: "Gunmetal and brass, a rail for the menu, cut panels." },
 ];
 
 /** The operator's "no theme in particular": Dark or Light, whichever the device asks for. */

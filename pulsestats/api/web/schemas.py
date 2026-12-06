@@ -245,7 +245,7 @@ class AwardPresentationBody(Body):
 # what an operator's choice is checked against, so a typo cannot leave every visitor on a theme that does not
 # exist. tests/test_panel_styles.py fails when the three disagree. "system" is not a theme: it is "Dark or
 # Light, whichever the visitor's device prefers".
-WEBSITE_THEMES: tuple[str, ...] = ("dark", "light", "nebula", "sandstone")
+WEBSITE_THEMES: tuple[str, ...] = ("dark", "light", "nebula", "sandstone", "armory")
 SYSTEM_THEME = "system"
 
 
