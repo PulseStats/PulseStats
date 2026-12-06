@@ -39,6 +39,11 @@ export interface ThemeDefinition {
   description: string;
   /** Imported themes only (#229): the built-in theme whatever the imported file does not set comes from. */
   base?: string;
+  /**
+   * "rail": the theme offers its sidebar as icons only as well as with the names, and the sidebar has a button
+   * to switch (Layout.tsx). An imported theme offers what its base does.
+   */
+  sidebar?: "rail";
 }
 
 export const THEMES: readonly ThemeDefinition[] = [
@@ -46,7 +51,8 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: "light", label: "Light", scheme: "light", description: "Blue on white, for bright rooms." },
   { id: "nebula", label: "Nebula", scheme: "dark", description: "Deep violet with a cyan edge and a soft glow." },
   { id: "sandstone", label: "Sandstone", scheme: "light", description: "Warm paper, terracotta links, serif headings." },
-  { id: "armory", label: "Armory", scheme: "dark", description: "Gunmetal and brass, a rail for the menu, cut panels." },
+  { id: "armory", label: "Armory", scheme: "dark",
+    description: "Gunmetal and brass, a rail for the menu, cut panels.", sidebar: "rail" },
 ];
 
 /** The operator's "no theme in particular": Dark or Light, whichever the device asks for. */
@@ -54,6 +60,8 @@ export const SYSTEM_THEME = "system";
 
 /** The visitor's own choice (a theme id, or null for "the site's default"). */
 export const THEME_KEY = "pulsestats.theme";
+/** The visitor's choice of a rail's sidebar: "icons" (icons only) or "names" (icons and their names). */
+export const SIDEBAR_KEY = "pulsestats.sidebar";
 /** The site's `{ theme, forced, imported }`, cached for index.html's first paint. */
 export const SITE_THEME_KEY = "pulsestats.site-theme";
 /** The imported themes' compiled CSS, `{ version, css }`, cached for index.html's first paint (#229). */
@@ -80,6 +88,7 @@ export function withImported(imported: readonly CustomThemeInfo[]): ThemeDefinit
         scheme: base.scheme,
         description: theme.description || `Imported, based on ${base.label}.`,
         base: base.id,
+        sidebar: base.sidebar,
       };
     }),
   ];

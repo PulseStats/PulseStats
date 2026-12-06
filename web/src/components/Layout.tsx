@@ -21,6 +21,7 @@ import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { DEFAULT_ICON, useSite } from "../site/SiteContext";
+import { findTheme, SIDEBAR_KEY } from "../site/themes";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
@@ -40,6 +41,7 @@ import {
   IconSchedules,
   IconServer,
   IconSettings,
+  IconSidebar,
   IconTypes,
   IconUsers,
   IconWebsite,
@@ -75,6 +77,15 @@ interface NavChild {
   children?: NavChild[];
 }
 
+/** The rail's last choice in this browser: icons only unless the visitor opened it with the names. */
+function readIconsOnly(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) !== "names";
+  } catch {
+    return true;
+  }
+}
+
 /** `/login?next=<here>`, so signing in comes back to the page that needed it. */
 export function loginHref(location: { pathname: string; search: string }): string {
   const here = `${location.pathname}${location.search}`;
@@ -84,12 +95,25 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
-  const { site, visitorTheme, setVisitorTheme } = useSite();
+  const { site, visitorTheme, setVisitorTheme, theme, themes } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
   const gameMatch = useMatch("/games/:gameRef");
   const [menuOpen, setMenuOpen] = useState(false);
+  // A theme that offers a rail (Armory) lets the visitor fold the sidebar to its icons or open it with the names,
+  // and remembers it in this browser. Icons only is the theme's own look, so it is where it starts.
+  const offersRail = findTheme(theme, themes)?.sidebar === "rail";
+  const [iconsOnly, setIconsOnly] = useState(readIconsOnly);
+  const rail = offersRail && iconsOnly;
+  const toggleRail = () => {
+    setIconsOnly(!iconsOnly);
+    try {
+      localStorage.setItem(SIDEBAR_KEY, iconsOnly ? "names" : "icons");
+    } catch {
+      /* a private window refuses to store: the choice lasts until the page is closed */
+    }
+  };
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
     refreshMs: 30000,
@@ -210,7 +234,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell" data-sidebar={offersRail ? (iconsOnly ? "icons" : "names") : undefined}>
       <header className="topbar">
         <button
           type="button"
@@ -237,18 +261,30 @@ export default function Layout() {
 
       <aside id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`}>
         <div className="brand">
-          <NavLink to="/">
+          <NavLink to="/" title={rail ? site.title : undefined}>
             <SiteMark site={site} />
             <span className="truncate">{site.title}</span>
           </NavLink>
+          {offersRail && (
+            <button
+              type="button"
+              className="sidebar-mode"
+              aria-pressed={!iconsOnly}
+              aria-label={iconsOnly ? "Show the menu with its names" : "Show the menu as icons only"}
+              title={iconsOnly ? "Show the names" : "Icons only"}
+              onClick={toggleRail}
+            >
+              <IconSidebar />
+            </button>
+          )}
         </div>
 
         <nav aria-label="Main">
-          <NavLink to="/" end className="nav-item">
+          <NavLink to="/" end className="nav-item" title={rail ? "Dashboard" : undefined}>
             <IconDashboard />
             Dashboard
           </NavLink>
-          <NavLink to="/games" className="nav-item">
+          <NavLink to="/games" className="nav-item" title={rail ? "Games" : undefined}>
             <IconGames />
             Games
           </NavLink>
@@ -291,7 +327,12 @@ export default function Layout() {
             <nav aria-label="Server">
               {allowed(serverItems).map((item) => (
                 <div key={item.to} className="nav-group">
-                  <NavLink to={item.to} end={item.end} className="nav-item">
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    className="nav-item"
+                    title={rail ? item.label : undefined}
+                  >
                     {item.icon}
                     <span className="truncate">{item.label}</span>
                     {item.children && item.children.length > 0 && (
@@ -301,7 +342,7 @@ export default function Layout() {
                   {item.children && item.children.length > 0 && (
                     <div className="nav-children">
                       {item.children.map((child) => (
-                        <NavChildItem key={child.to} child={child} />
+                        <NavChildItem key={child.to} child={child} titled={rail} />
                       ))}
                     </div>
                   )}
@@ -316,7 +357,7 @@ export default function Layout() {
             <span className="side-label">Administration</span>
             <nav aria-label="Administration">
               {allowed(adminItems).map((item) => (
-                <NavLink key={item.to} to={item.to} className="nav-item">
+                <NavLink key={item.to} to={item.to} className="nav-item" title={rail ? item.label : undefined}>
                   {item.icon}
                   {item.label}
                 </NavLink>
@@ -436,7 +477,7 @@ export function ServerHeader({ server, children }: { server: ServerSummary; chil
  * One entry under a nav item, and its own entries behind a toggle (#328): the sub-types of a type. The toggle
  * starts open when the page being looked at is one of them, so where you are is never hidden.
  */
-function NavChildItem({ child }: { child: NavChild }) {
+function NavChildItem({ child, titled = false }: { child: NavChild; titled?: boolean }) {
   const location = useLocation();
   const parts = child.children ?? [];
   const inside = parts.some((part) => location.pathname === part.to || location.pathname.startsWith(`${part.to}/`));
@@ -446,7 +487,7 @@ function NavChildItem({ child }: { child: NavChild }) {
   }, [inside]);
   if (parts.length === 0) {
     return (
-      <NavLink to={child.to} className="nav-item nav-child">
+      <NavLink to={child.to} className="nav-item nav-child" title={titled ? child.label : undefined}>
         <Thumb src={child.image} name={child.label} size="xs" />
         <span className="truncate">{child.label}</span>
       </NavLink>
@@ -455,7 +496,7 @@ function NavChildItem({ child }: { child: NavChild }) {
   return (
     <div className="nav-group">
       <div className="nav-child-row">
-        <NavLink to={child.to} className="nav-item nav-child">
+        <NavLink to={child.to} className="nav-item nav-child" title={titled ? child.label : undefined}>
           <Thumb src={child.image} name={child.label} size="xs" />
           <span className="truncate">{child.label}</span>
         </NavLink>
@@ -473,7 +514,7 @@ function NavChildItem({ child }: { child: NavChild }) {
       {open && (
         <div className="nav-children">
           {parts.map((part) => (
-            <NavChildItem key={part.to} child={part} />
+            <NavChildItem key={part.to} child={part} titled={titled} />
           ))}
         </div>
       )}
