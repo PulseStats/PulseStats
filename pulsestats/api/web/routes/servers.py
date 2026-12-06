@@ -177,8 +177,11 @@ async def update_config(
     """
     Set or remove config overrides. A `null` value removes the override (back to the default). The change is
     applied to the running server too, so rules reading `config.*` use it immediately — no restart.
+
+    `descriptions` says what a key of this server's own is for (the panel's "Add a key"): it is stored with the
+    override, so a key that has none here, or loses it in this request, cannot be described.
     """
-    invalid = [key for key in body.values if not ServerConfig.valid_key(key)]
+    invalid = [key for key in {**body.values, **body.descriptions} if not ServerConfig.valid_key(key)]
     if invalid:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid config keys: {', '.join(invalid)}")
 
@@ -194,20 +197,35 @@ async def update_config(
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
 
+    owned = {row["config_key"] for row in await context.run(repository.server_config_rows, server.id)}
+    owned = (owned | {key for key, value in body.values.items() if value is not None}) - \
+        {key for key, value in body.values.items() if value is None}
+    for key, text in body.descriptions.items():
+        if key not in owned:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{key}' has no value of this server's own to describe: set one first")
+        if text is not None and (not isinstance(text, str) or len(text.strip()) > 255):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"the description of '{key}' is over 255 characters")
+    descriptions = {key: (text or "").strip() or None for key, text in body.descriptions.items()}
+
     changed: dict[str, Any] = {}
     for key, value in body.values.items():
         if value is None:
             await context.run(repository.delete_server_config, server.id, key)
             server.config.clear_override(key)
         else:
-            await context.run(repository.set_server_config, server.id, key, value)
+            await context.run(repository.set_server_config, server.id, key, value, descriptions.get(key))
             server.config.set_override(key, value)
         changed[key] = value
+    for key, text in descriptions.items():
+        await context.run(repository.set_server_config_description, server.id, key, text)
+        server.config.set_override_description(key, text)
     # MinPlayers / IncludeBots* decide whether the game plugins bother sending their point events (#254):
     # the running server has the new value now, so its plugin hears about it now too.
     await server.notify_counting()
-    await context.audit(viewer, "server.config", f"server:{server.short_name}", changed, client_ip(request))
-    return {"success": True, "changed": changed}
+    audited = {**changed, **({"descriptions": descriptions} if descriptions else {})}
+    await context.audit(viewer, "server.config", f"server:{server.short_name}", audited, client_ip(request))
+    return {"success": True, "changed": changed, "descriptions": descriptions}
 
 
 def _kind(value: Any) -> str:
@@ -256,8 +274,10 @@ async def copy_config(
     if source.id == server.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "that is this server")
 
-    theirs = {row["config_key"]: row["config_value"] for row in
-              await context.run(repository.server_config_rows, source.id)}
+    their_rows = await context.run(repository.server_config_rows, source.id)
+    theirs = {row["config_key"]: row["config_value"] for row in their_rows}
+    # what a key is for travels with it
+    their_descriptions = {row["config_key"]: row.get("description") for row in their_rows if row.get("description")}
     mine = {row["config_key"] for row in await context.run(repository.server_config_rows, server.id)}
     if not theirs:
         raise HTTPException(status.HTTP_409_CONFLICT,
@@ -271,8 +291,10 @@ async def copy_config(
         if key in mine and not body.overwrite:
             skipped.append(key)
             continue
-        await context.run(repository.set_server_config, server.id, key, value)
+        await context.run(repository.set_server_config, server.id, key, value, their_descriptions.get(key))
         server.config.set_override(key, value)
+        if their_descriptions.get(key):
+            server.config.set_override_description(key, their_descriptions[key])
         copied[key] = value
     await server.notify_counting()                        # the copy may have changed MinPlayers too (#254)
     await context.audit(viewer, "server.config.copy", f"server:{server.short_name}",

@@ -1708,18 +1708,29 @@ class WebRepository:
 
     def server_config_rows(self, server_id: int) -> list[dict[str, Any]]:
         rows = self.db.fetch_all(
-            "SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = %s ORDER BY config_key",
+            "SELECT config_key, config_value, description FROM pulsestats_servers_config WHERE server_id = %s "
+            "ORDER BY config_key",
             (server_id,),
         )
         for row in rows:
             row["config_value"] = json_loads_maybe(row["config_value"])
         return rows
 
-    def set_server_config(self, server_id: int, key: str, value: Any) -> None:
+    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None) -> None:
+        """One override of the server. No description keeps the one the key has."""
         self.db.execute(
-            "INSERT INTO pulsestats_servers_config (server_id, config_key, config_value) VALUES (%s, %s, %s) "
-            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)",
-            (server_id, key, json.dumps(value)),
+            "INSERT INTO pulsestats_servers_config (server_id, config_key, config_value, description) "
+            "VALUES (%s, %s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE config_value = VALUES(config_value), "
+            "description = COALESCE(VALUES(description), description)",
+            (server_id, key, json.dumps(value), description or None),
+        )
+
+    def set_server_config_description(self, server_id: int, key: str, description: str | None) -> int:
+        """Set or clear (None) what one of the server's own keys is for."""
+        return self.db.execute(
+            "UPDATE pulsestats_servers_config SET description = %s WHERE server_id = %s AND config_key = %s",
+            (description or None, server_id, key),
         )
 
     def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None) -> None:

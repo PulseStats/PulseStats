@@ -286,6 +286,10 @@ class CustomThemePreviewBody(Body):
 class ServerConfigUpdateBody(Body):
     values: dict[str, Any] = Field(default_factory=dict,
                                    description="Config key -> value; a null value removes the override")
+    descriptions: dict[str, str | None] = Field(
+        default_factory=dict,
+        description="Config key -> what it is for (at most 255 characters; empty or null clears it). Only a key "
+                    "this server has its own value for, set before or in the same request")
 
 
 # ---- the schema editor (entity types, stat/info definitions, event types) ---------------------------

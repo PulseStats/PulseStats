@@ -69,6 +69,7 @@ export default function ConfigPage() {
   const source = url.source as Source;
   const setSource = (value: Source) => setUrl({ source: value });
   const [adding, setAdding] = useState(false);
+  const [describing, setDescribing] = useState<ConfigRow | null>(null);
   const [copying, setCopying] = useState(false);
   const [confirmDialog, confirm] = useConfirm();
   const toast = useToast();
@@ -259,14 +260,24 @@ export default function ConfigPage() {
                           onChange={(event) => edit(row.key, event.target.value)}
                         />
                         {row.source === "override" && (
-                          <button
-                            type="button"
-                            className="button ghost small"
-                            aria-pressed={removing}
-                            onClick={() => toggleRemoval(row.key)}
-                          >
-                            {removing ? "Keep override" : "Remove override"}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="button ghost small"
+                              disabled={removing}
+                              onClick={() => setDescribing(row)}
+                            >
+                              Describe
+                            </button>
+                            <button
+                              type="button"
+                              className="button ghost small"
+                              aria-pressed={removing}
+                              onClick={() => toggleRemoval(row.key)}
+                            >
+                              {removing ? "Keep override" : "Remove override"}
+                            </button>
+                          </>
                         )}
                       </div>
                       {error && (
@@ -289,6 +300,18 @@ export default function ConfigPage() {
           onClose={() => setCopying(false)}
           onCopied={() => {
             setCopying(false);
+            config.reload();
+          }}
+        />
+      )}
+
+      {describing && (
+        <DescribeConfigKeyDialog
+          serverRef={serverRef}
+          row={describing}
+          onClose={() => setDescribing(null)}
+          onSaved={() => {
+            setDescribing(null);
             config.reload();
           }}
         />
@@ -330,6 +353,7 @@ function AddConfigKeyDialog({
   const [key, setKey] = useState("");
   const [raw, setRaw] = useState("");
   const [kind, setKind] = useState<"number" | "string" | "boolean">("number");
+  const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -351,7 +375,11 @@ function AddConfigKeyDialog({
     setBusy(true);
     setError(null);
     try {
-      await api.put(serverPath(serverRef, "/config"), { values: { [key]: parsed.value } });
+      const text = description.trim();
+      await api.put(serverPath(serverRef, "/config"), {
+        values: { [key]: parsed.value },
+        ...(text ? { descriptions: { [key]: text } } : {}),
+      });
       toast.success(`${key} added`, "It is an override of this server, applied immediately.");
       onSaved();
     } catch (caught) {
@@ -436,6 +464,97 @@ function AddConfigKeyDialog({
             )}
           </Field>
         </div>
+        <Field
+          label="Description"
+          htmlFor="config-description"
+          hint="Optional: what the key is for and what its values mean, shown under it in the table."
+        >
+          <textarea
+            id="config-description"
+            className="input"
+            rows={2}
+            maxLength={255}
+            placeholder="Points a human gets for killing the boss: 0 turns it off."
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Say what one of this server's own keys is for (or change / clear it). The description is stored with the
+ * override, so only an override row has the button; it shows under the key and wins over the game's or a plugin's.
+ */
+function DescribeConfigKeyDialog({
+  serverRef,
+  row,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  row: ConfigRow;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [description, setDescription] = useState(row.description ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put(serverPath(serverRef, "/config"), { descriptions: { [row.key]: description.trim() || null } });
+      toast.success(description.trim() ? `${row.key} described` : `${row.key}'s description cleared`);
+      onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Describe ${row.key}`}
+      footer={
+        <>
+          <button type="button" className="button ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" form="config-describe-form" className="button" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </>
+      }
+    >
+      <form id="config-describe-form" onSubmit={submit}>
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        <Field
+          label="Description"
+          htmlFor="config-describe"
+          hint="What the key is for and what its values mean. Empty: back to the game's or a plugin's, if any."
+        >
+          <textarea
+            id="config-describe"
+            className="input"
+            rows={3}
+            maxLength={255}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
       </form>
     </Modal>
   );

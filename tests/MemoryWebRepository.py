@@ -1331,11 +1331,24 @@ class MemoryWebRepository:
         return 1
 
     def server_config_rows(self, server_id: int) -> list[dict]:
-        return [{"config_key": key, "config_value": value}
+        described = self.repository.server_config_descriptions.get(int(server_id), {})
+        return [{"config_key": key, "config_value": value, "description": described.get(key)}
                 for key, value in sorted(self.repository.server_config.get(int(server_id), {}).items())]
 
-    def set_server_config(self, server_id: int, key: str, value: Any) -> None:
+    def set_server_config(self, server_id: int, key: str, value: Any, description: str | None = None) -> None:
         self.repository.server_config.setdefault(int(server_id), {})[key] = value
+        if description:
+            self.repository.server_config_descriptions.setdefault(int(server_id), {})[key] = description
+
+    def set_server_config_description(self, server_id: int, key: str, description: str | None) -> int:
+        if key not in self.repository.server_config.get(int(server_id), {}):
+            return 0
+        described = self.repository.server_config_descriptions.setdefault(int(server_id), {})
+        if description:
+            described[key] = description
+        else:
+            described.pop(key, None)
+        return 1
 
     def set_game_config_default(self, game_id: int, key: str, value: Any, description: str | None = None) -> None:
         self.repository.game_config_defaults.setdefault(int(game_id), {})[key] = value
@@ -1343,6 +1356,7 @@ class MemoryWebRepository:
             self.repository.game_config_descriptions.setdefault(int(game_id), {})[key] = description
 
     def delete_server_config(self, server_id: int, key: str) -> int:
+        self.repository.server_config_descriptions.get(int(server_id), {}).pop(key, None)
         return 1 if self.repository.server_config.get(int(server_id), {}).pop(key, None) is not None else 0
 
     def list_schedules(self, server_id: int) -> list[dict]:

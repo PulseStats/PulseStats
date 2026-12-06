@@ -304,6 +304,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_servers_config (
     server_id    INT NOT NULL,
     config_key   VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
     config_value JSON NOT NULL,
+    description  VARCHAR(255) NULL,           -- what the key is for, given when it was added (migration 023)
 
     PRIMARY KEY (server_id, config_key),
     FOREIGN KEY (server_id) REFERENCES pulsestats_servers(id) ON DELETE CASCADE
