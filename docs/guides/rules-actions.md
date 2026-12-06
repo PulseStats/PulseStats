@@ -187,8 +187,9 @@ event's stat rules, so they read the values the event left, and one that fails i
 runs. **MinPlayers does not hold them back**: they are not stats. A listener that changes a stat should check the
 server itself in its `enabled` (`len(server.online_players) >= 4`).
 
-In a pack, `listeners` goes on the event as above; on the website it is in an event's JSON view (*Events* → the
-event → *JSON*), and the list marks an event that has some.
+In a pack, `listeners` goes on the event as above. On the website, *Events* → the event's edit button has a
+**Listeners** form (each listener's condition, variables, steps to run and messages, with the payload fields and
+roles it can read), and the same list in its JSON view; the list of events marks an event that has some.
 
 **The built-in events** (`player_connect`, `player_disconnect`, `player_state`, `player_alive`,
 `player_team_time`...) take listeners too, and **only** listeners: the daemon owns the rest of them. In a pack, give
@@ -219,5 +220,6 @@ just the name and the list - the event's payload is what the daemon sends (see t
 ```
 
 Any other key on a built-in event is refused (`only its 'listeners' can be set`); `_comment` keys are fine. The
-same goes for an `edit` request and for a `PUT` on the website: only `listeners` is saved. An exported pack carries
+same goes for an `edit` request and for a `PUT` on the website: only `listeners` is saved. On the website the edit
+button of a built-in event opens its listeners alone. An exported pack carries
 the built-in events that have listeners in this short form.

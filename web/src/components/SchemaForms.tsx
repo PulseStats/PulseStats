@@ -32,6 +32,7 @@ import { groupsOf } from "./CategoryField";
 import ValueConfigEditor from "./RuleBuilder";
 import { ImageInput } from "./ImageInput";
 import JsonEditor, { isPlainObject } from "./JsonEditor";
+import ListenersEditor, { type Listener } from "./ListenersEditor";
 import { IconPlus, IconTrash } from "./icons";
 import { Field, KeyInput, Modal, SwitchRow, Tabs, Thumb, errorText, freeKey, useToast } from "./ui";
 
@@ -1037,6 +1038,105 @@ interface EventDefinition {
 
 const FIELD_TYPES = ["int", "float", "string", "bool"];
 
+/** The roles a message can go to: those of a player type. */
+function playerRolesOf(
+  roles: Record<string, string>,
+  entityTypes: { code: string; is_player?: boolean }[],
+): string[] {
+  return Object.entries(roles)
+    .filter(([, code]) => entityTypes.find((type) => type.code === code)?.is_player ?? code === "player")
+    .map(([role]) => role);
+}
+
+/**
+ * The listeners of a **built-in** event (player_connect, player_state...): the one part of it that is not the
+ * daemon's. The PUT carries the whole definition like any other; the API saves its `listeners` and nothing else.
+ */
+export function EventListenersDialog({
+  serverRef,
+  existing,
+  entityTypes,
+  onClose,
+  onSaved,
+}: {
+  serverRef: string;
+  existing: EventType;
+  entityTypes: { code: string; display_name: string; is_player?: boolean }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [listeners, setListeners] = useState<Listener[]>(
+    () => (existing.definition.listeners ?? []) as Listener[],
+  );
+  const [view, setView] = useState<"form" | "json">("form");
+  const { busy, error, save } = useSave(onSaved, "listeners");
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void save(
+      () =>
+        api.put(serverPath(serverRef, `/event-types/${encodeURIComponent(existing.event_name)}`), {
+          ...existing.definition,
+          listeners,
+        }),
+      `The listeners of ${existing.event_name} saved`,
+    );
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title={`Listeners of ${existing.event_name}`}
+      footer={<Footer busy={busy} onCancel={onClose} label="Save the listeners" />}
+    >
+      <form id="schema-form" onSubmit={submit} className="stack">
+        <p className="field-hint flush">
+          A built-in event is fired by the daemon itself, which owns its payload and its roles. What it does on its own
+          is yours: a message when somebody goes AFK, a greeting with their rank.
+        </p>
+        <Tabs
+          label="How to edit the listeners"
+          asSwitch
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "form", label: "Form" },
+            { value: "json", label: "JSON" },
+          ]}
+        />
+        {error && (
+          <div className="notice danger" role="alert">
+            {error}
+          </div>
+        )}
+        {view === "json" ? (
+          <JsonEditor
+            title="The listeners, exactly as they are sent and stored"
+            tall
+            value={listeners}
+            validate={(next) =>
+              Array.isArray(next) && next.every((item) => isPlainObject(item))
+                ? null
+                : "The listeners must be a JSON list of objects"
+            }
+            onChange={(next) => setListeners(next as Listener[])}
+          />
+        ) : (
+          <ListenersEditor
+            value={listeners}
+            onChange={setListeners}
+            roles={Object.keys(existing.roles)}
+            playerRoles={playerRolesOf(existing.roles, entityTypes)}
+            fields={Object.keys(existing.fields)}
+          />
+        )}
+      </form>
+    </Modal>
+  );
+}
+
 export function EventTypeDialog({
   serverRef,
   existing,
@@ -1047,7 +1147,7 @@ export function EventTypeDialog({
 }: {
   serverRef: string;
   existing: EventType | null;
-  entityTypes: { code: string; display_name: string }[];
+  entityTypes: { code: string; display_name: string; is_player?: boolean }[];
   /** Every event of the server: the override picker lists them. */
   events: { event_name: string }[];
   onClose: () => void;
@@ -1064,7 +1164,6 @@ export function EventTypeDialog({
     dont_save: existing?.definition.dont_save ?? false,
     ignore_min_players: existing?.definition.ignore_min_players ?? false,
     is_active: existing?.definition.is_active ?? true,
-    // kept as they are by the form (they are edited in the JSON view): a save must not drop them
     listeners: existing?.definition.listeners ?? [],
   }));
   const [view, setView] = useState<"form" | "json">("form");
@@ -1379,11 +1478,18 @@ export function EventTypeDialog({
               onChange={(value) => set("ignore_min_players", value)}
             />
 
-            <p className="field-hint">
-              {definition.listeners?.length
-                ? `${definition.listeners.length} listener(s): what the event does on its own, without a stat — a broadcast, a rule to run. Edit them in the JSON view.`
-                : "Listeners — what the event does on its own, without a stat (a broadcast on round_start, a rule to run) — are added in the JSON view, as \"listeners\": [...]."}
+            <h4 className="flush">Listeners</h4>
+            <p className="field-hint flush">
+              What the event does on its own, without a stat: a broadcast on round_start, a bonus for the MVP, a stat
+              moved on another entity. They run in order after the event's stat rules.
             </p>
+            <ListenersEditor
+              value={definition.listeners as Listener[]}
+              onChange={(next) => set("listeners", next)}
+              roles={Object.keys(definition.roles)}
+              playerRoles={playerRolesOf(definition.roles, entityTypes)}
+              fields={Object.keys(definition.event_data)}
+            />
           </>
         )}
       </form>

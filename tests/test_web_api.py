@@ -1970,6 +1970,22 @@ class SchemaEditorTests(WebBase):
         self.assertEqual(deleted.status, 409, deleted.text)
         self.assertIn("built-in", deleted.json()["detail"])
 
+    async def test_a_put_on_a_builtin_event_saves_its_listeners_only(self):
+        """The panel's listeners dialog sends the whole definition back; only `listeners` may change on a built-in."""
+        admin = await self.as_admin()
+        event = self.server.event_manager.get_event_by_name("player_state")
+        listeners = [{"enabled": "event.state == 'afk'", "notification": {"player": "You are AFK"}}]
+        body = {"event_name": "player_state", **event.persisted_fields(), "event_displayname": "Renamed",
+                "listeners": listeners}
+        response = await admin.put("/api/servers/test1/event-types/player_state", body)
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(response.json()["definition"]["listeners"], listeners)
+        self.assertEqual(event.listeners, listeners)
+        self.assertNotEqual(event.event_displayname, "Renamed")      # the daemon's part is untouched
+        bad = await admin.put("/api/servers/test1/event-types/player_state",
+                              {**body, "listeners": [{"notification": {"victim": "x"}}]})
+        self.assertEqual(bad.status, 400, bad.text)
+
     async def test_an_event_with_logged_events_cannot_be_deleted(self):
         await self.game_client.connect_player(A, "Alice", 1)
         await self.game_client.connect_player(B, "Bob", 2)

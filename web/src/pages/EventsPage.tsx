@@ -21,7 +21,7 @@ import type { EntityTypeSummary, EventRow, EventType, Page } from "../api/types"
 import { useAuth } from "../auth/AuthContext";
 import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
-import { EventTypeDialog } from "../components/SchemaForms";
+import { EventListenersDialog, EventTypeDialog } from "../components/SchemaForms";
 import { IconEdit, IconPlus, IconTrash } from "../components/icons";
 import {
   AdvancedSearch,
@@ -339,9 +339,16 @@ export default function EventsPage() {
                           <button
                             type="button"
                             className="button quiet small"
-                            aria-label={`Edit ${candidate.event_name}`}
-                            disabled={candidate.builtin}
-                            title={candidate.builtin ? "The daemon owns this event" : undefined}
+                            aria-label={
+                              candidate.builtin
+                                ? `Edit the listeners of ${candidate.event_name}`
+                                : `Edit ${candidate.event_name}`
+                            }
+                            title={
+                              candidate.builtin
+                                ? "The daemon owns this event: only its listeners can be edited"
+                                : undefined
+                            }
                             onClick={() => setEditing(candidate)}
                           >
                             <IconEdit />
@@ -423,7 +430,19 @@ export default function EventsPage() {
       </div>
 
       {confirmDialog}
-      {(creating || editing) && (
+      {editing?.builtin && (
+        <EventListenersDialog
+          serverRef={serverRef}
+          existing={editing}
+          entityTypes={entityTypes.data?.items ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            types.reload();
+          }}
+        />
+      )}
+      {(creating || (editing && !editing.builtin)) && (
         <EventTypeDialog
           serverRef={serverRef}
           existing={editing}
