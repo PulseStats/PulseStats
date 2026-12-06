@@ -21,7 +21,7 @@ import ThemePicker from "./ThemePicker";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { DEFAULT_ICON, useSite } from "../site/SiteContext";
-import { findTheme, SIDEBAR_KEY } from "../site/themes";
+import { SIDEBAR_KEY } from "../site/themes";
 import type { EntityTypeSummary, Game, ServerSummary, WebsiteSettings } from "../api/types";
 import {
   IconAudit,
@@ -42,6 +42,7 @@ import {
   IconServer,
   IconSettings,
   IconSidebar,
+  IconSignIn,
   IconTypes,
   IconUsers,
   IconWebsite,
@@ -77,12 +78,12 @@ interface NavChild {
   children?: NavChild[];
 }
 
-/** The rail's last choice in this browser: icons only unless the visitor opened it with the names. */
+/** The sidebar's last choice in this browser: with the names unless the visitor folded it to icons. */
 function readIconsOnly(): boolean {
   try {
-    return localStorage.getItem(SIDEBAR_KEY) !== "names";
+    return localStorage.getItem(SIDEBAR_KEY) === "icons";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -95,17 +96,28 @@ export function loginHref(location: { pathname: string; search: string }): strin
 export default function Layout() {
   const auth = useAuth();
   const { me, signedIn, can, logout } = auth;
-  const { site, visitorTheme, setVisitorTheme, theme, themes } = useSite();
+  const { site, visitorTheme, setVisitorTheme } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const serverMatch = useMatch("/servers/:serverRef/*");
   const gameMatch = useMatch("/games/:gameRef");
   const [menuOpen, setMenuOpen] = useState(false);
-  // A theme that offers a rail (Armory) lets the visitor fold the sidebar to its icons or open it with the names,
-  // and remembers it in this browser. Icons only is the theme's own look, so it is where it starts.
-  const offersRail = findTheme(theme, themes)?.sidebar === "rail";
+  // The sidebar with its names (the default) or folded to a rail of icons, in every theme, as the visitor chooses
+  // with the button at its foot; remembered in this browser. A phone always gets the drawer, with the names.
   const [iconsOnly, setIconsOnly] = useState(readIconsOnly);
-  const rail = offersRail && iconsOnly;
+  const rail = iconsOnly;
+  // the rail's names, shown beside it as the pointer or the keyboard reaches an icon (RailTip)
+  const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
+  const showTip = (target: EventTarget | null) => {
+    const element = target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
+    if (!rail || !element?.dataset.tip) {
+      setTip(null);
+      return;
+    }
+    const box = element.getBoundingClientRect();
+    setTip({ text: element.dataset.tip, top: box.top + box.height / 2 });
+  };
+  useEffect(() => setTip(null), [rail, location.pathname]);
   const toggleRail = () => {
     setIconsOnly(!iconsOnly);
     try {
@@ -234,7 +246,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="shell" data-sidebar={offersRail ? (iconsOnly ? "icons" : "names") : undefined}>
+    <div className="shell" data-sidebar={iconsOnly ? "icons" : "names"}>
       <header className="topbar">
         <button
           type="button"
@@ -259,34 +271,30 @@ export default function Layout() {
 
       {menuOpen && <div className="sidebar-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
-      <aside id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`}>
+      <aside
+        id="sidebar"
+        className={`sidebar${menuOpen ? " open" : ""}`}
+        onMouseOver={(event) => showTip(event.target)}
+        onMouseLeave={() => setTip(null)}
+        onFocus={(event) => showTip(event.target)}
+        onBlur={() => setTip(null)}
+        onScroll={() => setTip(null)}
+      >
         <div className="brand">
-          <NavLink to="/" title={rail ? site.title : undefined}>
+          <NavLink to="/" data-tip={site.title}>
             <SiteMark site={site} />
-            <span className="truncate">{site.title}</span>
+            <span className="truncate nav-label">{site.title}</span>
           </NavLink>
-          {offersRail && (
-            <button
-              type="button"
-              className="sidebar-mode"
-              aria-pressed={!iconsOnly}
-              aria-label={iconsOnly ? "Show the menu with its names" : "Show the menu as icons only"}
-              title={iconsOnly ? "Show the names" : "Icons only"}
-              onClick={toggleRail}
-            >
-              <IconSidebar />
-            </button>
-          )}
         </div>
 
         <nav aria-label="Main">
-          <NavLink to="/" end className="nav-item" title={rail ? "Dashboard" : undefined}>
+          <NavLink to="/" end className="nav-item" data-tip="Dashboard">
             <IconDashboard />
-            Dashboard
+            <span className="nav-label">Dashboard</span>
           </NavLink>
-          <NavLink to="/games" className="nav-item" title={rail ? "Games" : undefined}>
+          <NavLink to="/games" className="nav-item" data-tip="Games">
             <IconGames />
-            Games
+            <span className="nav-label">Games</span>
           </NavLink>
         </nav>
 
@@ -305,10 +313,14 @@ export default function Layout() {
                   to={`/servers/${server.short_name}`}
                   className="nav-item nav-server"
                   // not `end`: the server's own pages light it up too, it is "where you are"
-                  title={server.name}
+                  title={rail ? undefined : server.name}
+                  data-tip={server.is_online ? `${server.name} · ${server.players_online} online` : `${server.name} · offline`}
                 >
-                  <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
-                  <span className="truncate">{server.name}</span>
+                  <span className="nav-server-thumb">
+                    <Thumb src={server.thumbnail ?? server.image} name={server.name} size="xs" />
+                    <span className={`nav-server-dot${server.is_online ? " online" : ""}`} aria-hidden="true" />
+                  </span>
+                  <span className="truncate nav-label">{server.name}</span>
                   <span className="nav-server-state">
                     <OnlineDot online={server.is_online} label="" />
                     {server.is_online && <span className="nav-server-players">{server.players_online}</span>}
@@ -331,10 +343,10 @@ export default function Layout() {
                     to={item.to}
                     end={item.end}
                     className="nav-item"
-                    title={rail ? item.label : undefined}
+                    data-tip={item.label}
                   >
                     {item.icon}
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate nav-label">{item.label}</span>
                     {item.children && item.children.length > 0 && (
                       <span className="nav-count">{item.children.length}</span>
                     )}
@@ -342,7 +354,7 @@ export default function Layout() {
                   {item.children && item.children.length > 0 && (
                     <div className="nav-children">
                       {item.children.map((child) => (
-                        <NavChildItem key={child.to} child={child} titled={rail} />
+                        <NavChildItem key={child.to} child={child} />
                       ))}
                     </div>
                   )}
@@ -357,9 +369,9 @@ export default function Layout() {
             <span className="side-label">Administration</span>
             <nav aria-label="Administration">
               {allowed(adminItems).map((item) => (
-                <NavLink key={item.to} to={item.to} className="nav-item" title={rail ? item.label : undefined}>
+                <NavLink key={item.to} to={item.to} className="nav-item" data-tip={item.label}>
                   {item.icon}
-                  {item.label}
+                  <span className="nav-label">{item.label}</span>
                 </NavLink>
               ))}
             </nav>
@@ -367,12 +379,22 @@ export default function Layout() {
         )}
 
         <div className="sidebar-foot">
+          <button
+            type="button"
+            className="nav-item sidebar-mode"
+            aria-pressed={iconsOnly}
+            data-tip="Show the names"
+            onClick={toggleRail}
+          >
+            <IconSidebar />
+            <span className="nav-label">Icons only</span>
+          </button>
           {/* a forced theme is the operator's decision for everybody: nothing to pick */}
           {!site.theme_forced && (
             <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
           )}
           {signedIn ? (
-            <div className="who">
+            <div className="who" data-tip={me?.display_name || me?.username || undefined}>
               <Thumb src={null} name={me?.display_name || me?.username || "?"} size="sm" rounded />
               <span className="who-name">
                 <strong className="truncate">{me?.display_name}</strong>
@@ -391,8 +413,9 @@ export default function Layout() {
               </button>
             </div>
           ) : (
-            <Link to={loginHref(location)} className="button small">
-              Sign in
+            <Link to={loginHref(location)} className="button small sidebar-signin" data-tip="Sign in">
+              <IconSignIn />
+              <span className="nav-label">Sign in</span>
             </Link>
           )}
         </div>
@@ -423,6 +446,11 @@ export default function Layout() {
         </PageErrorBoundary>
         <Footer />
       </main>
+      {rail && tip && (
+        <div className="rail-tip" style={{ top: tip.top }} aria-hidden="true">
+          {tip.text}
+        </div>
+      )}
     </div>
   );
 }
@@ -477,7 +505,7 @@ export function ServerHeader({ server, children }: { server: ServerSummary; chil
  * One entry under a nav item, and its own entries behind a toggle (#328): the sub-types of a type. The toggle
  * starts open when the page being looked at is one of them, so where you are is never hidden.
  */
-function NavChildItem({ child, titled = false }: { child: NavChild; titled?: boolean }) {
+function NavChildItem({ child }: { child: NavChild }) {
   const location = useLocation();
   const parts = child.children ?? [];
   const inside = parts.some((part) => location.pathname === part.to || location.pathname.startsWith(`${part.to}/`));
@@ -487,7 +515,7 @@ function NavChildItem({ child, titled = false }: { child: NavChild; titled?: boo
   }, [inside]);
   if (parts.length === 0) {
     return (
-      <NavLink to={child.to} className="nav-item nav-child" title={titled ? child.label : undefined}>
+      <NavLink to={child.to} className="nav-item nav-child">
         <Thumb src={child.image} name={child.label} size="xs" />
         <span className="truncate">{child.label}</span>
       </NavLink>
@@ -496,7 +524,7 @@ function NavChildItem({ child, titled = false }: { child: NavChild; titled?: boo
   return (
     <div className="nav-group">
       <div className="nav-child-row">
-        <NavLink to={child.to} className="nav-item nav-child" title={titled ? child.label : undefined}>
+        <NavLink to={child.to} className="nav-item nav-child">
           <Thumb src={child.image} name={child.label} size="xs" />
           <span className="truncate">{child.label}</span>
         </NavLink>
@@ -514,7 +542,7 @@ function NavChildItem({ child, titled = false }: { child: NavChild; titled?: boo
       {open && (
         <div className="nav-children">
           {parts.map((part) => (
-            <NavChildItem key={part.to} child={part} titled={titled} />
+            <NavChildItem key={part.to} child={part} />
           ))}
         </div>
       )}

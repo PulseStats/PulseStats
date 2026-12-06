@@ -2086,6 +2086,182 @@ a + .dot-label {
   margin-bottom: var(--space-4);
 }
 
+/* ---- the sidebar's two widths: with its names, or a rail of icons ---------------------------------------
+   The visitor's choice, in every theme (Layout.tsx: data-sidebar on .shell, the button at the sidebar's foot,
+   remembered in the browser). Folding it eases the column to 64px while the names slide shut and fade, so the
+   icons never move: each one already sits on the rail's centre line with the names open. In the rail every
+   entry is a 40px tile, a group is set off by a rule instead of its heading, a server's state is a dot on its
+   picture, and an entry's name appears beside the rail as the pointer or the keyboard reaches it (.rail-tip).
+   What has no place on a rail - the counts, the nested lists, the theme picker - waits for the names. A phone
+   gets the drawer with the names whatever the choice (the next section). */
+.nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-server-thumb {
+  display: inline-flex;
+  flex: none;
+  position: relative;
+}
+
+.nav-server-dot {
+  display: none;
+}
+
+.sidebar-mode {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+.sidebar-signin svg {
+  height: 16px;
+  width: 16px;
+}
+
+.rail-tip {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 560;
+  left: 74px;
+  padding: 0.3rem 0.6rem;
+  pointer-events: none;
+  position: fixed;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  z-index: 70;
+  animation: rail-tip-in 0.12s ease-out;
+}
+
+@keyframes rail-tip-in {
+  from {
+    opacity: 0;
+    transform: translate(-4px, -50%);
+  }
+}
+
+@media (min-width: 961px) {
+  .shell {
+    transition: grid-template-columns 0.26s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .shell[data-sidebar="icons"] {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .shell[data-sidebar="icons"] .sidebar {
+    overflow-x: hidden;
+  }
+
+  .nav-label {
+    max-width: 14rem;
+    transition: max-width 0.26s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s ease;
+  }
+
+  .shell[data-sidebar="icons"] .nav-label {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  .nav-item {
+    transition: background 0.12s ease, color 0.12s ease, gap 0.26s cubic-bezier(0.2, 0, 0, 1),
+      padding 0.26s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .shell[data-sidebar="icons"] .nav-item {
+    gap: 0;
+    padding: 0.6rem 12px;
+  }
+
+  .shell[data-sidebar="icons"] .nav-item.nav-server {
+    padding: 0.45rem 9px;
+  }
+
+  .shell[data-sidebar="icons"] .brand a {
+    gap: 0;
+  }
+
+  .shell[data-sidebar="icons"] .side-label,
+  .shell[data-sidebar="icons"] .nav-count,
+  .shell[data-sidebar="icons"] .nav-server-state,
+  .shell[data-sidebar="icons"] .nav-children,
+  .shell[data-sidebar="icons"] .theme-picker,
+  .shell[data-sidebar="icons"] .who-name,
+  .shell[data-sidebar="icons"] .who .button {
+    display: none;
+  }
+
+  .shell[data-sidebar="icons"] .sidebar-section {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-3);
+  }
+
+  .shell[data-sidebar="icons"] .nav-server-dot {
+    background: var(--offline);
+    border-radius: 50%;
+    bottom: -3px;
+    box-shadow: 0 0 0 2px var(--bg-elevated);
+    display: block;
+    height: 9px;
+    position: absolute;
+    right: -3px;
+    width: 9px;
+  }
+
+  .shell[data-sidebar="icons"] .nav-server-dot.online {
+    background: var(--online);
+  }
+
+  /* the button's own icon turns to say which way it goes */
+  .sidebar-mode svg {
+    transition: transform 0.26s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .shell[data-sidebar="icons"] .sidebar-mode svg {
+    transform: scaleX(-1);
+  }
+
+  .shell[data-sidebar="icons"] .who {
+    background: none;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .shell[data-sidebar="icons"] .sidebar-signin {
+    gap: 0;
+    padding: 0.6rem 0;
+  }
+}
+
+@media (min-width: 961px) and (prefers-reduced-motion: reduce) {
+  .shell,
+  .nav-label,
+  .nav-item,
+  .sidebar-mode svg,
+  .rail-tip {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* a phone: the drawer, always with the names, and nothing to fold */
+@media (max-width: 960px) {
+  .sidebar-mode,
+  .rail-tip {
+    display: none;
+  }
+}
+
 /* ---- small screens: a top bar with a menu button, the sidebar as an off-canvas drawer ---- */
 @media (max-width: 960px) {
   /* the drawer and its overlay are fixed, out of the grid: the rows are the top bar and the page */
@@ -5110,8 +5286,7 @@ td.pack-holds {
 
 /* ---- Armory's own structure ---------------------------------------------------------------------------
    Every other theme is a palette over the same page. Armory changes the page too, and only while the page is in
-   it (or in an imported theme based on it, which carries data-base-theme="armory"): the sidebar can be a rail of
-   icons (the visitor's choice, see "the rail" below), panels are square with one corner cut and a brass
+   it (or in an imported theme based on it, which carries data-base-theme="armory"): panels are square with one corner cut and a brass
    edge on the cut, numbers and headings are condensed, and labels are in sentence case rather than capitals.
    The rules are written against the classes the rest of the file defines and change nothing else. */
 :root:is([data-theme="armory"], [data-base-theme="armory"]) body {
@@ -5142,109 +5317,6 @@ td.pack-holds {
   font-stretch: 87.5%;
   letter-spacing: 0.02em;
   text-transform: none;
-}
-
-/* the rail: Armory's sidebar is icons only, or icons with their names, as the visitor chooses with the button at
-   its top (Layout.tsx: data-sidebar on .shell, set only in a theme whose definition offers it, themes.ts). It used
-   to open on hover, over the page and then pushing it, and a choice that stays put reads better than either. */
-.sidebar-mode {
-  display: none;
-}
-
-@media (min-width: 961px) {
-  .sidebar-mode {
-    align-items: center;
-    background: none;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-xs);
-    color: var(--text-muted);
-    cursor: pointer;
-    display: inline-flex;
-    flex: none;
-    height: 28px;
-    justify-content: center;
-    margin-left: auto;
-    padding: 0;
-    width: 28px;
-  }
-
-  .sidebar-mode:hover {
-    border-color: var(--accent);
-    color: var(--text);
-  }
-
-  .sidebar-mode svg {
-    height: 16px;
-    width: 16px;
-  }
-
-  .shell[data-sidebar="icons"] {
-    grid-template-columns: 60px minmax(0, 1fr);
-  }
-
-  .shell[data-sidebar="icons"] .sidebar {
-    overflow-x: hidden;
-    padding-inline: 10px;
-  }
-
-  /* the mark over the button, both in the rail's middle */
-  .shell[data-sidebar="icons"] .brand {
-    align-items: center;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: 0;
-  }
-
-  .shell[data-sidebar="icons"] .sidebar-mode {
-    margin-left: 0;
-  }
-
-  .shell[data-sidebar="icons"] .brand a > span,
-  .shell[data-sidebar="icons"] .side-label,
-  .shell[data-sidebar="icons"] .nav-count,
-  .shell[data-sidebar="icons"] .nav-server-state,
-  .shell[data-sidebar="icons"] .nav-toggle,
-  .shell[data-sidebar="icons"] .theme-picker,
-  .shell[data-sidebar="icons"] .who-name,
-  .shell[data-sidebar="icons"] .who .button,
-  .shell[data-sidebar="icons"] .sidebar-foot > .button {
-    display: none;
-  }
-
-  /* the names are kept (a screen reader reads them, and each item carries its name as a tooltip) but not drawn:
-     the first letters of each would show beside its icon. The icons keep their colour, otherwise the item's own. */
-  .shell[data-sidebar="icons"] .nav-item {
-    color: transparent;
-    white-space: nowrap;
-  }
-
-  .shell[data-sidebar="icons"] .nav-item svg {
-    color: var(--text-muted);
-  }
-
-  .shell[data-sidebar="icons"] .nav-item:hover svg {
-    color: var(--text);
-  }
-
-  .shell[data-sidebar="icons"] .nav-item.active svg {
-    color: var(--accent);
-  }
-
-  .shell[data-sidebar="icons"] .nav-item.active::before {
-    left: -10px;
-  }
-
-  /* a nested list is the same icons one step in: closer to the rail's line, so none is cut */
-  .shell[data-sidebar="icons"] .nav-children {
-    margin-left: 0;
-    padding-left: 0;
-  }
-
-  .shell[data-sidebar="icons"] .who {
-    background: none;
-    justify-content: center;
-    padding: 0;
-  }
 }
 
 /* a group of the sidebar is set off by a rule, which still reads when the rail hides the group's name */

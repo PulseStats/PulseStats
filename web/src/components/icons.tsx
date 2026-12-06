@@ -256,6 +256,15 @@ export function IconSidebar(props: IconProps) {
   );
 }
 
+/** An arrow going in at a door: signing in. */
+export function IconSignIn(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4" />
+    </Icon>
+  );
+}
+
 export function IconChevronDown(props: IconProps) {
   return (
     <Icon {...props}>
