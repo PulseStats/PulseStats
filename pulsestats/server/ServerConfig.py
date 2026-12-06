@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from pulsestats.Constants import ValueType
+from pulsestats.core.Config import Config
 from pulsestats.utils.common import flatten_dict, is_identifier, unflatten_dict
 
 
@@ -37,6 +38,8 @@ class ServerConfig:
         # stopped registering their pack (#83) nothing else gives a server the values its pack's rules read
         # (config.SkillMode...), and every rule that read one failed with "Key 'SkillMode' not found".
         self._game_defaults: dict[str, Any] = {}
+        # what each of the game's defaults is for (a pack's server_config_descriptions, #499)
+        self._game_descriptions: dict[str, str] = {}
         self._overrides: dict[str, Any] = {}
         # to_context() is read by every rule of every event and changes only when one of the layers does (#263):
         # built once, then handed out until a setter below drops it
@@ -67,15 +70,34 @@ class ServerConfig:
         return definition
 
     # ---- game defaults (database) ---------------------------------------------------------------
-    def set_game_defaults(self, values: Mapping[str, Any]) -> None:
+    def set_game_defaults(self, values: Mapping[str, Any], descriptions: Mapping[str, str] | None = None) -> None:
         self._game_defaults = {k: v for k, v in values.items() if self.valid_key(k)}
+        self._game_descriptions = {k: str(v) for k, v in (descriptions or {}).items() if self.valid_key(k) and v}
         self._changed()
 
-    def set_game_default(self, key: str, value: Any) -> None:
+    def set_game_default(self, key: str, value: Any, description: str | None = None) -> None:
         if not self.valid_key(key):
             raise ValueError(f"Invalid config key {key!r}")
         self._game_defaults[key] = value
+        if description:
+            self._game_descriptions[key] = description
         self._changed()
+
+    def description_of(self, key: str) -> str | None:
+        """
+        What `key` is for (#499): the game's (a pack's `server_config_descriptions`), else the one a plugin
+        registered with it, else the daemon's own for a `ServerConfig_Default.*` setting.
+        """
+        if self._game_descriptions.get(key):
+            return self._game_descriptions[key]
+        definition = self._definitions.get(key)
+        if definition is not None and definition.description:
+            return definition.description
+        return Config.DESCRIPTIONS.get(f"ServerConfig_Default.{key}")
+
+    def pack_descriptions(self) -> dict[str, str]:
+        """The descriptions of `pack_values()`, for a pack's `server_config_descriptions`."""
+        return {key: text for key in self.pack_values() if (text := self.description_of(key))}
 
     def is_setting(self, key: str) -> bool:
         """

@@ -137,7 +137,9 @@ class ServerManager:
         game_id = getattr(getattr(server, "game", None), "id", None)
         loader = getattr(repo, "load_game_config_defaults", None)
         if game_id is not None and loader is not None:
-            server.config.set_game_defaults(await asyncio.to_thread(loader, game_id))
+            describe = getattr(repo, "load_game_config_descriptions", None)
+            descriptions = await asyncio.to_thread(describe, game_id) if describe is not None else {}
+            server.config.set_game_defaults(await asyncio.to_thread(loader, game_id), descriptions)
 
     # ----------------------------------------------------------------------------------
     # Authentication / connection lifecycle

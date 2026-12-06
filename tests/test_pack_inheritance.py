@@ -40,6 +40,14 @@ class MergeTests(unittest.TestCase):
                                         {"entity_type": "player", "stat_key": "infections"}])
         self.assertEqual(out["server_config"], {"A": 1, "C": 3})
 
+    def test_config_descriptions_merge_and_go_with_their_key(self):
+        parent = {"server_config": {"A": 1, "B": 2}, "server_config_descriptions": {"A": "a", "B": "b"}}
+        child = {"extends": "p.json", "remove": {"server_config": ["B"]},
+                 "server_config": {"C": 3}, "server_config_descriptions": {"A": "new a", "C": "c"}}
+        out = merge(parent, child)
+        self.assertEqual(out["server_config"], {"A": 1, "C": 3})
+        self.assertEqual(out["server_config_descriptions"], {"A": "new a", "C": "c"})
+
     def test_lists_are_replaced_and_replace_replaces(self):
         child = {"extends": "p.json", "stats": [
             {"entity_type": "player", "stat_key": "kills", "value_config": {"rules": [9]}},

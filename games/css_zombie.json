@@ -2846,6 +2846,18 @@
         "css_zombie.top_infector_skill_points": 10,
         "css_zombie.top_infector_podium_points": 3
     },
+    "server_config_descriptions": {
+        "css_zombie.infect_skill_points": "Skill a zombie gets for infecting a human.",
+        "css_zombie.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
+        "css_zombie.zombie_kill_skill_points": "Skill a human gets for killing a zombie.",
+        "css_zombie.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
+        "css_zombie.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
+        "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
+        "css_zombie.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place).",
+        "css_zombie.top_defender_podium_points": "Skill of the other places of the top defenders' podium.",
+        "css_zombie.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place).",
+        "css_zombie.top_infector_podium_points": "Skill of the other places of the top infectors' podium."
+    },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
         "plugins": [

@@ -3501,6 +3501,23 @@
         "css_zescape.boss_human_kill_points": 2,
         "css_zescape.boss_wipe_points": 25
     },
+    "server_config_descriptions": {
+        "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
+        "css_zescape.super_infect_skill_points": "Skill a zombie gets for a super-infection.",
+        "css_zescape.zombie_kill_skill_points": "Skill a human gets for killing a zombie.",
+        "css_zescape.human_damage_required": "Damage a human deals to zombies for each payout of human_damage_points.",
+        "css_zescape.human_damage_points": "Skill a human gets each time their damage to zombies passes another human_damage_required.",
+        "ConnectAnnounce": "Announce in chat who connected, with their skill and their country.",
+        "css_zescape.top_defender_skill_points": "Skill of the round's top defender (TopDefenders' first place).",
+        "css_zescape.top_defender_podium_points": "Skill of the other places of the top defenders' podium.",
+        "css_zescape.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place).",
+        "css_zescape.top_infector_podium_points": "Skill of the other places of the top infectors' podium.",
+        "css_zescape.boss_fight_skill_points": "Skill of every human who hit a boss the team took down (BossHP).",
+        "css_zescape.boss_top_hitter_skill_points": "Extra skill of the human who hit a defeated boss the most.",
+        "css_zescape.boss_kill_skill_points": "Skill of every player of the team that took down a boss.",
+        "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
+        "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans."
+    },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
         "plugins": [],

@@ -166,6 +166,10 @@ class ReadingTests(unittest.TestCase):
         # a typo in a description key would leave the panel without the description of the real setting
         self.assertEqual(set(Config.DESCRIPTIONS) - set(Config.flat_defaults()), set())
 
+    def test_every_setting_has_a_description(self):
+        # #499: the Settings page shows what each setting is for, so none may be left without one
+        self.assertEqual(set(Config.flat_defaults()) - set(Config.DESCRIPTIONS), set())
+
 
 if __name__ == "__main__":
     unittest.main()

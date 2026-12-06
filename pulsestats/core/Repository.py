@@ -257,6 +257,14 @@ class Repository:
         )
         return {row["config_key"]: json_loads_maybe(row["config_value"]) for row in rows}
 
+    def load_game_config_descriptions(self, game_id: int) -> dict[str, str]:
+        """key -> what it is for, of the game's defaults that have a description (a pack's server_config_descriptions)."""
+        rows = self.db.fetch_all(
+            "SELECT config_key, description FROM pulsestats_servers_config_defaults "
+            "WHERE game_id = %s AND description IS NOT NULL AND description <> ''", (game_id,)
+        )
+        return {row["config_key"]: row["description"] for row in rows}
+
     def update_server_runtime(self, server_id: int, **fields: Any) -> None:
         data = {k: v for k, v in fields.items() if k in _SERVER_RUNTIME_COLUMNS}
         if data:

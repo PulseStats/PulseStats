@@ -2305,6 +2305,14 @@
         "SkillMode": 0,
         "ChatTag": "{green}[PulseStats]{default}"
     },
+    "server_config_descriptions": {
+        "MainPlayerStat": "The stat the game's servers rank players by when nobody names one (the leaderboard, the rank of a connect, !top).",
+        "SkillMinChange": "The smallest skill change of a kill. Kept for packs of your own: the shipped rules do not read it.",
+        "SkillMaxChange": "The most skill one kill can give, when SkillRatioCap is 0.",
+        "SkillRatioCap": "0: a kill gives 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange. Above 0: that ratio is held between 0.7 and 1.4 instead.",
+        "SkillMode": "What the victim loses of what the attacker gains: 0 all of it, 1 three quarters, 2 half, 3 a quarter, 4 nothing.",
+        "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...)."
+    },
     "entities": [
         {
             "entity_type": "team",

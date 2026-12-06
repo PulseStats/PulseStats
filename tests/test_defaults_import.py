@@ -398,7 +398,7 @@ class SqliteStore:
                              "value_config": json.dumps(d["value_config"]), "image": d.get("image") or None,
                              "sort_order": d.get("sort_order", "desc"), "min_value": d.get("min_value", 1), "top_n": d.get("top_n", 1), "is_active": int(d.get("is_active", True))})
 
-    def upsert_server_config(self, game_id, key, value):
+    def upsert_server_config(self, game_id, key, value, description=None):
         self.c.execute("INSERT OR REPLACE INTO pulsestats_servers_config_defaults (game_id, config_key, config_value) VALUES (?, ?, ?)", (game_id, key, json.dumps(value)))
 
     def prune(self, game_id, kind, keep_ids):

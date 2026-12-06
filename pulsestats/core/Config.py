@@ -134,6 +134,8 @@ class Config:
                                          "(each schedule's own interval_hours decides whether it actually runs this check).",
         "Logging.level": "DEBUG, INFO, WARNING or ERROR.",
         "Logging.output": "'default' (console) or a log file path.",
+        "Logging.format": "Layout of a log line, in Python logging's %-style (%(asctime)s, %(levelname)s, %(message)s...).",
+        "Logging.datefmt": "Layout of the time in a log line (%(asctime)s), in strftime codes.",
         "PulseStats.host": "Address the daemon listens on (0.0.0.0 for all interfaces).",
         "PulseStats.port": "TCP port game servers connect to.",
         "PulseStats.WhitelistedIPs": "List of IPs / CIDR ranges allowed to connect (loopback is always allowed).",
