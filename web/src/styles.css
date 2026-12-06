@@ -2091,9 +2091,15 @@ a + .dot-label {
    remembered in the browser). Folding it eases the column to 64px while the names slide shut and fade, so the
    icons never move: each one already sits on the rail's centre line with the names open. In the rail every
    entry is a 40px tile, a group is set off by a rule instead of its heading, a server's state is a dot on its
-   picture, and an entry's name appears beside the rail as the pointer or the keyboard reaches it (.rail-tip).
-   What has no place on a rail - the counts, the nested lists, the theme picker - waits for the names. A phone
-   gets the drawer with the names whatever the choice (the next section). */
+   picture, a nested list (a type's sub-types, the entity types) is a tinted tray of tiles under its parent, and
+   an entry's name appears beside the rail as the pointer or the keyboard reaches it (.rail-tip). What has no
+   place on a rail - the counts, the theme picker - waits for the names. A phone gets the drawer with the names
+   whatever the choice (the next section). */
+
+/* a sidebar entry's focus ring is drawn inside it: outside, the sidebar's own edge cut it into a broken shape */
+.sidebar .nav-item:focus-visible {
+  outline-offset: -2px;
+}
 .nav-label {
   min-width: 0;
   overflow: hidden;
@@ -2159,8 +2165,15 @@ a + .dot-label {
     grid-template-columns: 64px minmax(0, 1fr);
   }
 
+  /* the rail scrolls (a server with many types is taller than the window) but draws no scrollbar: one would take
+     8px of its 64 and push every tile off the centre line */
   .shell[data-sidebar="icons"] .sidebar {
     overflow-x: hidden;
+    scrollbar-width: none;
+  }
+
+  .shell[data-sidebar="icons"] .sidebar::-webkit-scrollbar {
+    display: none;
   }
 
   .nav-label {
@@ -2178,13 +2191,37 @@ a + .dot-label {
       padding 0.26s cubic-bezier(0.2, 0, 0, 1);
   }
 
+  /* every entry a square tile on the rail's centre line: a 16px icon 12px in, a 22px picture 9px in */
   .shell[data-sidebar="icons"] .nav-item {
     gap: 0;
-    padding: 0.6rem 12px;
+    height: 40px;
+    padding: 0 12px;
   }
 
   .shell[data-sidebar="icons"] .nav-item.nav-server {
-    padding: 0.45rem 9px;
+    padding: 0 9px;
+  }
+
+  .shell[data-sidebar="icons"] .nav-item.nav-child {
+    height: 36px;
+    padding: 0 9px;
+  }
+
+  .shell[data-sidebar="icons"] .nav-item:hover:not(.active) {
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+  }
+
+  /* a nested list: a tray of tiles under its parent, one shade deeper for each level */
+  .shell[data-sidebar="icons"] .nav-children {
+    background: color-mix(in srgb, var(--bg-raised) 70%, transparent);
+    border-left: 0;
+    border-radius: var(--radius-sm);
+    margin: 2px 0 4px;
+    padding: 2px 0;
+  }
+
+  .shell[data-sidebar="icons"] .nav-children .nav-children {
+    background: color-mix(in srgb, var(--bg-input) 60%, transparent);
   }
 
   .shell[data-sidebar="icons"] .brand a {
@@ -2194,7 +2231,7 @@ a + .dot-label {
   .shell[data-sidebar="icons"] .side-label,
   .shell[data-sidebar="icons"] .nav-count,
   .shell[data-sidebar="icons"] .nav-server-state,
-  .shell[data-sidebar="icons"] .nav-children,
+  .shell[data-sidebar="icons"] .nav-toggle,
   .shell[data-sidebar="icons"] .theme-picker,
   .shell[data-sidebar="icons"] .who-name,
   .shell[data-sidebar="icons"] .who .button {
