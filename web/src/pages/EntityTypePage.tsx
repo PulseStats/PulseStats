@@ -259,7 +259,7 @@ export default function EntityTypePage() {
     }
   >(
     tab === "ranking" ? serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/leaderboard`) : null,
-    { stat: stat || undefined, subtype: subtypeFilter || undefined, limit: 50, offset },
+    { stat: stat || undefined, subtype: subtypeFilter || undefined, order: filters.order, limit: 50, offset },
   );
   const entities = useApi<
     Page<EntityRow> & {
@@ -445,7 +445,6 @@ export default function EntityTypePage() {
   const isCountry = Boolean(detail.subtype?.groups);
   // the listing's right-hand column is whatever stat `?stat=` sorts by: its type formats the value in it
   const sortedStatType = detail.stats.find((definition) => definition.stat_key === stat)?.type;
-  const rankable = detail.stats.filter((definition) => definition.is_leaderboard);
   const sortable = detail.stats;
   const entityHref = (targetName: string) =>
     `/servers/${serverRef}/types/${code}/${encodeURIComponent(targetName)}`;
@@ -621,6 +620,20 @@ export default function EntityTypePage() {
     },
   };
 
+  /**
+   * The Ranking tab's headers: clicking a stat ranks the type by it (`?stat=`), clicking it again flips it to the
+   * lowest first (`?order=asc`). A computed stat (a KPD) ranks too: the API computes it for every candidate.
+   */
+  const rankingSort: SortState = {
+    by: ranking.data?.stat.stat_key ?? (stat || null),
+    desc: filters.order !== "asc",
+    onSort: (by, desc) => {
+      setStat(by ?? "");
+      setFilters({ ...filters, order: desc ? "desc" : "asc" });
+      setOffset(0);
+    },
+  };
+
   // an info that points at another entity can be filtered by it: "only the messages this player sent"
   const linkInfos = infoColumns.filter((column) => column.entity_type);
   const filterInfo = linkInfos.find((column) => column.info_key === filters.infoKey) ?? linkInfos[0] ?? null;
@@ -785,11 +798,26 @@ export default function EntityTypePage() {
                   : "Default"
                 : "Newest first"}
             </option>
-            {(tab === "ranking" ? rankable : sortable).map((definition) => (
+            {sortable.map((definition) => (
               <option key={definition.stat_key} value={definition.stat_key}>
                 {definition.display_name} ({definition.stat_key})
               </option>
             ))}
+          </select>
+        )}
+
+        {tab === "ranking" && sortable.length > 0 && (
+          <select
+            className="input input-filter"
+            aria-label="Which end of the ranking comes first"
+            value={filters.order}
+            onChange={(event) => {
+              setFilters({ ...filters, order: event.target.value as Filters["order"] });
+              setOffset(0);
+            }}
+          >
+            <option value="desc">Highest first</option>
+            <option value="asc">Lowest first</option>
           </select>
         )}
 
@@ -952,30 +980,38 @@ export default function EntityTypePage() {
             ) : (
               <>
                 <Table
-                  align={rankingPlan.map((column) =>
-                    column.kind === "stat" || (column.kind === "builtin" && ["rank", "value"].includes(column.key))
-                      ? ("right" as const)
-                      : undefined,
-                  )}
                   // every column in the admin's order (Columns), or the defaults: the rank, the name, the ranked
-                  // stat, the other main stats, the infos the pack put in the ranking (#274), last seen
-                  head={rankingPlan.map((column) =>
-                    column.kind === "stat"
-                      ? column.stat.display_name
-                      : column.kind === "info"
-                        ? column.info.display_name
-                        : column.key === "rank"
-                          ? "#"
-                          : column.key === "name"
-                            ? detail.display_name
-                            : column.key === "value"
-                              ? (ranking.data?.stat.display_name ?? "Value")
-                              : column.key === "image"
-                                ? ""
-                                : column.key === "target_name"
-                                  ? "Target name"
-                                  : "Last seen",
-                  )}
+                  // stat, the other main stats, the infos the pack put in the ranking (#274), last seen. Every
+                  // stat column (the ranked one too) ranks by itself when its header is clicked, computed or not.
+                  columns={rankingPlan.map((column) => ({
+                    label:
+                      column.kind === "stat"
+                        ? column.stat.display_name
+                        : column.kind === "info"
+                          ? column.info.display_name
+                          : column.key === "rank"
+                            ? "#"
+                            : column.key === "name"
+                              ? detail.display_name
+                              : column.key === "value"
+                                ? (ranking.data?.stat.display_name ?? "Value")
+                                : column.key === "image"
+                                  ? ""
+                                  : column.key === "target_name"
+                                    ? "Target name"
+                                    : "Last seen",
+                    align:
+                      column.kind === "stat" || (column.kind === "builtin" && ["rank", "value"].includes(column.key))
+                        ? ("right" as const)
+                        : undefined,
+                    sort:
+                      column.kind === "stat"
+                        ? column.key
+                        : column.kind === "builtin" && column.key === "value"
+                          ? ranking.data?.stat.stat_key
+                          : undefined,
+                  }))}
+                  sort={rankingSort}
                   empty={(ranking.data?.items ?? []).length === 0}
                 >
                   {(ranking.data?.items ?? []).map((row) => (

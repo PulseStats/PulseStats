@@ -549,6 +549,8 @@ async def leaderboard(
                       description="Players only: with bots, without them (the server's best player is a person), "
                                   "or only them"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
+    order: str = Query("desc", pattern="^(desc|asc)$",
+                       description="desc: the highest first (the ranking), asc: the lowest first"),
     context: WebContext = Depends(get_context),
     server: Any = Depends(get_server),
     viewer: Viewer = Depends(get_viewer),
@@ -602,13 +604,13 @@ async def leaderboard(
                                                    info_id=by_info[0] if by_info else None,
                                                    info_value=by_info[1] if by_info else None, stat_filter=by_stat)
         total = len(candidates)
-        rows = await listings.sort_by_derived(context, repository, entity_type, definition, candidates, True,
-                                              paging.offset, paging.limit)
+        rows = await listings.sort_by_derived(context, repository, entity_type, definition, candidates,
+                                              order == "desc", paging.offset, paging.limit)
     else:
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
                                         by_info[0] if by_info else None, by_info[1] if by_info else None, by_stat,
-                                        bot_filter)
+                                        bot_filter, order == "desc")
     items = []
     for index, row in enumerate(rows):
         cached = entity_type.get_entity_by_targetname(str(row["target_name"]))
@@ -691,7 +693,7 @@ async def _server_best(context: WebContext, repository: WebRepository, server: A
                 payload = await leaderboard(code=entity_type.code, stat=None, subtype=None,
                                             # the server's best player is a person: not a bot topping the ranking
                                             bots="without" if entity_type.is_player else "with", trend_days=7,
-                                            context=context, server=server, viewer=viewer, repository=repository,
+                                            order="desc", context=context, server=server, viewer=viewer, repository=repository,
                                             paging=first)
                 row = (payload.get("items") or [None])[0]
                 if row is None:
