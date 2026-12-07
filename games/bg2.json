@@ -107,6 +107,7 @@
         {
             "entity_type": "map",
             "stat_key": "americans_wins",
+            "is_leaderboard": true,
             "display_name": "The Americans wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -149,6 +150,7 @@
         {
             "entity_type": "map",
             "stat_key": "british_wins",
+            "is_leaderboard": true,
             "display_name": "The British wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

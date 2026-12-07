@@ -730,6 +730,7 @@
         {
             "entity_type": "map",
             "stat_key": "red_wins",
+            "is_leaderboard": true,
             "display_name": "RED wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -772,6 +773,7 @@
         {
             "entity_type": "map",
             "stat_key": "blue_wins",
+            "is_leaderboard": true,
             "display_name": "BLU wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

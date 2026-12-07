@@ -378,7 +378,7 @@ class StatsTests(IntegrationBase):
     async def test_rank_is_zero_when_the_players_have_nothing_to_be_ranked_by(self):
         """0 is "no rank", which is what a notification tests before printing one."""
         for definition in self.server.entity_manager.player_entity_type.stats.values():
-            definition.is_leaderboard = False
+            definition.is_leaderboard = definition.is_main = False      # a main stat is always rankable
         await self.c.connect_player(C, "Carl", userid=13)
         self.assertEqual(self.ranks("player_connect")[C], 0)
 

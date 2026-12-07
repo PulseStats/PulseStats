@@ -301,6 +301,11 @@ class EntityStatDefinition:
             return self.period_tracked
         return self.is_main or self.is_leaderboard
 
+    @property
+    def can_be_ranked(self) -> bool:
+        """A number, a duration or a time: what a leaderboard can order (not a text, a yes/no or an entity)."""
+        return self.stat_type in (ValueType.INT, ValueType.FLOAT, ValueType.DURATION, ValueType.TIME)
+
     def persisted_fields(self) -> dict[str, Any]:
         """The fields stored in the DB (used to detect "nothing changed" on re-register)."""
         return {

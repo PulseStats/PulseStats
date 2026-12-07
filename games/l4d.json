@@ -486,6 +486,7 @@
         {
             "entity_type": "map",
             "stat_key": "survivor_wins",
+            "is_leaderboard": true,
             "display_name": "Survivors wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -528,6 +529,7 @@
         {
             "entity_type": "map",
             "stat_key": "infected_wins",
+            "is_leaderboard": true,
             "display_name": "Infected wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -1173,6 +1175,7 @@
         {
             "entity_type": "map",
             "stat_key": "common_kills",
+            "is_leaderboard": true,
             "display_name": "Common infected killed",
             "value_config": {
                 "type": "int",

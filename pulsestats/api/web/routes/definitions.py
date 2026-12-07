@@ -154,10 +154,11 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any], server: Any = None)
     if definition.is_derived:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is computed from other stats, it cannot be ranked")
-    if not definition.is_leaderboard:
+    # not a leaderboard stat yet is fine: the stat a type is ranked by becomes its main stat, which is always
+    # rankable (StatManager.set_main_stat) - as long as it is something a leaderboard can order
+    if not definition.is_leaderboard and not definition.can_be_ranked:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            f"'{chosen}' is not a leaderboard stat of '{entity_type.code}': turn its "
-                            f"leaderboard flag on first")
+                            f"'{chosen}' is not a number: no leaderboard of '{entity_type.code}' can be ordered by it")
 
 
 def _check_breakdown(server: Any, data: dict[str, Any], current: dict[str, Any]) -> None:
@@ -239,6 +240,9 @@ async def update_entity_type(
     display_name = sent.get("display_name") or entity_type.display_name
     try:
         updated = await server.entity_manager.register_entity_type(entity_type.code, display_name, data)
+        # "Ranked by" and the main stat are one thing: the chosen stat becomes the type's main stat
+        if data.get("main_stat") and str(data["main_stat"]) in updated.stats:
+            await server.entity_manager.stat_manager.set_main_stat(updated, str(data["main_stat"]))
     except ValueError as error:
         raise _bad_request(error) from None
     await context.audit(viewer, "entity_type.update", f"server:{server.short_name}/{code}",

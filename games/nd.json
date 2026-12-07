@@ -422,6 +422,7 @@
         {
             "entity_type": "map",
             "stat_key": "consortium_wins",
+            "is_leaderboard": true,
             "display_name": "Consortium wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -464,6 +465,7 @@
         {
             "entity_type": "map",
             "stat_key": "empire_wins",
+            "is_leaderboard": true,
             "display_name": "Empire wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

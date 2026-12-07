@@ -86,6 +86,16 @@ class EntityStatManager:
         }
 
         candidate = EntityStatDefinition(0, stat_key, entity_type=None, **fields)
+        if candidate.is_main:
+            # the main stat is the one the type is ranked by: computed, it has nothing stored to rank by, and
+            # whatever it is, it can be ranked
+            if candidate.is_derived or not candidate.can_be_ranked:
+                self.logger.warning("Stat '%s.%s' cannot be the main one: it is computed, or not a number",
+                                    entity_type.code, stat_key)
+                fields["is_main"] = False
+            else:
+                fields["is_leaderboard"] = True
+            candidate = EntityStatDefinition(0, stat_key, entity_type=None, **fields)
         self._validate_variable_names(candidate, entity_type)
 
         existing = entity_type.stats.get(stat_key)
@@ -101,7 +111,43 @@ class EntityStatManager:
         entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=stat_key, **fields)
         self.rebuild_index()
         em.server.period_manager.refresh_awards()       # an award may be waiting for this stat
+        if fields["is_main"]:
+            await self._only_main(entity_type, stat_key)
         return definition_id
+
+    async def _only_main(self, entity_type: Any, stat_key: str) -> None:
+        """
+        A type has ONE main stat, and it is the one the type is ranked by.
+
+        Two of them was the mess: the players' `kills` flagged main while the ranking said skill, a "main" badge
+        on one stat and "ranked by" on another. So the stat that becomes main takes it from the others, and the
+        type's ranking choice (`data.main_stat`, the panel's "Ranked by") follows it when it named another one.
+        """
+        em = self.entity_manager
+        for other in list(entity_type.stats.values()):
+            if other.stat_key == stat_key or not other.is_main:
+                continue
+            fields = {**{key: getattr(other, key) for key in ("display_name", "description", "value_config",
+                                                              "is_leaderboard", "is_hidden")}, "is_main": False}
+            definition_id = await asyncio.to_thread(
+                em.repository.upsert_stat_definition, em.server.id, entity_type.id, other.stat_key, **fields
+            )
+            entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=other.stat_key, **fields)
+        chosen = entity_type.main_stat_key
+        if chosen and chosen != stat_key:
+            await em.register_entity_type(entity_type.code, entity_type.display_name,
+                                          {**entity_type.data, "main_stat": stat_key})
+
+    async def set_main_stat(self, entity_type: Any, stat_key: str) -> None:
+        """The type's ranking was set to `stat_key` (the panel's "Ranked by"): it is its main stat from now on."""
+        definition = entity_type.stats.get(stat_key)
+        if definition is None or definition.is_derived or not definition.can_be_ranked:
+            return
+        if definition.is_main and definition.is_leaderboard and all(
+                not other.is_main for other in entity_type.stats.values() if other is not definition):
+            return
+        await self.manage_stat_registry({"entity_type": entity_type.code, "stat_key": stat_key,
+                                         **{**definition.persisted_fields(), "is_main": True}})
 
     async def edit_stat(self, entity_type_code: Any, stat_key: Any, patch: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         """
