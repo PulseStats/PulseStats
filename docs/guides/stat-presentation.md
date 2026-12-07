@@ -173,10 +173,12 @@ and in which order, is the type's `data.ranking_columns`: a list of
 - an info, `"info:country"`;
 - the row's own columns: `"@rank"` (the # while ranked), `"@image"` (its picture), `"@name"`, `"@target_name"`
   (its id: a player's SteamID, a map's name as the game says it), `"@created"` (first seen / first joined),
-  `"@updated"` (last change, the Entities tab) and `"@last_seen"`; and the players page's `"@playtime"`,
+  `"@updated"` (last change) and `"@last_seen"`; and the players page's `"@playtime"`,
   `"@activity"`, `"@sessions"` and `"@ip"` (staff only).
 
-Each table shows the ones it has (a leaderboard has no "last change"); a picture right before the name shares its
+The Entities and Ranking tabs show every one of them but the rank, which only a ranking has (the players page
+has no "last change"). Both tabs share one list, and the editor opens on all of it, so a column only one tab shows is
+not lost by saving from the other. A picture right before the name shares its
 cell, anywhere else it is a column of its own. On the **Ranking** tab the stat it ranks by is its value column, where
 the choice puts that stat (right after the name otherwise). A choice that names none of the picture, the name or the
 target name - one saved before those could be chosen - gets them back in front, and the columns the table always

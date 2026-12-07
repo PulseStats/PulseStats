@@ -712,6 +712,9 @@ export interface LeaderboardRow {
   image: string | null;
   value: unknown;
   last_seen: string | null;
+  /** The row's dates, for the "First seen" / "Last change" columns an admin can add. */
+  created_at?: string | null;
+  updated_at?: string | null;
   online: boolean;
   /** The ranked stat's own movement over the window the payload's `trend` describes. */
   trend: number | null;

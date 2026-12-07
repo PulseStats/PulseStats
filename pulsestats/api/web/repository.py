@@ -751,7 +751,8 @@ class WebRepository:
             params,
         )
         rows = self.db.fetch_all(
-            f"SELECT e.id, e.target_name, e.data, p.current_name, p.last_seen, v.{column} AS value, v.updated_at "
+            f"SELECT e.id, e.target_name, e.data, e.created_at, e.updated_at AS entity_updated_at, p.current_name, "
+            f"p.last_seen, v.{column} AS value, v.updated_at "
             f"FROM pulsestats_stat_values v "
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
