@@ -354,6 +354,19 @@
             }
         },
         {
+            "event_name": "team_kill",
+            "event_displayname": "Team kill",
+            "description": "A player killed a teammate. Sent by the game plugins INSTEAD of player_death (sm_pulsestats_teamkills), so no rule of a kill rewards it: no kill, no headshot, no streak, no weapon kill. Worth a penalty (TeamKillPenalty).",
+            "event_entity_type": "player",
+            "roles": {
+                "attacker": "player",
+                "victim": "player",
+                "weapon": "weapon",
+                "srv": "server",
+                "map": "map"
+            }
+        },
+        {
             "event_name": "player_hurt",
             "_comment_dont_save": "dont_save (#253): batched hits: what anybody reads back are the hit and damage counters",
             "dont_save": true,
@@ -845,6 +858,10 @@
                     "player_death": {
                         "role": "victim",
                         "increment": 1
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": 1
                     }
                 }
             }
@@ -891,6 +908,14 @@
                 "initial": 1000,
                 "min": 0,
                 "events": {
+                    "team_kill": {
+                        "role": "attacker",
+                        "decrement": "config.TeamKillPenalty",
+                        "notification": {
+                            "attacker": "{config.ChatTag} You lost {red}{variables.attacker_skill_delta} point(s){default} for killing your teammate {lightgreen}{victim.current_name}{default} ({format_num(attacker.stats.skill)}).",
+                            "victim": "{config.ChatTag} Your teammate {lightgreen}{attacker.current_name}{default} killed you and lost {red}{variables.attacker_skill_delta} point(s){default} for it."
+                        }
+                    },
                     "player_death": [
                         {
                             "role": "attacker",
@@ -3339,14 +3364,9 @@
                 "type": "int",
                 "initial": 0,
                 "events": {
-                    "player_death": {
+                    "team_kill": {
                         "role": "attacker",
-                        "increment": [
-                            {
-                                "if": "attacker.target_name != victim.target_name and attacker.infos.current_team != '' and victim.infos.current_team != '' and attacker.infos.current_team.target_name == victim.infos.current_team.target_name",
-                                "then": 1
-                            }
-                        ]
+                        "increment": 1
                     }
                 }
             }
@@ -5074,6 +5094,7 @@
         "SkillMaxChange": 25,
         "SkillRatioCap": 0.0,
         "SkillMode": 0,
+        "TeamKillPenalty": 10,
         "ChatTag": "{green}[PulseStats]{default}"
     },
     "server_config_descriptions": {
@@ -5082,6 +5103,7 @@
         "SkillMaxChange": "The most skill one kill can give, when SkillRatioCap is 0.",
         "SkillRatioCap": "0: a kill gives 5 x (the victim's skill / the attacker's) x the weapon's multiplier, at most SkillMaxChange. Above 0: that ratio is held between 0.7 and 1.4 instead.",
         "SkillMode": "What the victim loses of what the attacker gains: 0 all of it, 1 three quarters, 2 half, 3 a quarter, 4 nothing.",
+        "TeamKillPenalty": "The skill a player loses for killing a teammate (a team_kill). The teammate loses nothing.",
         "ChatTag": "The tag in front of every chat message the pack's rules send, with colour codes ({green}, {default}...)."
     },
     "entities": [

@@ -290,6 +290,8 @@ public void OnPluginStart()
 	g_cvReconnectDelay = CreateConVar("sm_pulsestats_reconnect_delay", "10", "Seconds before connecting again after the connection was lost.", _, true, 1.0);
 	g_cvQueueSize = CreateConVar("sm_pulsestats_queue_size", "5000", "Events kept to be sent again after a reconnection.", _, true, 100.0, true, 100000.0);
 	g_cvAfkTime = CreateConVar("sm_pulsestats_afk_time", "120", "Seconds without input before a player counts as AFK (0 = never).", _, true, 0.0);
+	// read by the game plugins (PulseStats_IsTeamKill, pulsestats_game.inc): one setting for all of them
+	CreateConVar("sm_pulsestats_teamkills", "1", "A kill of a teammate is a team kill (team_kill: a penalty, no kill rewards). 0 = every kill is a kill, for a mode that puts everybody on one team.", _, true, 0.0, true, 1.0);
 	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round, N = the first N seconds.", _, true, -1.0);
 	AutoExecConfig(true, "pulsestats_core");
 

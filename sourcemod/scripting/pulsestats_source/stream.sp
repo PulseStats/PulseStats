@@ -243,9 +243,12 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
-	// a death always ends the victim's streak
+	// a death always ends the victim's streak, and killing a teammate ends the killer's
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
+	bool teamKill = PulseStats_IsTeamKill(attacker, victim);
+	if (teamKill)
+		g_iKillStreak[attacker] = 0;
 	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
 	// A kill that counted nothing is not part of a streak either (see pulsestats_css): a streak is made of
 	// counted kills, and PulseStats_OnCountingChanged starts every streak again.
@@ -254,6 +257,18 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// the hits that killed them, before the kill: player_hurt fires before player_death, so they are pending
 	if (victim > 0)
 		FlushHits(victim);
+	// a teammate: a team kill and not a kill - no kill, no headshot, no streak, no domination (PulseStats_IsTeamKill)
+	if (teamKill)
+	{
+		char weapon[64];
+#if defined PS_GAME_DEATH_WEAPON
+		Game_DeathWeapon(event, weapon, sizeof(weapon));
+#else
+		event.GetString("weapon", weapon, sizeof(weapon));
+#endif
+		PulseStats_PushTeamKill(attacker, victim, weapon, g_sMap);
+		return;
+	}
 	bool headshot = Stream_IsHeadshot(event, victim);
 	Stream_PushDeath(event, attacker, victim, headshot);
 
