@@ -82,8 +82,8 @@ class RoundStartNoticeTests(ReportBase):
         [notice] = self.sent("round_start")
         self.assertEqual(notice["recipient"], "broadcast")
         self.assertIn("Stats are paused this round", notice["message"])
-        self.assertIn("2/5", notice["message"])
-        self.assertIn("active players", notice["message"])
+        self.assertIn("2/5{default} active players. ", notice["message"])
+        self.assertNotIn("{active players}", notice["message"])
         self.assertIn("3{default} more needed", notice["message"])
 
     async def test_nothing_is_said_while_stats_count(self):
