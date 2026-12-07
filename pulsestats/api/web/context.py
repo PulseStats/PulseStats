@@ -87,7 +87,10 @@ class Viewer:
             "steam_id": self.steam_id,
             "role": self.role_name,
             "granted": list(self.granted),
-            "permissions": perms.expand(self.granted),
+            # every concrete permission, and "*" itself for a full administrator: the panel's can("*") is how it
+            # knows (the Update button of Settings > Version), and the expanded list alone never contained it
+            "permissions": perms.expand(self.granted)
+            + ([perms.WILDCARD] if perms.has_permission(self.granted, perms.WILDCARD) else []),
         }
 
 

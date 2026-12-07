@@ -156,6 +156,14 @@ class AuthTests(WebBase):
         self.assertEqual(me["role"], perms.VIEWER_ROLE)
         self.assertIn(perms.PERM_PLAYERS_VIEW, me["permissions"])
         self.assertNotIn(perms.PERM_SETTINGS_MANAGE, me["permissions"])
+        self.assertNotIn(perms.WILDCARD, me["permissions"])
+
+    async def test_an_administrator_is_told_they_are_one(self):
+        """The panel shows Settings > Version's Update button on can("*"): /me must say "*" for an administrator."""
+        await self.web.login("admin", ADMIN_PASSWORD)
+        me = (await self.web.get("/api/auth/me")).json()
+        self.assertIn(perms.WILDCARD, me["permissions"])
+        self.assertIn(perms.PERM_SETTINGS_MANAGE, me["permissions"])
 
     async def test_login_and_logout(self):
         response = await self.web.login("admin", ADMIN_PASSWORD)
