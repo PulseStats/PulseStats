@@ -211,6 +211,13 @@ public void Event_PlayerChangeName(Event event, const char[] name, bool dontBroa
 	}
 }
 
+/** Stats started or stopped counting (MinPlayers, #254): no streak goes across that line. */
+public void PulseStats_OnCountingChanged(bool counted, int players, int minPlayers)
+{
+	for (int client = 1; client <= MaxClients; client++)
+		g_iKillStreak[client] = 0;
+}
+
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
@@ -236,16 +243,14 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
-	// the streak is this plugin's own count of what happened, kept whether or not anything is sent
+	// a death always ends the victim's streak
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
-	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else
+	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
+	// A kill that counted nothing is not part of a streak either (see pulsestats_css): a streak is made of
+	// counted kills, and PulseStats_OnCountingChanged starts every streak again.
 	if (!PulseStats_ShouldPushPoints("player_death"))
-	{
-		if (attacker > 0 && attacker != victim)
-			g_iKillStreak[attacker]++;
 		return;
-	}
 	// the hits that killed them, before the kill: player_hurt fires before player_death, so they are pending
 	if (victim > 0)
 		FlushHits(victim);

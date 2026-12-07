@@ -392,7 +392,16 @@
             "roles": {
                 "srv": "server",
                 "map": "map"
-            }
+            },
+            "listeners": [
+                {
+                    "description": "While MinPlayers holds (stats paused), tell everybody at every round start how many players it takes. Who counts: MinPlayersActive, MinPlayersBot.",
+                    "enabled": "not server.counting.counted",
+                    "notification": {
+                        "broadcast": "{config.ChatTag} {red}Stats are paused this round{default}: {olive}{server.counting.players}/{server.counting.min_players}{default} {{'active players' if server.counting.active_only else 'players'}}. {olive}{server.counting.needed}{default} more needed to start tracking points and ranks."
+                    }
+                }
+            ]
         },
         {
             "event_name": "round_end",

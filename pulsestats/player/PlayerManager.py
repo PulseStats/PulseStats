@@ -207,6 +207,10 @@ class PlayerManager:
         # answer only changes when somebody connects or leaves, or when IncludeBotsPlayers is toggled
         self.sessions: VersionedDict = VersionedDict()
         self._counted: tuple[tuple[int, bool], list[PlayerSession]] | None = None
+        # who MinPlayers counts (MinPlayersActive, MinPlayersBot) also changes when somebody goes AFK or to the
+        # spectators: set_state moves _state_version, and the count is worked out again only then
+        self._state_version = 0
+        self._min_players: tuple[tuple[int, int, bool, bool], int] | None = None
         self._by_userid: dict[int, str] = {}
         # avatar lookups in flight: a task nothing holds a reference to can be garbage collected mid-await
         self._avatar_tasks: set[asyncio.Task] = set()
@@ -232,6 +236,26 @@ class PlayerManager:
         the same reason, so the number and the list always agree.
         """
         return len(self._counted_sessions())
+
+    @property
+    def min_players_count(self) -> int:
+        """
+        How many players `MinPlayers` is compared with - not the same answer as `counted_count`.
+
+        `MinPlayersBot` (off by default) decides whether a bot is one, whatever `IncludeBotsPlayers` says: a bot
+        with stats of its own is still not somebody a quiet server is waiting for, and filling a server with bots
+        must not be what turns its stats on. `MinPlayersActive` (on by default) counts only those who are playing:
+        somebody AFK or spectating is on the server, but nobody is playing against them.
+        """
+        config = self.server.config
+        active_only = bool(config.get("MinPlayersActive", True))
+        with_bots = bool(config.get("MinPlayersBot", False))
+        key = (self.sessions.version, self._state_version, active_only, with_bots)
+        if self._min_players is None or self._min_players[0] != key:
+            count = sum(1 for session in self.sessions.values()
+                        if (with_bots or not session.is_bot) and (not active_only or session.state == "active"))
+            self._min_players = (key, count)
+        return self._min_players[1]
 
     def counted_players(self) -> list[PlayerSession]:
         """The sessions `counted_count` counts, oldest connection first - who is on the server, in order."""
@@ -970,6 +994,7 @@ class PlayerManager:
             seconds = max(0.0, now - session.state_since)
             session.seconds[session.state] += seconds
             previous, session.state, session.state_since = session.state, state, now
+            self._state_version += 1
             if session.db_id is not None:
                 await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
             # The span that just closed, announced the way _close_team_span() announces a team's: the number is
@@ -979,6 +1004,8 @@ class PlayerManager:
                 "player_state",
                 {"player": session.unique_id, "state": state, "previous": previous, "seconds": int(seconds)},
             )
+            # MinPlayersActive: somebody going AFK or coming back may be the one that stops or starts the counting
+            await self.server.notify_counting()
         return True
 
     async def set_alive(self, unique_id: Any = None, userid: Any = None, alive: Any = False) -> bool:

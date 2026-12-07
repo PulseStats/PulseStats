@@ -290,11 +290,14 @@ class Server:
         """
         config = self.config
         minimum = int(config.get("MinPlayers", 0) or 0)
-        players = self.player_manager.counted_count
+        players = self.player_manager.min_players_count
         return {
             "counted": players >= minimum,
+            # who MinPlayers counts, not who is on the server: MinPlayersActive and MinPlayersBot decide it
             "players": players,
             "min_players": minimum,
+            "min_players_active": bool(config.get("MinPlayersActive", True)),
+            "min_players_bot": bool(config.get("MinPlayersBot", False)),
             "include_bots_players": bool(config.get("IncludeBotsPlayers", False)),
             "include_bots_involed": bool(config.get("IncludeBotsInvoled", False)),
             "ignore_min_players": sorted(event.event_name for event in self.event_manager.events.values()
@@ -304,6 +307,12 @@ class Server:
             # rarely and has to reach the plugin the same way: in the handshake, then whenever it changes.
             "notify_events": self.entity_manager.stat_manager.notification_events(),
         }
+
+    def min_players_state(self) -> tuple[bool, int, int]:
+        """(counted, players, MinPlayers): what EventManager decides by and `server.counting` shows a pack."""
+        minimum = int(self.config.get("MinPlayers", 0) or 0)
+        players = self.player_manager.min_players_count
+        return players >= minimum, players, minimum
 
     def remember_counting(self) -> None:
         """The handshake carried the state: record it, so the next notice is sent for the first real change."""
@@ -496,6 +505,15 @@ class Server:
             # (`player.infos.current_team.target_name`), and built only when something reads it (LazyView)
             "online_players": [LazyView(session.player.to_context) for session in online if session.player is not None],
             "max_players": self.max_players_count,
+        }
+        # MinPlayers: `server.counting.counted` is false while the stats are paused, so a pack can say so (the
+        # round_start notice of the shipped packs) - `players` is who MinPlayers counts (MinPlayersActive,
+        # MinPlayersBot), `needed` how many more it takes
+        counted, players, minimum = self.min_players_state()
+        context["counting"] = {
+            "counted": counted, "players": players, "min_players": minimum, "needed": max(0, minimum - players),
+            "active_only": bool(self.config.get("MinPlayersActive", True)),
+            "bots": bool(self.config.get("MinPlayersBot", False)),
         }
         if self.entity is not None:
             entity_context = self.entity.to_context()

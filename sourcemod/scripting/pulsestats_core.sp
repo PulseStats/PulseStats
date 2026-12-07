@@ -144,6 +144,9 @@ int g_iMinPlayers;
 int g_iCountedPlayers;
 bool g_bBotsAsPlayers;
 bool g_bBotsWhenInvolved;
+// who MinPlayers counts: only those playing (not AFK, not spectating), and the bots or not
+bool g_bMinPlayersActive = true;
+bool g_bMinPlayersBots;
 // the events the daemon counts however empty the server is (`ignore_min_players`: boss_start, boss_dead): a
 // plugin holding back its point events keeps sending these, and asks here instead of hard-coding the list
 StringMap g_smCountsWhenEmpty;
@@ -457,8 +460,9 @@ public Action Command_Status(int client, int args)
 		g_iServerId, g_alEvents.Length, g_iSentEvents, g_iPushInFlight != 0 ? " (a push waits for its reply)" : "",
 		g_smCallbacks.Size, g_smEventCallbacks.Size, g_iAwaitedReplies);
 	// MinPlayers (#254): why the point events are or are not going out right now
-	ReplyToCommand(client, "[PulseStats] stats %s - %d player(s) counted, MinPlayers %d, bots %s as players / %s when involved, %d event(s) held back",
+	ReplyToCommand(client, "[PulseStats] stats %s - %d/%d %s player(s)%s for MinPlayers, bots %s as players / %s when involved, %d event(s) held back",
 		g_bStatsCounted ? "counting" : "NOT counting", g_iCountedPlayers, g_iMinPlayers,
+		g_bMinPlayersActive ? "active" : "connected", g_bMinPlayersBots ? " (bots included)" : " (no bots)",
 		g_bBotsAsPlayers ? "count" : "do not count", g_bBotsWhenInvolved ? "count" : "do not count", g_iHeldEvents);
 	ReplyToCommand(client, "[PulseStats] warmup %s (sm_pulsestats_warmup_mode %d)", g_bWarmup ? "ON: point events held back" : "off",
 		g_cvWarmupMode.IntValue);
@@ -871,6 +875,8 @@ void ReadCounting(JSON_Object counting, bool announce)
 	g_iMinPlayers = counting.GetInt("min_players", 0);
 	g_bBotsAsPlayers = counting.GetBool("include_bots_players", false);
 	g_bBotsWhenInvolved = counting.GetBool("include_bots_involed", false);
+	g_bMinPlayersActive = counting.GetBool("min_players_active", true);
+	g_bMinPlayersBots = counting.GetBool("min_players_bot", false);
 
 	g_smCountsWhenEmpty.Clear();
 	JSON_Array exempt = view_as<JSON_Array>(counting.GetObject("ignore_min_players"));
@@ -1077,7 +1083,7 @@ public any Native_GetMinPlayers(Handle plugin, int numParams)
 	return g_iMinPlayers;
 }
 
-/** How many players the daemon is counting (bots among them only when IncludeBotsPlayers does). */
+/** How many players MinPlayers is compared with (MinPlayersActive, MinPlayersBot). */
 public any Native_GetCountedPlayers(Handle plugin, int numParams)
 {
 	return g_iCountedPlayers;

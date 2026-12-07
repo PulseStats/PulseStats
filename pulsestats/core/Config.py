@@ -70,6 +70,9 @@ class Config:
         "ServerConfig_Default": {
             "Disable": False,
             "MinPlayers": 0,
+            # who MinPlayers counts: only the players who are playing (not AFK, not spectating), and not the bots
+            "MinPlayersActive": True,
+            "MinPlayersBot": False,
             "IncludeBotsPlayers": False,
             "IncludeBotsInvoled": False,
             # keep EVERY countable stat in the periods, as every server did before a stat could choose
@@ -146,7 +149,12 @@ class Config:
         "PulseStats.TLS.certfile": "Certificate file for TLS (empty = plain TCP).",
         "PulseStats.TLS.keyfile": "Private key file for TLS.",
         "ServerConfig_Default.Disable": "Ignore all events of a server.",
-        "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online.",
+        "ServerConfig_Default.MinPlayers": "No stats are counted while fewer players than this are online "
+                                           "(who is a player here: MinPlayersActive and MinPlayersBot).",
+        "ServerConfig_Default.MinPlayersActive": "MinPlayers counts only the players who are playing: somebody AFK "
+                                                 "or spectating is not one of them. Off: everybody connected counts.",
+        "ServerConfig_Default.MinPlayersBot": "MinPlayers counts the bots too. Off (the default): a server filled up "
+                                              "with bots still needs MinPlayers humans before anything counts.",
         "ServerConfig_Default.IncludeBotsPlayers": "Create player entities and count bot player stats.",
         "ServerConfig_Default.IncludeBotsInvoled": "Process events that involve bots.",
         "ServerConfig_Default.PeriodTrackAllStats": "Keep every stat that can be counted in the map, day and week "

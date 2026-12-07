@@ -23,6 +23,6 @@
 | **Session** | One visit of a player, from connect to disconnect, with its active / AFK / spectator time. |
 | **Breakdown** | A player's stats per map, kept apart from their totals. |
 | **Schedule** | Periodic maintenance: delete inactive entities, reset stats. |
-| **MinPlayers** | The number of players under which no stats are counted. |
+| **MinPlayers** | The number of players under which no stats are counted: by default the humans who are playing (not AFK, not spectating), see `MinPlayersActive` and `MinPlayersBot`. |
 | **Flush** | The daemon writing what changed in memory to MySQL, every few seconds. |
 | **Panel** | The admin half of the website. |
