@@ -127,10 +127,26 @@ class RankingColumnsTests(WebBase):
         listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
         self.assertEqual(keys(listing), ["builtin:target_name", "stat:kills", "builtin:name", "builtin:created"])
         board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
-        # no picture, no rank: the leaderboard shows what was chosen (its own "@created" is not one of its columns)
-        self.assertEqual(keys(board), ["builtin:target_name", "builtin:value", "builtin:name"])
+        # no picture, no rank: the leaderboard shows what was chosen, first seen included (both tabs have the dates)
+        self.assertEqual(keys(board), ["builtin:target_name", "builtin:value", "builtin:name", "builtin:created"])
         players = await admin.patch("/api/servers/test1/entity-types/player",
                                     {"ranking_columns": ["@name", "@image", "kpd", "@ip"]})
         self.assertEqual(players.status, 200, players.text)
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(keys(payload), ["builtin:name", "builtin:image", "stat:kpd", "builtin:ip"])
+
+    async def test_both_tabs_show_every_date_column(self):
+        """One list for the Entities and the Ranking tabs: a column added there is not silently left out of one."""
+        admin = await self.as_admin()
+        chosen = ["@rank", "@image", "@name", "kills", "@created", "@updated", "@last_seen", "@target_name"]
+        changed = await admin.patch("/api/servers/test1/entity-types/weapon", {"ranking_columns": chosen})
+        self.assertEqual(changed.status, 200, changed.text)
+        board = (await self.web.get("/api/servers/test1/entity-types/weapon/leaderboard")).json()
+        listing = (await self.web.get("/api/servers/test1/entity-types/weapon/entities")).json()
+        self.assertEqual(keys(board), ["builtin:rank", "builtin:image", "builtin:name", "builtin:value",
+                                       "builtin:created", "builtin:updated", "builtin:last_seen",
+                                       "builtin:target_name"])
+        self.assertEqual(keys(listing), ["builtin:image", "builtin:name", "stat:kills", "builtin:created",
+                                         "builtin:updated", "builtin:last_seen", "builtin:target_name"])
+        self.assertIn("created_at", board["items"][0])
+        self.assertIn("updated_at", board["items"][0])

@@ -33,6 +33,7 @@ import { useUrlState } from "../hooks/useUrlState";
 import FavouritesEditor from "../components/FavouritesEditor";
 import {
   RankingColumnsEditor,
+  decodeColumn,
   orderedColumns,
   withPictures,
   type ColumnRef,
@@ -498,6 +499,8 @@ export default function EntityTypePage() {
         return [{ label: "Target name" }];
       case "created":
         return [{ label: stat || "First seen", align: "right", sort: "created" }];
+      case "last_seen":
+        return [{ label: "Last seen" }];
       default:
         return [{ label: "Last change" }];
     }
@@ -735,12 +738,23 @@ export default function EntityTypePage() {
           isPlayer={detail.is_player}
           stats={detail.stats}
           infos={detail.infos}
-          // what the table on screen shows; the Ranking tab's "value" is the stat it ranks by, saved as that stat
-          current={(entities.data?.columns ?? ranking.data?.columns ?? []).map(({ kind, key }) =>
-            kind === "builtin" && key === "value" && ranking.data
-              ? { kind: "stat" as const, key: ranking.data.stat.stat_key }
-              : { kind, key },
-          )}
+          // what was saved, every column of it: the Ranking tab and the Entities tab each show the ones they have,
+          // and starting from one of them dropped the other's on the next save (a Rank added on the Ranking tab
+          // was gone after a save from the Entities tab). Nothing saved yet: what the table on screen shows, its
+          // "value" being the stat it ranks by.
+          current={
+            Array.isArray(detail.data?.ranking_columns)
+              ? (detail.data.ranking_columns as unknown[]).filter((one): one is string => typeof one === "string").map(decodeColumn)
+              : ((tab === "ranking" ? ranking.data?.columns : entities.data?.columns) ??
+                  entities.data?.columns ??
+                  ranking.data?.columns ??
+                  []
+                ).map(({ kind, key }) =>
+                  kind === "builtin" && key === "value" && ranking.data
+                    ? { kind: "stat" as const, key: ranking.data.stat.stat_key }
+                    : { kind, key },
+                )
+          }
           chosen={Array.isArray(detail.data?.ranking_columns)}
         />
       )}
@@ -999,7 +1013,11 @@ export default function EntityTypePage() {
                                   ? ""
                                   : column.key === "target_name"
                                     ? "Target name"
-                                    : "Last seen",
+                                    : column.key === "created"
+                                      ? "First seen"
+                                      : column.key === "updated"
+                                        ? "Last change"
+                                        : "Last seen",
                     align:
                       column.kind === "stat" || (column.kind === "builtin" && ["rank", "value"].includes(column.key))
                         ? ("right" as const)
@@ -1066,6 +1084,15 @@ export default function EntityTypePage() {
                                   </Link>
                                 </td>
                               );
+                            case "created":
+                            case "updated": {
+                              const when = ordered.key === "created" ? row.created_at : row.updated_at;
+                              return (
+                                <td key={ordered.key} className="muted">
+                                  {when ? formatAgo(when) : "—"}
+                                </td>
+                              );
+                            }
                             default:
                               return (
                                 <td key={ordered.key} className="muted">
@@ -1304,6 +1331,12 @@ export default function EntityTypePage() {
                                 return (
                                   <td key="created" className="numeric">
                                     {stat ? formatTypedValue(row.value, sortedStatType) : formatAgo(row.created_at)}
+                                  </td>
+                                );
+                              case "last_seen":
+                                return (
+                                  <td key="last_seen" className="muted">
+                                    {row.last_seen ? formatAgo(row.last_seen) : "—"}
                                   </td>
                                 );
                               default:

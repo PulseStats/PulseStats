@@ -73,9 +73,7 @@ export function builtinsOf(isPlayer: boolean): string[] {
 
 /** Where a row's own column shows, for the editor: not every table has every one. */
 const BUILTIN_NOTES: Record<string, string> = {
-  rank: "when ranked",
-  updated: "Entities tab",
-  last_seen: "",
+  rank: "Ranking tab",
   playtime: "players page",
   activity: "players page",
   sessions: "players page",
@@ -108,7 +106,7 @@ function encode(ref: ColumnRef): string {
   return ref.kind === "info" ? `info:${ref.key}` : ref.kind === "builtin" ? `@${ref.key}` : ref.key;
 }
 
-function decode(value: string): ColumnRef {
+export function decodeColumn(value: string): ColumnRef {
   if (value.startsWith("@")) return { kind: "builtin", key: value.slice(1) };
   if (value.startsWith("info:")) return { kind: "info", key: value.slice(5) };
   return { kind: "stat", key: value.startsWith("stat:") ? value.slice(5) : value };
@@ -290,7 +288,7 @@ export function RankingColumnsEditor({
           className="button ghost"
           disabled={!adding}
           onClick={() => {
-            setColumns((list) => [...list, decode(adding)]);
+            setColumns((list) => [...list, decodeColumn(adding)]);
             setAdding("");
           }}
         >

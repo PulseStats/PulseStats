@@ -623,6 +623,9 @@ async def leaderboard(
             "image": ser.entity_image(row.get("data"), entity_type, row["target_name"]),
             "value": value,
             "last_seen": ser.iso(row.get("last_seen")),
+            # the row's dates, for the "First seen" and "Last change" columns an admin can add (data.ranking_columns)
+            "created_at": ser.iso(row.get("created_at") or row.get("first_joined")),
+            "updated_at": ser.iso(row["entity_updated_at"] if "entity_updated_at" in row else row.get("updated_at")),
             "online": entity_type.is_player and server.player_manager.is_online(str(row["target_name"])),
         })
 

@@ -430,7 +430,8 @@ class MemoryWebRepository:
                 continue
             rows.append({"id": entity_id, "target_name": names[entity_id][1], "data": {},
                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
-                         "value": row[column], "updated_at": None})
+                         "value": row[column], "updated_at": None, "created_at": None,
+                         "entity_updated_at": None})
         rows.sort(key=lambda r: (-r["value"] if descending else r["value"], r["id"]))
         return rows[offset:offset + limit], len(rows)
 

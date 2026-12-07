@@ -1088,8 +1088,8 @@ def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, 
 # The row's own columns each table can show (EntityType.RANKING_BUILTINS); a choice keeps the ones its table has.
 TABLE_BUILTINS = {
     "players": ("rank", "image", "name", "target_name", "created", "last_seen", "playtime", "activity", "sessions", "ip"),
-    "entities": ("image", "name", "target_name", "created", "updated"),
-    "leaderboard": ("rank", "image", "name", "target_name", "last_seen"),
+    "entities": ("image", "name", "target_name", "created", "updated", "last_seen"),
+    "leaderboard": ("rank", "image", "name", "target_name", "created", "updated", "last_seen"),
 }
 _IDENTITY = ("image", "name", "target_name")
 
