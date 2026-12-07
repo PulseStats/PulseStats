@@ -777,8 +777,10 @@ class GamePluginTests(unittest.TestCase):
                 "player_death", "player_hurt", "round_start", "round_end", "map_start", "map_end", "weapon_fire",
                 "player_team", "chat_message",     # its own buffered path (PulseStats_HookChat), not an action
                 "team_score", "player_score",      # the game's scoreboard, pushed by PushScores(), not an action
+                "team_kill",                       # a teammate killed, sent instead of player_death (below)
             }
         }
+        self.assertIn("PulseStats_PushTeamKill(attacker, victim, weapon, g_sMap)", source)
         emitted = set(re.findall(r'PulseStats_PushCssAction\("([a-z0-9_]+)"', source))
         generated_streaks = {f"kill_streak_{count}" for count in range(2, 13)}
         team_reward_events = {

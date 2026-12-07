@@ -169,9 +169,12 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
-	// a death always ends the victim's streak
+	// a death always ends the victim's streak, and killing a teammate ends the killer's
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
+	bool teamKill = PulseStats_IsTeamKill(attacker, victim);
+	if (teamKill)
+		g_iKillStreak[attacker] = 0;
 	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
 	// A kill that counted nothing is not part of a streak either: a streak is made of kills that were counted,
 	// or the first kill after MinPlayers is reached would pay for every kill before it (a "4-kill streak" for
@@ -182,6 +185,14 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// (client 0 would be every line: a victim who is gone already had theirs sent when they left)
 	if (victim > 0)
 		FlushHits(victim);
+	// a teammate: a team kill and not a kill - no kill, no headshot, no streak (PulseStats_IsTeamKill)
+	if (teamKill)
+	{
+		char weapon[64];
+		event.GetString("weapon", weapon, sizeof(weapon));
+		PulseStats_PushTeamKill(attacker, victim, weapon, g_sMap);
+		return;
+	}
 	PulseStats_PushCssDeath(event);
 
 	if (attacker < 1 || attacker == victim)

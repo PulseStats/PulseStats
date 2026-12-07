@@ -103,6 +103,48 @@ stock void PulseStats_PushClientName(int client, const char[] name)
  *   event.Send();
  */
 
+/**
+ * Team kills: a player killed by somebody on their own side is not a kill worth anything, it is a team kill
+ * worth a penalty. The game plugins send it as `team_kill` INSTEAD of `player_death`, so no rule of a kill can
+ * reward it - the skill, the kills, the weapon's kills, the headshot, the streaks - and the pack's `team_kill`
+ * rules take the points away.
+ *
+ * Teams 0 and 1 are nobody's side (unassigned, spectators): a free-for-all puts everybody in 0, so nothing is a
+ * team kill there. A game mode that puts every player on ONE real team and lets them fight sets
+ * `sm_pulsestats_teamkills 0` (pulsestats_core).
+ */
+stock bool PulseStats_IsTeamKill(int attacker, int victim)
+{
+	if (attacker < 1 || victim < 1 || attacker == victim || attacker > MaxClients || victim > MaxClients)
+		return false;
+	if (!IsClientInGame(attacker) || !IsClientInGame(victim))
+		return false;
+	static ConVar cvTeamKills;
+	if (cvTeamKills == null)
+		cvTeamKills = FindConVar("sm_pulsestats_teamkills");
+	if (cvTeamKills != null && !cvTeamKills.BoolValue)
+		return false;
+	int team = GetClientTeam(attacker);
+	return team > 1 && team == GetClientTeam(victim);
+}
+
+/** A team kill (see PulseStats_IsTeamKill): attacker, victim, the weapon and the map. Only worth points (#254). */
+stock bool PulseStats_PushTeamKill(int attacker, int victim, const char[] weapon, const char[] map)
+{
+	if (!PulseStats_ShouldPushPoints("team_kill"))
+		return false;
+	PulseStatsEvent data = new PulseStatsEvent("team_kill");
+	if (!data.SetClient("attacker", attacker) || !data.SetClient("victim", victim))
+	{
+		data.Cancel();
+		return false;
+	}
+	if (weapon[0] != '\0')
+		data.SetString("weapon", weapon);
+	data.SetString("map", map);
+	return data.Send();
+}
+
 /** Whether an event may have notifications to show. An older core cannot tell: then every event may. */
 stock bool PulseStats_EventShowsSomething(const char[] name)
 {
