@@ -413,7 +413,7 @@ class MemoryWebRepository:
     def leaderboard(self, stat_id: int, column: str, limit: int = 50, offset: int = 0,
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None, stat_filter: Any = None,
-                    bots: bool | None = None) -> tuple[list[dict], int]:
+                    bots: bool | None = None, descending: bool = True) -> tuple[list[dict], int]:
         names = self._entity_ids()
         rows = []
         for (entity_id, sid), row in self.repository.stat_values.items():
@@ -431,7 +431,7 @@ class MemoryWebRepository:
             rows.append({"id": entity_id, "target_name": names[entity_id][1], "data": {},
                          "current_name": profile.get("current_name"), "last_seen": profile.get("last_seen"),
                          "value": row[column], "updated_at": None})
-        rows.sort(key=lambda r: (r["value"], -r["id"]), reverse=True)
+        rows.sort(key=lambda r: (-r["value"] if descending else r["value"], r["id"]))
         return rows[offset:offset + limit], len(rows)
 
     def create_entity(self, server_id: int, type_id: int, target_name: str, data: Any = None) -> int:

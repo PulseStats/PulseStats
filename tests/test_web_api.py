@@ -460,6 +460,18 @@ class ReadRoutesTests(WebBase):
         self.assertEqual([item["target_name"] for item in payload["items"]], [A])
         self.assertEqual(payload["items"][0]["value"], 2)
 
+    async def test_leaderboard_lowest_first(self):
+        """?order=asc: the lowest first, for a stored stat and a computed one alike (a header clicked twice)."""
+        for key in ("skill", "kpd"):
+            with self.subTest(stat=key):
+                url = "/api/servers/test1/entity-types/player/leaderboard"
+                best = (await self.web.get(url, stat=key)).json()
+                worst = (await self.web.get(url, stat=key, order="asc")).json()
+                self.assertEqual([item["target_name"] for item in best["items"]], [A, B])
+                self.assertEqual([item["target_name"] for item in worst["items"]], [B, A])
+        refused = await self.web.get("/api/servers/test1/entity-types/player/leaderboard", order="sideways")
+        self.assertEqual(refused.status, 422)
+
     async def test_entity_detail_of_a_cached_player(self):
         payload = (await self.web.get(f"/api/servers/test1/entities/player/{A}")).json()
         self.assertTrue(payload["cached"])

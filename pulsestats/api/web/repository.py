@@ -721,7 +721,7 @@ class WebRepository:
                     exclude_hidden_players: bool = True, info_id: int | None = None,
                     info_value: str | None = None,
                     stat_filter: tuple[int, str, str, Any] | None = None,
-                    bots: bool | None = None) -> tuple[list[dict[str, Any]], int]:
+                    bots: bool | None = None, descending: bool = True) -> tuple[list[dict[str, Any]], int]:
         """
         The entities ranked by one stat. `info_id` + `info_value` keep only the ones whose info holds that value:
         the ranking of a filter sub-type (#331), the Nemesis maps among the maps. `stat_filter` keeps the ones
@@ -756,7 +756,7 @@ class WebRepository:
             f"JOIN pulsestats_entities e ON e.id = v.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE v.stat_id = %s AND v.{column} IS NOT NULL {visibility}"
-            f"ORDER BY v.{column} DESC, e.id LIMIT %s OFFSET %s",
+            f"ORDER BY v.{column} {'DESC' if descending else 'ASC'}, e.id LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
         )
         for row in rows:
