@@ -113,6 +113,7 @@
         {
             "entity_type": "map",
             "stat_key": "jinrai_wins",
+            "is_leaderboard": true,
             "display_name": "Jinrai wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -155,6 +156,7 @@
         {
             "entity_type": "map",
             "stat_key": "nsf_wins",
+            "is_leaderboard": true,
             "display_name": "NSF wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

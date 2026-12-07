@@ -303,6 +303,7 @@
         {
             "entity_type": "map",
             "stat_key": "pirates_wins",
+            "is_leaderboard": true,
             "display_name": "Pirates wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -345,6 +346,7 @@
         {
             "entity_type": "map",
             "stat_key": "vikings_wins",
+            "is_leaderboard": true,
             "display_name": "Vikings wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -387,6 +389,7 @@
         {
             "entity_type": "map",
             "stat_key": "knights_wins",
+            "is_leaderboard": true,
             "display_name": "Knights wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

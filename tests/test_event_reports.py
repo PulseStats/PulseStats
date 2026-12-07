@@ -243,7 +243,7 @@ class MainStatTests(ReportBase):
         self.assertEqual([(row["target_name"], row["value"]) for row in r["data"]["rows"]], [("ze_test", 2), ("de_dust2", 1)])
 
     async def test_a_type_without_leaderboard_stat_is_an_error(self):
-        r = await self.leaderboard(entity_type="hitgroup")     # hits_count is not a leaderboard stat
+        r = await self.leaderboard(entity_type="server")       # the server's stats are not ranked
         self.assertFalse(r["success"])
         self.assertIn("no leaderboard stat", r["error"]["message"])
         r = await self.leaderboard(entity_type=["player"])

@@ -69,7 +69,7 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   rank a connect announces and `!top` all open on skill. Change that one line and every server of the game
   follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
   key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
-  (`kills` on the default pack) is still what answers then.
+  (`skill` too on the shipped packs: the main stat and the ranking are the same stat) is what answers then.
 
 ## A pack built on another one (`extends`)
 

@@ -58,11 +58,11 @@ class MainPlayerStatTests(IntegrationBase):
         self.choose("nonsense")
         with self.assertLogs("Server", level="WARNING") as logs:
             first = self.ranked_by()
-        self.assertEqual(first, "kills")                      # is_main, the layer below: a fallback, not nothing
+        self.assertEqual(first, "skill")                      # is_main, the layer below: a fallback, not nothing
         self.assertIn("config.MainPlayerStat", logs.output[0])
         # and not once per leaderboard request
         with self.assertNoLogs("Server", level="WARNING"):
-            self.assertEqual(self.ranked_by(), "kills")
+            self.assertEqual(self.ranked_by(), "skill")
 
     async def test_a_stat_that_is_not_a_leaderboard_stat_is_not_a_ranking(self):
         """Ranking by something no leaderboard can order is the same mistake as naming a stat that is gone."""
@@ -70,7 +70,7 @@ class MainPlayerStatTests(IntegrationBase):
         unrankable = next(d for d in self.players.stats.values() if not d.is_leaderboard or d.is_derived)
         self.choose(unrankable.stat_key)
         self.assertNotEqual(self.ranked_by(), unrankable.stat_key)
-        self.assertEqual(self.ranked_by(), "kills")
+        self.assertEqual(self.ranked_by(), "skill")
 
     async def test_the_types_own_choice_is_the_next_layer_down(self):
         """A pack may still choose per type; the player-wide key is only read for players."""

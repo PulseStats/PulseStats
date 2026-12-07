@@ -2996,6 +2996,7 @@
         {
             "entity_type": "team",
             "stat_key": "round_wins",
+            "is_main": true,
             "display_name": "Round wins",
             "is_leaderboard": true,
             "description": "Rounds this side won."

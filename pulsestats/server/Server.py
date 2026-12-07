@@ -450,13 +450,16 @@ class Server:
            by skill instead of by whichever stat happens to be flagged is_main - and an admin still overrides it
            per server, with the column above or with a config override;
         3. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
-        4. the first leaderboard stat with is_main, then the first leaderboard stat.
+        4. the type's main stat (`is_main`, one per type), then the first leaderboard stat.
+
+        The main stat is always rankable: it is the one the type is ranked by, so flagging it main is enough.
 
         None when the type has no rankable stat at all. A configured key that names nothing rankable is skipped
         rather than honoured: a pack is loaded before its stats exist, and a stat can be deleted after somebody
         chose it, neither of which should leave a type with no ranking.
         """
-        rankable = [d for d in entity_type.stats.values() if d.is_leaderboard and not d.is_derived]
+        rankable = [d for d in entity_type.stats.values()
+                    if (d.is_leaderboard or (d.is_main and d.can_be_ranked)) and not d.is_derived]
         # A filter sub-type (the Nemesis maps, #347) has no entities of its own, so it is ranked by a stat of its
         # super type: its own `data.main_stat` when that names one (Nemesis kills), else the super type's ranking.
         subtype = entity_type.subtype
@@ -464,7 +467,7 @@ class Server:
             super_type = self.entity_manager.get_entity_type_by_code(subtype.of)
             if super_type is not None and super_type is not entity_type and super_type.subtype is None:
                 chosen = super_type.stats.get(entity_type.main_stat_key or "")
-                if chosen is not None and chosen.is_leaderboard and not chosen.is_derived:
+                if chosen is not None and (chosen.is_leaderboard or chosen.is_main) and not chosen.is_derived:
                     return chosen
                 return self.main_stat(super_type)
         if entity_type.is_player:

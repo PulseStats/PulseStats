@@ -712,7 +712,6 @@
             "stat_key": "kills",
             "display_name": "Kills",
             "description": "Kills (suicides don't count)",
-            "is_main": true,
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
@@ -790,6 +789,7 @@
         {
             "entity_type": "player",
             "stat_key": "skill",
+            "is_main": true,
             "display_name": "Skill",
             "is_leaderboard": true,
             "description": "Rating. Both sides are computed from the values BEFORE the kill.",
@@ -1025,6 +1025,7 @@
         {
             "entity_type": "weapon",
             "stat_key": "kills",
+            "is_main": true,
             "display_name": "Kills with this weapon",
             "is_leaderboard": true,
             "description": "No role needed: the event has exactly one 'weapon' role",
@@ -1114,6 +1115,7 @@
         {
             "entity_type": "map",
             "stat_key": "played",
+            "is_main": true,
             "display_name": "Times played",
             "is_leaderboard": true,
             "description": "Ranks the maps (!getstats map): map_start has exactly one 'map' role",
@@ -1162,6 +1164,7 @@
         {
             "entity_type": "team",
             "stat_key": "round_wins",
+            "is_leaderboard": true,
             "display_name": "Round Wins",
             "description": "Total rounds won by the team",
             "value_config": {
@@ -1179,6 +1182,7 @@
         {
             "entity_type": "team",
             "stat_key": "team_points",
+            "is_main": true,
             "display_name": "Team points",
             "is_leaderboard": true,
             "description": "Team reward points earned from the team's actions: a round won here, and what each game's pack adds.",
@@ -1865,6 +1869,7 @@
         {
             "entity_type": "map",
             "stat_key": "rounds",
+            "is_leaderboard": true,
             "display_name": "Rounds",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1881,6 +1886,7 @@
         {
             "entity_type": "map",
             "stat_key": "kills",
+            "is_leaderboard": true,
             "display_name": "Kills",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1902,6 +1908,7 @@
         {
             "entity_type": "map",
             "stat_key": "suicides",
+            "is_leaderboard": true,
             "display_name": "Suicides",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1923,6 +1930,7 @@
         {
             "entity_type": "map",
             "stat_key": "headshots",
+            "is_leaderboard": true,
             "display_name": "Headshots",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1944,6 +1952,7 @@
         {
             "entity_type": "map",
             "stat_key": "shots",
+            "is_leaderboard": true,
             "display_name": "Shots",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1960,6 +1969,7 @@
         {
             "entity_type": "map",
             "stat_key": "hits",
+            "is_leaderboard": true,
             "display_name": "Hits",
             "description": "Counter scoped to this map entity.",
             "value_config": {
@@ -1981,6 +1991,8 @@
         {
             "entity_type": "hitgroup",
             "stat_key": "hits_count",
+            "is_main": true,
+            "is_leaderboard": true,
             "display_name": "Total Hits",
             "value_config": {
                 "type": "int",

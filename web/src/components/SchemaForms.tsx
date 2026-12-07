@@ -124,7 +124,8 @@ export function EntityTypeDialog({
   const detail = useApi<EntityTypeDetail>(
     existing ? serverPath(serverRef, `/entity-types/${encodeURIComponent(existing.code)}`) : null,
   );
-  const ownRankable = (detail.data?.stats ?? []).filter((stat) => stat.is_leaderboard && !stat.is_derived);
+  // any stored stat: the one chosen becomes the type's main stat, which is always rankable (one per type)
+  const ownRankable = (detail.data?.stats ?? []).filter((stat) => !stat.is_derived);
   // what the ranking falls back to when nobody chooses: the same answer the daemon gives
   const fallback = existing?.main_stat ?? null;
   // the types it can be a part of, and the infos of the chosen one: what its rule can read
@@ -293,12 +294,12 @@ export function EntityTypeDialog({
 
             {existing && (
               <Field
-                label="Ranked by"
+                label="Main stat (ranked by)"
                 htmlFor="type-main-stat"
                 hint={
                   rankable.length === 0
-                    ? "This type has no leaderboard stat yet. Add one, or turn a stat's leaderboard flag on, and it can be ranked."
-                    : "The stat this type's leaderboard opens on — maps by rounds played, weapons by kills. Leave it on the default and the daemon picks the stat marked as the main one, then the first leaderboard stat."
+                    ? "This type has no stat yet. Add one, and it can be ranked."
+                    : "The stat this type is ranked by, on its leaderboard and in the Ranking — maps by times played, weapons by kills. Choosing one makes it the type's main stat (one per type) and rankable. Leave it on the default and the stat marked main ranks it."
                 }
               >
                 <select
@@ -636,7 +637,7 @@ export function StatDialog({
           />
           <SwitchRow
             label="The main one"
-            hint="The stat this type is ranked by when nothing else says otherwise. Needs 'can be ranked' too."
+            hint="The stat this type is ranked by. A type has one: making this one main takes it from the other, and a main stat can always be ranked."
             checked={isMain}
             onChange={setIsMain}
           />

@@ -101,6 +101,7 @@
         {
             "entity_type": "map",
             "stat_key": "the_mason_order_wins",
+            "is_leaderboard": true,
             "display_name": "The Mason Order wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -143,6 +144,7 @@
         {
             "entity_type": "map",
             "stat_key": "agathia_knights_wins",
+            "is_leaderboard": true,
             "display_name": "Agathia Knights wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {

@@ -35,9 +35,16 @@ arbitrary answer to a question a pack author has an opinion about. The resolutio
    column above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
 3. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
    as "Ranked by" on the type's editor) — which is also how a pack chooses for **every other** type;
-4. the leaderboard stat with `is_main`, then the first leaderboard stat.
+4. the type's **main stat** (`is_main`), then the first leaderboard stat.
 
-A configured key that names nothing rankable — hidden, derived, not a leaderboard stat, deleted since — is skipped
+**The main stat is the one the type is ranked by.** A type has one: making a stat main takes it from the other, a
+main stat is always rankable (its leaderboard flag goes on with it), and choosing "Ranked by" on the type's editor
+makes that stat the main one — so the "main" a stat page shows and the ranking a visitor sees are the same stat.
+Only a number, a duration or a time can be one. The shipped packs: players by `skill`, weapons by `kills`, maps by
+`played` (and every count of a map — rounds, kills, headshots, wins... — can be ranked too), hit groups by
+`hits_count`, teams by their points.
+
+A configured key that names nothing rankable — hidden, derived, not a number, deleted since — is skipped
 with a warning rather than honoured, because a pack is loaded before its stats exist and a stale key must never
 leave a type with no ranking at all. The API refuses one outright once the type *does* have stats, where a typo is
 a typo rather than a loading order.

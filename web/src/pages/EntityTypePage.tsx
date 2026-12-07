@@ -1400,8 +1400,8 @@ export default function EntityTypePage() {
                         description={definition.description}
                         badges={
                           <>
-                            {definition.stat_key === detail.main_stat && <Badge tone="info">ranked by</Badge>}
-                            {definition.is_main && <Badge tone="info">main</Badge>}
+                            {/* one badge: the main stat IS the one the type is ranked by */}
+                            {definition.stat_key === detail.main_stat && <Badge tone="info">main · ranked by</Badge>}
                             {definition.is_leaderboard && <Badge>leaderboard</Badge>}
                             {/* flags of the definition, not facts about the stat: a reader has no use for
                                 "derived" or for which scoreboard column a pack asked for (#224) */}

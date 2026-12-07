@@ -1525,6 +1525,14 @@ class SchemaEditorTests(WebBase):
         not_ranked = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "note"})
         self.assertEqual(not_ranked.status, 400, not_ranked.text)
         self.assertIn("leaderboard", not_ranked.json()["detail"])
+        # a number that is not ranked yet is fine: the chosen stat becomes the main one, and rankable
+        await admin.post("/api/servers/test1/entity-types/boss/stats", {
+            "stat_key": "wins", "display_name": "Wins", "value_config": {"type": "int", "initial": 0}})
+        chosen = await admin.patch("/api/servers/test1/entity-types/boss", {"main_stat": "wins"})
+        self.assertEqual(chosen.status, 200, chosen.text)
+        self.assertEqual(chosen.json()["main_stat"], "wins")
+        self.assertTrue(self.type_of("boss").stats["wins"].is_main)
+        self.assertTrue(self.type_of("boss").stats["wins"].is_leaderboard)
 
     async def test_a_pack_may_name_a_stat_that_does_not_exist_yet(self):
         # a type is created empty and its stats are registered afterwards: "unknown stat" is normal at that

@@ -113,6 +113,7 @@
         {
             "entity_type": "map",
             "stat_key": "combine_wins",
+            "is_leaderboard": true,
             "display_name": "Combine wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
@@ -155,6 +156,7 @@
         {
             "entity_type": "map",
             "stat_key": "rebels_wins",
+            "is_leaderboard": true,
             "display_name": "Rebels wins",
             "description": "Rounds won by this team on this map.",
             "value_config": {
