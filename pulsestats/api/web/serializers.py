@@ -391,7 +391,7 @@ def scoreboard_column(definition: EntityStatDefinition | EntityInfoDefinition) -
     """
     One column of the online scoreboard, for the page to label and format it.
 
-    `key` is the value's name in a rule (`stats.kills`, `infos.is_mz`) and what each row's `scoreboard` object
+    `key` is the value's name in a rule (`stats.kills`, `infos.round_mz`) and what each row's `scoreboard` object
     is keyed by. `type` is the value type, so a duration reads `3h 12m` and a bool can be drawn as a badge
     rather than as the word "true"; an `entity_<type>` info is an `entity` here and its value is the named
     entity's display name.

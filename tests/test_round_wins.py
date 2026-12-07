@@ -129,6 +129,58 @@ class ZombieEscapeRoundWinsTests(PackBase):
         self.assertEqual(self.wins(A, B, C, D), {A: {"zombie_wins": 1, "zombie_duo_wins": 1},
                                                  B: {"zombie_wins": 1, "zombie_duo_wins": 1}, C: {}, D: {}})
 
+    async def test_the_mother_zombies_get_points_when_the_zombies_win(self):
+        """Every Mother Zombie of the round, alive or not at the end: dying does not clear round_mz."""
+        await self.join(A, "zombies")
+        await self.join(B, "zombies")
+        await self.join(C, "zombies")
+        await self.join(D, "humans", alive=False)
+        await self.push("player_infect", victim=A, mother=True)
+        await self.push("player_infect", victim=B, mother=True)
+        await self.push("player_infect", victim=C, mother=False)
+        await self.push("player_death", victim=B, attacker=D, weapon="p90")    # killed, still a Mother Zombie
+        await self.set_alive(B, False)
+        points = self.server.config.get("css_zescape.mother_zombie_win_points")
+        before = {p: self.stat("player", p, "skill") for p in (A, B, C)}
+        self.c.notified.clear()
+
+        await self.push("round_end", winner="zombies", team="zombies")
+
+        self.assertEqual({p: self.stat("player", p, "mother_zombie_wins") for p in (A, B, C)}, {A: 1, B: 1, C: 0})
+        self.assertEqual({p: self.stat("player", p, "skill") - before[p] for p in (A, B, C)},
+                         {A: points, B: points, C: 0})
+        self.assertEqual(self.stat("server", self.server.short_name, "mother_zombie_winners"), 2)
+        told = [n for notify in self.c.notified for n in notify["notifications"] if "Mother Zombie" in n["message"]]
+        self.assertEqual(len(told), 2)
+
+    async def test_no_mother_zombie_points_when_the_humans_win_or_from_last_round(self):
+        await self.join(A, "zombies")
+        await self.join(B, "humans")
+        await self.push("player_infect", victim=A, mother=True)
+        await self.push("round_end", winner="humans", team="humans")
+        self.assertEqual(self.stat("player", A, "mother_zombie_wins"), 0)
+
+        await self.push("round_start")              # a new round: last round's Mother Zombie is not this one's
+        await self.push("round_end", winner="zombies", team="zombies")
+        self.assertEqual(self.stat("player", A, "mother_zombie_wins"), 0)
+
+    async def test_round_mz_is_cleared_by_a_new_round_and_by_leaving(self):
+        await self.join(A, "zombies")
+        await self.join(B, "zombies")
+        await self.push("player_infect", victim=A, mother=True)
+        await self.push("player_infect", victim=B, mother=True)
+        info = lambda p: self.server.entity_manager.get_entity_type(code="player").get_entity_by_targetname(p) \
+            .get_info_value("round_mz")
+        self.assertEqual((info(A), info(B)), (True, True))
+
+        reply = await self.c.request({"method": "push", "push": {
+            "type": "player", "action": "disconnect", "player": {"unique_id": B}}})
+        self.assertTrue(reply["success"], reply)
+        self.assertIs(info(B), False)
+
+        await self.push("round_start")
+        self.assertIs(info(A), False)
+
     async def test_the_side_is_the_one_they_are_on_when_the_round_ends(self):
         """A human infected during the round is on the zombies when it ends: their team is what is read."""
         await self.join(A, "humans")

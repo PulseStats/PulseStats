@@ -113,7 +113,7 @@ or info with `value_config.scoreboard` is one of its columns.
 {"entity_type": "player", "info_key": "current_score", "display_name": "Current score",
  "value_config": {"type": "int", "initial": 0, "scoreboard": 1, "events": {"...": "..."}}}
 
-{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother Zombie",
+{"entity_type": "player", "info_key": "round_mz", "display_name": "Mother Zombie",
  "value_config": {"type": "bool", "initial": false, "scoreboard": true, "events": {"...": "..."}}}
 ```
 
@@ -130,7 +130,7 @@ or info with `value_config.scoreboard` is one of its columns.
 - A hidden definition is a column only for a viewer with `hidden.view`, as everywhere else.
 
 `GET .../players/online` lists the columns as `scoreboard` - each with its `key` (`stats.kills`,
-`infos.is_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and
+`infos.round_mz`, the name a rule uses), `source` (`stat` / `info`), `name`, `display_name`, `description` and
 value `type` - and each player's values as their own `scoreboard` object keyed the same way: live from memory,
 a derived stat computed like on a profile, an `entity_<type>` info as the named entity's name. The panel formats
 every column for its type (a duration reads `3h 12m`) and draws a `bool` column as a **badge beside the name**
@@ -138,7 +138,7 @@ for the players it is true for ("Mother Zombie" on one player says more than a c
 blocks every column is a cell of the same width under one row of labels, the first one leading as a chip.
 
 `games/css_default.json` flags the game's score, deaths and `kills`; `games/css_ze.json` the score, deaths,
-`skill` and `is_mz`.
+`skill` and `round_mz` (a Mother Zombie of the round, still one after dying).
 
 ## An info in its type's ranking (`ranking`)
 

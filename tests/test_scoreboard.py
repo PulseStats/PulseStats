@@ -91,10 +91,10 @@ class ScoreboardTests(WebBase):
         self.assertEqual(row["scoreboard"][f"stats.{ranked.stat_key}"], row["main_stat"]["value"])
 
     async def test_a_flag_from_the_definitions_api_adds_a_column(self):
-        """A bool info (is_mz on ZE) and a duration, flagged from the panel: numbers first, then `true`."""
+        """A bool info (round_mz on ZE) and a duration, flagged from the panel: numbers first, then `true`."""
         admin = await self.as_admin()
         registered = await admin.post("/api/servers/test1/entity-types/player/infos", {
-            "info_key": "is_mz", "display_name": "Mother Zombie",
+            "info_key": "round_mz", "display_name": "Mother Zombie",
             "value_config": {"type": "bool", "initial": False, "scoreboard": True},
         })
         self.assertEqual(registered.status, 201, registered.text)
@@ -102,23 +102,23 @@ class ScoreboardTests(WebBase):
         response = await self.put_stat(admin, "playtime", scoreboard=1)
         self.assertEqual(response.status, 200, response.text)
         self.assertEqual(response.json()["scoreboard"], 1)
-        await self.push(type="info", entity_type="player", target_name=A, info_key="is_mz", value=True)
+        await self.push(type="info", entity_type="player", target_name=A, info_key="round_mz", value=True)
 
         payload = (await self.web.get(ONLINE)).json()
         columns = [(column["key"], column["type"]) for column in payload["scoreboard"]]
         # playtime takes place 1, the pack's 1/2/3 follow (a tie keeps stats before infos), `true` comes last
         self.assertEqual(columns, [("stats.playtime", "duration"), ("infos.current_score", "int"),
-                                   ("infos.current_deaths", "int"), ("stats.kills", "int"), ("infos.is_mz", "bool")])
+                                   ("infos.current_deaths", "int"), ("stats.kills", "int"), ("infos.round_mz", "bool")])
         rows = {player["target_name"]: player["scoreboard"] for player in payload["items"]}
-        self.assertIs(rows[A]["infos.is_mz"], True)
-        self.assertIs(rows[B]["infos.is_mz"], False)
+        self.assertIs(rows[A]["infos.round_mz"], True)
+        self.assertIs(rows[B]["infos.round_mz"], False)
 
         # and false takes it off again
-        response = await self.put_info(admin, "is_mz", scoreboard=False)
+        response = await self.put_info(admin, "round_mz", scoreboard=False)
         self.assertEqual(response.status, 200, response.text)
         self.assertIsNone(response.json()["scoreboard"])
         payload = (await self.web.get(ONLINE)).json()
-        self.assertNotIn("infos.is_mz", [column["key"] for column in payload["scoreboard"]])
+        self.assertNotIn("infos.round_mz", [column["key"] for column in payload["scoreboard"]])
 
     async def test_an_entity_info_column_shows_the_entity_name(self):
         admin = await self.as_admin()
@@ -180,7 +180,7 @@ class ParseScoreboardTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "games"
         for pack, expected in (("css_default.json", {"current_score": 1, "current_deaths": 2, "kills": 3}),
                                ("css_ze.json", {"current_score": 1, "current_deaths": 2, "skill": 3,
-                                                "is_mz": True})):
+                                                "round_mz": True})):
             data = read_pack(root / pack)
             flagged = {item.get("stat_key") or item.get("info_key"): item["value_config"]["scoreboard"]
                        for item in [*data["stats"], *data["infos"]]

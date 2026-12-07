@@ -56,11 +56,12 @@ to **every player connected to the server**, once each, with `this` bound to tha
 Infos take the same rules. This info marks the Mother Zombie and clears it for everyone when a round starts:
 
 ```json
-{"entity_type": "player", "info_key": "is_mz", "display_name": "Mother-Zombie", "value_config": {
+{"entity_type": "player", "info_key": "round_mz", "display_name": "Mother Zombie", "value_config": {
   "type": "bool", "initial": false, "events": {
-    "player_infect": {"role": "victim", "absolute": [{"if": "event.mother == true", "then": true}, {"else": false}]},
+    "player_infect": {"role": "victim", "absolute": [{"if": "event.mother == true", "then": true}]},
     "round_start":   {"role": "this", "absolute": false},
-    "player_connect": {"role": "player", "absolute": false}}}}
+    "player_connect": {"role": "player", "absolute": false},
+    "player_disconnect": {"role": "player", "absolute": false}}}}
 ```
 
 - `"this"` works for **player** stats and infos only, and only on events that have **no player role**. Anything else
@@ -75,7 +76,7 @@ Infos take the same rules. This info marks the Mother Zombie and clears it for e
   row puts the entity in that stat's leaderboard and ranks.
 - Stats follow `MinPlayers`; info rules still run below it (see [Configuration](../reference/settings.md)).
 - Info rules of an event are applied **before** its stat rules, so a stat rule on the same event that reads
-  `this.infos.is_mz` sees the value the info rule just set.
+  `this.infos.round_mz` sees the value the info rule just set.
 - The rule is evaluated once per player, so use it on rare events (`round_start`, `map_start`), not on events that
   fire constantly such as `player_hurt`.
 
