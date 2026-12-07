@@ -24,6 +24,7 @@ Load `games/css_ze.json` and every stat below follows.
 | A human dies to no player during a fight | `boss_kill` | the player's `boss_deaths`, the boss's `kills` and `css_zescape.boss_human_kill_points` |
 | The boss is defeated | `boss_dead` (`team`: the humans), then one `boss_fight_end` per top hitter with its `rank` | the humans team's `rewarded_players` loop gives **every human on the server** `css_zescape.boss_kill_skill_points` and tells them; the top hitters also get `boss_fight_skill_points` (`+ boss_top_hitter_skill_points` for rank 1) |
 | The boss wipes the humans | `boss_win` (`team`: the zombies) | the boss's `wins`, `humans_wiped` and `css_zescape.boss_wipe_points`, announced to everybody |
+| The zombies win | `round_end` (`winner`: zombies) | every Mother Zombie of the round (`round_mz`, alive or not) gets a `mother_zombie_wins` and `css_zescape.mother_zombie_win_points` of skill, and is told |
 | The round ends | `round_top_defender` / `round_top_infector` from `pulsestats_zombie`, one per player of the podium each plugin crowns, with their `rank` | `top_defender_rounds` / `top_infector_rounds` and the skill of a podium place |
 
 The boss damage is batched for the same reason the hits are ([Chat, hits and shots](chat-hits-and-shots.md)): a human emptying a P90 into a boss is sixty

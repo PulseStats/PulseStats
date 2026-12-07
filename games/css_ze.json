@@ -986,9 +986,9 @@
     "infos": [
         {
             "entity_type": "player",
-            "info_key": "is_mz",
+            "info_key": "round_mz",
             "display_name": "Mother Zombie",
-            "description": "Whether the player is the Mother Zombie of the current round",
+            "description": "Whether the player was a Mother Zombie this round: set by the mother infection, still true after dying or changing team, cleared when a round starts and when they connect or disconnect.",
             "value_config": {
                 "initial": false,
                 "scoreboard": true,
@@ -1000,9 +1000,6 @@
                             {
                                 "if": "event.mother == true",
                                 "then": true
-                            },
-                            {
-                                "else": false
                             }
                         ]
                     },
@@ -1014,17 +1011,8 @@
                         "role": "player",
                         "absolute": false
                     },
-                    "player_team": {
+                    "player_disconnect": {
                         "role": "player",
-                        "absolute": [
-                            {
-                                "if": "this.infos.is_mz == true",
-                                "then": false
-                            }
-                        ]
-                    },
-                    "player_death": {
-                        "role": "victim",
                         "absolute": false
                     }
                 }
@@ -1704,6 +1692,17 @@
             "stat_key": "zombie_trio_wins",
             "display_name": "Zombie trio wins",
             "description": "Rounds the zombies won with 3 of them alive, this player one of the last three. Given by the server's small_team_winners rule at round_end (#215), on top of zombie_wins.",
+            "value_config": {
+                "type": "int",
+                "initial": 0
+            }
+        },
+        {
+            "entity_type": "player",
+            "stat_key": "mother_zombie_wins",
+            "display_name": "Mother Zombie wins",
+            "is_leaderboard": true,
+            "description": "Rounds the zombies won while this player was one of their Mother Zombies (alive or not at the end). Given by the server's mother_zombie_winners rule at round_end, with css_zescape.mother_zombie_win_points of skill.",
             "value_config": {
                 "type": "int",
                 "initial": 0
@@ -2755,6 +2754,35 @@
         },
         {
             "entity_type": "server",
+            "stat_key": "mother_zombie_winners",
+            "display_name": "Mother Zombie wins given",
+            "description": "Mother Zombie wins given at round_end: when the zombies win, ONE loop over the online players gives each one who was a Mother Zombie this round (round_mz, alive or not) a mother_zombie_wins and css_zescape.mother_zombie_win_points of skill, and tells them.",
+            "value_config": {
+                "type": "int",
+                "initial": 0,
+                "events": {
+                    "round_end": {
+                        "role": "srv",
+                        "increment": [
+                            {
+                                "if": "event.winner == 'zombies'",
+                                "then": {
+                                    "for": "player in server.online_players",
+                                    "do": [
+                                        {
+                                            "if": "player.infos.round_mz == true",
+                                            "then": "entity_manager.set_entity_stat('player', player, 'mother_zombie_wins', 'increment', 1) and (entity_manager.set_entity_stat('player', player, 'skill', 'increment', config.css_zescape.mother_zombie_win_points) or True) and (player_manager.send_notification(player, config.ChatTag + ' The zombies won and you were a {olive}Mother Zombie{default}: you got {yellow}' + str(config.css_zescape.mother_zombie_win_points) + ' point(s){default} {grey}(' + format_num(player.stats.skill) + '){default}') or True)"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "entity_type": "server",
             "stat_key": "small_team_winners",
             "display_name": "Solo, duo and trio wins given",
             "description": "Solo, duo and trio wins given at round_end: a loop counts who is alive on the winning side (round_alive_winners, unset for nobody) and, when they are 1 to 3, a second one gives each of them their <side>_solo/duo/trio_wins (#215).",
@@ -3500,7 +3528,8 @@
         "css_zescape.top_infector_skill_points": 10,
         "css_zescape.top_infector_podium_points": 3,
         "css_zescape.boss_human_kill_points": 2,
-        "css_zescape.boss_wipe_points": 25
+        "css_zescape.boss_wipe_points": 25,
+        "css_zescape.mother_zombie_win_points": 5
     },
     "server_config_descriptions": {
         "css_zescape.infect_skill_points": "Skill a zombie gets for infecting a human.",
@@ -3517,7 +3546,8 @@
         "css_zescape.boss_top_hitter_skill_points": "Extra skill of the human who hit a defeated boss the most.",
         "css_zescape.boss_kill_skill_points": "Skill of every player of the team that took down a boss.",
         "css_zescape.boss_human_kill_points": "Boss points a boss gets for each human it kills.",
-        "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans."
+        "css_zescape.boss_wipe_points": "Boss points a boss gets for wiping out the humans.",
+        "css_zescape.mother_zombie_win_points": "Skill of each Mother Zombie of a round the zombies win (alive or not at the end)."
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",

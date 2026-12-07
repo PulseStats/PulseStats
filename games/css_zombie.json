@@ -986,9 +986,9 @@
     "infos": [
         {
             "entity_type": "player",
-            "info_key": "is_mz",
+            "info_key": "round_mz",
             "display_name": "Mother Zombie",
-            "description": "Whether the player is the Mother Zombie of the current round",
+            "description": "Whether the player was a Mother Zombie this round: set by the mother infection, still true after dying or changing team, cleared when a round starts and when they connect or disconnect.",
             "value_config": {
                 "initial": false,
                 "scoreboard": true,
@@ -1000,9 +1000,6 @@
                             {
                                 "if": "event.mother == true",
                                 "then": true
-                            },
-                            {
-                                "else": false
                             }
                         ]
                     },
@@ -1014,17 +1011,8 @@
                         "role": "player",
                         "absolute": false
                     },
-                    "player_team": {
+                    "player_disconnect": {
                         "role": "player",
-                        "absolute": [
-                            {
-                                "if": "this.infos.is_mz == true",
-                                "then": false
-                            }
-                        ]
-                    },
-                    "player_death": {
-                        "role": "victim",
                         "absolute": false
                     }
                 }
