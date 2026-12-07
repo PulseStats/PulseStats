@@ -19,7 +19,7 @@ one IP (256 in all) may be waiting for their handshake.
 → {"token": "the-server-token", "version": 1}
 ← {"success": true, "id": 1, "version": 1, "last_seq": 41, "heartbeat": 40.0, "config_count": 6, "config": {"css_zescape.human_damage_points": 1},
    "main_player_stat": "skill",
-   "counting": {"counted": true, "players": 7, "min_players": 4, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
+   "counting": {"counted": true, "players": 7, "min_players": 4, "min_players_active": true, "min_players_bot": false, "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
                 "notify_events": ["player_death", "player_hurt"]}}
 ```
 
@@ -170,15 +170,18 @@ The handshake carries a `counting` object, and the daemon sends `{"method": "cou
 "counting": {...}}` on its own whenever the answer changes:
 
 ```json
-{"counted": true, "players": 7, "min_players": 4, "include_bots_players": false,
- "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
+{"counted": true, "players": 7, "min_players": 4, "min_players_active": true, "min_players_bot": false,
+ "include_bots_players": false, "include_bots_involed": false, "ignore_min_players": ["boss_start", "boss_dead"],
  "notify_events": ["player_death", "player_hurt"]}
 ```
 
 - `counted` is the whole answer; the rest is there so a plugin can say *why* (`sm_pulsestats_status` prints it).
-- It is the **daemon's** count, not `GetClientCount()`: what counts as a player here is `IncludeBotsPlayers`
-  and the sessions the daemon actually has, and on a server full of bots the two would disagree — with the
-  plugin's guess being the one that would silently drop real events.
+- It is the **daemon's** count, not `GetClientCount()`: `players` is who `MinPlayers` is compared with, the
+  sessions the daemon actually has as `MinPlayersActive` (on by default: only the players who are playing,
+  not AFK and not spectating) and `MinPlayersBot` (off by default: no bots, whatever `IncludeBotsPlayers`
+  says) decide. A plugin's guess would disagree on a server full of bots or AFK players, and silently drop
+  real events.
+- Somebody going AFK, coming back or moving to the spectators can change the answer, so it is sent then too.
 - A frame is sent when the **decision** changes (`counted`, the minimum, the bot settings, the exempt events),
   not on every join. A server with `MinPlayers` at 0 — every server until somebody sets one — therefore costs
   no traffic at all. Once a minimum is set, the player count rides along so a status line can say "3 of 5".

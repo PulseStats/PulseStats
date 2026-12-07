@@ -169,18 +169,15 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	// killing somebody is being there, whatever their mouse has been doing: see PulseStats_MarkPlaying
 	PulseStats_MarkPlaying(attacker);
-	// the streak is kept whether or not anything is sent: it is this plugin's own count of what happened, so
-	// a kill nobody counted still ends the victim's streak and still adds to the attacker's. The first streak
-	// event after the minimum is reached therefore stands for the kills they really got.
+	// a death always ends the victim's streak
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
-	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else
+	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
+	// A kill that counted nothing is not part of a streak either: a streak is made of kills that were counted,
+	// or the first kill after MinPlayers is reached would pay for every kill before it (a "4-kill streak" for
+	// one counted kill). PulseStats_OnCountingChanged starts every streak again.
 	if (!PulseStats_ShouldPushPoints("player_death"))
-	{
-		if (attacker > 0 && attacker != victim)
-			g_iKillStreak[attacker]++;
 		return;
-	}
 	// the hits that killed them, before the kill: player_hurt fires before player_death, so they are pending
 	// (client 0 would be every line: a victim who is gone already had theirs sent when they left)
 	if (victim > 0)
@@ -331,6 +328,13 @@ void PushCssShots(int client)
 	data.SetString("map", g_sMap);
 	g_iShots[client] = 0;
 	data.Send();
+}
+
+/** Stats started or stopped counting (MinPlayers, #254): no streak goes across that line. */
+public void PulseStats_OnCountingChanged(bool counted, int players, int minPlayers)
+{
+	for (int client = 1; client <= MaxClients; client++)
+		g_iKillStreak[client] = 0;
 }
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)

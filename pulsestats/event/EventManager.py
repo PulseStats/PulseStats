@@ -931,7 +931,8 @@ class EventManager:
             # not for an event whose type says `ignore_min_players` - a boss fight is a fight, #254)
             period_event = event.builtin and event.event_name in PERIOD_EVENT_NAMES
             exempt = period_event or event.ignore_min_players
-            below_minimum = not exempt and server.player_manager.counted_count < int(config.get("MinPlayers", 0) or 0)
+            # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
+            below_minimum = not exempt and not server.min_players_state()[0]
             changes = [] if below_minimum else self._apply_rules(event, payload, participants)
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:

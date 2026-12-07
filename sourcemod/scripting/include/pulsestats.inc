@@ -329,7 +329,10 @@ native bool PulseStats_AreStatsCounted();
 /** `MinPlayers` of this server. 0 (the default) means nothing is ever held back. */
 native int PulseStats_GetMinPlayers();
 
-/** How many players the daemon is counting - bots among them only when `IncludeBotsPlayers` does. */
+/**
+ * How many players `MinPlayers` is compared with right now: the players who are playing (not AFK, not
+ * spectating) while `MinPlayersActive` is on, the bots among them only when `MinPlayersBot` is.
+ */
 native int PulseStats_GetCountedPlayers();
 
 /** `IncludeBotsPlayers`: whether a bot is a player with stats of its own. */

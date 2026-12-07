@@ -85,8 +85,9 @@ Not when you add it on the website: it is loaded at once. A server added with SQ
 ### Nothing is counted while few people are online.
 
 That is `ServerConfig_Default.MinPlayers` (or the server's own `MinPlayers`): no stats are counted while fewer
-players than that are on the server. `sm_pulsestats_status` says whether stats are counted right now. Set it to `0`
-to always count. See [What the plugins know about MinPlayers](../reference/protocol.md#what-the-plugins-know-about-minplayers).
+players than that are on the server. By default only the humans who are playing count towards it: an AFK player, a
+spectator or a bot does not (`MinPlayersActive`, `MinPlayersBot`). Every round start says so in the chat while it
+holds, and `sm_pulsestats_status` says whether stats are counted right now. Set it to `0` to always count. See [What the plugins know about MinPlayers](../reference/protocol.md#what-the-plugins-know-about-minplayers).
 
 ### Bots do not get stats.
 
