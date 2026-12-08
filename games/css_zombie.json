@@ -3010,6 +3010,44 @@
                 ]
             },
             {
+                "name": "a death with no attacker is not the weapon's kill",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
+                        "equals": 1
+                    }
+                ]
+            },
+            {
                 "name": "a milestone is announced once, on the kill that reaches it",
                 "_comment": "MilestoneKills 2, 5: Bob's 2nd zombie kill says it, the 3rd says nothing. Bob's points: 1005, 1010, 1015 (css_zombie.zombie_kill_skill_points), so 1010 is said once. Alice's 2nd infection reaches MilestoneInfections 2.",
                 "players": {
