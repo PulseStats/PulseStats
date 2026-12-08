@@ -1298,7 +1298,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!"
                 },
                 "events": {
@@ -1364,7 +1364,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!"
                 },
                 "events": {

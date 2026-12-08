@@ -832,7 +832,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
                 },
                 "scoreboard": 3,
@@ -916,7 +916,7 @@
                 "type": "int",
                 "initial": 1000,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached a skill of {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default}!"
                 },
                 "min": 0,
