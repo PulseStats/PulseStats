@@ -103,6 +103,20 @@ class PackFileTests(unittest.TestCase):
                 with self.subTest(pack=path.name, type=entry["code"]):
                     self.assertEqual((entry.get("data") or {}).get("type_image"), expected)
 
+    def test_no_two_weapons_of_a_pack_have_the_same_name(self):
+        """Two rows, two stats and two awards nobody can tell apart. Allowed: one weapon under two engine names."""
+        same = {"csgo.json": {"sg553", "sg556"}, "ges.json": {"rocket", "rocketlauncher"},
+                "sgtls.json": {"grenade", "grenade_projectile"}}
+        for path in PACKS:
+            names = {}
+            for entity in imp.load_pack(path).get("entities") or []:
+                if entity["entity_type"] == "weapon":
+                    names.setdefault(entity["display_name"], set()).add(entity["target_name"])
+            for name, weapons in names.items():
+                if weapons != same.get(path.name):
+                    with self.subTest(pack=path.name, name=name):
+                        self.assertEqual(len(weapons), 1, weapons)
+
     def test_every_pack_imports(self):
         for path in PACKS:
             with self.subTest(pack=path.name):

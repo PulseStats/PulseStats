@@ -638,7 +638,7 @@
         {
             "entity_type": "player",
             "stat_key": "kills_riflegren_us",
-            "display_name": "M1 Garand Rifle kills",
+            "display_name": "US Rifle Grenade kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
@@ -1335,7 +1335,7 @@
         {
             "period_kind": "day",
             "award_key": "best_riflegren_us_kills",
-            "display_name": "Most M1 Garand Rifle kills today",
+            "display_name": "Most US Rifle Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_riflegren_us",
             "sort_order": "desc",
@@ -1532,7 +1532,7 @@
         {
             "entity_type": "weapon",
             "target_name": "riflegren_us",
-            "display_name": "M1 Garand Rifle",
+            "display_name": "US Rifle Grenade",
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.3

@@ -1907,6 +1907,7 @@
             "entity_type": "player",
             "stat_key": "kills_knife",
             "display_name": "Knife kills",
+            "description": "Every knife: each skin is a weapon of its own (knife_karambit, bayonet...)",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
@@ -1917,7 +1918,7 @@
                         "role": "attacker",
                         "increment": [
                             {
-                                "if": "attacker.target_name != victim.target_name and weapon.target_name == 'knife'",
+                                "if": "attacker.target_name != victim.target_name and (weapon.target_name == 'bayonet' or startswith(weapon.target_name, 'knife'))",
                                 "then": 1
                             }
                         ]
@@ -3299,6 +3300,79 @@
             "pulsestats_csgo.sp"
         ],
         "scenarios": [
+            {
+                "name": "a kill with any knife is a knife kill",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "knife",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "knife_karambit",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "bayonet",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "de_dust2"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills_knife",
+                        "equals": 3
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 4
+                    },
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "knife_karambit",
+                        "stat": "kills",
+                        "equals": 1
+                    }
+                ]
+            },
             {
                 "name": "a T plants, the bomb explodes, the Ts win",
                 "players": {
