@@ -1041,13 +1041,18 @@
             "is_main": true,
             "display_name": "Kills with this weapon",
             "is_leaderboard": true,
-            "description": "No role needed: the event has exactly one 'weapon' role",
+            "description": "No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill",
             "value_config": {
                 "type": "int",
                 "initial": 0,
                 "events": {
                     "player_death": {
-                        "increment": 1
+                        "increment": [
+                            {
+                                "if": "attacker and attacker.target_name != victim.target_name",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2657,6 +2662,67 @@
                         "target_name": "test1",
                         "info": "current_map",
                         "equals": "dm_lockdown"
+                    }
+                ]
+            },
+            {
+                "name": "a suicide and a death with no attacker are not the weapon's kills",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$A",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "victim": "$A",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "grenade",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "deaths",
+                        "equals": 2
                     }
                 ]
             },
