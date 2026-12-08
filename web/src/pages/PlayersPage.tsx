@@ -574,6 +574,16 @@ export default function PlayersPage({
           }}
           placeholder="Name or SteamID"
         />
+        {/* the same search on every server and game at once (GlobalSearch), with what was typed so far */}
+        {!group && (
+          <Link
+            to={search.trim() ? `/search?q=${encodeURIComponent(search.trim())}` : "/search"}
+            className="button quiet small"
+            title="Look for this player on every server"
+          >
+            Search all servers
+          </Link>
+        )}
         {days.length > 0 && (
           <select
             className="input input-narrow"

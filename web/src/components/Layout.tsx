@@ -17,6 +17,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react
 
 import { serverPath } from "../api/client";
 import Footer from "./Footer";
+import GlobalSearch from "./GlobalSearch";
 import Masthead from "./Masthead";
 import SignInDialog from "./SignInDialog";
 import { SignInButton, SignInProvider } from "../auth/SignIn";
@@ -39,6 +40,7 @@ import {
   IconPeriods,
   IconPlayers,
   IconRoles,
+  IconSearch,
   IconChevronDown,
   IconCountdown,
   IconAnnounce,
@@ -137,6 +139,9 @@ export default function Layout() {
       /* a private window refuses to store: the choice lasts until the page is closed */
     }
   };
+
+  // the search box for a player on every server (GlobalSearch): the API reads every server's players for it
+  const findPlayers = can("players.view") && can("servers.view");
 
   const servers = useApi<{ items: ServerSummary[] }>(can("servers.view") ? "/api/servers" : null, undefined, {
     refreshMs: 30000,
@@ -274,6 +279,7 @@ export default function Layout() {
           currentServer={can("servers.view") ? currentServer : undefined}
           serverItems={allowed(serverItems)}
           adminItems={allowed(adminItems)}
+          search={findPlayers}
           themePicker={
             site.theme_forced ? null : (
               <ThemePicker value={visitorTheme} siteDefault={site.theme} onChange={setVisitorTheme} />
@@ -339,7 +345,15 @@ export default function Layout() {
             <IconGames />
             <span className="nav-label">Games</span>
           </NavLink>
+          {/* the rail has no room for the search box: its magnifier opens the same page */}
+          {findPlayers && (
+            <NavLink to="/search" className="nav-item nav-search-link" data-tip="Find a player">
+              <IconSearch />
+              <span className="nav-label">Find a player</span>
+            </NavLink>
+          )}
         </nav>
+        {findPlayers && <GlobalSearch className="sidebar-search" />}
 
         {can("servers.view") && (servers.loading && !servers.data ? (
           <Spinner label="Loading servers…" />

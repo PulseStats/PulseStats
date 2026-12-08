@@ -2,7 +2,7 @@
  * The header of a theme laid out across the top (a theme whose definition says `layout: "top"`, themes.ts): in
  * place of the sidebar on a computer, the same navigation as two rows.
  *
- *   the site · Dashboard · Games · Servers ▾ · Administration ▾            [account ▾]
+ *   the site · Dashboard · Games · Servers ▾ · Administration ▾   [Find a player]  [account ▾]
  *   [the server] Overview · Players ▾ · Entity types ▾ · Periods · Awards · ...
  *
  * The first row is where the visitor can go; the second, when a server is being looked at, is that server's
@@ -19,6 +19,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import type { ServerSummary, WebsiteSettings } from "../api/types";
 import { SignInButton } from "../auth/SignIn";
 import { IconChevronDown, IconTheme } from "./icons";
+import GlobalSearch from "./GlobalSearch";
 import type { NavChild, NavItem } from "./Layout";
 import { OnlineDot, Thumb } from "./ui";
 
@@ -32,6 +33,8 @@ interface MastheadProps {
   /** Only what the visitor may open: the caller filters by permission. */
   serverItems: NavItem[];
   adminItems: NavItem[];
+  /** Whether the visitor may search the players of every server (the box beside the account menu). */
+  search?: boolean;
   /** The theme picker, or null when the operator forced a theme. */
   themePicker: ReactNode;
   account: { signedIn: boolean; name: string; role: string; onSignOut: () => void };
@@ -45,6 +48,7 @@ export default function Masthead({
   currentServer,
   serverItems,
   adminItems,
+  search = false,
   themePicker,
   account,
 }: MastheadProps) {
@@ -92,6 +96,7 @@ export default function Masthead({
           )}
         </nav>
         <div className="mh-end">
+          {search && <GlobalSearch className="mh-search" />}
           {account.signedIn ? (
             <Menu
               label={account.name}

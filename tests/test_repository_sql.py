@@ -143,6 +143,50 @@ class FlushEventsTests(unittest.TestCase):
         self.assertEqual(sorted(table.participants), sorted([(table.ids[(1, 4)], "player", 8), (table.unkeyed[0], "player", 9)]))
 
 
+class SearchPlayersTests(unittest.TestCase):
+    """WebRepository.search_players: the global search box, a public query that has to stay bounded (#410)."""
+
+    def test_a_steam_id_is_one_exact_probe(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = RecordingDb()
+        WebRepository(db).search_players([3, 7], steam64="76561198261281541", limit=10)
+        self.assertEqual(len(db.statements), 1)
+        sql, params = db.statements[0]
+        self.assertIn("e.type_id IN (%s, %s) AND e.target_name = %s", sql)
+        self.assertIn("p.hide_profile = 0", sql)
+        self.assertNotIn("LIKE", sql)
+        self.assertEqual(params, (3, 7, "76561198261281541", 10))
+
+    def test_a_name_is_read_prefix_first_and_contains_only_for_what_is_left(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        full = [{"id": n, "data": "{}"} for n in range(5)]
+        db = RecordingDb(fetched=[full])
+        WebRepository(db).search_players([3], name="do_l", include_hidden=True, limit=5)
+        self.assertEqual(len(db.statements), 1)               # the prefixes filled the limit: no scan
+        sql, params = db.statements[0]
+        self.assertIn("p.current_name LIKE %s ESCAPE '!'", sql)
+        self.assertNotIn("hide_profile = 0", sql)
+        self.assertEqual(params, ("do_l", 3, "do!_l%", 5))
+
+        db = RecordingDb(fetched=[full[:2]])
+        WebRepository(db).search_players([3], name="dol", limit=5)
+        self.assertEqual(len(db.statements), 2)
+        sql, params = db.statements[1]
+        self.assertIn("NOT LIKE %s", sql)
+        self.assertIn("ORDER BY p.last_seen DESC", sql)
+        self.assertEqual(params, (3, "%dol%", "dol%", 3))     # only the 3 rows the prefixes left room for
+
+    def test_nothing_to_search_reads_nothing(self):
+        from pulsestats.api.web.repository import WebRepository
+
+        db = RecordingDb()
+        self.assertEqual(WebRepository(db).search_players([], name="dolly"), [])
+        self.assertEqual(WebRepository(db).search_players([3]), [])
+        self.assertEqual(db.statements, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

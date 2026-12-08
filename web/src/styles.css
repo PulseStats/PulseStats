@@ -1885,6 +1885,79 @@ a + .dot-label {
   color: var(--text);
 }
 
+
+/* the global player search (GlobalSearch.tsx, SearchPage.tsx): the box in the sidebar and the header, and the
+   results - one row per person, a chip per server they play on */
+.sidebar-search {
+  flex: none;
+  max-width: none;
+}
+
+.nav-search-link {
+  display: none;
+}
+
+.mh-search {
+  flex: 0 1 13rem;
+  min-width: 8rem;
+}
+
+.mh-search .input {
+  border-radius: var(--radius-pill);
+}
+
+.search-hit-player {
+  align-items: center;
+  color: inherit;
+  display: inline-flex;
+  gap: 0.65rem;
+  margin-right: 0.5rem;
+  min-width: 0;
+  vertical-align: middle;
+}
+
+.search-hit-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-hit-servers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chip.search-hit-server {
+  color: inherit;
+  max-width: 100%;
+  padding: 0.18rem 0.65rem;
+  text-decoration: none;
+}
+
+.chip.search-hit-server:hover {
+  border-color: var(--accent);
+}
+
+.search-hit-stat {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.search-more {
+  padding: var(--space-3) var(--space-4);
+}
+
+@media (min-width: 961px) {
+  .shell[data-sidebar="icons"] .sidebar-search {
+    display: none;
+  }
+
+  .shell[data-sidebar="icons"] .nav-search-link {
+    display: flex;
+  }
+}
+
 .dot {
   border-radius: 50%;
   display: inline-block;

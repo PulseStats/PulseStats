@@ -277,6 +277,15 @@ async def main() -> int:
     duel_counts = {int(row["event_type_id"]): int(row["times"]) for row in duels if int(row["attacker_id"]) == alice}
     check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
           duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
+    # the global player search (GET /api/players/search): a prefix read of idx_players_name (migration 027), the
+    # contains fallback with its NOT LIKE, both with the "!" escape, and the SteamID's exact probe
+    by_prefix = web.search_players([player_type.id], name="ali")
+    by_contains = web.search_players([player_type.id], name="lic")
+    by_steam = web.search_players([player_type.id], steam64=B)
+    check("the global search finds Alice by the start of her name, then inside it, and Bob by his SteamID",
+          [row["target_name"] for row in by_prefix] == [A] and int(by_prefix[0]["match_rank"]) == 1
+          and [row["target_name"] for row in by_contains] == [A] and int(by_contains[0]["match_rank"]) == 2
+          and [row["target_name"] for row in by_steam] == [B], (by_prefix, by_contains, by_steam))
     # the countries listing (#152, #162): how many entities hold each row's name in an info, and what they did
     # together, from ONE derived table grouped once (a correlated count per row read the whole info per row). The
     # weapon's slot stands in for a player's country: for a moment ak47's slot names the map.

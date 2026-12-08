@@ -33,6 +33,7 @@ import PeriodsPage from "./pages/PeriodsPage";
 import PlayerPage from "./pages/PlayerPage";
 import PlayersPage from "./pages/PlayersPage";
 import RolesPage from "./pages/RolesPage";
+import SearchPage from "./pages/SearchPage";
 import CountdownsPage from "./pages/CountdownsPage";
 import WebhooksPage from "./pages/WebhooksPage";
 import SchedulesPage from "./pages/SchedulesPage";
@@ -56,6 +57,8 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="games" element={guarded(["games.view"], <GamesPage />)} />
         <Route path="games/:gameRef" element={guarded(["games.view"], <GamesPage />)} />
+        {/* a player on every server at once (the search box of the sidebar and the header) */}
+        <Route path="search" element={guarded(["players.view"], <SearchPage />)} />
 
         <Route path="servers/:serverRef" element={guarded(["servers.view"], <ServerPage />)} />
         <Route path="servers/:serverRef/players" element={guarded(["players.view"], <PlayersPage />)} />
