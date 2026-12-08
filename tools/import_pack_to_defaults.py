@@ -18,7 +18,8 @@ What it does
   3. Upserts everything in ONE transaction (all or nothing). Re-running it updates rows in place, same ids.
   4. --prune also deletes default stats/infos/entities/events that are no longer in the file (default: keep them).
 The built-in entity types 'player' and 'server' are added to the defaults automatically, stats need them.
-The built-in events player_connect / player_disconnect / player_changename must NOT be in a pack: the daemon creates them per server.
+A built-in event (player_connect, player_state...) is the daemon's: a pack may only give it `listeners`
+({"event_name": "player_state", "listeners": [...]}), the rest of its default row comes from event/builtin.py.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pulsestats.entity.EntityType import EntityType                      # noqa: E402
+from pulsestats.entity.EntityType import EntityType, stored_pack_data    # noqa: E402
 from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
 from pulsestats.Constants import ValueType                                # noqa: E402
 from pulsestats.entity.stat.stat import EntityStatDefinition, StatCategory  # noqa: E402
@@ -235,13 +236,30 @@ def validate_pack(bundle: dict) -> list[str]:
         ev = Event(0, d["event_name"], d["event_displayname"], event_data=d["event_data"])
         ev.set_roles({k: types[t] for k, t in d["roles"].items()})
         events[ev.event_name] = ev
+
+    def check_listeners(item, roles):
+        for index, listener in enumerate(parse_listeners(item.get("listeners"), item["event_name"])):
+            for recipient in listener.notification:
+                if recipient != "broadcast" and (recipient not in roles or not roles[recipient].is_player):
+                    raise ValueError(f"listeners[{index}]: notification recipient '{recipient}' must be a "
+                                     f"player role of the event or 'broadcast'")
+
+    seen_builtin = set()
     for item in bundle.get("events") or []:
         label = f"events[{item.get('event_name')}]"
         def check(item=item):
+            if item.get("event_name") in BUILTIN_EVENT_NAMES:       # as EventManager.set_builtin_listeners
+                name = item["event_name"]
+                extra = sorted(k for k in item if k not in ("event_name", "listeners") and not k.startswith("_"))
+                if extra:
+                    raise ValueError(f"a built-in event: only its 'listeners' can be set (not {', '.join(extra)})")
+                if name in seen_builtin:
+                    raise ValueError("duplicate")
+                seen_builtin.add(name)
+                check_listeners(item, {key: role.entity_type for key, role in events[name].roles.items()})
+                return
             validate_data(Event.FIELDS, item)
             name = item["event_name"]
-            if name in BUILTIN_EVENT_NAMES:
-                raise ValueError("built-in events are created by the daemon, remove it from the pack")
             if name in events:
                 raise ValueError("duplicate")
             if item.get("event_override_name") == name:
@@ -256,11 +274,7 @@ def validate_pack(bundle: dict) -> list[str]:
             ev = Event(0, name, item["event_displayname"], event_data=item.get("event_data"),
                        event_override_name=item.get("event_override_name"))
             ev.set_roles(roles)
-            for index, listener in enumerate(parse_listeners(item.get("listeners"), name)):
-                for recipient in listener.notification:
-                    if recipient != "broadcast" and (recipient not in roles or not roles[recipient].is_player):
-                        raise ValueError(f"listeners[{index}]: notification recipient '{recipient}' must be a "
-                                         f"player role of the event or 'broadcast'")
+            check_listeners(item, roles)
             events[name] = ev
         guard(label, check)
 
@@ -742,7 +756,8 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
         # built-ins always auto-create (EntityManager._ensure_builtin_types does the same for a type that has no
         # defaults row to clone yet); a pack's own data, when given, still wins.
         data = t.get("data") or ({"auto_create": True} if code in wanted else {})
-        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), data)
+        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)),
+                                                  stored_pack_data(data))
     keep = {"infos": [], "stats": [], "entities": [], "events": []}
 
     for i in bundle.get("infos") or []:
@@ -751,7 +766,10 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
         keep["stats"].append(store.upsert_stat(game_id, type_ids[s["entity_type"]], s))
     for e in bundle.get("entities") or []:
         keep["entities"].append(store.upsert_entity(game_id, type_ids[e["entity_type"]], e))
+    builtin = {d["event_name"]: d for d in BUILTIN_EVENTS}
     for e in bundle.get("events") or []:
+        if e["event_name"] in builtin:          # the pack has only its listeners: the row needs the rest of it
+            e = {**builtin[e["event_name"]], "listeners": e.get("listeners")}
         et = e.get("event_entity_type")
         event_id = store.upsert_event(game_id, e, type_ids[et] if et else None)
         store.replace_roles(event_id, [(k, type_ids[t]) for k, t in (e.get("roles") or {}).items()])

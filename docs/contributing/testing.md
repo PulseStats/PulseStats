@@ -21,6 +21,8 @@ The tests need no MySQL and no network: they start a real daemon (real TCP serve
 
 - **`test_plugin_contract.py`** reads the SourceMod plugins' source and checks it against the daemon: the protocol
   version, and that every event, event field and info a plugin sends is declared in its pack.
+- **`test_plugin_json.py`** compiles the string encoder of `pulsestats_core` as C++ (skipped without a C++ compiler)
+  and checks that the daemon can read what it writes for any bytes a player can put in a name or a chat line.
 - **`test_pack_scenarios.py`** runs the scenarios each pack carries in its own `tests` section
   ([A pack's own tests](../guides/game-packs.md#a-packs-own-tests-tests)). `tests/packs.py` gives every test the
   packs: `ALL_PACKS`, `load_pack`, `start_pack_server`.

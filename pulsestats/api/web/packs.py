@@ -41,6 +41,7 @@ from pulsestats.api.web.schemas import AwardDefinitionBody, PeriodTypeBody
 from pulsestats.updater import origin_root
 from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.Constants import PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE
+from pulsestats.entity.EntityType import PACK_DEFAULTS
 from pulsestats.utils.packfile import EXTENDS, PackInheritanceError, read_pack, resolve
 
 logger = logging.getLogger(__name__)
@@ -383,12 +384,14 @@ def default_entity_types(server: Any) -> list[str]:
 def _pack_type_data(entity_type: Any) -> dict[str, Any]:
     """
     A type's `data` as a pack writes it: the order of its pages' tiles is one `overview_tiles` there - the admin's
-    choice when there is one, else the pack's (`pack_overview_tiles`, see EntityManager.manage_entity_type_registry).
+    choice when there is one, else the pack's (`pack_overview_tiles`, see EntityManager.manage_entity_type_registry) -
+    and so are the columns of its ranking tables and the stat it is ranked by.
     """
     data = dict(entity_type.data)
-    pack_tiles = data.pop("pack_overview_tiles", None)
-    if data.get("overview_tiles") is None and pack_tiles is not None:
-        data["overview_tiles"] = pack_tiles
+    for key in PACK_DEFAULTS:
+        pack_value = data.pop(f"pack_{key}", None)
+        if data.get(key) is None and pack_value is not None:
+            data[key] = pack_value
     return data
 
 

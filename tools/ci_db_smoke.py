@@ -114,7 +114,7 @@ async def main() -> int:
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
     check("awards cloned", n("pulsestats_award_definitions") == len(MINI["awards"]))
-    check("server config cloned", n("pulsestats_servers_config") == len(MINI["server_config"]))
+    check("server config left to the game's defaults", n("pulsestats_servers_config") == 0)
     check("event roles cloned", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id WHERE e.server_id = %s", (srv,)))
           == sum(len(e["roles"]) for e in MINI["events"]))
 
@@ -125,6 +125,7 @@ async def main() -> int:
     await handler.start()
     server = handler.server_manager.get_server_by_id(srv)
     check("cloned schema loaded by the daemon", "kills" in server.entity_manager.player_entity_type.stats)
+    check("the game's config defaults are in force", all(server.config.get(key) == value for key, value in MINI["server_config"].items()))
     check("built-in events created", server.event_manager.get_event_by_name("player_connect") is not None)
 
     client, hello = await Client.connect(handler.server.bound_port, TOKEN)
@@ -219,6 +220,8 @@ async def main() -> int:
     check("the awards one player has won, newest first, each with the map it was won on",
           won and len(won) == repo.count_entity_awards(alice)
           and all(row["scope_target"] is not None for row in won), won)
+    check("the names a webhook announcement calls offline winners by", repo.entity_names([alice, 0]) == {alice: "Alice"},
+          repo.entity_names([alice, 0]))
     # the loaded definition rather than a query of its own: the value type lives in value_config, and which
     # column a stat is stored in is the server's answer, not something to re-derive here
     kills = server.entity_manager.get_entity_type(code="player").stats["kills"]
@@ -306,6 +309,16 @@ async def main() -> int:
     trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
     check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
           trend == {alice: {kills.id: 3.0}}, trend)
+    # the stat changes of one period (#500): the log, its reasons and the ranking of one, by the periods they are stored with
+    family = web.period_family_ids(week["id"]) if week else []
+    check("a period and the periods inside it", period is not None and family[:1] == [week["id"]] and period["id"] in family, family)
+    changes, changes_total = web.player_stat_changes(srv, alice, kills.id, period_ids=family)
+    reasons = web.player_stat_change_reasons(srv, alice, kills.id, period_ids=family)
+    by_reason, _ = web.stat_change_ranking(srv, kills.id, "player_death", player_type.id, period_ids=family)
+    check("the stat changes of a period: Alice's 3 kills", changes_total == len(changes) == 3
+          and [(r["reason"], int(r["changes"])) for r in reasons] == [("player_death", 3)]
+          and [(int(r["entity_id"]), int(r["changes"])) for r in by_reason] == [(alice, 3)], (changes, reasons, by_reason))
+    check("none in a period that has none", web.player_stat_changes(srv, alice, kills.id, period_ids=[0]) == ([], 0))
     # the head-to-head of a comparison of players (GET .../players/compare): a derived table of one player's newest
     # participant rows (DISTINCT, ORDER BY, LIMIT) joined back to the participants and the events by key
     bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s", (player_type.id, B)))
@@ -379,6 +392,21 @@ async def main() -> int:
           after["sessions"] == before["sessions"] + 1 and after["playtime"] == before["playtime"] + 60, (before, after))
     db.execute("DELETE FROM pulsestats_player_sessions WHERE server_id = %s AND player_id = %s AND connected_at IN (%s, %s)",
                (srv, alice, old_and_recent[0][0], old_and_recent[1][0]))
+    # a crash: the session left open is closed at its last heartbeat, with the active time known then
+    played_before = web.players_activity([alice])[alice]
+    crashed = repo.open_player_session(srv, alice, now - timedelta(minutes=10))
+    repo.touch_sessions(now - timedelta(minutes=5), {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0}})
+    check("an open session is in no playtime yet", web.players_activity([alice])[alice]["playtime"] == played_before["playtime"])
+    unseen = repo.open_player_session(srv, bob, now)                           # no heartbeat yet
+    repo.close_stale_sessions(srv)
+    stale = {int(row["id"]): json.loads(row["session_seconds"]) for row in db.fetch_all(
+        "SELECT id, session_seconds FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))}
+    played = web.players_activity([alice])[alice]
+    check("a session a crash left open keeps its active time",
+          stale == {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0, "aborted": True}, unseen: {"total": 0, "aborted": True}}
+          and int(played["playtime"]) == int(played_before["playtime"]) + 300
+          and int(played["active_playtime"]) == int(played_before["active_playtime"]) + 200, (stale, played_before, played))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

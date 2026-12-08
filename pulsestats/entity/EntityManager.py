@@ -14,10 +14,10 @@ from collections.abc import Callable, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import (
+    BUILTIN_ENTITY_TYPES,
     BUILTIN_TYPE_IMAGES,
     COUNTRY_DEFAULT_IMAGE,
     BUILTIN_SUBTYPES,
-    CLAN_ENTITY_TYPE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
     PLAYER_ENTITY_TYPE,
@@ -26,7 +26,7 @@ from pulsestats.Constants import (
     ValueType,
 )
 from pulsestats.entity.Entity import Entity
-from pulsestats.entity.EntityType import EntityType
+from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType, stored_pack_data
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
@@ -105,12 +105,7 @@ class EntityManager:
         tools/import_pack_to_defaults.py writes {"auto_create": true} for these two now, but an older clone may
         still have {}).
         """
-        for code, display_name in (
-            (PLAYER_ENTITY_TYPE, "Players"),
-            (SERVER_ENTITY_TYPE, "Servers"),
-            (COUNTRY_ENTITY_TYPE, "Countries"),
-            (CLAN_ENTITY_TYPE, "Clans"),            # a player's Steam group (#304)
-        ):
+        for code, display_name in BUILTIN_ENTITY_TYPES.items():
             existing = self._types_by_code.get(code)
             # a group type stored before sub-types (#319) gets what it is a part of, once
             needs_subtype = code in BUILTIN_SUBTYPES and (existing is None or "subtype" not in existing.data)
@@ -294,20 +289,24 @@ class EntityManager:
                 and existing.data.get("subtype") is not None:
             type_data = {**type_data, "subtype": existing.data["subtype"]}
         if isinstance(type_data, Mapping):
-            type_data = dict(type_data)
-            # ...and the order of the tiles of its pages: the pack's is its default (`pack_overview_tiles`), and
-            # what an admin chose (`overview_tiles`, #545) stays on top of it whatever the pack says
-            if "overview_tiles" in type_data:
-                pack_tiles = type_data.pop("overview_tiles")
-                if pack_tiles is not None:
-                    type_data["pack_overview_tiles"] = pack_tiles
-            if existing is not None and existing.data.get("overview_tiles") is not None:
-                type_data["overview_tiles"] = existing.data["overview_tiles"]
+            # ...and what an admin chooses in the panel: the tiles of its pages (#545), the columns of its ranking
+            # tables, the stat it is ranked by. The pack's is the default (`pack_overview_tiles`...), and the admin's
+            # stays on top of it whatever the pack says. On a type stored before the two were kept apart, the same
+            # value is the pack's and no choice.
+            type_data = stored_pack_data(type_data)
+            for key in PACK_DEFAULTS:
+                chosen = existing.data.get(key) if existing is not None else None
+                if chosen is not None and (chosen != type_data.get(f"pack_{key}") or f"pack_{key}" in existing.data):
+                    type_data[key] = chosen
             # ...and who may see it: an admin hiding the chat or keeping it for staff must not see a reconnect
             # publish it again. A pack that names the flag still wins.
             for flag in ("hidden", "restricted"):
                 if flag not in type_data and existing is not None and existing.data.get(flag) is not None:
                     type_data[flag] = existing.data[flag]
+            # the daemon's own types always auto-create (_ensure_builtin_types), whatever the pack says or leaves
+            # out: without it a player seen for the first time gets no entity and no session until a restart
+            if data["code"] in BUILTIN_ENTITY_TYPES:
+                type_data["auto_create"] = True
         entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 
@@ -362,8 +361,9 @@ class EntityManager:
             if entity_id is None:
                 return None
 
-        stat_rows, info_rows = await asyncio.to_thread(self._load_value_rows, entity_id)
-        entity = entity_type.create_entity(entity_id, name)
+        # `data` too: who reads it writes it back whole (a player's Steam picture, the panel's edit, declare_entity)
+        data, stat_rows, info_rows = await asyncio.to_thread(self._load_rows, entity_id)
+        entity = entity_type.create_entity(entity_id, name, data)
         self.stat_manager.populate_entity(entity, stat_rows)
         self.info_manager.populate_entity(entity, info_rows)
         if isinstance(entity, Player):
@@ -371,8 +371,9 @@ class EntityManager:
             entity.apply_profile(profile)
         return entity
 
-    def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
-        return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+    def _load_rows(self, entity_id: int) -> tuple[dict[str, Any], list[dict], list[dict]]:
+        return (self.repository.load_entity_data(entity_id), self.repository.load_stat_values(entity_id),
+                self.repository.load_info_values(entity_id))
 
     async def declare_entity(self, entity_type: EntityType, target_name: Any,
                              data: dict[str, Any] | None = None, overwrite: bool = False) -> tuple[Entity, bool]:
@@ -638,6 +639,7 @@ class EntityManager:
             return False
         entity.set_stat_value(definition.stat_key, new)
         self.server.count_stat_change(entity, definition.stat_key, old, new)
+        self.server.event_manager.note_stat_change(entity, definition.stat_key, old, new)
         return True
 
     def set_entity_info(self, entity_type_code: Any, target_name: Any, info_key: Any,

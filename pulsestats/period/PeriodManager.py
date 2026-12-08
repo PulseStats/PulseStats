@@ -956,16 +956,48 @@ class PeriodManager:
             self.logger.warning("[%s] could not word the webhook announcement of period #%d", self.server.short_name,
                                 period.id, exc_info=True)
             return
-        task = asyncio.create_task(
-            webhooks.deliver(self.repository, self.server.id, period.kind, announcement, self.server.short_name,
-                             self.logger), name=f"webhooks-{self.server.short_name}-{period.id}")
+        task = asyncio.create_task(self._deliver(period, awards, announcement),
+                                   name=f"webhooks-{self.server.short_name}-{period.id}")
         self._webhook_tasks.add(task)
         task.add_done_callback(self._webhook_tasks.discard)
 
-    async def wait_for_webhooks(self) -> None:
-        """Every announcement being posted, posted (the tests; a shutdown that wants to be polite)."""
-        while self._webhook_tasks:
-            await asyncio.gather(*list(self._webhook_tasks), return_exceptions=True)
+    async def _deliver(self, period: Period, awards: list[tuple[str, int, int, float]],
+                       announcement: dict[str, Any]) -> None:
+        await self._name_uncached_winners(period, awards, announcement)
+        await webhooks.deliver(self.repository, self.server.id, period.kind, announcement, self.server.short_name,
+                               self.logger)
+
+    async def _name_uncached_winners(self, period: Period, awards: list[tuple[str, int, int, float]],
+                                     announcement: dict[str, Any]) -> None:
+        """
+        A winner who left long before the close is not in memory, so the announcement has their key for a name (a
+        SteamID64): the stored name instead.
+        """
+        ids = {period.meta[entity_id]: entity_id for _key, entity_id, _rank, _value in awards if entity_id in period.meta}
+        unnamed = [(award, ids[award["entity_type"], award["target_name"]]) for award in announcement["awards"]
+                   if award["winner"] == award["target_name"] and (award["entity_type"], award["target_name"]) in ids]
+        if not unnamed:
+            return
+        try:
+            names = await asyncio.to_thread(self.repository.entity_names, {entity_id for _award, entity_id in unnamed})
+        except Exception as error:
+            self.logger.warning("[%s] could not read the winners' names of period #%d: %s", self.server.short_name,
+                                period.id, error)
+            return
+        for award, entity_id in unnamed:
+            award["winner"] = names.get(entity_id) or award["winner"]
+
+    async def wait_for_webhooks(self, timeout: float | None = None) -> None:
+        """Every announcement being posted, posted. A shutdown gives them `timeout` seconds and drops the others."""
+        if not self._webhook_tasks:
+            return
+        _posted, late = await asyncio.wait(list(self._webhook_tasks), timeout=timeout)
+        if late:
+            self.logger.warning("[%s] %d webhook announcement(s) not finished after %s s, dropped",
+                                self.server.short_name, len(late), timeout)
+            for task in late:
+                task.cancel()
+            await asyncio.gather(*late, return_exceptions=True)
 
     async def retry_closes(self) -> None:
         pending, self._closing = self._closing, []

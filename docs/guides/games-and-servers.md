@@ -29,17 +29,23 @@ kills, bosses by wins. Without it a type ranked by "whichever leaderboard stat h
 arbitrary answer to a question a pack author has an opinion about. The resolution order is:
 
 1. for players, the server's `main_player_stat`;
-2. for players, `config.MainPlayerStat` — **the game pack's own choice**, which every shipped pack sets to
+2. for players, what an admin chose as "Ranked by" on the type's editor (`data.main_stat`). It is refused while the
+   server's `main_player_stat` names another stat: that one would still win;
+3. for players, `config.MainPlayerStat` — **the game pack's own choice**, which every shipped pack sets to
    `skill`. A pack's `server_config` becomes the game's defaults, so one line in the pack ranks the players of
-   every server of that game, without touching a server row; an admin still overrides it per server with the
-   column above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
-3. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
-   as "Ranked by" on the type's editor) — which is also how a pack chooses for **every other** type;
-4. the type's **main stat** (`is_main`), then the first leaderboard stat.
+   every server of that game, without touching a server row; an admin still overrides it per server with one
+   of the two above or with a config override, and the daemon applies it with no restart when *Load a pack* stores it;
+4. the type's own `data.main_stat` (`PATCH .../entity-types/{code}` takes it as `main_stat`, and the panel offers it
+   as "Ranked by" on the type's editor) — which is also how a pack chooses for **every other** type.
+   The pack's is kept apart, as `data.pack_main_stat`, and the admin's wins;
+5. the type's **main stat** (`is_main`), then the first leaderboard stat.
 
 **The main stat is the one the type is ranked by.** A type has one: making a stat main takes it from the other, a
 main stat is always rankable (its leaderboard flag goes on with it), and choosing "Ranked by" on the type's editor
 makes that stat the main one — so the "main" a stat page shows and the ranking a visitor sees are the same stat.
+Applying the pack again, or a plugin registering its stats, does not undo what was chosen as "Ranked by"; once that
+is cleared, the next load of the pack puts its own main stat back. A sub-type that is a filter (the Nemesis maps) is
+ranked by one of the **leaderboard** stats of its super type.
 Only a number, a duration or a time can be one. The shipped packs: players by `skill`, weapons by `kills`, maps by
 `played` (and every count of a map — rounds, kills, headshots, wins... — can be ranked too), hit groups by
 `hits_count`, teams by their points.

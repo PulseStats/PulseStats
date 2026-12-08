@@ -32,6 +32,8 @@
  *   PS_GAME_DEATH_WEAPON   void Game_DeathWeapon(Event event, char[] weapon, int maxlen)
  *   PS_GAME_HEADSHOT       bool Game_IsHeadshot(Event event, int victim)
  *   PS_GAME_HURT_DAMAGE    int Game_HurtDamage(Event event, int victim)
+ *   PS_GAME_HURT_ATTACKER  int Game_HurtAttacker(Event event)        the client, for a game that gives no userid
+ *   PS_GAME_FIRST_TEAM     the first team that plays, when it is not 2
  *   PS_GAME_FLUSH          void Game_FlushPending(int client)        send what the game plugin adds up itself:
  *                              everything (0), or this client's - with the hits, at the same moments
  *
@@ -46,6 +48,9 @@
 #define _pulsestats_source_stream_included
 
 #define PS_TEAM_NAME 32
+#if !defined PS_GAME_FIRST_TEAM
+	#define PS_GAME_FIRST_TEAM 2
+#endif
 
 char g_sMap[PLATFORM_MAX_PATH];
 int g_iKillStreak[MAXPLAYERS + 1];
@@ -100,6 +105,8 @@ public void OnPluginStart()
 /**
  * The round events of every game the module knows: whichever of them the game has are hooked, the others are
  * not there to be. A game that fires two of them for one round counts it once (g_iRoundState).
+ * teamplay_round_stalemate is not one of them: it is the start of a sudden death, and the round still ends with a
+ * teamplay_round_win (of no team when nobody wins it).
  */
 void Stream_HookRounds()
 {
@@ -108,7 +115,6 @@ void Stream_HookRounds()
 	HookEventEx("dod_round_start", Event_RoundStart);           // Day of Defeat: Source
 	HookEventEx("round_end", Event_RoundEnd);
 	HookEventEx("teamplay_round_win", Event_RoundEnd);
-	HookEventEx("teamplay_round_stalemate", Event_RoundEnd);
 	HookEventEx("dod_round_win", Event_RoundEnd);
 	HookEventEx("round_win", Event_RoundEnd);                   // Nuclear Dawn
 }
@@ -246,7 +252,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	// a death always ends the victim's streak, and killing a teammate ends the killer's
 	if (victim > 0)
 		g_iKillStreak[victim] = 0;
-	bool teamKill = PulseStats_IsTeamKill(attacker, victim);
+	bool teamKill = PulseStats_IsTeamKill(attacker, victim, PS_GAME_FIRST_TEAM);
 	if (teamKill)
 		g_iKillStreak[attacker] = 0;
 	// nothing is being counted (#254): a death, the hits behind it and the streaks are points and nothing else.
@@ -272,7 +278,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	bool headshot = Stream_IsHeadshot(event, victim);
 	Stream_PushDeath(event, attacker, victim, headshot);
 
-	if (attacker > 0 && attacker != victim)
+	// a kill the daemon does not count has no headshot and is no part of a streak: a bot's, or one whose victim is
+	// not a player at all (Left 4 Dead's common infected and Witch die in player_death too, with userid 0)
+	if (attacker > 0 && attacker != victim && PulseStats_IsCountedVictim(victim))
 	{
 		g_iKillStreak[attacker]++;
 		if (headshot)
@@ -335,7 +343,11 @@ bool Stream_PushDeath(Event event, int attacker, int victim, bool headshot)
 public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
+#if defined PS_GAME_HURT_ATTACKER
+	int attacker = Game_HurtAttacker(event);
+#else
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+#endif
 
 	// hitting somebody is being there (PulseStats_MarkPlaying), whatever the player count is
 	PulseStats_MarkPlaying(attacker);
@@ -537,12 +549,8 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 		return;
 	g_iRoundState = 2;
 
-	// round_end says "winner", the team-play games' round wins say "team"; a stalemate has nobody
-	int winner = 0;
-	if (StrEqual(name, "round_end"))
-		winner = event.GetInt("winner");
-	else if (!StrEqual(name, "teamplay_round_stalemate"))
-		winner = event.GetInt("team");
+	// round_end says "winner", the team-play games' round wins say "team" (0 when nobody won)
+	int winner = event.GetInt(StrEqual(name, "round_end") ? "winner" : "team");
 #if defined PS_GAME_ROUND_WINNER
 	winner = Game_RoundWinner(event, name, winner);
 #endif

@@ -64,7 +64,7 @@ def check_url(url: Any, max_length: int = 512) -> str:
         raise ValueError("the URL is empty")
     if len(text) > max_length:
         raise ValueError(f"the URL is longer than {max_length} characters")
-    if any(ch.isspace() or ord(ch) < 32 for ch in text):
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text):
         raise ValueError("the URL cannot contain spaces or control characters")
     try:
         parsed = urllib.parse.urlsplit(text)

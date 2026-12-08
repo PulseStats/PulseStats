@@ -6,7 +6,9 @@
  * what the mod has of its own:
  *   teams                the mod plays 1 (the U.S. Marines) and 2 (the Iraqi Insurgents) and watches from 3, where
  *                        every other Source game watches from 1: they are "marines", "insurgents" and "spec"
- *   weapons              the mod's names without their "weapon_" ("weapon_ak47" is "ak47")
+ *   weapons              the mod's names without their "weapon_" ("weapon_ak47" is "ak47"). Its player_death has no
+ *                        weapon: a kill's is the one of the killer's last hit
+ *   hits                 the attacker of the mod's player_hurt is a client index, not a userid
  *   objective_captured   an objective a team took, from the mod's own ObjMsg message: ONE event naming the team
  *
  * Schema: games/insmod.json (load it into the server from the panel).
@@ -26,6 +28,9 @@
 #define PS_GAME_START
 #define PS_GAME_TEAM_NAME
 #define PS_GAME_DEATH_WEAPON
+#define PS_GAME_HURT_ATTACKER
+#define PS_GAME_DISCONNECT
+#define PS_GAME_FIRST_TEAM 1          // the Marines
 
 #include "pulsestats_source/stream.sp"
 
@@ -42,6 +47,8 @@ public Plugin myinfo =
 	version     = PULSESTATS_VERSION,
 	url         = "https://github.com/PulseStats/PulseStats"
 };
+
+char g_sLastWeapon[MAXPLAYERS + 1][64];
 
 void Game_OnPluginStart()
 {
@@ -62,11 +69,33 @@ bool Game_TeamName(int team, char[] name, int maxlen)
 	return true;
 }
 
+void Game_OnClientDisconnect(int client)
+{
+	g_sLastWeapon[client][0] = '\0';
+}
+
+/** Who hit, and what with: the hit that kills comes before the player_death. */
+int Game_HurtAttacker(Event event)
+{
+	int attacker = event.GetInt("attacker");
+	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker))
+		return 0;
+
+	char weapon[64];
+	event.GetString("weapon", weapon, sizeof(weapon));
+	for (int i = 0; weapon[i] != '\0'; i++)
+		weapon[i] = CharToLower(weapon[i]);
+	strcopy(g_sLastWeapon[attacker], sizeof(g_sLastWeapon[]), weapon[StrContains(weapon, "weapon_") == 0 ? 7 : 0]);
+	return attacker;
+}
+
 void Game_DeathWeapon(Event event, char[] weapon, int maxlen)
 {
-	event.GetString("weapon", weapon, maxlen);
-	if (StrContains(weapon, "weapon_") == 0)
-		strcopy(weapon, maxlen, weapon[7]);
+	weapon[0] = '\0';
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+	// a suicide is not the weapon's of their last hit
+	if (attacker > 0 && attacker != GetClientOfUserId(event.GetInt("userid")))
+		strcopy(weapon, maxlen, g_sLastWeapon[attacker]);
 }
 
 /** An objective point's status: the point (1 is A), the status, the team. Only a finished capture is sent. */

@@ -603,11 +603,14 @@ export function errorText(caught: unknown): string {
  * `expected` is the JSON type of the current or default value: a number stays a number, `true` stays a boolean,
  * a list stays a list. Text for a string value is taken as typed (quotes optional). Anything that does not parse
  * into the expected type is an error, never silently sent as a string.
+ *
+ * With `formulas`, a number or a boolean may become a config formula (#294). Only the daemon can tell whether it is
+ * a valid one, so what could be is sent as text and refused there; a lone word and "1,5" are still errors here.
  */
 export function parseTyped(
   raw: string,
   expected: "string" | "number" | "boolean" | "array" | "object" | "unknown",
-  { scalarOnly = false }: { scalarOnly?: boolean } = {},
+  { scalarOnly = false, formulas = false }: { scalarOnly?: boolean; formulas?: boolean } = {},
 ): { value: unknown } | { error: string } {
   const text = raw.trim();
   if (text === "") return { error: "Empty: clear the field to leave the value unchanged." };
@@ -627,6 +630,10 @@ export function parseTyped(
     parsed = JSON.parse(text);
   } catch {
     if (expected === "unknown") return { value: raw };
+    if (formulas && (expected === "number" || expected === "boolean")) {
+      if (/[A-Za-z]/.test(text) && !/^\w+$/.test(text)) return { value: text };
+      return { error: `Neither a ${expected} nor a formula.` };
+    }
     return { error: `Not valid JSON (a ${expected} is expected).` };
   }
   const kind = parsed === null ? "null" : Array.isArray(parsed) ? "array" : typeof parsed;

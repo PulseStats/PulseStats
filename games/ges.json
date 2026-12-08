@@ -207,6 +207,14 @@
             "stat_key": "skill",
             "value_config": {
                 "events": {
+                    "award_given": {
+                        "increment": [
+                            {
+                                "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_award_lemming', 'best_action_award_shortest_innings', 'best_action_award_most_dishonorable', 'best_action_award_mostly_harmless']",
+                                "then": 10
+                            }
+                        ]
+                    },
                     "round_won": {
                         "role": "attacker",
                         "increment": 5,
@@ -1577,6 +1585,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'bond'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1632,6 +1649,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'boris'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -1701,6 +1727,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'jaws'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1756,6 +1791,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'mayday'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -1825,6 +1869,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'mishkin'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -1880,6 +1933,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'oddjob'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {
@@ -1949,6 +2011,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'ourumov'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2011,6 +2082,15 @@
                                 "then": 1
                             }
                         ]
+                    },
+                    "team_kill": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'samedi'",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2066,6 +2146,15 @@
                 "initial": 0,
                 "events": {
                     "player_death": {
+                        "role": "victim",
+                        "increment": [
+                            {
+                                "if": "victim.infos.current_class == 'valentin'",
+                                "then": 1
+                            }
+                        ]
+                    },
+                    "team_kill": {
                         "role": "victim",
                         "increment": [
                             {

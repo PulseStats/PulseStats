@@ -33,10 +33,9 @@ class InfoRankingTests(WebBase):
         await self.push(type="info", entity_type="player", target_name=A, info_key="current_score", value=17)
         await self.push(type="info", entity_type="player", target_name=A, info_key="current_deaths", value=4)
         await self.server.flush()
-        # [] clears css_default's choice of the players' columns (#394), so the `ranking` flags are what decides
-        admin = await self.as_admin()
-        cleared = await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
-        self.assertEqual(cleared.status, 200, cleared.text)
+        # without css_default's columns of the players (#394), so the `ranking` flags are what decides
+        await self.as_admin()
+        self.types("player").data.pop("pack_ranking_columns")
 
     async def push(self, **fields):
         reply = await self.game_client.request({"method": "push", "push": fields})

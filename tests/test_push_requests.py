@@ -119,6 +119,16 @@ class PushEntityTests(PushRequestBase):
         self.assertEqual(reply["data"]["created"], 0)                  # it already existed
         self.assertEqual(self.entity("map", "ze_c").display_name, "Edited by hand")
 
+    async def test_the_stored_name_wins_for_an_entity_that_is_not_in_memory(self):
+        map_type = self.server.entity_manager.get_entity_type(code="map")
+        await self.declare(entity_type="map", target_name="ze_c", display_name="By hand", image="/img/c.png")
+        map_type.remove_entity(self.entity("map", "ze_c"))             # what evict_transient_entities does
+
+        reply = await self.declare(entity_type="map", target_name="ze_c", display_name="From the plugin")
+        self.assertEqual(reply["data"]["results"][0]["name"], "By hand", reply)
+        self.assertEqual(self.repo.entity_data[self.entity("map", "ze_c").id],
+                         {"display_name": "By hand", "image": "/img/c.png"})
+
     async def test_overwrite_is_there_for_when_the_plugin_really_owns_the_name(self):
         await self.declare(entity_type="map", target_name="ze_d", display_name="Old")
         reply = await self.declare(entity_type="map", target_name="ze_d", display_name="New", overwrite=True)

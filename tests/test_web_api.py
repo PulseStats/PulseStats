@@ -282,6 +282,33 @@ class PermissionTests(WebBase):
         admin = await self.as_admin()
         self.assertEqual((await admin.get("/api/servers/test1")).status, 200)
 
+    async def test_hiding_a_game_hides_its_servers(self):
+        game_client = await self.client_with_player()
+        manager = await self.as_role("Manager", "manager", "manager-password")
+        self.assertEqual((await manager.patch("/api/games/css", {"hidden": True})).status, 200)
+
+        async def seen_by(client):
+            get = client.get
+            overview = (await get("/api/overview")).json()
+            found = await get("/api/players/search", q="Alice")
+            return {"list": [row["short_name"] for row in (await get("/api/servers")).json()["items"]],
+                    "overview": [row["short_name"] for row in overview["servers"]],
+                    "online": overview["totals"]["players_online"],
+                    "charts": [row["short_name"] for row in (await get("/api/overview/charts")).json()["servers"]],
+                    "health": (await get("/api/health")).json()["servers"],
+                    "found": len(found.json()["items"]),
+                    "statuses": {(await get(url, **query)).status for url, query in (
+                        ("/api/servers", {"game": "css"}), ("/api/players/search", {"q": "Alice", "server": "test1"}),
+                        ("/api/servers/test1", {}), ("/api/servers/test1/players", {}),
+                        (f"/api/servers/test1/players/{A}", {}), ("/api/servers/test1/awards", {}))}}
+
+        self.assertEqual(await seen_by(WebClient(self.app)), {
+            "list": [], "overview": [], "online": 0, "charts": [], "health": 0, "found": 0, "statuses": {404}})
+        self.assertEqual(await seen_by(manager), {
+            "list": ["test1"], "overview": ["test1"], "online": 1, "charts": ["test1"], "health": 1, "found": 1,
+            "statuses": {200}})
+        await game_client.close()
+
     async def client_with_player(self):
         """A fake game server with one connected player, so the player routes have something to show."""
         client = await self.client()
@@ -835,6 +862,21 @@ class WriteRoutesTests(WebBase):
         self.assertNotIn("image", player.data)
         self.assertNotIn("image_source", player.data)
 
+    async def test_editing_the_name_of_a_player_who_came_back_keeps_the_picture(self):
+        """The edit starts from the cached player, who was loaded from the database again in between."""
+        admin = await self.as_admin()
+        url = f"/api/servers/test1/entities/player/{A}"
+        await admin.patch(url, {"image": "/images/players/alice.png"})
+        players = self.server.entity_manager.player_entity_type
+        players.remove_entity(players.get_entity_by_targetname(A))       # offline for a while
+        await self.server.entity_manager.get_or_create_entity(players, A)
+
+        self.assertEqual((await admin.get(url)).json()["image"], "/images/players/alice.png")
+        response = await admin.patch(url, {"display_name": "Queen"})
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.repo.entity_data[players.get_entity_by_targetname(A).id],
+                         {"image": "/images/players/alice.png", "image_source": "manual", "display_name": "Queen"})
+
     async def test_the_avatar_button_says_so_when_there_is_no_steam_key(self):
         """Two ordinary outcomes are answers, not errors: no key, and an account Steam has no picture for."""
         admin = await self.as_admin()
@@ -1081,6 +1123,27 @@ class WriteRoutesTests(WebBase):
         self.assertIn("auth.login", actions)
         self.assertEqual(payload["items"][0]["username"], "admin")
 
+    async def test_the_audit_log_does_not_keep_a_credential(self):
+        admin, key = await self.as_admin(), "Steam.WebAPIKey"
+        masked = "************7890"
+        saved = await admin.put("/api/settings", {"values": {key: "FIRSTKEY7890", "CleanupTimeDays": 21}})
+        self.assertEqual(saved.status, 200, saved.text)
+        self.assertEqual(self.web_repo.audit[-1]["detail"], {key: masked, "CleanupTimeDays": 21})
+
+        self.web_repo.repository.settings.pop(key, None)                   # a daemon that has no row for it yet
+        created = await admin.post("/api/settings", {"key": key, "value": "SECONDKEY7890"})
+        self.assertEqual(created.status, 201, created.text)
+        self.assertEqual(self.web_repo.audit[-1]["detail"], {"value": masked})
+
+        # the rows an older version wrote in full are masked when they are read
+        self.web_repo.add_audit(None, "old", "settings.update", "settings", {key: "THIRDKEY7890"})
+        self.web_repo.add_audit(None, "old", "settings.create", f"setting:{key}", {"value": "FOURTHKEY7890"})
+        self.web_repo.add_audit(None, "old", "settings.create", "setting:ServerConfig_Default.x", {"value": "shown"})
+        log = await admin.get("/api/audit", action="settings.")
+        self.assertEqual([entry["detail"] for entry in log.json()["items"]],
+                         [{"value": "shown"}, {"value": masked}, {key: masked}, {"value": masked},
+                          {key: masked, "CleanupTimeDays": 21}])
+
     async def test_audit_needs_the_permission(self):
         client = await self.as_role("Manager", "manager", "manager-password")
         self.assertEqual((await client.get("/api/audit")).status, 403)
@@ -1291,9 +1354,38 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(self.server.config.get("boss_points"), 2)
         response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": "two"}})
         self.assertEqual(response.status, 400, response.text)
+        # "5" over a formula stayed text: every rule that added it to a number failed from then on
+        self.server.config.set_override("boss_points", formula)
+        for text in ("5", " 5.5 ", "true", "False"):
+            with self.subTest(text=text):
+                response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": text}})
+                self.assertEqual(response.status, 400, response.text)
+                self.assertIn("is a formula", response.text)
+        self.assertEqual(self.server.config.get("boss_points"), formula)
+        for value in (5, True, "-5", "config.SkillMode * 2"):
+            with self.subTest(value=value):
+                self.server.config.set_override("boss_points", formula)
+                response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": value}})
+                self.assertEqual(response.status, 200, response.text)
+                self.assertIs(type(self.server.config.get("boss_points")), type(value))
+        # a title with a dash reads as a formula: another title still replaces it
+        self.server.config.set_override("title", "Top-Killer")
+        response = await admin.put("/api/servers/test1/config", {"values": {"title": "Best player"}})
+        self.assertEqual(response.status, 200, response.text)
         # the daemon reads MinPlayers itself and would never work a formula out
         response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": formula}})
         self.assertEqual(response.status, 400, response.text)
+
+    async def test_the_config_says_which_keys_hold_or_may_hold_a_formula(self):
+        admin = await self.as_admin()
+        self.server.config.set_game_default("boss_points", "10 if server.players > 10 else 5")
+        self.server.config.set_game_default("wave_points", 5)
+        self.server.config.set_group_layer({"boss_points": 20}, {"boss_points": "xmas"})
+        rows = {row["key"]: row for row in (await admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual({key: (rows[key]["takes_formula"], rows[key]["is_formula"], rows[key].get("base_is_formula"))
+                          for key in ("boss_points", "wave_points", "MinPlayers")},
+                         {"boss_points": (True, False, True), "wave_points": (True, False, None),
+                          "MinPlayers": (False, False, None)})
 
     # ---- exposure ------------------------------------------------------------------------------
     async def test_visitors_cannot_read_settings_schedules_or_server_config(self):
