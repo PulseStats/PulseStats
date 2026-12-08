@@ -590,9 +590,9 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
         return reason_label(server, key)
 
     kinds = {entry["kind"]: entry["display_name"] for entry in ser.period_kinds(server)}
-    since, until, period = await period_window(context, repository, server, search.period, search.since,
-                                               search.until)
-    filters = {"since": since, "until": until, "direction": search.direction}
+    since, until, period, period_ids = await period_window(context, repository, server, search.period, search.since,
+                                                           search.until)
+    filters = {"since": since, "until": until, "direction": search.direction, "period_ids": period_ids}
     searched = {"period": period_summary(period, kinds) if period else None}
 
     if not isinstance(subject, int) and search.player:
@@ -620,7 +620,8 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
         # A group's members (#385): what each reason added up to reads every change of all of them (8 s for a
         # country of 20k players over 2M changes, on a public page), so it is kept a minute, and the page's total
         # is the reasons' count instead of a second pass over the same rows (4.8 s). Only the page is read anew.
-        key = ("group_stat_change_reasons", server.id, int(main.id), tuple(subject), since, until, search.direction)
+        key = ("group_stat_change_reasons", server.id, int(main.id), tuple(subject), since, until, search.direction,
+               tuple(period_ids or ()))
         reasons = await context.cached(key, 60.0, _group_reasons, repository, server.id, subject, int(main.id),
                                        filters)
         rows, _ = await context.run(repository.player_stat_changes, server.id, subject, int(main.id),
@@ -659,21 +660,59 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
     }
 
 
-async def period_window(context: WebContext, repository: WebRepository, server: Any, period_id: int | None,
-                        since: datetime | None, until: datetime | None) -> tuple[Any, Any, dict[str, Any] | None]:
+# How far a change's own time may be from its period's: the period's is the game server's clock when the event
+# happened, the change's is the daemon's when it counted it (two clocks, and events sent late after a drop).
+PERIOD_CLOCK_MARGIN = timedelta(minutes=10)
+
+
+async def _keeps_its_changes(context: WebContext, repository: WebRepository, server: Any,
+                             period: dict[str, Any]) -> bool:
     """
-    A period as the time it was open (#500) - a map, but also the day or the week it was part of - laid over a
-    `since`/`until` range: (since, until, the period's row or None). A period of another server is a 404.
+    Whether every change made during `period` is stored with it or with a period inside it. A change is stored with
+    the finest period open (PeriodManager.finest_open), so that is a map, and a round inside its map. Not a day (a
+    map can go on past midnight) nor an event (its first map may have started before it).
+    """
+    types = server.period_manager.types
+    ptype = types.get(period.get("kind"))
+    if ptype is None or ptype.level is None or ptype.interval_days:
+        return False
+    if any(other is not ptype and other.level is not None and other.level <= ptype.level
+           and not is_part(other, [ptype]) for other in types.values()):
+        return False
+    if not is_part(ptype, types.values()):
+        return True
+    # the rounds from before #536 were not inside their map, and their changes are stored with the map
+    parent = await context.run(repository.get_period, period["parent_id"]) if period.get("parent_id") else None
+    return parent is not None and parent["kind"] in types and is_part(ptype, [types[parent["kind"]]])
+
+
+async def period_window(
+    context: WebContext, repository: WebRepository, server: Any, period_id: int | None,
+    since: datetime | None, until: datetime | None,
+) -> tuple[datetime | None, datetime | None, dict[str, Any] | None, list[int] | None]:
+    """
+    The changes made during a period (#500) - a map, but also the day or the week it was part of - laid over a
+    `since`/`until` range: (since, until, the period's row or None, the period ids the changes are stored with or
+    None when the time says it). A period of another server is a 404.
     """
     if period_id is None:
-        return since, until, None
+        return since, until, None, None
     period = await context.run(repository.get_period, period_id)
     if period is None or int(period.get("server_id") or 0) != int(server.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No period {period_id} on {server.short_name}")
     started, ended = period.get("started_at"), period.get("ended_at")
+    ids = None
+    if await _keeps_its_changes(context, repository, server, period):
+        ids = await context.run(repository.period_family_ids, period_id)
+        # the time only bounds what is read
+        started = started and started - PERIOD_CLOCK_MARGIN
+        ended = ended and ended + PERIOD_CLOCK_MARGIN
+    elif ended and getattr(server.period_manager.types.get(period.get("kind")), "close_event", None):
+        # an event's time is in whole seconds: the kill that ends a round is in the second the round ended in
+        ended += timedelta(seconds=1)
     since = max(since, started) if since and started else (since or started)
     until = min(until, ended) if until and ended else (until or ended)
-    return since, until, period
+    return since, until, period, ids
 
 
 def _group_reasons(repository: WebRepository, server_id: int, ids: list[int], stat_id: int,
