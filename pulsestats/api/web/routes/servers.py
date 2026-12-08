@@ -168,10 +168,15 @@ async def get_config(
         if group is not None:
             # a config group that is on sets it now: what the server goes back to is `base`
             source = "group"
-        items.append({"key": key, "value": merged[key], "source": source,
-                      "override": overrides.get(key), "default": defaults.get(key),
-                      "description": server.config.description_of(key),
-                      **({"group": group, "base": server.config.base_value(key)} if group is not None else {})})
+        takes_formula = not server.config.is_setting(key)
+        item = {"key": key, "value": merged[key], "source": source,
+                "override": overrides.get(key), "default": defaults.get(key),
+                "description": server.config.description_of(key),
+                "takes_formula": takes_formula, "is_formula": takes_formula and _is_formula(merged[key])}
+        if group is not None:
+            base = server.config.base_value(key)
+            item.update(group=group, base=base, base_is_formula=takes_formula and _is_formula(base))
+        items.append(item)
     return {"items": items, "overrides": overrides}
 
 
@@ -202,10 +207,7 @@ async def update_config(
             continue
         if not isinstance(value, (str, int, float, bool)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{key}' must be a string, number or boolean")
-        current = merged.get(key)
-        if current is not None and not _same_kind(current, value, formulas=not server.config.is_setting(key)):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
+        _check_kind(server, key, merged.get(key), value)
 
     owned = {row["config_key"] for row in await context.run(repository.server_config_rows, server.id)}
     owned = (owned | {key for key, value in body.values.items() if value is not None}) - \
@@ -244,17 +246,40 @@ def _kind(value: Any) -> str:
     return "number" if isinstance(value, (int, float)) else "string"
 
 
-def _same_kind(current: Any, value: Any, formulas: bool = True) -> bool:
+def _is_formula(value: Any) -> bool:
+    return isinstance(value, str) and config_formula_names(value) is not None
+
+
+def _is_number_or_boolean_text(value: Any) -> bool:
+    """`"5"` or `"true"`: text that was meant as the value itself."""
+    if not isinstance(value, str):
+        return False
+    try:
+        float(value)
+    except ValueError:
+        return value.strip().lower() in ("true", "false")
+    return True
+
+
+def _check_kind(server: Any, key: str, current: Any, value: Any) -> None:
     """
     A boolean stays a boolean ("false" as a string is truthy), a number a number; int and float mix freely.
 
     A config formula (#294, `"10 if server.current_map.infos.level > 1 else 5"`) is the number or the boolean it
-    works out to, so either may replace the other - unless `formulas` is false: a setting the daemon reads itself
-    (`MinPlayers`...) is never evaluated, so it keeps its kind.
+    works out to, so either may replace the other - except in a setting the daemon reads itself (`MinPlayers`...),
+    which is never evaluated, so it keeps its kind. Text may replace a formula too (`"Top-Killer"` reads as one), but
+    not `"5"`: it stays text, and a rule that adds it to a number fails on every event.
     """
-    if formulas and any(isinstance(v, str) and config_formula_names(v) is not None for v in (current, value)):
-        return True
-    return _kind(current) == _kind(value)
+    if current is None:
+        return
+    if not server.config.is_setting(key) and (_is_formula(current) or _is_formula(value)):
+        if not _is_formula(value) and _is_number_or_boolean_text(value):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{key}' is a formula: {value!r} is text, send the number or the boolean itself")
+        return
+    if _kind(current) != _kind(value):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
 
 
 @router.post("/{server_ref}/config/copy")
@@ -452,10 +477,7 @@ def _check_group_values(server: Any, values: dict[str, Any]) -> None:
     if invalid:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid config keys: {', '.join(invalid)}")
     for key, value in values.items():
-        current = server.config.base_value(key)
-        if current is not None and not _same_kind(current, value, formulas=not server.config.is_setting(key)):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
+        _check_kind(server, key, server.config.base_value(key), value)
 
 
 async def _assert_group_name_free(context: WebContext, repository: WebRepository, server_id: int, name: str) -> None:

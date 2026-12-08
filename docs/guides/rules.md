@@ -88,7 +88,8 @@ else stays the text it is: `"skill"`, `"{green}[PulseStats]{default}"`, `"Top-Ki
 another one (`"config.boss_points * 2"`), at most 8 deep and never itself, and one expression works out at most 64
 config formulas in all, every level counted; an error in one names its key. Only values read by an expression are
 worked out: the settings the daemon reads itself (`MinPlayers`, `IncludeBots*`...) keep
-their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other.
+their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other: `5`
+typed over a formula in the panel is the number 5, and the API refuses the text `"5"` there.
 
 **A division by zero is `0`**, for `/`, `//` and `%` alike. `stats.headshots / stats.kills` is the normal shape of a
 ratio and it divides by zero for every player who has not killed anybody yet; a pack would otherwise have to write
