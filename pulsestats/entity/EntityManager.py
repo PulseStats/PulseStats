@@ -14,10 +14,10 @@ from collections.abc import Callable, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import (
+    BUILTIN_ENTITY_TYPES,
     BUILTIN_TYPE_IMAGES,
     COUNTRY_DEFAULT_IMAGE,
     BUILTIN_SUBTYPES,
-    CLAN_ENTITY_TYPE,
     COUNTRY_ENTITY_TYPE,
     OFFLINE_PLAYER_TTL_SECONDS,
     PLAYER_ENTITY_TYPE,
@@ -105,12 +105,7 @@ class EntityManager:
         tools/import_pack_to_defaults.py writes {"auto_create": true} for these two now, but an older clone may
         still have {}).
         """
-        for code, display_name in (
-            (PLAYER_ENTITY_TYPE, "Players"),
-            (SERVER_ENTITY_TYPE, "Servers"),
-            (COUNTRY_ENTITY_TYPE, "Countries"),
-            (CLAN_ENTITY_TYPE, "Clans"),            # a player's Steam group (#304)
-        ):
+        for code, display_name in BUILTIN_ENTITY_TYPES.items():
             existing = self._types_by_code.get(code)
             # a group type stored before sub-types (#319) gets what it is a part of, once
             needs_subtype = code in BUILTIN_SUBTYPES and (existing is None or "subtype" not in existing.data)
@@ -308,6 +303,10 @@ class EntityManager:
             for flag in ("hidden", "restricted"):
                 if flag not in type_data and existing is not None and existing.data.get(flag) is not None:
                     type_data[flag] = existing.data[flag]
+            # the daemon's own types always auto-create (_ensure_builtin_types), whatever the pack says or leaves
+            # out: without it a player seen for the first time gets no entity and no session until a restart
+            if data["code"] in BUILTIN_ENTITY_TYPES:
+                type_data["auto_create"] = True
         entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 
