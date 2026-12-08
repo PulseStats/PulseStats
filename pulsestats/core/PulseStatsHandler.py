@@ -262,7 +262,7 @@ class PulseStatsHandler:
             await asyncio.sleep(CONFIG_GROUP_CHECK_SECONDS)
             for server in list(self.server_manager.servers.values()):
                 try:
-                    await server.config_groups.refresh()
+                    await server.config_groups.check()
                 except Exception:
                     self.logger.exception("[%s] config group check failed", server.short_name)
 

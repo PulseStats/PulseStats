@@ -29,8 +29,9 @@ them, or it would do nothing exactly where somebody cares. It is never written i
 ends the server is back to what it was, without anybody restoring anything.
 
 `refresh()` works out which groups are on now and hands their values to `ServerConfig.set_group_layer`.
-`PulseStatsHandler._config_group_loop` calls it every `CONFIG_GROUP_CHECK_SECONDS`, the panel after every write,
-and the daemon at startup, so a group is on within half a minute of its start. A change is logged, and the
+`PulseStatsHandler._config_group_loop` reads the table and calls it every `CONFIG_GROUP_CHECK_SECONDS`, the panel
+after every write, and the daemon at startup, so a group is on within half a minute of its start, and so is a row
+written in SQL. A change is logged, and the
 plugin hears about it when it changed whether stats are counted (`MinPlayers`...), like any config edit.
 `server.config_groups` in an expression is the list of the groups that are on: `"christmas" in
 server.config_groups`.
@@ -172,6 +173,8 @@ class ConfigGroupManager:
         self.repository = repository
         self.groups: list[dict[str, Any]] = []
         self.active: list[str] = []               # names of the groups that are on, as of the last refresh()
+        self._ignored: dict[Any, str] = {}        # group id -> why it is skipped, logged once and not every check
+        self._loading = asyncio.Lock()            # one read at a time: a slow one must not undo what the panel changed
 
     def names(self) -> list[str]:
         """The groups that are on now, for `server.config_groups` in an expression."""
@@ -180,8 +183,10 @@ class ConfigGroupManager:
     async def load(self) -> None:
         """Read this server's groups from the database; a row that is not valid is skipped with a warning."""
         loader = getattr(self.repository, "load_config_groups", None)
-        rows = await asyncio.to_thread(loader, self.server.id) if loader is not None else []
+        async with self._loading:                 # nothing below awaits: the rows are adopted in the order they are read
+            rows = await asyncio.to_thread(loader, self.server.id) if loader is not None else []
         groups = []
+        ignored: dict[Any, str] = {}
         for row in rows:
             row = dict(row)
             row["config_values"] = json_loads_maybe(row.get("config_values")) or {}
@@ -191,15 +196,26 @@ class ConfigGroupManager:
                 if not isinstance(row["config_values"], dict):
                     raise ValueError("config_values must be an object of config keys")
             except ValueError as error:
-                self.logger.warning("[%s] config group '%s' is ignored: %s", self.server.short_name,
-                                    row.get("name"), error)
+                ignored[row.get("id")] = str(error)
+                if self._ignored.get(row.get("id")) != str(error):
+                    self.logger.warning("[%s] config group '%s' is ignored: %s", self.server.short_name,
+                                        row.get("name"), error)
                 continue
             groups.append(row)
-        self.groups = groups
+        self.groups, self._ignored = groups, ignored
 
     async def reload(self, now: datetime | None = None) -> bool:
         """load() then refresh(): after the panel changed a group."""
         await self.load()
+        return await self.refresh(now)
+
+    async def check(self, now: datetime | None = None) -> bool:
+        """The periodic reload(): a group already loaded still comes on and goes off while the database is away."""
+        try:
+            await self.load()
+        except Exception as error:
+            self.logger.warning("[%s] could not read the config groups, the ones already loaded are kept: %s",
+                                self.server.short_name, error)
         return await self.refresh(now)
 
     async def refresh(self, now: datetime | None = None) -> bool:
