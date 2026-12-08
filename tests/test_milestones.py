@@ -191,7 +191,8 @@ class ShippedPacksTests(unittest.TestCase):
             with self.subTest(pack=path.name):
                 config = pack["server_config"]
                 self.assertIs(config.get("MilestoneAnnounce"), True)
-                for key in ("MilestoneAnnounce", "MilestoneKills", "MilestoneSkill"):
+                points = "MilestonePoints" if "zombie_kills" in stats else "MilestoneSkill"
+                for key in ("MilestoneAnnounce", "MilestoneKills", points):
                     self.assertIn(key, pack["server_config_descriptions"])
                 announced = [key for key in ("kills", "zombie_kills") if key in stats]
                 self.assertTrue(announced, "a pack without a kills stat")

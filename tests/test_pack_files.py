@@ -25,6 +25,28 @@ class PackFileTests(unittest.TestCase):
             with self.subTest(pack=path.name):
                 self.assertEqual(imp.validate_pack(imp.load_pack(path)), [])
 
+    def test_the_packs_of_one_game_agree_on_the_config_they_share(self):
+        """
+        A pack's server_config is the defaults of the whole game, so on a game with a CS:S server and a zombie one the
+        last pack loaded decides for both: a key they share must mean the same on both.
+        """
+        shared = {}
+        for name in ("css_default.json", "css_zombie.json", "css_ze.json"):
+            for key, value in imp.load_pack(ROOT / "games" / name)["server_config"].items():
+                with self.subTest(pack=name, key=key):
+                    self.assertEqual(shared.setdefault(key, value), value)
+
+    def test_every_dashboard_stat_exists(self):
+        """data.dashboard (#341) is inherited with the player type, and a key the pack has no stat for adds nothing."""
+        for path in PACKS:
+            bundle = imp.load_pack(path)
+            stats = {s["stat_key"] for s in bundle["stats"] if s["entity_type"] == "player"
+                     and "formula" not in s["value_config"]}
+            player = next(t for t in bundle["entity_types"] if t["code"] == "player")
+            for key in player["data"]["dashboard"]:
+                with self.subTest(pack=path.name, stat=key):
+                    self.assertIn(key, stats)
+
     # ---- pictures (#163) ---------------------------------------------------------------------------
     def test_every_entity_type_of_every_pack_has_its_own_picture(self):
         """A type with no `type_image` is a blank square in the sidebar and the listing."""
