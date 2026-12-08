@@ -54,6 +54,9 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   that expressions only use names that exist), then writes it in one transaction. A key written twice in the JSON is an error.
 - `tools/clone_defaults.sql`: edit its two `SET` lines (game and server). It only adds what the server does not have,
   so running it again is the "sync missing defaults" button. Restart the daemon after cloning a new server.
+  It does not copy the config: the daemon reads the game's defaults itself. Before, it did, as the server's own
+  overrides, and a server cloned then keeps those values whatever a later pack says: **Remove override** on its
+  *Configuration* page gives a key back to the pack (and **Back to the defaults** under *Overview tiles*, the tiles).
 - `--prune` deletes default stats / infos / entities / events that are no longer in the file.
 - **Or from the panel:** the *New server* dialog has a **Game pack** field that loads one into the server as it is
   created (`pack` in `POST /api/servers`), and a server's page has *Load a pack*, which applies any pack (`games/` and

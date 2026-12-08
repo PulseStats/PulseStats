@@ -26,7 +26,7 @@ from pulsestats.Constants import (
     ValueType,
 )
 from pulsestats.entity.Entity import Entity
-from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType
+from pulsestats.entity.EntityType import PACK_DEFAULTS, EntityType, stored_pack_data
 from pulsestats.entity.info.manager import EntityInfoManager
 from pulsestats.entity.stat.manager import EntityStatManager
 from pulsestats.player.Player import Player
@@ -289,17 +289,14 @@ class EntityManager:
                 and existing.data.get("subtype") is not None:
             type_data = {**type_data, "subtype": existing.data["subtype"]}
         if isinstance(type_data, Mapping):
-            type_data = dict(type_data)
             # ...and what an admin chooses in the panel: the tiles of its pages (#545), the columns of its ranking
             # tables, the stat it is ranked by. The pack's is the default (`pack_overview_tiles`...), and the admin's
             # stays on top of it whatever the pack says. On a type stored before the two were kept apart, the same
             # value is the pack's and no choice.
+            type_data = stored_pack_data(type_data)
             for key in PACK_DEFAULTS:
-                pack_value = type_data.pop(key, None)
-                if pack_value is not None:
-                    type_data[f"pack_{key}"] = pack_value
                 chosen = existing.data.get(key) if existing is not None else None
-                if chosen is not None and (chosen != pack_value or f"pack_{key}" in existing.data):
+                if chosen is not None and (chosen != type_data.get(f"pack_{key}") or f"pack_{key}" in existing.data):
                     type_data[key] = chosen
             # ...and who may see it: an admin hiding the chat or keeping it for staff must not see a reconnect
             # publish it again. A pack that names the flag still wins.

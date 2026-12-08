@@ -462,12 +462,19 @@ class CloneTests(unittest.TestCase):
         self.c = sqlite3.connect(":memory:")
         for statement in DDL:
             self.c.execute(statement)
+        self.c.create_function("JSON_SET_JSON", 3, self.json_set_json)
         imp.import_pack(SqliteStore(self.c), 1, mini())
+
+    @staticmethod
+    def json_set_json(data, path, value):
+        """MySQL's JSON_SET of a JSON value: SQLite's own would store the list JSON_EXTRACT gives as a text."""
+        value = json.loads(value) if value[:1] in "[{" else value        # a text comes without its quotes
+        return json.dumps({**json.loads(data), path.removeprefix("$."): value})
 
     def clone(self, server_id, game_id=1):
         for statement in self.CLONE:
             sql = statement.replace("INSERT IGNORE", "INSERT OR IGNORE").replace("@srv", ":srv").replace("@game", ":game")
-            sql = sql.replace("CONCAT('$.', di.info_key)", "'$.' || di.info_key")
+            sql = sql.replace("CONCAT('$.', di.info_key)", "'$.' || di.info_key").replace("JSON_SET(", "JSON_SET_JSON(")
             self.c.execute(sql, {"srv": server_id, "game": game_id})
 
     def count(self, table, server_id):
@@ -477,7 +484,7 @@ class CloneTests(unittest.TestCase):
         self.clone(10)
         self.assertEqual([self.count(t, 10) for t in ("pulsestats_entity_types", "pulsestats_info_definitions", "pulsestats_stat_definitions", "pulsestats_event_types")], [4, 2, 5, 4])
         self.assertEqual(self.count("pulsestats_entities", 10), 1)
-        self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions", "pulsestats_servers_config")], [2, 4, 2])
+        self.assertEqual([self.count(t, 10) for t in ("pulsestats_period_types", "pulsestats_award_definitions")], [2, 4])
         bad = self.c.execute("""SELECT COUNT(*) FROM pulsestats_stat_definitions s JOIN pulsestats_entity_types t ON t.id = s.entity_type_id
                                 WHERE s.server_id = 10 AND t.server_id != 10""").fetchone()[0]
         self.assertEqual(bad, 0)
@@ -499,14 +506,14 @@ class CloneTests(unittest.TestCase):
             "SELECT award_key, value_expression, value_config FROM pulsestats_award_definitions WHERE server_id = 10 AND scope_target = ''")}
         self.assertEqual(configs["best_killer"], ("kills", {"value": "kills"}))                  # the plain form gets its value_config
         self.assertEqual(configs["clean_killer"], (None, MINI["awards"][3]["value_config"]))      # no plain expression to show
-        config = dict(self.c.execute("SELECT config_key, config_value FROM pulsestats_servers_config WHERE server_id = 10").fetchall())
-        self.assertEqual({k: json.loads(v) for k, v in config.items()}, MINI["server_config"])
+        # the daemon reads the game's config defaults itself: a row here would be an override hiding a later pack's value
+        self.assertEqual(self.count("pulsestats_servers_config", 10), 0)
         web = {r[0] for r in self.c.execute("SELECT info_key FROM pulsestats_info_definitions WHERE server_id = 10 AND web_only = 1")}
         self.assertEqual(web, {"image"})
 
     def test_running_it_again_only_adds_what_is_missing_and_keeps_server_edits(self):
         self.clone(10)
-        self.c.execute("UPDATE pulsestats_servers_config SET config_value = '500' WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'")
+        self.c.execute("INSERT INTO pulsestats_servers_config VALUES (10, 'css_zescape.human_damage_required', '500')")
         self.c.execute("DELETE FROM pulsestats_award_definitions WHERE server_id = 10 AND award_key = 'best_killer'")
         self.clone(10)
         self.assertEqual(self.count("pulsestats_award_definitions", 10), 4)                       # restored, nothing duplicated
@@ -584,6 +591,34 @@ class CloneTests(unittest.TestCase):
                                                   WHERE s.server_id = ? AND t.code = 'player' AND s.stat_key = 'kills'""", (srv,)).fetchone()[0]
         self.assertEqual((has_kills(10), has_kills(20)), (1, 0))
         self.assertEqual((self.count("pulsestats_award_definitions", 10), self.count("pulsestats_award_definitions", 20)), (4, 2))
+
+    def type_data(self, server_id, code):
+        return json.loads(self.c.execute("SELECT data FROM pulsestats_entity_types WHERE server_id = ? AND code = ?",
+                                         (server_id, code)).fetchone()[0])
+
+    def test_the_packs_choices_of_a_type_stay_the_packs(self):
+        """What "Load a pack" stores: the pack's tiles under pack_overview_tiles, overview_tiles is an admin's choice."""
+        chosen = {"favourites": {"map": {"breakdown": "map"}}, "dashboard": ["kills"]}
+        defaults = {"overview_tiles": ["kills", "@rank"], "ranking_columns": ["@rank", "kills"], "main_stat": "kills"}
+        pack = mini()
+        pack["entity_types"].append({"code": "player", "display_name": "Players",
+                                     "data": {"auto_create": True, **defaults, **chosen}})
+        imp.import_pack(SqliteStore(self.c), 1, pack)
+        stored = {"auto_create": True, **{f"pack_{key}": value for key, value in defaults.items()}, **chosen}
+        self.clone(10)
+        self.assertEqual(self.type_data(10, "player"), stored)
+        # the daemon made `player` before the clone, and an admin has chosen the columns and the tiles of another server
+        mine = {"auto_create": True, "ranking_columns": ["@name"], "overview_tiles": ["@rank"], "main_stat": "deaths"}
+        for server_id, data in ((20, {"auto_create": True}), (30, mine)):
+            self.c.execute("INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) VALUES (?, 'player', 'Players', ?)",
+                           (server_id, json.dumps(data)))
+            self.clone(server_id)
+            self.assertEqual(self.type_data(server_id, "player"), {**stored, **data})
+        # cloned before the two were kept apart: still the pack's values, for the next load of the pack to move
+        self.c.execute("INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) VALUES (40, 'player', 'Players', ?)",
+                       (json.dumps({"auto_create": True, **defaults}),))
+        self.clone(40)
+        self.assertEqual(self.type_data(40, "player"), {"auto_create": True, **defaults, **chosen})
 
 
 if __name__ == "__main__":

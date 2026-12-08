@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pulsestats.entity.EntityType import EntityType                      # noqa: E402
+from pulsestats.entity.EntityType import EntityType, stored_pack_data    # noqa: E402
 from pulsestats.entity.info.info import EntityInfoDefinition             # noqa: E402
 from pulsestats.Constants import ValueType                                # noqa: E402
 from pulsestats.entity.stat.stat import EntityStatDefinition, StatCategory  # noqa: E402
@@ -756,7 +756,8 @@ def import_pack(store, game_id: int, bundle: dict, prune: bool = False) -> dict:
         # built-ins always auto-create (EntityManager._ensure_builtin_types does the same for a type that has no
         # defaults row to clone yet); a pack's own data, when given, still wins.
         data = t.get("data") or ({"auto_create": True} if code in wanted else {})
-        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)), data)
+        type_ids[code] = store.upsert_entity_type(game_id, code, t.get("display_name", wanted.get(code, code)),
+                                                  stored_pack_data(data))
     keep = {"infos": [], "stats": [], "entities": [], "events": []}
 
     for i in bundle.get("infos") or []:
