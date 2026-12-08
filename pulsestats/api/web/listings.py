@@ -27,6 +27,7 @@ from typing import Any, Sequence
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import WebContext
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.period.PeriodManager import wholes
 from pulsestats.utils.common import utcnow
 
 
@@ -36,7 +37,8 @@ def trend_kind(server: Any) -> str | None:
 
     `level` is the nesting a pack gave its period types (map 10 < day 30 < week 40). The lowest one is the
     finest, and periods of a single kind do not overlap, so summing them cannot count the same change twice.
-    A kind with no level is not nested and there may be several of them (a round and something else); those are
+    A round is nested inside the map but is a part of it (`is_part`, #535): what happens between two rounds is in
+    no round, so it is not the one either. A kind with no level is not nested and there may be several of them (a round and something else); those are
     only used when the server defines nothing else, where there is nothing to double-count against anyway.
 
     `None` means the server has no period type at all: nothing ever recorded a change, so there is no trend.
@@ -46,7 +48,7 @@ def trend_kind(server: Any) -> str | None:
         types = list(server.period_manager.types.values())
     if not types:
         return None
-    nested = [period_type for period_type in types if period_type.level is not None]
+    nested = wholes(period_type for period_type in types if period_type.level is not None)
     if nested:
         return min(nested, key=lambda period_type: (period_type.level, period_type.kind)).kind
     return min(types, key=lambda period_type: period_type.kind).kind

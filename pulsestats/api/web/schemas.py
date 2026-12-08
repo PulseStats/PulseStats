@@ -158,7 +158,7 @@ class PeriodTypeBody(Body):
     (`interval_days`: 1 is a day, 7 a week). One of the two is required, because a type that is neither never
     opens and would sit in the list doing nothing.
 
-    `level` is the nesting: higher is wider (map 10 < event 20 < day 30 < week 40), and a period opens inside
+    `level` is the nesting: higher is wider (round 5 < map 10 < event 20 < day 30 < week 40), and a period opens inside
     the open period of the nearest higher level. No level means not nested.
 
     `requires_kind` **stacks** it on another kind: it opens periods only while a period of that kind is open,

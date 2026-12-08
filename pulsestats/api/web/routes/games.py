@@ -19,6 +19,7 @@ from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import get_context, get_viewer, require, web_repository
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.period.PeriodManager import wholes
 
 router = APIRouter(prefix="/api", tags=["games"])
 
@@ -58,7 +59,8 @@ async def _highlights(context: WebContext, repository: WebRepository, servers: l
     """
     The stats a pack puts on the dashboard (#341), added up over every server for the last 24 hours: the player
     type's `data.dashboard`, a list of stat keys (`["kills", "headshots"]`). What was gained is read from one
-    period kind per server - its narrowest, so a map inside a day is not counted twice - over the periods that
+    period kind per server - its narrowest, so a map inside a day is not counted twice, and not a round, which is a part
+    of the map (`is_part`) - over the periods that
     were open during the last day. A server whose pack names none, or that has no period, adds nothing.
     """
     found: dict[str, dict[str, Any]] = {}
@@ -71,7 +73,7 @@ async def _highlights(context: WebContext, repository: WebRepository, servers: l
                  if period_type.is_active]
         if not kinds:
             continue
-        kind = min(kinds, key=lambda period_type: (period_type.level is None, period_type.level or 0)).kind
+        kind = min(wholes(kinds), key=lambda period_type: (period_type.level is None, period_type.level or 0)).kind
         definitions = [player_type.stats[key] for key in keys
                        if isinstance(key, str) and key in player_type.stats and not player_type.stats[key].is_derived
                        and (include_hidden or not player_type.stats[key].is_hidden)]

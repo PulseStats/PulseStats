@@ -2033,7 +2033,7 @@
             "open_event": "round_start",
             "close_event": "round_end",
             "scope_role": "map",
-            "level": 20
+            "level": 5
         }
     ],
     "awards": [

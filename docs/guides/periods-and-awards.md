@@ -10,7 +10,7 @@ never needs to know what a map is:
 
 | kind | definition | level | scope |
 |---|---|---|---|
-| `round` | `open_event = 'round_start'`, `close_event = 'round_end'` | none | none |
+| `round` | `open_event = 'round_start'`, `close_event = 'round_end'`, `scope_role = 'map'` | 5 | the map entity of the event |
 | `map` | `open_event = 'map_start'`, `close_event = 'map_end'`, `scope_role = 'map'` | 10 | the map entity of the event |
 | `event` | `open_event = 'event_start'`, `close_event = 'event_end'` | 20 | none |
 | `round` only during an `event` | the `round` row above plus `requires_kind = 'event'` | none | none |
@@ -57,12 +57,16 @@ UPDATE pulsestats_period_types SET requires_kind = 'event' WHERE server_id = 1 A
 
 Periods nest by `level` (higher = wider). When a period opens, its **super period** (`pulsestats_periods.parent_id`) is
 the open period of the nearest higher level. With the table above, a day is a sub-period of its week, a ZE event of the
-day it started in, and a map of the running event, or of the day when no event is running.
+day it started in, a map of the running event, or of the day when no event is running, and a round of its map.
 
 - The super is chosen once, when the period opens: a map that started before midnight stays a sub-period of the day it
   started in, and a map that was already running when an event started is not part of that event.
 - Wider periods open first (the week before the day), so a period always finds its super.
 - Two open types on the same level: the newest one is the super. A type without a level (`NULL`) is never nested.
+- A round is finer than its map but is a **part** of it: an event-driven type below another event-driven type with the
+  same `scope_role`. What happens between a `round_end` and the next `round_start` is in the map and in no round, so
+  where PulseStats wants "the finest period" (the in-game `get period` without a `kind`, the trend of a listing, the
+  overview's last day) it takes the map, and the round only when nothing else is there.
 
 ## What a period keeps
 
