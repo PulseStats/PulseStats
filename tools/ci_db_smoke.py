@@ -276,6 +276,25 @@ async def main() -> int:
         check(f"award {name}: without the players there is none, without the other types they are all there",
               query([players_id]) == nothing.get(name, []) and query(others) == query([]) != nothing.get(name, []),
               (query([players_id]), query(others)))
+    # a player who hid their rank: out of the holders and of the period's counters, and still in the log, flagged
+    repo.update_player_privacy(alice, True, False)
+    check("the daemon knows which winners hid", repo.hidden_players([alice, players_id + 10**6]) == {alice})
+    check("a hidden player holds no award and has no counter for the public",
+          A not in {r["target_name"] for r in web.award_holders(srv, "best_killer", 10, (), True)}
+          and A in {r["target_name"] for r in web.award_holders(srv, "best_killer", 10)}
+          and A not in {r["target_name"] for r in web.period_stats(period["id"], exclude_hidden_players=True)}
+          and A in {r["target_name"] for r in web.period_stats(period["id"])})
+    flagged = {name: {r["target_name"] for r in rows if r["hide_rank"]} for name, rows in (
+        ("log", web.list_awards(srv)[0]), ("period", web.period_awards(period["id"])),
+        ("periods", web.awards_of_periods([period["id"]])), ("podiums", web.latest_award_podiums(srv)),
+        ("entities", web.entity_rows_by_ids([alice]).values()))}
+    check("every award row says its winner hid", all(names == {A} for names in flagged.values()), flagged)
+    check("a search by name does not find them, their public profile's tab does",
+          web.list_awards(srv, winner=A, exclude_hidden_players=True)[1] == 0
+          and web.list_awards(srv, target=A, exclude_hidden_profiles=True)[1] > 0)
+    repo.update_player_privacy(alice, False, True)
+    check("a hidden profile has no tab", web.list_awards(srv, target=A, exclude_hidden_profiles=True) == ([], 0))
+    repo.update_player_privacy(alice, False, False)
     # the players page's ranking of one day: what a stat GAINED, summed in a derived table and joined after it,
     # which the memory repository of the unit tests cannot say MySQL accepts
     player_type = server.entity_manager.player_entity_type

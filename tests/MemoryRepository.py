@@ -258,6 +258,11 @@ class MemoryRepository:
             row = self.players.get(entity_id)
             return dict(row) if row else None
 
+    def hidden_players(self, entity_ids):
+        with self._lock:
+            return {entity_id for entity_id in entity_ids if (row := self.players.get(entity_id))
+                    and (row.get("hide_rank") or row.get("hide_profile"))}
+
     def upsert_player_profile(self, entity_id, name, ip):
         with self._lock:
             now = utcnow()

@@ -36,6 +36,9 @@ HANDSHAKE_TIMEOUT_SECONDS: float = 10.0
 # Largest hello frame ({"token": "...", "version": 1}) accepted before a connection has authenticated.
 MAX_HELLO_SIZE: int = 4096
 
+# What a page or an announcement everybody reads calls a player who hid their rank or their profile.
+HIDDEN_PLAYER_NAME: str = "Hidden player"
+
 # If a game server says nothing (not even a "ping") for this long we drop it.
 # The plugin should send {"method": "ping"} every IDLE_TIMEOUT_SECONDS / 3.
 IDLE_TIMEOUT_SECONDS: float = 120.0

@@ -44,6 +44,10 @@ you can copy the link and send it to someone.
   *which map wins "map of the day" most often*. **Their awards** on each row opens the list of what they won.
   Players who hid their rank or their profile are not in the medal table, as on the leaderboard.
 
+A player who hid their rank or their profile keeps the awards they win: the place and the value stay on the podium, under
+the name **Hidden player**, with no picture and no link. They are left out of what ranks people (who holds an award, the
+counters of a period), and searching their name finds nothing. Staff with `players.view_sensitive` see who it is.
+
 Awards are also one click away from the pages they are about:
 
 - a **period**'s page (a map that was played) has **See these awards in the awards log**,

@@ -711,7 +711,8 @@ class WebRepository:
 
     def entity_rows_by_ids(self, ids: Collection[int]) -> dict[int, dict[str, Any]]:
         """
-        entity_id -> {target_name, data, current_name}, for a whole page of entity ids in one query.
+        entity_id -> {target_name, data, current_name, hide_rank, hide_profile}, for a whole page of entity ids in
+        one query.
 
         `entity_names_for` answers the same question from a (type_id, target_name) pair, which is what an
         `entity_<code>` info stores. A period's counters and awards hold the id instead, and a RUNNING period's
@@ -723,8 +724,9 @@ class WebRepository:
             return {}
         wanted = sorted({int(one) for one in ids})
         rows = self.db.fetch_all(
-            f"SELECT e.id, e.type_id, e.target_name, e.data, p.current_name FROM pulsestats_entities e "
-            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.id IN ({_placeholders(wanted)})",
+            f"SELECT e.id, e.type_id, e.target_name, e.data, p.current_name, p.hide_rank, p.hide_profile "
+            f"FROM pulsestats_entities e LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
+            f"WHERE e.id IN ({_placeholders(wanted)})",
             tuple(wanted),
         )
         return {int(row["id"]): {**row, "data": json_loads_maybe(row["data"], {}) or {}} for row in rows}
@@ -1366,9 +1368,9 @@ class WebRepository:
         return row
 
     def period_stats(self, period_id: int, stat_ids: list[int] | None = None, limit: int = 200,
-                     type_id: int | None = None) -> list[dict[str, Any]]:
+                     type_id: int | None = None, exclude_hidden_players: bool = False) -> list[dict[str, Any]]:
         """
-        The counters of a closed period, biggest first. Both filters are in the SQL, before the LIMIT: filtering
+        The counters of a closed period, biggest first. The filters are in the SQL, before the LIMIT: filtering
         the top `limit` rows afterwards would leave a small type (maps) out behind the players' counters.
 
         `entity_data` is the entity's `data`, where its picture lives (a player's Steam avatar): the period page
@@ -1387,7 +1389,7 @@ class WebRepository:
             f"e.type_id, e.data AS entity_data, p.current_name "
             f"FROM pulsestats_period_stats ps JOIN pulsestats_entities e ON e.id = ps.entity_id "
             f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            f"WHERE {where} ORDER BY ps.value DESC LIMIT %s",
+            f"WHERE {where} {_RANK_VISIBILITY if exclude_hidden_players else ''}ORDER BY ps.value DESC LIMIT %s",
             (*params, int(limit)),
         )
         for row in rows:
@@ -1398,7 +1400,7 @@ class WebRepository:
     def period_awards(self, period_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(
             "SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, "
-            "e.data AS entity_data, p.current_name "
+            "e.data AS entity_data, p.current_name, p.hide_rank, p.hide_profile "
             "FROM pulsestats_awards a JOIN pulsestats_entities e ON e.id = a.entity_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "WHERE a.period_id = %s ORDER BY a.award_key, a.rank_position",
@@ -1424,7 +1426,7 @@ class WebRepository:
         return self.db.fetch_all(
             "SELECT * FROM ("
             "  SELECT a.award_key, a.rank_position, a.value, a.entity_id, e.target_name, e.type_id, e.data, "
-            "  p.current_name, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
+            "  p.current_name, p.hide_rank, p.hide_profile, pe.id AS period_id, pe.kind, pe.started_at, pe.ended_at, "
             "  se.target_name AS scope_target_name, "
             "  DENSE_RANK() OVER (PARTITION BY a.award_key "
             "                     ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, a.period_id DESC) AS recency "
@@ -1544,7 +1546,7 @@ class WebRepository:
                       rank: int | None = None, since: datetime | None = None, until: datetime | None = None,
                       period_id: int | None = None, type_id: int | None = None, target: str | None = None,
                       award_keys: Collection[str] | None = None, exclude_hidden_players: bool = False,
-                      exclude_types: Collection[int] = (),
+                      exclude_types: Collection[int] = (), exclude_hidden_profiles: bool = False,
                       ) -> tuple[str, str, list[Any]] | None:
         """
         The JOINs, the WHERE and its parameters of an award search: the log (`list_awards`) and the medal table
@@ -1609,6 +1611,8 @@ class WebRepository:
         if exclude_hidden_players:
             # a ranking of people: the players who asked to be left out of rankings are, as on the leaderboard
             conditions.append("(p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0))")
+        if exclude_hidden_profiles:
+            conditions.append("(p.entity_id IS NULL OR p.hide_profile = 0)")
         where = " AND ".join(conditions)
         if exclude_types:
             where = f"{where} {_not_won_by(exclude_types)}"
@@ -1621,7 +1625,8 @@ class WebRepository:
                     since: datetime | None = None, until: datetime | None = None,
                     period_id: int | None = None, type_id: int | None = None, target: str | None = None,
                     award_keys: Collection[str] | None = None, sort: str = "newest",
-                    exclude_types: Collection[int] = (),
+                    exclude_types: Collection[int] = (), exclude_hidden_players: bool = False,
+                    exclude_hidden_profiles: bool = False,
                     ) -> tuple[list[dict[str, Any]], int]:
         """
         The award log, newest first, narrowed by whatever the caller asked for.
@@ -1636,7 +1641,8 @@ class WebRepository:
         if order is None:
             raise ValueError(f"Unknown award order {sort!r}")
         search = self._award_filter(server_id, entity_id, award_key, period_kind, scope, winner, rank, since,
-                                    until, period_id, type_id, target, award_keys, exclude_types=exclude_types)
+                                    until, period_id, type_id, target, award_keys, exclude_hidden_players,
+                                    exclude_types, exclude_hidden_profiles)
         if search is None:
             return [], 0
         join_sql, where, params = search
@@ -1644,8 +1650,8 @@ class WebRepository:
             f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
         rows = self.db.fetch_all(
             f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, pe.started_at, "
-            f"pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
-            f"scope.target_name AS scope_target_name "
+            f"pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, p.hide_rank, "
+            f"p.hide_profile, scope.target_name AS scope_target_name "
             f"FROM pulsestats_awards a {join_sql} "
             f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
@@ -1757,7 +1763,7 @@ class WebRepository:
         return self.db.fetch_all(
             f"SELECT a.id, a.award_key, a.rank_position, a.value, a.entity_id, a.period_id, pe.kind, "
             f"pe.started_at, pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
-            f"scope.target_name AS scope_target_name "
+            f"p.hide_rank, p.hide_profile, scope.target_name AS scope_target_name "
             f"FROM pulsestats_awards a "
             f"JOIN pulsestats_periods pe ON pe.id = a.period_id "
             f"JOIN pulsestats_entities e ON e.id = a.entity_id "
@@ -1799,8 +1805,8 @@ class WebRepository:
         )
         return rows, int(total["total"]) if total else 0
 
-    def award_holders(self, server_id: int, award_key: str, limit: int = 10,
-                      exclude_types: Collection[int] = ()) -> list[dict[str, Any]]:
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10, exclude_types: Collection[int] = (),
+                      exclude_hidden_players: bool = False) -> list[dict[str, Any]]:
         """
         Who owns one award: every entity that has ever placed in it, by how many times they took first.
 
@@ -1818,6 +1824,7 @@ class WebRepository:
             "JOIN pulsestats_entities e ON e.id = a.entity_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             f"WHERE pe.server_id = %s AND a.award_key = %s {_not_won_by(exclude_types)}"
+            f"{_RANK_VISIBILITY if exclude_hidden_players else ''}"
             "GROUP BY a.entity_id, e.target_name, e.data, e.type_id, p.current_name "
             "ORDER BY won DESC, podiums DESC, last_won DESC LIMIT %s",
             (server_id, award_key, *exclude_types, int(limit)),
