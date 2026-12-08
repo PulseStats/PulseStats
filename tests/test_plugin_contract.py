@@ -792,6 +792,14 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(pushed["team_score"], {"team", "score"})
                 self.assertEqual(pushed["player_score"], {"player", "score", "deaths"})
 
+    def test_a_throttle_goes_on_across_maps(self):
+        """GetGameTime() starts again with every map: "now - last" was negative, so below the limit, for minutes."""
+        for name, function in (("pulsestats_ges.sp", "Event_GesRoundEnd"), ("pulsestats_l4d.sp", "Event_FriendlyFire")):
+            body = plugin_code(name)[function][1]
+            with self.subTest(plugin=name):
+                self.assertIn("float now = GetEngineTime();", body)
+                self.assertNotIn("GetGameTime()", body)
+
     def test_the_packs_store_the_scoreboard_as_the_current_score_infos(self):
         """
         What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player,
