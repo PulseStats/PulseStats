@@ -70,6 +70,10 @@ mysql pulsestats < tools/clone_defaults.sql                                     
   follows on its next start or the next *Load a pack*, with no server row touched. It is only a preference — a
   key that names nothing rankable is skipped with a warning, the way a type's `main_stat` is, and `is_main`
   (`skill` too on the shipped packs: the main stat and the ranking are the same stat) is what answers then.
+- **Milestones**: every shipped pack announces in chat when a player's kills or skill go over a round number
+  ("Alice just reached 1,000 kills!"; the zombie packs also their zombie kills and infections). `MilestoneAnnounce`
+  turns it off, and `MilestoneKills` / `MilestoneSkill` (`MilestoneInfections` on the zombie packs) say which
+  numbers: [the shipped packs' milestones](rules-time-and-notifications.md#the-shipped-packs).
 
 ## A pack built on another one (`extends`)
 
@@ -177,6 +181,10 @@ new pack brings its tests with it rather than somebody writing a test class that
   event must be accepted: a step the daemon refuses fails the scenario.
 - An expectation names one `stat` (a derived one is computed) or one `info` of an entity, and exactly one of
   `equals`, `at_least`, `at_most`, `greater_than`, `less_than`.
+- Or it names a text: `{"notified": "Alice just reached 2 kills!", "equals": 1}` counts the chat messages of the
+  scenario that contain it (their color tags left out), those of the push replies and those the daemon sent on its
+  own alike. That is how a pack says a message is sent once and not again - the milestones of the shipped packs
+  ([a stat's own notification](rules-time-and-notifications.md#a-stats-own-notification-milestones)) - or never.
 - `config` (the section's, then the scenario's) goes over the pack's `server_config`.
 - `plugins` are the SourceMod plugins this pack is **the** schema of, and `shared_plugins` the ones it serves as well
   (`pulsestats_zombie` is the zombie half of a ZE server). `tests/test_plugin_contract.py` reads them to know which

@@ -12,7 +12,7 @@ import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any, TYPE_CHECKING
 
 from pulsestats.Constants import SERVER_ENTITY_TYPE
@@ -309,37 +309,16 @@ class EventManager:
         return dict(ChangeVariables(self.server.entity_manager.stat_manager, {prefix: entity}, changes,
                                     config_context))
 
-    async def render_notifications(
-        self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]
-    ) -> list[dict[str, str]]:
-        """Render notifications attached to the stat rules that changed during this event."""
-        event = self._events_by_name.get(event_name)
-        if (
-            event is None
-            or not event.is_active
-            or self.is_overridden(event)
-            or self.server.disabled
-            or self.server.config.get("Disable", False)
-        ):
-            return []
-
-        payload = event.validate_payload(data)
-        participants: dict[str, Entity] = {}
-        involves_bot = False
-        for key, role in event.roles.items():
-            if role.entity_type.code == SERVER_ENTITY_TYPE:
-                if self.server.entity is not None:
-                    participants[key] = self.server.entity
-                continue
-            raw = payload.get(key)
-            if raw is not None:
-                entity, is_bot = await self._resolve_role(role, raw)
-                involves_bot = involves_bot or is_bot
-                if entity is not None:
-                    participants[key] = entity
-        if involves_bot and not self.server.config.get("IncludeBotsInvoled", False):
-            return []
-
+    def _template_context(
+        self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity], changes: list[StatChange]
+    ) -> tuple[dict[str, Any], Callable[[Entity], tuple[dict[str, Any], ChangeVariables]]]:
+        """
+        What a notification template and its `enabled` read after an event: the event, its roles (null when one
+        did not resolve), the config, the server and the change variables, and `this_data(entity)` for the `this`
+        of one changed entity. Shared by the rules' notifications (render_notifications) and the stats' own
+        (_queue_stat_notifications), so the two read the same names.
+        """
+        event_name = event.event_name
         config_context = self.server.config.to_context()
         # worked out when a template reads one, not every stat of every role up front (the GunGame report, 28/11)
         variables = ChangeVariables(self.server.entity_manager.stat_manager, participants, changes, config_context)
@@ -380,6 +359,100 @@ class EventManager:
                 cached = (this_context, variables.with_role("this", entity))
                 this_cache[id(entity)] = cached
             return cached
+
+        return context, this_data
+
+    def _queue_stat_notifications(self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity],
+                                  changes: list[StatChange]) -> None:
+        """
+        The notifications of the stats themselves (`value_config.notification`), for every stat this event changed.
+
+        A rule's `notification` belongs to one rule of one event; this one belongs to the stat, and is sent whatever
+        event moved it. It is what a milestone needs: "Alice just reached 1,000 kills" is about the value,
+        not about the kill, and a stat like `skill` is changed by a dozen rules - a kill, a team kill, a bomb, a
+        round - that the packs built on css_default / source_default each redefine. Written on every one of those
+        rules, the announcement would have to be copied into every pack and every rule and kept in step; written on
+        the stat, a pack that extends another keeps it (the objects of a stat merge, its rule lists are replaced).
+
+        Each stat is announced once per entity and event, from its first old value to its last new one (the change
+        variables already read it that way), so two rules moving it in one event do not send two messages.
+        The messages join the event's notify frame through send_notification, the way a rule's own
+        player_manager.send_notification does: the same limits, the same "not to a player who is not here",
+        and nothing for a game plugin to learn - a push reply's reports (notify_events) do not change.
+        """
+        notifying = []
+        done: set[tuple[int, str]] = set()
+        for change in changes:
+            definition = change.entity.type.stats.get(change.stat_key)
+            if definition is None or not definition.value_resolver.notification:
+                continue
+            key = (id(change.entity), change.stat_key)
+            if key not in done:
+                done.add(key)
+                notifying.append((change, definition.value_resolver))
+        if not notifying:
+            return
+        context, this_data = self._template_context(event, payload, participants, changes)
+        for change, resolver in notifying:
+            this_context, this_variables = this_data(change.entity)
+            change_context = {**context, "this": this_context, "variables": this_variables}
+            for recipient, template in resolver.notification.items():
+                if recipient == "this":
+                    if not change.entity.type.is_player:
+                        continue
+                    target: Any = change.entity.target_name
+                else:
+                    target = "broadcast"
+                try:
+                    if not Evaluator.evaluate_condition(resolver.notification_enabled, change_context):
+                        continue
+                    if not Evaluator.evaluate_condition(resolver.recipient_enabled.get(recipient, 1), change_context):
+                        continue
+                except EvaluationError as e:
+                    self._warn_once(
+                        ("stat-notification-enabled", change.stat_key, recipient, str(e)),
+                        "Notification of stat '%s' (%s) could not evaluate enabled: %s", change.stat_key, recipient, e,
+                    )
+                    continue
+                message = TEMPLATE_TOKEN.sub(
+                    lambda match, token_context=change_context: self._format_template_token(
+                        match.group(1), token_context, event.event_name),
+                    template,
+                )
+                self.send_notification(target, message)
+
+    async def render_notifications(
+        self, event_name: str, data: Mapping[str, Any], changes: list[StatChange]
+    ) -> list[dict[str, str]]:
+        """Render notifications attached to the stat rules that changed during this event."""
+        event = self._events_by_name.get(event_name)
+        if (
+            event is None
+            or not event.is_active
+            or self.is_overridden(event)
+            or self.server.disabled
+            or self.server.config.get("Disable", False)
+        ):
+            return []
+
+        payload = event.validate_payload(data)
+        participants: dict[str, Entity] = {}
+        involves_bot = False
+        for key, role in event.roles.items():
+            if role.entity_type.code == SERVER_ENTITY_TYPE:
+                if self.server.entity is not None:
+                    participants[key] = self.server.entity
+                continue
+            raw = payload.get(key)
+            if raw is not None:
+                entity, is_bot = await self._resolve_role(role, raw)
+                involves_bot = involves_bot or is_bot
+                if entity is not None:
+                    participants[key] = entity
+        if involves_bot and not self.server.config.get("IncludeBotsInvoled", False):
+            return []
+
+        context, this_data = self._template_context(event, payload, participants, changes)
 
         rendered: list[dict[str, str]] = []
         seen: set[tuple[int, str, str, str]] = set()
@@ -937,6 +1010,14 @@ class EventManager:
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
                 self._run_listeners(event, payload, participants)
+            # the stats' own notifications (milestones): after the listeners, so a milestone reads what they left too
+            if changes:
+                try:
+                    self._queue_stat_notifications(event, payload, participants, changes)
+                except Exception:
+                    # a message must never cost the event: its stats have changed and are kept
+                    self.logger.exception("[%s] could not render the stat notifications of '%s'",
+                                          server.short_name, event.event_name)
         finally:
             _RULE_NOTIFICATIONS.reset(token)
         # before the periods: a period_end this event closes sends its own messages, and they read after these

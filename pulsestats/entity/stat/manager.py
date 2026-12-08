@@ -238,6 +238,10 @@ class EntityStatManager:
 
         variables_by_event: dict[str, set[str]] = {}
         for definition in definitions:
+            if "this" in definition.value_resolver.notification:
+                definition_type = definition.entity_type or candidate_type
+                if definition_type is None or not definition_type.is_player:
+                    raise ValueError(f"Notification recipient 'this' in stat '{definition.stat_key}' needs a player stat")
             for event_name, rules in definition.value_resolver.event_rules.items():
                 names = variables_by_event.setdefault(event_name, set())
                 for rule in rules:

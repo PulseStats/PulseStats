@@ -399,6 +399,17 @@ def validate_pack(bundle: dict) -> list[str]:
                     raise ValueError(f"formula uses unknown names {sorted(bad)}")
                 check_refs([d.formula], et_code, {}, "formula")
                 return
+            # the stat's own notification (milestones): sent after whatever event changed it, so it reads no role -
+            # `this` (the entity whose stat it is), its this_<stat>_old/_new/... variables, config, server, now
+            own = d.value_resolver
+            if own.notification:
+                if "this" in own.notification and not types[et_code].is_player:
+                    raise ValueError(f"notification recipient 'this' needs a player stat, not '{et_code}'")
+                where = "(the stat's own notification)"
+                check_notification_enabled(own.notification_enabled, where, {}, et_code)
+                for recipient, notification in own.notification.items():
+                    check_notification(notification, where, {}, et_code)
+                    check_notification_enabled(own.recipient_enabled.get(recipient, 1), where, {}, et_code)
             for event_name, rules in d.value_resolver.event_rules.items():
                 ev = events.get(event_name)
                 if ev is None:
@@ -630,7 +641,7 @@ def validate_tests(bundle: dict, type_codes: set[str]) -> list[str]:
                   "scenarios": [{"name": "...", "players": {"A": "Alice"}, "config": {},
                                  "steps": [{"event": "player_death", "data": {...}}, {"push": {...}}],
                                  "expect": [{"entity_type": "player", "target_name": "$A", "stat": "kills",
-                                             "equals": 1}]}]}
+                                             "equals": 1}, {"notified": "reached 100 kills", "equals": 1}]}]}
 
     Only its shape and its names are checked here - that the events, stats and infos it names are the pack's -
     because what the values must be is what running it says.
@@ -692,6 +703,16 @@ def validate_tests(bundle: dict, type_codes: set[str]) -> list[str]:
             where = f"{label}.expect[{expect_index}]"
             if not isinstance(expectation, dict):
                 errors.append(f"{where} must be an object")
+                continue
+            if "notified" in expectation:
+                # how many chat messages of the scenario hold this text (#146): a milestone said once, a notice not
+                # said at all. Nothing else goes with it - it is about what was sent, not about an entity.
+                if not isinstance(expectation["notified"], str) or not expectation["notified"]:
+                    errors.append(f"{where}: notified is the text a message must contain")
+                if set(expectation) - {"notified", "_comment", *TEST_COMPARISONS}:
+                    errors.append(f"{where}: a notified expectation has only notified and one comparison")
+                if sum(comparison in expectation for comparison in TEST_COMPARISONS) != 1:
+                    errors.append(f"{where}: exactly one of {', '.join(TEST_COMPARISONS)}")
                 continue
             code = expectation.get("entity_type")
             if code not in type_codes:
