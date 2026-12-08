@@ -1188,7 +1188,8 @@ class ZombieEscapeTests(unittest.TestCase):
         two were one file and the shared half must not drift. Every definition of games/css_zombie.json is in
         games/css_ze.json, unchanged apart from the name of the config group it reads
         (`css_zombie.*` / `css_zescape.*`) - except that a stat of the shared half may react to MORE events
-        there, which is exactly what `skill` does with the boss fights.
+        there, which is exactly what `skill` does with the boss fights, and that the pages of its types lead with
+        other tiles (`overview_tiles`, #548): the bosses are only there.
         """
         zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
@@ -1215,6 +1216,9 @@ class ZombieEscapeTests(unittest.TestCase):
                     # a description may name the plugin that pushes it, which is not the same on both sides
                     mine.pop("description", None)
                     other.pop("description", None)
+                    if kind == "entity_types":
+                        for one in (mine, other):
+                            one["data"] = {k: v for k, v in (one.get("data") or {}).items() if k != "overview_tiles"}
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}

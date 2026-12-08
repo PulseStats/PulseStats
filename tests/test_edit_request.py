@@ -44,7 +44,8 @@ class EditStatTests(EditBase):
         reply = await self.edit(type="stat", entity_type="player", stat_key="deaths",
                                 fields={"value_config": {"events": {"player_hurt": {"role": "victim", "increment": 1}}}})
         self.assertTrue(reply["success"], reply)
-        self.assertEqual(sorted(reply["data"]["fields"]["value_config"]["events"]), ["player_death", "player_hurt"])
+        self.assertEqual(sorted(reply["data"]["fields"]["value_config"]["events"]),
+                         ["player_death", "player_hurt", "team_kill"])
         await self.c.push_events(death(1, A, B), {"name": "player_hurt", "seq": 2, "data": {
             "attacker": A, "victim": B, "hitgroup": "1", "damage": 10}})
         self.assertEqual(self.stat("player", B, "deaths"), 2)            # the old rule and the new one
