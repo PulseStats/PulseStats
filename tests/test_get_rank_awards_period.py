@@ -117,13 +117,17 @@ class OpenPeriodTests(PeriodBase):
     async def test_the_finest_open_period_is_the_default(self):
         """A map is the period a player notices; a week is the one they hear about."""
         for row in self.repo.period_types:
-            row["level"] = {"map": 10, "round": 20, "day": 30}.get(row["kind"])
+            row["level"] = {"map": 10, "round": 5, "day": 30}.get(row["kind"])
+            if row["kind"] == "round":
+                row["scope_role"] = "map"                     # like the packs: a round of the map (#535)
         self.pm.load()
         await self.c.push_events({"name": "map_start", "data": {"map": "ze_a"}})
-        await self.c.push_events({"name": "round_start", "data": {}})
+        await self.c.push_events({"name": "round_start", "data": {"map": "ze_a"}})
 
+        self.assertEqual(self.pm.open["round"].parent_id, self.pm.open["map"].id)   # the round is inside the map
         data = await self.period()
-        self.assertEqual(data["kind"], "map")                 # 10, not the round at 20 or the day at 30
+        # 10, not the day at 30, and not the round at 5 either: a round is a part of the map (#535)
+        self.assertEqual(data["kind"], "map")
         self.assertEqual(data["scope_target"], "ze_a")
         self.assertLessEqual({"map", "round"}, {entry["kind"] for entry in data["open_kinds"]})
 

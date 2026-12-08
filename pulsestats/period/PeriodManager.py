@@ -218,6 +218,28 @@ def widest_first(types) -> list[PeriodType]:
     return sorted(types, key=lambda t: (t.level is None, -(t.level or 0), -(t.interval_days or 0)))
 
 
+def is_part(ptype: PeriodType, types) -> bool:
+    """
+    Whether `ptype`'s periods are parts of a wider kind's about the same thing: a round (level 5, scope `map`)
+    is a part of the map (level 10, scope `map`), #535.
+
+    A part does not tile the timeline: what happens between a round's `round_end` and the next `round_start`
+    is in the map and in no round. So "the finest period" - the one a player notices, the one a trend is
+    counted over - is the map, not its rounds.
+    """
+    if ptype.level is None or not ptype.open_event or not ptype.scope_role:
+        return False
+    return any(other is not ptype and other.level is not None and other.level > ptype.level
+               and other.open_event and other.scope_role == ptype.scope_role for other in types)
+
+
+def wholes(types) -> list[PeriodType]:
+    """`types` without the ones that are parts of another (`is_part`); all of them when that would leave none."""
+    types = list(types)
+    kept = [ptype for ptype in types if not is_part(ptype, types)]
+    return kept or types
+
+
 class PeriodManager:
     def __init__(self, server: Server, repository: Repository):
         self.logger = logging.getLogger(self.__class__.__name__)

@@ -27,6 +27,7 @@ from pulsestats.Constants import (
 )
 from pulsestats.core.Batch import STAT_CHANGE_REASON
 from pulsestats.entity import breakdown, combined
+from pulsestats.period.PeriodManager import is_part
 from pulsestats.player.PlayerManager import is_bot_id
 from pulsestats.utils.common import from_unix, utcnow
 
@@ -699,7 +700,8 @@ class GetRequest(Request):
           whoever is winning the award the map hands out.
 
         Without `kind` it is the finest open period (the lowest `level`), which is the map on a pack that has
-        one - the period a player notices.
+        one - the period a player notices. A round is finer still, but it is a part of the map (`is_part`, #535)
+        and is only the default while no map period is open.
         """
         manager = self.server.period_manager
         kind = get.get("kind")
@@ -712,9 +714,12 @@ class GetRequest(Request):
             if period is None:
                 raise RequestError(f"No '{kind}' period is open right now")
         else:
-            # the finest open one: a type with no level is the widest thing there is, so it sorts last
+            # the finest open one: a type with no level is the widest thing there is, so it sorts last, and a
+            # part of a wider kind (a round of the map) only comes before nothing
+            parts = {ptype.kind for ptype in manager.types.values() if is_part(ptype, manager.types.values())}
             candidates = sorted(manager.open.values(),
-                                key=lambda p: (manager.types[p.kind].level is None
+                                key=lambda p: (p.kind in parts,
+                                               manager.types[p.kind].level is None
                                                if p.kind in manager.types else True,
                                                (manager.types[p.kind].level or 0) if p.kind in manager.types else 0))
             if not candidates:
