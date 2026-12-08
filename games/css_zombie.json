@@ -962,13 +962,22 @@
             }
         },
         {
-            "code": "weapon"
+            "code": "weapon",
+            "data": {
+                "overview_tiles": ["@rank", "damage", "kills"]
+            }
         },
         {
-            "code": "map"
+            "code": "map",
+            "data": {
+                "overview_tiles": ["@rank", "played"]
+            }
         },
         {
-            "code": "team"
+            "code": "team",
+            "data": {
+                "overview_tiles": ["@rank", "top_defenders", "top_infectors"]
+            }
         },
         {
             "code": "country"

@@ -255,16 +255,35 @@ class EntityType:
     @property
     def overview_tiles(self) -> list[tuple[str, str]] | None:
         """
-        The tiles an admin (or the pack) chose for the page of one entity of this type, `data.overview_tiles`
-        parsed (#545); None when nobody chose, and then the page shows its defaults (serializers.overview_tiles).
+        The tiles of the page of one entity of this type, in their order (#545): what an admin chose
+        (`data.overview_tiles`), else the pack's order (`data.pack_overview_tiles`: a pack's `overview_tiles`, kept
+        apart so that applying the pack again never undoes the admin's choice, see
+        EntityManager.manage_entity_type_registry); None when neither says, and then the page shows its defaults
+        (serializers.overview_tiles).
         """
-        raw = self.data.get("overview_tiles")
-        if raw is None:
-            return None
-        try:
-            return parse_overview_tiles(raw)
-        except ValueError:
-            return None
+        for key in ("overview_tiles", "pack_overview_tiles"):
+            raw = self.data.get(key)
+            if raw is None:
+                continue
+            try:
+                return parse_overview_tiles(raw)
+            except ValueError:
+                continue
+        return None
+
+    @property
+    def is_hidden(self) -> bool:
+        """`data.hidden`: only a viewer with `hidden.view` sees the type at all."""
+        return bool(self.data.get("hidden"))
+
+    @property
+    def is_restricted(self) -> bool:
+        """
+        `data.restricted`: the type is for staff only - a viewer needs `entities.view_restricted` (or `hidden.view`)
+        to see it, its pages and its entities. Chat messages are the case: an admin may want them read by the
+        people who moderate, not by every visitor.
+        """
+        return bool(self.data.get("restricted"))
 
     @property
     def main_stat_key(self) -> str | None:
@@ -334,8 +353,9 @@ class EntityType:
             parse_favourites(data["favourites"])
         if data.get("ranking_columns") is not None:
             parse_ranking_columns(data["ranking_columns"])
-        if data.get("overview_tiles") is not None:
-            parse_overview_tiles(data["overview_tiles"])
+        for key in ("overview_tiles", "pack_overview_tiles"):
+            if data.get(key) is not None:
+                parse_overview_tiles(data[key])
         # the stats a pack puts on the dashboard, what was gained in each over the last day (#341)
         if "dashboard" in data and (not isinstance(data["dashboard"], list) or len(data["dashboard"]) > 8
                                     or not all(isinstance(key, str) and is_identifier(key) for key in data["dashboard"])):

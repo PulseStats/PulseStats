@@ -102,7 +102,10 @@ export function EntityTypeDialog({
   const [displayName, setDisplayName] = useState(existing?.display_name ?? "");
   const [autoCreate, setAutoCreate] = useState(existing?.auto_create ?? false);
   const [keepInMemory, setKeepInMemory] = useState(existing?.keep_in_memory ?? true);
-  const [hidden, setHidden] = useState(existing?.hidden ?? false);
+  // who sees it: everyone, staff only (entities.view_restricted) or hidden (hidden.view)
+  const [visibility, setVisibility] = useState<"public" | "staff" | "hidden">(
+    existing?.hidden ? "hidden" : existing?.restricted ? "staff" : "public",
+  );
   const [image, setImage] = useState(existing?.image_setting ?? existing?.image ?? "");
   const [typeImage, setTypeImage] = useState(existing?.type_image_setting ?? "");
   const [imageFit, setImageFit] = useState<ImageFit>(existing?.image_fit ?? "contain");
@@ -159,7 +162,8 @@ export function EntityTypeDialog({
     display_name: displayName,
     auto_create: autoCreate,
     keep_in_memory: keepInMemory,
-    hidden,
+    hidden: visibility === "hidden",
+    restricted: visibility === "staff",
     image: image || null,
     type_image: typeImage || null,
     image_fit: imageFit,
@@ -484,13 +488,24 @@ export function EntityTypeDialog({
                 checked={keepInMemory}
                 onChange={setKeepInMemory}
               />
-              <SwitchRow
-                label="Hidden"
-                hint="Only visible to someone whose role grants hidden.view. The public pages never see it."
-                checked={hidden}
-                onChange={setHidden}
-              />
             </div>
+
+            <Field
+              label="Who sees it"
+              htmlFor="type-visibility"
+              hint="The type, its pages and its entities. Staff only is for what the people who run the servers read and visitors should not — chat messages, for example: a role sees it with entities.view_restricted (Moderator and Manager have it). Hidden is only for roles with hidden.view. The public pages never see either."
+            >
+              <select
+                id="type-visibility"
+                className="input"
+                value={visibility}
+                onChange={(event) => setVisibility(event.target.value as typeof visibility)}
+              >
+                <option value="public">Everyone who can browse the entities</option>
+                <option value="staff">Staff only — roles with entities.view_restricted</option>
+                <option value="hidden">Hidden — roles with hidden.view</option>
+              </select>
+            </Field>
           </div>
         )}
       </form>

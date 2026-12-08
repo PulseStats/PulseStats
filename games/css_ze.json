@@ -954,13 +954,22 @@
             }
         },
         {
-            "code": "weapon"
+            "code": "weapon",
+            "data": {
+                "overview_tiles": ["@rank", "damage", "kills"]
+            }
         },
         {
-            "code": "map"
+            "code": "map",
+            "data": {
+                "overview_tiles": ["@rank", "played", "bosses_killed", "boss_wipes"]
+            }
         },
         {
-            "code": "team"
+            "code": "team",
+            "data": {
+                "overview_tiles": ["@rank", "round_wins", "bosses_killed", "boss_wipes", "humans_wiped"]
+            }
         },
         {
             "code": "country"
@@ -972,6 +981,7 @@
             "code": "boss",
             "display_name": "Bosses",
             "data": {
+                "overview_tiles": ["@rank", "points", "fights_count", "wins", "win_rate", "kills", "damage_taken"],
                 "type_image": "/api/images/types/boss.svg",
                 "auto_create": true
             }

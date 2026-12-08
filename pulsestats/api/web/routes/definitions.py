@@ -50,6 +50,7 @@ from pulsestats.api.web.dependencies import (
     get_entity_type,
     get_server,
     require,
+    restricted_allowed,
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
@@ -88,7 +89,7 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
     """
     data = dict(body.data) if body.data is not None else dict(current)
     sent = body.model_dump(exclude_unset=True)
-    for field in ("auto_create", "keep_in_memory", "hidden"):
+    for field in ("auto_create", "keep_in_memory", "hidden", "restricted"):
         if sent.get(field) is not None:
             data[field] = bool(sent[field])
     # the columns of its ranking tables (data.ranking_columns) and the tiles of its entities' pages
@@ -672,7 +673,7 @@ async def rule_reference(
     """
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
     events = sorted(server.event_manager.events.values(), key=lambda event: event.event_name)
-    types = ser.sorted_types(server, include_hidden)
+    types = ser.sorted_types(server, include_hidden, restricted_allowed(viewer))
     scalar_types = [value.value for value in ValueType if value is not ValueType.ENTITY]
     return {
         "operations": [operation.value for operation in Operation],
@@ -778,7 +779,7 @@ async def export_schema(
     me the JSON" view and a way to copy a working server's schema into a pack.
     """
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    types = ser.sorted_types(server, include_hidden)
+    types = ser.sorted_types(server, include_hidden, restricted_allowed(viewer))
     return {
         "server": {"short_name": server.short_name, "name": server.name, "game": server.game.short_name},
         "entity_types": [

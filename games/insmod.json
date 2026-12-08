@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "marines_wins", "insurgents_wins", "kills", "headshots"],
                 "image": "/api/images/games/insmod/maps/{target_name_lower}.jpg"
             }
         }

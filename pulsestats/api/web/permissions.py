@@ -15,6 +15,8 @@ Permissions are grouped and carry a description, so the panel renders its role e
 
 Naming: `<group>.view` reads, `<group>.manage` writes. `hidden.view` is special: hidden games/servers and hidden
 stats/infos are only serialized for someone who has it, so the public pages (the anonymous role) never leak them.
+`entities.view_restricted` is the same for an entity type an admin made staff only (`data.restricted`, chat messages
+for example): it is not public, and `hidden.view` covers it too.
 """
 from __future__ import annotations
 
@@ -55,6 +57,7 @@ CATALOG: dict[str, dict[str, Any]] = {
         "label": "Entities",
         "permissions": {
             "entities.view": "Browse entities (weapons, maps, teams, countries...) and their values.",
+            "entities.view_restricted": "See the entity types an admin made staff only (chat messages, for example).",
             "entities.manage": "Edit an entity's stat/info values and delete entities.",
         },
     },
@@ -126,6 +129,7 @@ PERM_SERVERS_MANAGE = "servers.manage"
 PERM_DEFINITIONS_VIEW = "definitions.view"
 PERM_DEFINITIONS_MANAGE = "definitions.manage"
 PERM_ENTITIES_VIEW = "entities.view"
+PERM_ENTITIES_VIEW_RESTRICTED = "entities.view_restricted"
 PERM_ENTITIES_MANAGE = "entities.manage"
 PERM_PLAYERS_VIEW = "players.view"
 PERM_PLAYERS_VIEW_SENSITIVE = "players.view_sensitive"
@@ -174,7 +178,8 @@ DEFAULT_ROLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "Moderator",
         "Watches the servers and moderates players; changes nothing else.",
-        (PERM_PANEL_VIEW, *_PUBLIC_READ, PERM_PLAYERS_VIEW_SENSITIVE, PERM_PLAYERS_MANAGE, PERM_EVENTS_VIEW),
+        (PERM_PANEL_VIEW, *_PUBLIC_READ, PERM_PLAYERS_VIEW_SENSITIVE, PERM_PLAYERS_MANAGE, PERM_EVENTS_VIEW,
+         PERM_ENTITIES_VIEW_RESTRICTED),
     ),
     (
         VIEWER_ROLE,

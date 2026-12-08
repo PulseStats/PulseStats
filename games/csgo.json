@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "t_wins", "kills", "headshots"],
                 "image": "/api/images/games/csgo/maps/{target_name_lower}.jpg"
             }
         }

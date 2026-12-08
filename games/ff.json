@@ -3,6 +3,12 @@
     "extends": "source_default.json",
     "entity_types": [
         {
+            "code": "map",
+            "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "ff_team_blue_wins", "ff_team_red_wins", "ff_team_yellow_wins", "ff_team_green_wins", "attackers_wins", "defenders_wins", "kills", "headshots"]
+            }
+        },
+        {
             "code": "player",
             "data": {
                 "favourites": {

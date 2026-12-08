@@ -153,6 +153,7 @@ export default function EntityTypesPage() {
                   {!type.keep_in_memory && <Badge>not cached</Badge>}
                 </Can>
                 {type.hidden && <Badge tone="warn">hidden</Badge>}
+                {type.restricted && !type.hidden && <Badge tone="warn">staff only</Badge>}
               </div>
 
               <div className="tile-foot">

@@ -114,6 +114,8 @@ export interface EntityTypeSummary {
   auto_create: boolean;
   keep_in_memory: boolean;
   hidden: boolean;
+  /** Staff only: seen by a role with `entities.view_restricted` (or `hidden.view`), never by the public pages. */
+  restricted: boolean;
   /**
    * The default image of this type's **entities** (an entity's own `image` wins). Null when the stored one is
    * a pattern naming the entity (`{target_name}`): that is a picture per entity, not one for the type.

@@ -293,10 +293,21 @@ class EntityManager:
         if isinstance(type_data, Mapping) and "subtype" not in type_data and existing is not None \
                 and existing.data.get("subtype") is not None:
             type_data = {**type_data, "subtype": existing.data["subtype"]}
-        # ...and the tiles an admin chose for its pages (#545): a pack that has no opinion keeps them
-        if isinstance(type_data, Mapping) and "overview_tiles" not in type_data and existing is not None \
-                and existing.data.get("overview_tiles") is not None:
-            type_data = {**type_data, "overview_tiles": existing.data["overview_tiles"]}
+        if isinstance(type_data, Mapping):
+            type_data = dict(type_data)
+            # ...and the order of the tiles of its pages: the pack's is its default (`pack_overview_tiles`), and
+            # what an admin chose (`overview_tiles`, #545) stays on top of it whatever the pack says
+            if "overview_tiles" in type_data:
+                pack_tiles = type_data.pop("overview_tiles")
+                if pack_tiles is not None:
+                    type_data["pack_overview_tiles"] = pack_tiles
+            if existing is not None and existing.data.get("overview_tiles") is not None:
+                type_data["overview_tiles"] = existing.data["overview_tiles"]
+            # ...and who may see it: an admin hiding the chat or keeping it for staff must not see a reconnect
+            # publish it again. A pack that names the flag still wins.
+            for flag in ("hidden", "restricted"):
+                if flag not in type_data and existing is not None and existing.data.get(flag) is not None:
+                    type_data[flag] = existing.data[flag]
         entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 

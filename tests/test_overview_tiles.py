@@ -53,9 +53,10 @@ class OverviewTilesTests(WebBase):
         self.assertTrue(main)
         self.assertEqual(tiles(alice), [*main, "builtin:playtime", "builtin:activity", "builtin:last_seen"])
 
+        # an entity's page leads with where it stands
         weapon = await self.page(f"/api/servers/test1/entities/weapon/{self.weapon}")
-        self.assertEqual(tiles(weapon), [f"stat:{stat['stat_key']}" for stat in weapon["stats"]
-                                         if stat["is_main"] or stat["is_leaderboard"]][:5])
+        self.assertEqual(tiles(weapon), ["builtin:rank", *(f"stat:{stat['stat_key']}" for stat in weapon["stats"]
+                                                           if stat["is_main"] or stat["is_leaderboard"])][:6])
 
         france = await self.page(FRANCE)
         self.assertEqual(tiles(france), ["builtin:players", "builtin:playtime",
@@ -109,10 +110,27 @@ class OverviewTilesTests(WebBase):
         await manager.manage_entity_type_registry({"code": "weapon", "display_name": "Weapons", "data": {"auto_create": True}})
         weapon = manager.get_entity_type(code="weapon")
         self.assertEqual(weapon.overview_tiles, [("stat", "kills")])
-        # a pack that does name them wins, as for every other key; null is "the defaults"
+        # nor does a pack that names its own order: that is the default under the admin's choice
+        await manager.manage_entity_type_registry({"code": "weapon", "display_name": "Weapons",
+                                                   "data": {"auto_create": True, "overview_tiles": ["@rank", "info:slot"]}})
+        self.assertEqual(weapon.overview_tiles, [("stat", "kills")])
+
+    async def test_the_pack_decides_the_order_until_an_admin_does(self):
+        manager = self.server.entity_manager
+        path = f"/api/servers/test1/entities/weapon/{self.weapon}"
+        await manager.manage_entity_type_registry({"code": "weapon", "display_name": "Weapons",
+                                                   "data": {"auto_create": True, "overview_tiles": ["kills", "@rank"]}})
+        self.assertEqual(tiles(await self.page(path)), ["stat:kills", "builtin:rank"])
+        await self.choose("weapon", ["@rank"])
+        self.assertEqual(tiles(await self.page(path)), ["builtin:rank"])
+        # back to the defaults is back to the pack's order
+        await self.choose("weapon", [])
+        self.assertEqual(tiles(await self.page(path)), ["stat:kills", "builtin:rank"])
+        # a pack that drops it: the built-in defaults, rank first
         await manager.manage_entity_type_registry({"code": "weapon", "display_name": "Weapons",
                                                    "data": {"auto_create": True, "overview_tiles": None}})
-        self.assertIsNone(weapon.overview_tiles)
+        self.assertEqual(tiles(await self.page(path))[0], "builtin:rank")
+        self.assertNotIn("pack_overview_tiles", manager.get_entity_type(code="weapon").data)
 
     async def test_the_charts_follow_the_chosen_stats(self):
         def charted(code="player"):

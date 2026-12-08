@@ -150,14 +150,21 @@ async def get_server(
     return server
 
 
+def restricted_allowed(viewer: Viewer) -> bool:
+    """Whether the viewer sees the staff-only entity types (data.restricted): `hidden.view` sees them too."""
+    return viewer.can(perms.PERM_ENTITIES_VIEW_RESTRICTED) or viewer.can(perms.PERM_HIDDEN_VIEW)
+
+
 def get_entity_type(server: Any, code: str, viewer: Viewer | None = None) -> Any:
     """
     The entity type `code` of `server`. Given the viewer, a hidden type is a 404 without `hidden.view`, like a
-    hidden server: the listing leaves it out (serializers.sorted_types), and its URLs must not serve it either.
+    hidden server, and a staff-only one (data.restricted) without `entities.view_restricted`: the listing leaves
+    them out (serializers.sorted_types), and their URLs must not serve them either.
     """
     entity_type = server.entity_manager.get_entity_type(code=code)
-    if entity_type is None or (viewer is not None and (entity_type.data or {}).get("hidden")
-                               and not viewer.can(perms.PERM_HIDDEN_VIEW)):
+    if entity_type is None or (viewer is not None and (
+            (entity_type.is_hidden and not viewer.can(perms.PERM_HIDDEN_VIEW))
+            or (entity_type.is_restricted and not restricted_allowed(viewer)))):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
     return entity_type
 

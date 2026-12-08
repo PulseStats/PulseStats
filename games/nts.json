@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "jinrai_wins", "nsf_wins", "kills", "headshots"],
                 "image": "/api/images/games/nts/maps/{target_name_lower}.jpg"
             }
         }

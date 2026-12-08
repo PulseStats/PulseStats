@@ -380,6 +380,18 @@ def default_entity_types(server: Any) -> list[str]:
             if entity_type.code not in (PLAYER_ENTITY_TYPE, SERVER_ENTITY_TYPE) and not entity_type.auto_create]
 
 
+def _pack_type_data(entity_type: Any) -> dict[str, Any]:
+    """
+    A type's `data` as a pack writes it: the order of its pages' tiles is one `overview_tiles` there - the admin's
+    choice when there is one, else the pack's (`pack_overview_tiles`, see EntityManager.manage_entity_type_registry).
+    """
+    data = dict(entity_type.data)
+    pack_tiles = data.pop("pack_overview_tiles", None)
+    if data.get("overview_tiles") is None and pack_tiles is not None:
+        data["overview_tiles"] = pack_tiles
+    return data
+
+
 async def generate(context: Any, repository: Any, server: Any, entity_types: list[str] | None = None,
                    description: str | None = None) -> dict[str, Any]:
     """
@@ -400,7 +412,7 @@ async def generate(context: Any, repository: Any, server: Any, entity_types: lis
     pack: dict[str, Any] = {}
     if description:
         pack["_comment"] = description
-    pack["entity_types"] = [_compact({"code": t.code, "display_name": t.display_name, "data": dict(t.data)})
+    pack["entity_types"] = [_compact({"code": t.code, "display_name": t.display_name, "data": _pack_type_data(t)})
                             for t in types]
     pack["infos"] = [
         _compact({"entity_type": t.code, "info_key": d.info_key, "display_name": d.display_name,
