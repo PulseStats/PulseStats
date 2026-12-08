@@ -1508,6 +1508,10 @@ export interface ConfigRow {
   /** The config group that sets it right now (source "group"), and the value the server goes back to after. */
   group?: string;
   base?: unknown;
+  /** Whether rules read the key, so it may hold a formula (#294), and whether its value (its base) is one. */
+  takes_formula: boolean;
+  is_formula: boolean;
+  base_is_formula?: boolean;
 }
 
 /** Config values that are only in force some of the time (`pulsestats_config_groups`): Christmas, a happy hour. */

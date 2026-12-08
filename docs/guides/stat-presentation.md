@@ -83,7 +83,8 @@ group where they hit zombies most (the eight `*_hits`), and the map the one they
 most. Defending damage is weighted `0.001`, a point per 1000 damage like the defense points
 (`css_zescape.human_damage_required`), so one infection or one more time played counts as much as 1000 damage.
 On `games/css_default.json`: the team by time played, the hit group by hits, and the map by times played.
-`tools/clone_defaults.sql` gives a server's types the pack's `favourites` when they have none of their own: the
+`tools/clone_defaults.sql` gives a server's types the pack's `favourites` (and its `dashboard`, `ranking_columns`,
+`main_stat` and order of the tiles) when they have none of their own: the
 daemon creates the `player` type itself, so cloning never gave it the pack's `data`.
 
 **Each favourite has a page** (`/servers/<ref>/players/<id>/favourites/<name>`, linked from the profile's tiles):
@@ -191,8 +192,11 @@ closed with (sessions and IP, first seen and last change, last seen) at the end.
 A pack sets it on its entity types (games/css_default.json does for its players, with **KPD** after the kills and
 deaths), and an admin changes it from the panel: **Ranking table** on the players page or on the type's page (it
 needs `definitions.manage`), or **Columns** on the table itself, adds, removes and reorders the columns - stats,
-infos and the row's own - and **Back to the defaults** clears the choice.
-Without one, a table shows what it always did: the type's main stats, the infos flagged with `ranking` (above),
+infos and the row's own - and **Back to the defaults** clears the choice, back to the pack's columns. The pack's are
+kept apart (`data.pack_ranking_columns`), so the admin's choice wins and applying the pack again never undoes it.
+Columns stored by a version that did not keep them apart count as the admin's when the pack now names others: **Back to
+the defaults** takes the pack's.
+Without either, a table shows what it always did: the type's main stats, the infos flagged with `ranking` (above),
 and for players the ranked stat, playtime, activity, the other stats, last seen.
 
 The columns are only what a table *shows*: the ranking itself is still by the stat the type is ranked by

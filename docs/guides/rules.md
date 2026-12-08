@@ -35,7 +35,7 @@ A stat says what each event does to it:
 - Operations: `increment`, `decrement`, `absolute` (set). The value is a number, a bool, an expression, an
   `if` / `elif` / `else` list (the first branch whose condition is true gives the value; no branch = no change), or
   a `for` loop over a list ([Looping over a list](rules-actions.md#looping-over-a-list-for)).
-- Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / attacker.stats.skill"}`.
+- Declare rule-local values before operations with `"variables": {"skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"}`.
   Use `variables.skill_ratio` in `if` / `elif` conditions and their `then` expressions. An operation can also capture
   its final evaluated operand for later rules: `"increment": {"variable": "attacker_skill_change", "value": 3}`.
   Names must be unique within that event, and values do not carry across events.
@@ -88,7 +88,8 @@ else stays the text it is: `"skill"`, `"{green}[PulseStats]{default}"`, `"Top-Ki
 another one (`"config.boss_points * 2"`), at most 8 deep and never itself, and one expression works out at most 64
 config formulas in all, every level counted; an error in one names its key. Only values read by an expression are
 worked out: the settings the daemon reads itself (`MinPlayers`, `IncludeBots*`...) keep
-their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other.
+their kind, and the panel refuses a formula there. Anywhere else a number and a formula may replace each other: `5`
+typed over a formula in the panel is the number 5, and the API refuses the text `"5"` there.
 
 **A division by zero is `0`**, for `/`, `//` and `%` alike. `stats.headshots / stats.kills` is the normal shape of a
 ratio and it divides by zero for every player who has not killed anybody yet; a pack would otherwise have to write

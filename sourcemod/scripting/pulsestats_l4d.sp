@@ -329,7 +329,7 @@ public void Event_FriendlyFire(Event event, const char[] name, bool dontBroadcas
 	int guilty = GetClientOfUserId(event.GetInt("guilty"));
 	if (guilty < 1 || IsFakeClient(guilty))
 		return;
-	float now = GetGameTime();
+	float now = GetEngineTime();                // the game time starts again with every map
 	if (now - g_fLastFriendlyFire[guilty] < 1.0)
 		return;
 	g_fLastFriendlyFire[guilty] = now;

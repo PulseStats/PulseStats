@@ -144,6 +144,20 @@ class ClanTests(WebBase):
         await self.connect(B, "Bob", 2, GROUP)                            # the clan they have is no change
         self.assertEqual(pm.get_player(B).get_info_value("clan"), GID)
 
+    async def test_coming_back_to_the_clan_they_just_left_is_never_held_back(self):
+        """A game client can say it has no clan while it loads a map, then its clan again: that is no change."""
+        pm = self.server.player_manager
+        for _ in range(2):
+            await self.push_clan(A, 0)
+            self.assertEqual(pm.get_player(A).get_info_value("clan"), "")
+            self.assertEqual(await self.push_clan(A, GROUP), 1)
+            self.assertEqual(pm.get_player(A).get_info_value("clan"), GID)
+        await self.push_clan(A, 0)
+        self.assertEqual(await self.push_clan(A, OTHER), 0)          # another clan still waits for its turn
+        self.assertEqual(pm.get_player(A).get_info_value("clan"), "")
+        self.assertEqual(await self.push_clan(A, GROUP), 1)          # and is dropped by the way back
+        self.assertNotIn(A, pm._clan_pending)
+
     async def test_a_clan_steam_does_not_know_and_nobody_wears_leaves_the_cache(self):
         em = self.server.entity_manager
         junk = clan_gid(9999)

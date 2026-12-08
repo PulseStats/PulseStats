@@ -62,7 +62,7 @@ Registering the same definition again is free (nothing is written), so a plugin 
 {"method": "push", "push": {"type": "event", "events": [
     {"name": "player_death", "seq": 42, "time": 1761730000, "data": {"attacker": "76561198000000001", "victim": "76561198000000002", "weapon": "ak47", "headshot": true}}]}}
 {"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "ip": "198.51.100.7", "userid": 12, "bot": false}}}
-{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true}}}
+{"method": "push", "push": {"type": "player", "action": "connect", "player": {"unique_id": "76561198000000001", "name": "Alice", "userid": 12, "resumed": true, "alive": true}}}
 {"method": "push", "push": {"type": "player", "action": "name", "player": {"unique_id": "76561198000000001", "name": "Alice renamed"}}}
 {"method": "push", "push": {"type": "player", "action": "state", "player": {"unique_id": "76561198000000001", "state": "afk"}}}
 {"method": "push", "push": {"type": "player", "action": "alive", "player": {"unique_id": "76561198000000001", "alive": true}}}
@@ -92,7 +92,8 @@ out: it is always the server that sends the request, and another name is refused
 - **Clans**: `clan_id` is the player's `cl_clanid`, sent on `connect` and by the `clan` action when it changes; `"0"`
   is no clan. A player's clan changes at most once every 5 minutes, reconnects included: a change that comes sooner
   is answered `"accepted": 0` and applied when its turn comes if they are still connected, the latest one winning.
-  Going back to the clan they have, or to none, is never held back. Steam is asked about two groups at a time.
+  Going back to the clan they have or just left, or to none, is never held back. `pulsestats_core` sends a change once
+  the player is in game and it has not moved for 3 seconds, so a map load is not a change. Steam is asked about two groups at a time.
   `clan_tag` and `clan_name` (optional, on `connect` and `clan`) are what the game says the group is called: a
   CS:S or CS:GO client sends them itself (`ClanTagChanged`), and pulsestats_core passes them on. They name the clan
   while Steam has not answered about it, or for good when it never does (steamcommunity.com unreachable, a private
@@ -108,7 +109,10 @@ out: it is always the server that sends the request, and another name is refused
   to the last one is back. The daemon processes a push before it reads the next frame, so pushes that do not wait
   pile up unread in the socket buffers while a backlog is replayed. It also reconnects when the daemon stops
   answering: no handshake reply within 30 s, or a request left unanswered for 60 s. It reads frames of up to 1 MB,
-  the same limit the daemon applies to what it receives.
+  the same limit the daemon applies to what it receives. A frame that is not valid JSON is answered with an error that
+  has no `request_id`, and the connection is closed. When that frame was an event push, `pulsestats_core` sends its
+  events again one at a time and drops the one that is refused alone (an error in the SourceMod log names it), so one
+  bad event never stops the others.
 - **Added-up events**: what fires many times a second is not sent once per occurrence. The CS:S plugins add hits up
   per attacker, victim, hitgroup (and weapon, in ZE) and send one `player_hurt` per line every
   `sm_pulsestats_hits_interval` seconds, with `hits` (how many hits it stands for) and `damage` (their total); shots
@@ -136,8 +140,9 @@ out: it is always the server that sends the request, and another name is refused
   lost) or `error` (with `error`). A `report` that is not one of these refuses the event. `trigger` takes the same
   `report` to filter its `changes`.
 - **Leaderboards**: `get leaderboard` without `entity_type` is about players; without `stat_key` it ranks by the type's
-  main stat (`main_player_stat` of the server for players, then the pack's `config.MainPlayerStat`, then the type's
-  own `data.main_stat`, then the leaderboard stat with `is_main`, then the first leaderboard stat — see
+  main stat (for players `main_player_stat` of the server, then the admin's "Ranked by", then the pack's
+  `config.MainPlayerStat`; then the type's own `data.main_stat`, then the leaderboard stat with `is_main`, then the
+  first leaderboard stat — see
   [Add a game and a server](../guides/games-and-servers.md)).
   `get entity` gives the `display_names` of the stats and infos it returns.
 - **Players**: the daemon only counts what happens to players it knows (`connect`), and fires `player_connect` /

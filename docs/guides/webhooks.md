@@ -21,6 +21,9 @@ sees. A bot polling the website would announce late, or twice.
 
 A server can have several: the weeks in `#hall-of-fame`, the maps in `#match-results`.
 
+A webhook keeps a period type you delete, shown as *(deleted)* when you edit it, and announces it again if you add
+the type back. Untick it to forget it; with nothing left ticked the webhook announces every period.
+
 ## What is posted
 
 | Format | Body |
@@ -38,8 +41,10 @@ finds): those fire no events either.
 
 Posting is **best effort**, and never in the way of a close:
 
-* It runs in a task of its own, after the period is written and its events fired, with a deadline of a few
+* It runs in a task and threads of its own, after the period is written and its events fired, with a deadline of a few
   seconds. A slow or dead Discord holds nothing.
+* A daemon that stops finishes the posts under way, for 10 seconds at most; what is left then is dropped, with a
+  warning in the log.
 * A failure (a deleted webhook, a typo, Discord's rate limit) is a **warning** in the log and `last_error` on the
   webhook's row, which the panel shows. It is not retried: the next period posts as usual.
 * A redirect is not followed: a webhook answers, it does not send the daemon elsewhere.
