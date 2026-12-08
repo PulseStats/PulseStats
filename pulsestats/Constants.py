@@ -88,6 +88,15 @@ BUILTIN_INFOS: tuple[dict, ...] = (
     {"entity_type": "clan", "info_key": CLAN_MEMBERS_INFO, "display_name": "Members on Steam",
      "description": "How many members the Steam group has", "value_type": "int", "default_value": 0},
 )
+# The types the daemon creates itself and needs to auto-create (EntityManager._ensure_builtin_types): a connecting
+# player, this server, a player's GeoIP country and their Steam group (#304).
+BUILTIN_ENTITY_TYPES: dict[str, str] = {
+    PLAYER_ENTITY_TYPE: "Players",
+    SERVER_ENTITY_TYPE: "Servers",
+    COUNTRY_ENTITY_TYPE: "Countries",
+    CLAN_ENTITY_TYPE: "Clans",
+}
+
 # cl_clanid is a group's 32-bit account id; its SteamID64 is that plus this (universe 1, account type 7: a clan)
 STEAM_GROUP_ID64_BASE: int = 103582791429521408
 
