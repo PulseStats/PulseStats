@@ -25,6 +25,32 @@ example: *best zombie killer of the map*, *player of the week*, *most played map
 Open a server, then **Awards**: *who holds what* shows the current winner of every award, and the history lists
 every award ever given. Players also see their awards on their profile and with `!awards` in game.
 
+### Finding awards
+
+The **Awards** page can answer most questions about who won what. Every search is part of the page's address, so
+you can copy the link and send it to someone.
+
+- **Search every award** lists every award given, newest first. Narrow it by:
+    - **who won it** (a name or a SteamID),
+    - **the award**, picked from the list or found by typing part of its name (*killer* finds every killer award),
+    - **More filters**: the kind of period (map, day, week) and then **one** of its recent periods - say, the map
+      that was played an hour ago -, the map it was won on, what won it (players, maps, weapons, clans), the
+      placing, and a date range.
+
+    You can also read it **oldest first** or by **highest value** (the biggest winning scores first: pick one award
+    for this).
+- **Leaders** is the medal table: who has won the most, with their gold, silver and bronze medals, most golds first.
+  The same filters work here, so you can see *who won the most this month*, *who won the most on ze_mako* or
+  *which map wins "map of the day" most often*. **Their awards** on each row opens the list of what they won.
+  Players who hid their rank or their profile are not in the medal table, as on the leaderboard.
+
+Awards are also one click away from the pages they are about:
+
+- a **period**'s page (a map that was played) has **See these awards in the awards log**,
+- a **map**'s, a weapon's or a clan's page has an **Awards** tab: the awards it won and, for a map, the awards won
+  on it, with **Who won the most here**,
+- a **player**'s profile has an **Awards** tab you can search by award, kind of period and dates.
+
 ### Add an award
 
 **Awards → Add an award**, then choose:

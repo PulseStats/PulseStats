@@ -19,6 +19,7 @@ import type { EntityTypeSummary, PeriodDetail } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useApi } from "../hooks/useApi";
 import { AwardGivenCard, groupGivenAwards } from "../components/Awards";
+import { awardLogHref } from "../components/AwardSearch";
 import {
   Badge,
   Card,
@@ -121,8 +122,16 @@ export default function PeriodPage() {
       <Card
         title={data.is_open ? "Awards if it closed now" : "Awards"}
         action={
-          <span className="muted">
-            {data.is_open ? "computed from the live counters" : `${given.length} award${given.length === 1 ? "" : "s"}`}
+          <span className="row">
+            <span className="muted">
+              {data.is_open ? "computed from the live counters" : `${given.length} award${given.length === 1 ? "" : "s"}`}
+            </span>
+            {/* the awards log narrowed to this one period: every placing as rows, sortable, and a link to send */}
+            {!data.is_open && given.length > 0 && (
+              <Link className="button quiet small" to={awardLogHref(serverRef, { period_id: data.id })}>
+                See these awards in the awards log
+              </Link>
+            )}
           </span>
         }
       >

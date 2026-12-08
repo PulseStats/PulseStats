@@ -1282,6 +1282,47 @@ export interface AwardsPage extends Page<Award> {
   period_kinds: PeriodKind[];
   /** The scopes awards have actually been won on — the maps — most first. */
   scopes: { target_name: string; awards: number }[];
+  /** The kinds of thing an award is won by on this server — players, maps, weapons — for the "won by" filter. */
+  entity_types: { code: string; display_name: string }[];
+  /** With `?period_id=`, the period whose awards these are, so a page opened from a link can name it. */
+  period?: AwardSearchPeriod | null;
+}
+
+export interface AwardSearchPeriod {
+  id: number;
+  kind: string;
+  display_name: string;
+  scope_target_name: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+/** One row of the medal table (`GET .../awards/leaders`): a winner and their medals. */
+export interface AwardLeader {
+  position: number;
+  entity_id: number;
+  entity_type: string | null;
+  target_name: string | null;
+  name: string | null;
+  image: string | null;
+  image_fit?: ImageFit;
+  golds: number;
+  silvers: number;
+  bronzes: number;
+  /** Every placing, the golds included. */
+  podiums: number;
+  last_won: string | null;
+}
+
+/** Who has the most awards, and what there is to narrow it by (the log's own controls). */
+export interface AwardLeadersPage extends Page<AwardLeader> {
+  definitions: AwardDefinitionSummary[];
+  period_kinds: PeriodKind[];
+  scopes: { target_name: string; awards: number }[];
+  entity_types: { code: string; display_name: string }[];
+  period?: AwardSearchPeriod | null;
+  /** True when the players who hid their rank or profile are left out, as on the leaderboard. */
+  hidden_players_excluded: boolean;
 }
 
 export interface AwardDefinitionSummary {

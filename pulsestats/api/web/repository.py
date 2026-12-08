@@ -80,6 +80,14 @@ STAT_CHANGE_LOG_ORDERS = {
 }
 STAT_CHANGE_DIRECTIONS = ("gained", "lost")
 
+# How a page of the award log can be ordered. `newest` is the log as it always read; `value` is "the biggest
+# winning scores" - most useful narrowed to one award, where the values are one kind of number.
+AWARD_LOG_ORDERS = {
+    "newest": "pe.ended_at DESC, a.award_key, a.rank_position",
+    "oldest": "pe.ended_at ASC, a.award_key, a.rank_position",
+    "value": "a.value DESC, pe.ended_at DESC, a.award_key, a.rank_position",
+}
+
 
 def _stat_change_condition(server_id: int, ids: list[int], stat_id: int, reason: str | None,
                            since: datetime | None, until: datetime | None,
@@ -1490,18 +1498,22 @@ class WebRepository:
         )
         return {str(row["award_key"]): int(row["total"]) for row in rows}
 
-    def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
-                    limit: int = 50, offset: int = 0, period_kind: str | None = None,
-                    scope: str | None = None, winner: str | None = None, rank: int | None = None,
-                    since: datetime | None = None, until: datetime | None = None,
-                    ) -> tuple[list[dict[str, Any]], int]:
+    def _award_filter(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
+                      period_kind: str | None = None, scope: str | None = None, winner: str | None = None,
+                      rank: int | None = None, since: datetime | None = None, until: datetime | None = None,
+                      period_id: int | None = None, type_id: int | None = None, target: str | None = None,
+                      award_keys: Collection[str] | None = None, exclude_hidden_players: bool = False,
+                      ) -> tuple[str, str, list[Any]] | None:
         """
-        The award log, newest first, narrowed by whatever the caller asked for.
+        The JOINs, the WHERE and its parameters of an award search: the log (`list_awards`) and the medal table
+        (`award_leaders`) are the same search read two ways, so they are narrowed by one piece of SQL and can
+        never disagree about what "the awards of ze_a" are.
 
-        Every filter is SQL rather than a sieve over one page, so `total` and the pager agree with what is shown.
-        `scope` is the period's scope entity — the map an award was won on — and `winner` matches a name or a
-        target name, which for a player means their current name or their SteamID.
+        None means nothing can match - `award_keys` is an empty list, a text search over the award names that
+        found no award - and the caller answers an empty page without asking the database.
         """
+        if award_keys is not None and not award_keys:
+            return None
         joins = [
             "JOIN pulsestats_periods pe ON pe.id = a.period_id",
             "JOIN pulsestats_entities e ON e.id = a.entity_id",
@@ -1515,12 +1527,29 @@ class WebRepository:
         if award_key:
             conditions.append("a.award_key = %s")
             params.append(award_key)
+        if award_keys is not None:
+            keys = sorted(set(award_keys))
+            conditions.append(f"a.award_key IN ({_placeholders(keys)})")
+            params.extend(keys)
         if period_kind:
             conditions.append("pe.kind = %s")
             params.append(period_kind)
+        if period_id is not None:
+            # the awards ONE period gave: uq_award_rank leads with period_id, so this is an index range
+            conditions.append("a.period_id = %s")
+            params.append(int(period_id))
         if scope:
             conditions.append("scope.target_name = %s")
             params.append(scope)
+        if type_id is not None:
+            # what kind of thing won it - a player, a map, a weapon, a clan - whatever the award ranks
+            conditions.append("e.type_id = %s")
+            params.append(int(type_id))
+        if target:
+            # one winner exactly, by the name it is stored under (a player's SteamID, a map's file name); with
+            # `type_id` it is the (type_id, target_name) key of pulsestats_entities and so one entity
+            conditions.append("e.target_name = %s")
+            params.append(target)
         if rank is not None:
             conditions.append("a.rank_position = %s")
             params.append(rank)
@@ -1535,7 +1564,35 @@ class WebRepository:
             # the display name a player carries now, the name an entity was stored under, or a raw SteamID
             conditions.append("(p.current_name LIKE %s OR e.target_name LIKE %s)")
             params.extend([f"%{winner}%", f"%{winner}%"])
-        where, join_sql = " AND ".join(conditions), " ".join(joins)
+        if exclude_hidden_players:
+            # a ranking of people: the players who asked to be left out of rankings are, as on the leaderboard
+            conditions.append("(p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0))")
+        return " ".join(joins), " AND ".join(conditions), params
+
+    def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
+                    limit: int = 50, offset: int = 0, period_kind: str | None = None,
+                    scope: str | None = None, winner: str | None = None, rank: int | None = None,
+                    since: datetime | None = None, until: datetime | None = None,
+                    period_id: int | None = None, type_id: int | None = None, target: str | None = None,
+                    award_keys: Collection[str] | None = None, sort: str = "newest",
+                    ) -> tuple[list[dict[str, Any]], int]:
+        """
+        The award log, newest first, narrowed by whatever the caller asked for.
+
+        Every filter is SQL rather than a sieve over one page, so `total` and the pager agree with what is shown.
+        `scope` is the period's scope entity — the map an award was won on — and `winner` matches a name or a
+        target name, which for a player means their current name or their SteamID. `period_id`, `type_id`,
+        `target` and `award_keys` (the awards a text search over their names found) are the "find an award"
+        filters of the awards page, and `sort` one of AWARD_LOG_ORDERS.
+        """
+        order = AWARD_LOG_ORDERS.get(sort)
+        if order is None:
+            raise ValueError(f"Unknown award order {sort!r}")
+        search = self._award_filter(server_id, entity_id, award_key, period_kind, scope, winner, rank, since,
+                                    until, period_id, type_id, target, award_keys)
+        if search is None:
+            return [], 0
+        join_sql, where, params = search
         total = self.db.fetch_one(
             f"SELECT COUNT(*) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
         rows = self.db.fetch_all(
@@ -1543,7 +1600,46 @@ class WebRepository:
             f"pe.ended_at, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
             f"scope.target_name AS scope_target_name "
             f"FROM pulsestats_awards a {join_sql} "
-            f"WHERE {where} ORDER BY pe.ended_at DESC, a.award_key, a.rank_position LIMIT %s OFFSET %s",
+            f"WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
+        )
+        return rows, int(total["total"]) if total else 0
+
+    def award_leaders(self, server_id: int, limit: int = 50, offset: int = 0, award_key: str | None = None,
+                      period_kind: str | None = None, scope: str | None = None, since: datetime | None = None,
+                      until: datetime | None = None, period_id: int | None = None, type_id: int | None = None,
+                      award_keys: Collection[str] | None = None, exclude_hidden_players: bool = True,
+                      ) -> tuple[list[dict[str, Any]], int]:
+        """
+        Who has the most awards: every entity that ever placed, ranked by its medals - golds (firsts), then
+        silvers, then bronzes, then every placing - narrowed by the same search as the log.
+
+        `award_holders` is this for ONE award, on that award's own page; this is the question across all of them
+        ("who has won the most this month", "which map has the most best-map awards"), which no page of the log
+        can answer because a log is one row per placing, not one per winner. `total` is the number of winners,
+        so the pager walks the table and not the rows it was counted from.
+
+        `exclude_hidden_players` is the leaderboard's rule: a medal table is a ranking, and a player who asked to
+        stay out of rankings (hide_rank) or hid their profile is left out of it for whoever cannot see them.
+        """
+        search = self._award_filter(server_id, award_key=award_key, period_kind=period_kind, scope=scope,
+                                    since=since, until=until, period_id=period_id, type_id=type_id,
+                                    award_keys=award_keys, exclude_hidden_players=exclude_hidden_players)
+        if search is None:
+            return [], 0
+        join_sql, where, params = search
+        total = self.db.fetch_one(
+            f"SELECT COUNT(DISTINCT a.entity_id) AS total FROM pulsestats_awards a {join_sql} WHERE {where}", params)
+        rows = self.db.fetch_all(
+            f"SELECT a.entity_id, e.target_name, e.data AS entity_data, e.type_id, p.current_name, "
+            f"SUM(CASE WHEN a.rank_position = 1 THEN 1 ELSE 0 END) AS golds, "
+            f"SUM(CASE WHEN a.rank_position = 2 THEN 1 ELSE 0 END) AS silvers, "
+            f"SUM(CASE WHEN a.rank_position = 3 THEN 1 ELSE 0 END) AS bronzes, "
+            f"COUNT(*) AS podiums, MAX(pe.ended_at) AS last_won "
+            f"FROM pulsestats_awards a {join_sql} WHERE {where} "
+            f"GROUP BY a.entity_id, e.target_name, e.data, e.type_id, p.current_name "
+            f"ORDER BY golds DESC, silvers DESC, bronzes DESC, podiums DESC, last_won DESC, a.entity_id "
+            f"LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0

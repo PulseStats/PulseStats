@@ -309,13 +309,161 @@ def _period_stub(row: dict[str, Any]) -> Any:
     return _Stub()
 
 
+def _award_search(server: Any, award_name: str | None, entity_type: str | None) -> tuple[list[str] | None, int | None]:
+    """
+    The two filters of an award search the database cannot read as typed: an award's NAME and a winner's TYPE.
+
+    Award names live on the definitions, which the daemon holds in memory - `pulsestats_awards` only has the
+    key - so "killer" becomes the keys of every award whose display name (or key) has it, before the query, and
+    the query stays an indexed `award_key IN (...)`. An empty list is an answer ("no award is called that"),
+    which the repository returns as an empty page; None is "no name was asked for".
+
+    The type is a code in the URL (`players`, `map`) and an id in the table; one that does not exist is a 400,
+    the way `GET .../periods/{id}?entity_type=` answers it, rather than a quietly empty page.
+    """
+    award_keys = None
+    if award_name and award_name.strip():
+        needle = award_name.strip().lower()
+        award_keys = sorted({definition.award_key
+                             for definitions_of_kind in server.period_manager.awards.values()
+                             for definition in definitions_of_kind
+                             if needle in (definition.display_name or "").lower()
+                             or needle in definition.award_key.lower()})
+    type_id = None
+    if entity_type:
+        type_object = server.entity_manager.get_entity_type(code=entity_type)
+        if type_object is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No entity type '{entity_type}' on this server")
+        type_id = type_object.id
+    return award_keys, type_id
+
+
+async def _award_filter_options(context: WebContext, server: Any, repository: WebRepository) -> dict[str, Any]:
+    """
+    What there is to filter the awards BY, for the page to build its controls from without a second request:
+    the award definitions, the period kinds that define one, the scopes that have actually given one and the
+    kinds of thing an award is won by.
+    """
+    definitions = [definition for definitions_of_kind in server.period_manager.awards.values()
+                   for definition in definitions_of_kind]
+    # The kinds that define an award, not every kind the server has: a filter that can only return nothing is
+    # noise. `level` rides along (and orders them, finest first) because a reader groups awards by period the
+    # way the pack nests them - a map, then a day, then a week.
+    defines_an_award = {definition.period_kind for definition in definitions}
+    scopes = await context.run(repository.award_scopes, server.id)
+    # who an award can be won by - players, maps, weapons, clans - named the way the rest of the panel names them
+    won_by: dict[str, str] = {}
+    for definition in definitions:
+        code = definition.entity_type_code
+        if code and code not in won_by:
+            entity_type = server.entity_manager.get_entity_type(code=code)
+            won_by[code] = getattr(entity_type, "display_name", None) or code
+    return {
+        "definitions": [
+            {
+                "award_key": definition.award_key,
+                "display_name": definition.display_name,
+                "period_kind": definition.period_kind,
+                "entity_type": definition.entity_type_code,
+                "top_n": definition.top_n,
+                "scope_target": definition.scope_target,
+            }
+            for definition in definitions
+        ],
+        "period_kinds": [entry for entry in ser.period_kinds(server) if entry["kind"] in defines_an_award],
+        "scopes": [{"target_name": row["target_name"], "awards": int(row["awards"])} for row in scopes],
+        "entity_types": [{"code": code, "display_name": name}
+                         for code, name in sorted(won_by.items(), key=lambda item: item[1].lower())],
+    }
+
+
+async def _period_summary(context: WebContext, server: Any, repository: WebRepository,
+                          period_id: int | None) -> dict[str, Any] | None:
+    """
+    With `?period_id=`, which period that is - its kind, its map, when it ended - so a page opened from a link
+    ("see these awards in the log") can say what it is showing. None for no period, or one of another server.
+    """
+    if period_id is None:
+        return None
+    period = await context.run(repository.get_period, period_id)
+    if period is None or int(period.get("server_id") or 0) != server.id:
+        return None
+    period_type = server.period_manager.types.get(period["kind"])
+    return {
+        "id": int(period["id"]), "kind": period["kind"],
+        "display_name": getattr(period_type, "display_name", None) or period["kind"],
+        "scope_target_name": period.get("scope_target_name"),
+        "started_at": ser.iso(period.get("started_at")), "ended_at": ser.iso(period.get("ended_at")),
+    }
+
+
 @router.get("/{server_ref}/awards")
 async def list_awards(
     award_key: str | None = Query(None, description="Only this award"),
+    award_name: str | None = Query(None, max_length=64,
+                                   description="Only the awards whose name (or key) has this text"),
     period_kind: str | None = Query(None, description="Only awards from periods of this kind (map, day, week...)"),
+    period_id: int | None = Query(None, ge=1, description="Only the awards this one period gave"),
     scope: str | None = Query(None, description="Only awards won on this scope entity (a map's target name)"),
+    entity_type: str | None = Query(None, max_length=64,
+                                    description="Only awards won by entities of this type (player, map, weapon...)"),
+    target: str | None = Query(None, max_length=128,
+                               description="Only the awards of this one winner, by target name (with entity_type)"),
     winner: str | None = Query(None, max_length=128, description="Name or target name of the winner, a substring"),
     rank: int | None = Query(None, ge=1, description="Only this placing (1 = the winners)"),
+    since: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only awards given at or after this moment")] = None,
+    until: Annotated[datetime | None, NAIVE_UTC,
+                     Query(description="Only awards given at or before this moment")] = None,
+    sort: str = Query("newest", pattern="^(newest|oldest|value)$",
+                      description="newest (default) or oldest first, or the biggest winning values first"),
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_PERIODS_VIEW)),
+    repository: WebRepository = Depends(web_repository),
+    paging: Paging = Depends(get_paging),
+) -> dict:
+    """
+    Every award given on this server, newest first (the "hall of fame" of the website), narrowed by any of the
+    filters above: one award or the awards whose name has some text, one period kind or one period, the map it
+    was won on, what kind of thing won it and which one, who won it, the placing, a date range.
+
+    They are SQL, not a filter over one page, so `total` and the pager follow them. The payload also carries
+    what there is to filter *by* — the award definitions, the period kinds and the scopes that have actually
+    given an award, the types awards are won by — so the page can build its own controls without a second
+    round of requests. With `period_id` it carries that period too (`period`), so a page opened from a link
+    can say which map it is showing the awards of.
+    """
+    award_keys, type_id = _award_search(server, award_name, entity_type)
+    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit,
+                                    paging.offset, period_kind, scope, winner, rank, since, until,
+                                    period_id, type_id, target, award_keys, sort)
+    definitions = {definition.award_key: definition
+                   for definitions_of_kind in server.period_manager.awards.values()
+                   for definition in definitions_of_kind}
+    types_by_id = {entity_type.id: entity_type
+                   for entity_type in server.entity_manager.entity_types.values()}
+    payload = ser.page([ser.award_row(row, definitions, types_by_id) for row in rows],
+                       total, paging.limit, paging.offset)
+    payload.update(await _award_filter_options(context, server, repository))
+    payload["period"] = await _period_summary(context, server, repository, period_id)
+    payload["filters"] = {"award_key": award_key, "award_name": award_name, "period_kind": period_kind,
+                          "period_id": period_id, "scope": scope, "entity_type": entity_type, "target": target,
+                          "winner": winner, "rank": rank, "since": ser.iso(since), "until": ser.iso(until),
+                          "sort": sort}
+    return payload
+
+
+@router.get("/{server_ref}/awards/leaders")
+async def award_leaders(
+    award_key: str | None = Query(None, description="Only this award"),
+    award_name: str | None = Query(None, max_length=64,
+                                   description="Only the awards whose name (or key) has this text"),
+    period_kind: str | None = Query(None, description="Only awards from periods of this kind (map, day, week...)"),
+    period_id: int | None = Query(None, ge=1, description="Only the awards this one period gave"),
+    scope: str | None = Query(None, description="Only awards won on this scope entity (a map's target name)"),
+    entity_type: str | None = Query(None, max_length=64,
+                                    description="Only winners of this type (player, map, weapon...)"),
     since: Annotated[datetime | None, NAIVE_UTC,
                      Query(description="Only awards given at or after this moment")] = None,
     until: Annotated[datetime | None, NAIVE_UTC,
@@ -327,44 +475,50 @@ async def list_awards(
     paging: Paging = Depends(get_paging),
 ) -> dict:
     """
-    Every award given on this server, newest first (the "hall of fame" of the website), narrowed by any of the
-    filters above: one award, one period kind, the map it was won on, who won it, the placing, a date range.
+    Who has the most awards: one row per winner with their medals - `golds` (firsts), `silvers`, `bronzes` and
+    `podiums` (every placing) - ranked golds first, the way a medal table is read.
 
-    They are SQL, not a filter over one page, so `total` and the pager follow them. The payload also carries
-    what there is to filter *by* — the award definitions, the period kinds and the scopes that have actually
-    given an award — so the page can build its own controls without a second round of requests.
+    `/awards/{key}/history` answers "whose trophy is THIS"; nothing answered "who has won the most" across
+    every award, or across this month's, or across the awards of one map - the log is one row per placing,
+    so its pages are a feed and not a table. The filters are the log's (one search, one piece of SQL), so a
+    medal table and the log it was counted from always agree.
+
+    Privacy is the leaderboard's: a medal table ranks people, so a player who hid their rank or their profile
+    is left out of it for anyone without `players.view_sensitive` - who sees everyone, as they do on the
+    leaderboard.
     """
-    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit,
-                                    paging.offset, period_kind, scope, winner, rank, since, until)
-    definitions = {definition.award_key: definition
-                   for definitions_of_kind in server.period_manager.awards.values()
-                   for definition in definitions_of_kind}
+    award_keys, type_id = _award_search(server, award_name, entity_type)
+    exclude_hidden = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
+    rows, total = await context.run(repository.award_leaders, server.id, paging.limit, paging.offset, award_key,
+                                    period_kind, scope, since, until, period_id, type_id, award_keys,
+                                    exclude_hidden)
     types_by_id = {entity_type.id: entity_type
                    for entity_type in server.entity_manager.entity_types.values()}
-    scopes = await context.run(repository.award_scopes, server.id)
-    payload = ser.page([ser.award_row(row, definitions, types_by_id) for row in rows],
-                       total, paging.limit, paging.offset)
-    payload["definitions"] = [
-        {
-            "award_key": definition.award_key,
-            "display_name": definition.display_name,
-            "period_kind": definition.period_kind,
-            "entity_type": definition.entity_type_code,
-            "top_n": definition.top_n,
-            "scope_target": definition.scope_target,
-        }
-        for definitions_of_kind in server.period_manager.awards.values() for definition in definitions_of_kind
-    ]
-    # The kinds that define an award, not every kind the server has: a filter that can only return nothing is
-    # noise. `level` rides along (and orders them, finest first) because a reader groups awards by period the
-    # way the pack nests them - a map, then a day, then a week.
-    defines_an_award = {definition.period_kind
-                        for definitions_of_kind in server.period_manager.awards.values()
-                        for definition in definitions_of_kind}
-    payload["period_kinds"] = [entry for entry in ser.period_kinds(server) if entry["kind"] in defines_an_award]
-    payload["scopes"] = [{"target_name": row["target_name"], "awards": int(row["awards"])} for row in scopes]
-    payload["filters"] = {"award_key": award_key, "period_kind": period_kind, "scope": scope,
-                          "winner": winner, "rank": rank}
+    items = []
+    for position, row in enumerate(rows, start=paging.offset + 1):
+        type_object = types_by_id.get(int(row["type_id"])) if row.get("type_id") is not None else None
+        data = ser.json_data(row, "entity_data")
+        items.append({
+            "position": position,
+            "entity_id": int(row["entity_id"]),
+            "entity_type": type_object.code if type_object is not None else None,
+            "target_name": row.get("target_name"),
+            "name": row.get("current_name") or data.get("display_name") or row.get("target_name"),
+            "image": ser.entity_image(data, type_object, row.get("target_name")) if type_object is not None else None,
+            "image_fit": ser.entity_image_fit(type_object),
+            "golds": int(row.get("golds") or 0),
+            "silvers": int(row.get("silvers") or 0),
+            "bronzes": int(row.get("bronzes") or 0),
+            "podiums": int(row.get("podiums") or 0),
+            "last_won": ser.iso(row.get("last_won")),
+        })
+    payload = ser.page(items, total, paging.limit, paging.offset)
+    payload.update(await _award_filter_options(context, server, repository))
+    payload["period"] = await _period_summary(context, server, repository, period_id)
+    payload["hidden_players_excluded"] = exclude_hidden
+    payload["filters"] = {"award_key": award_key, "award_name": award_name, "period_kind": period_kind,
+                          "period_id": period_id, "scope": scope, "entity_type": entity_type,
+                          "since": ser.iso(since), "until": ser.iso(until)}
     return payload
 
 
