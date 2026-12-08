@@ -1024,7 +1024,7 @@
                         "role": "player",
                         "increment": [
                             {
-                                "if": "event.award_rank == 1",
+                                "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills']",
                                 "then": 10
                             }
                         ],

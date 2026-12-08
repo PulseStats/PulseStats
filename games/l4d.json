@@ -310,6 +310,14 @@
             "stat_key": "skill",
             "value_config": {
                 "events": {
+                    "award_given": {
+                        "increment": [
+                            {
+                                "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_startled_witch', 'best_action_friendly_fire']",
+                                "then": 10
+                            }
+                        ]
+                    },
                     "killed_smoker": {
                         "role": "attacker",
                         "increment": 1,

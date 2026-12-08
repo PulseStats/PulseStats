@@ -117,6 +117,14 @@
             "stat_key": "skill",
             "value_config": {
                 "events": {
+                    "award_given": {
+                        "increment": [
+                            {
+                                "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills', 'best_action_killed_goat']",
+                                "then": 10
+                            }
+                        ]
+                    },
                     "kill_assist": {
                         "role": "attacker",
                         "increment": 1,
