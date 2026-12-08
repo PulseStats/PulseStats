@@ -131,7 +131,7 @@ int Game_RoundWinner(Event event, const char[] name, int winner)
 /** The round's winner when it is a player, and the awards of its end: client indexes, not userids. */
 public void Event_GesRoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
-	float now = GetGameTime();
+	float now = GetEngineTime();                // the game time starts again with every map
 	bool again = now - g_fLastRoundEnd < GES_SAME_ROUND_END;
 	g_fLastRoundEnd = now;
 	if (again)
