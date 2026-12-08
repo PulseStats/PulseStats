@@ -485,6 +485,11 @@ class Repository:
         )
         return int(row["id"]) if row else None
 
+    def load_entity_data(self, entity_id: int) -> dict[str, Any]:
+        """The `data` column of one entity: its display name, its picture and who chose it."""
+        row = self.db.fetch_one("SELECT data FROM pulsestats_entities WHERE id = %s", (entity_id,))
+        return json_loads_maybe(row["data"], {}) if row else {}
+
     # ---- every entity of a server at once (startup), except the types not worth bulk-loading: the players and
     # any type with keep_in_memory=false (EntityType.keep_in_memory) ----------------------------------------
     def load_entities(self, server_id: int, except_type_ids: Collection[int]) -> list[dict[str, Any]]:

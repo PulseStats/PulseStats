@@ -466,6 +466,10 @@ class PlayerManager:
             avatars.forget(player.target_name)
 
         url = await avatars.url(player.target_name)
+        # read again: somebody may have chosen a picture in the panel while Steam was answering
+        data = dict(player.data or {})
+        if not force and data.get("image_source") == "manual":
+            return None
         if not url:
             # remember that it was asked, so a player Steam has nothing for is not looked up on every connect
             data["image_checked_at"] = utcnow().isoformat()

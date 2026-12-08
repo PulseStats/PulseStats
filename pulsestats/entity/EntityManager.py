@@ -362,8 +362,9 @@ class EntityManager:
             if entity_id is None:
                 return None
 
-        stat_rows, info_rows = await asyncio.to_thread(self._load_value_rows, entity_id)
-        entity = entity_type.create_entity(entity_id, name)
+        # `data` too: who reads it writes it back whole (a player's Steam picture, the panel's edit, declare_entity)
+        data, stat_rows, info_rows = await asyncio.to_thread(self._load_rows, entity_id)
+        entity = entity_type.create_entity(entity_id, name, data)
         self.stat_manager.populate_entity(entity, stat_rows)
         self.info_manager.populate_entity(entity, info_rows)
         if isinstance(entity, Player):
@@ -371,8 +372,9 @@ class EntityManager:
             entity.apply_profile(profile)
         return entity
 
-    def _load_value_rows(self, entity_id: int) -> tuple[list[dict], list[dict]]:
-        return self.repository.load_stat_values(entity_id), self.repository.load_info_values(entity_id)
+    def _load_rows(self, entity_id: int) -> tuple[dict[str, Any], list[dict], list[dict]]:
+        return (self.repository.load_entity_data(entity_id), self.repository.load_stat_values(entity_id),
+                self.repository.load_info_values(entity_id))
 
     async def declare_entity(self, entity_type: EntityType, target_name: Any,
                              data: dict[str, Any] | None = None, overwrite: bool = False) -> tuple[Entity, bool]:
