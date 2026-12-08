@@ -17,6 +17,7 @@ Building a Server has no side effect: ServerManager calls `server.load()` once t
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections import deque
 from datetime import datetime
@@ -188,7 +189,7 @@ class Server:
         plan = (
             ("entity_types", em.manage_entity_type_registry),
             ("infos", em.info_manager.manage_info_registry),
-            ("stats", em.stat_manager.manage_stat_registry),
+            ("stats", functools.partial(em.stat_manager.manage_stat_registry, from_pack=True)),
             ("events", self.event_manager.manage_event_registry),
         )
         counts: dict[str, int] = {}
@@ -447,21 +448,24 @@ class Server:
         !top, the website's default leaderboard), in order:
 
         1. for players, the server's `main_player_stat` column - the per-server override `!top` has always used;
-        2. for players, `config.MainPlayerStat`, which is how a **game pack** names it (#207): the pack's
+        2. for players, what an admin chose as "Ranked by" in the type's editor (`data.main_stat`);
+        3. for players, `config.MainPlayerStat`, which is how a **game pack** names it (#207): the pack's
            `server_config` becomes the game's defaults, so one line in the pack ranks every server of that game
            by skill instead of by whichever stat happens to be flagged is_main - and an admin still overrides it
-           per server, with the column above or with a config override;
-        3. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
-        4. the type's main stat (`is_main`, one per type), then the first leaderboard stat.
+           per server, with one of the two above or with a config override;
+        4. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills), then
+           the one its pack names;
+        5. the type's main stat (`is_main`, one per type), then the first leaderboard stat.
 
         The main stat is always rankable: it is the one the type is ranked by, so flagging it main is enough.
 
         None when the type has no rankable stat at all. A configured key that names nothing rankable is skipped
         rather than honoured: a pack is loaded before its stats exist, and a stat can be deleted after somebody
-        chose it, neither of which should leave a type with no ranking.
+        chose it, neither of which should leave a type with no ranking. A hidden stat is one of them: the stat a
+        type is ranked by is on every public page (the leaderboard, the online players, the stat changes).
         """
-        rankable = [d for d in entity_type.stats.values()
-                    if (d.is_leaderboard or (d.is_main and d.can_be_ranked)) and not d.is_derived]
+        rankable = [d for d in entity_type.stats.values() if not d.is_hidden and not d.is_derived
+                    and (d.is_leaderboard or (d.is_main and d.can_be_ranked))]
         # A filter sub-type (the Nemesis maps, #347) has no entities of its own, so it is ranked by a stat of its
         # super type: its own `data.main_stat` when that names one (Nemesis kills), else the super type's ranking.
         subtype = entity_type.subtype
@@ -469,11 +473,13 @@ class Server:
             super_type = self.entity_manager.get_entity_type_by_code(subtype.of)
             if super_type is not None and super_type is not entity_type and super_type.subtype is None:
                 chosen = super_type.stats.get(entity_type.main_stat_key or "")
-                if chosen is not None and (chosen.is_leaderboard or chosen.is_main) and not chosen.is_derived:
+                if (chosen is not None and (chosen.is_leaderboard or chosen.is_main) and not chosen.is_derived
+                        and not chosen.is_hidden):
                     return chosen
                 return self.main_stat(super_type)
         if entity_type.is_player:
             for key, source in ((self.main_player_stat, "main_player_stat"),
+                                (entity_type.data.get("main_stat"), "player.main_stat"),
                                 (self.config.get("MainPlayerStat"), "config.MainPlayerStat")):
                 if not key or not isinstance(key, str):
                     continue
@@ -493,8 +499,7 @@ class Server:
                 self._type_main_stat_warned.add(chosen_key)
                 self.logger.warning("[%s] %s.main_stat '%s' is not a stat that can be ranked, using the default",
                                     self.short_name, entity_type.code, chosen_key)
-        shown = [d for d in rankable if not d.is_hidden]
-        return next((d for d in shown if d.is_main), None) or next(iter(shown), None)
+        return next((d for d in rankable if d.is_main), None) or next(iter(rankable), None)
 
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:

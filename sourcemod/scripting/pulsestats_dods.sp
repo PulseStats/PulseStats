@@ -5,7 +5,7 @@
  * kill streaks, rounds (dod_round_start / dod_round_win), teams (allies, axis), the scoreboard, the map, the chat
  * - is pulsestats_source/stream.sp; this adds what Day of Defeat: Source has of its own:
  *   point_captured     every capper of an area, and team_point_captured for their team
- *   capture_blocked    the blocker and the player whose capture they stopped
+ *   capture_blocked    the blocker
  *   bomb_planted / bomb_defused     the player, and team_bomb_planted / team_bomb_defused for their team
  *   killed_planter / killed_defuser
  *   weapon_fire        the game has none: each attack is its dod_stats_weapon_attack
@@ -78,9 +78,9 @@ public void Event_PointCaptured(Event event, const char[] name, bool dontBroadca
 public void Event_CaptureBlocked(Event event, const char[] name, bool dontBroadcast)
 {
 	int blocker = event.GetInt("blocker");
-	int victim = event.GetInt("victim");
-	if (IsPlayer(blocker) && IsPlayer(victim))
-		Stream_PushPlayerAction("capture_blocked", blocker, victim);
+	// the game does not say whose capture it was
+	if (IsPlayer(blocker))
+		Stream_PushAction("capture_blocked", blocker);
 }
 
 public void Event_BombPlanted(Event event, const char[] name, bool dontBroadcast)

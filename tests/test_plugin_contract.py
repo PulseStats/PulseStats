@@ -250,15 +250,23 @@ class CoreLimitsTests(unittest.TestCase):
         self.assertIn("EventHasNotifications(name)", CORE["Native_EventHasNotifications"][1])
         self.assertIn("return true;", CORE["EventHasNotifications"][1].split("bool listed")[0])
 
-    def test_only_what_sm_json_encoded_skips_the_cores_json_parse(self):
+    def test_only_what_the_core_encoded_skips_its_json_parse(self):
         # PulseStatsEvent.Send encodes in the core: only what fits whole is queued, without a second parse
         send = CORE["Native_EventBuilder_Send"][1]
         self.assertIn("bool fits = size < sizeof(data);", send)
         self.assertIn("QueueEvent(GetMyHandle(), builder.name, data, true, INVALID_FUNCTION, 0)", send)
-        _, native = CORE["Native_PushEvent"]
-        self.assertIn("numParams >= 5", native)
-        self.assertIn("QueueEvent(plugin, name, data, encoded,", native)
-        self.assertIn("IsJsonObject(event.data)", CORE["QueueEvent"][1])
+        self.assertIn("QueueEvent(plugin, name, data, false,", CORE["Native_PushEvent"][1])
+        self.assertIn("!encoded && !IsJsonObject(event.data)", CORE["QueueEvent"][1])
+
+    def test_one_event_the_daemon_cannot_read_never_blocks_the_queue(self):
+        # the same push is refused after every reconnection: its events go one at a time, and the one refused alone is
+        # dropped (what the daemon answers: tests/test_plugin_json.py)
+        self.assertIn("NoteRefusedFrame();", CORE["HandleReply"][1])
+        refused = CORE["NoteRefusedFrame"][1]
+        self.assertIn("g_iOneByOne = g_iPushedEvents;", refused)
+        self.assertIn("g_alEvents.Resize(g_alEvents.Length - 1);", refused)
+        self.assertIn("if (g_iOneByOne > 0)", CORE["SendQueuedEvents"][1])
+        self.assertIn("g_iLastAnswered = g_iLastRequestId;", CORE["HandleHandshake"][1])
 
     def test_a_plugin_without_sm_json_builds_its_events_in_the_core(self):
         """
@@ -355,6 +363,13 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn('event.GetString("name", g_Clients[client].name, MAX_NAME_LENGTH)', body)
         self.assertIn("AnnounceClient(client)", body)
 
+    def test_a_client_announced_again_is_announced_as_they_are_now(self):
+        """After a reconnection: the name they have and not the one they joined with, and whether they are alive."""
+        body = self.code["PushPlayerConnect"][1]
+        self.assertIn(r"if (name[0] == '\0' || IsClientInGame(client))" + "\n\t\tGetClientName(client, name,", body)
+        self.assertIn("IsPlayerAlive(client)", body)
+        self.assertIn('player.SetBool("alive", g_Clients[client].alive)', body)
+
     def test_the_session_closes_on_player_disconnect(self):
         self.assertIn("CloseClientSession(client)", self.code["Event_PlayerDisconnect"][1])
         self.assertIn('PushPlayer("disconnect", player)', self.code["CloseClientSession"][1])
@@ -363,6 +378,17 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn("AnnounceClient(client)", self.code["OnClientPostAdminCheck"][1])
         self.assertIn("AnnounceClient(client)", self.code["OnClientAuthorized"][1])
         self.assertIn("if (g_Clients[client].announced)", self.code["AnnounceClient"][1])
+
+    def test_a_clan_is_pushed_once_it_stopped_changing(self):
+        """A client can drop its clan and take it back while it loads a map; its tag and its id do not come together."""
+        for handler in ("OnClientSettingsChanged", "OnClientCommandKeyValues_Post"):
+            with self.subTest(handler=handler):
+                self.assertNotIn("PushClan(", self.code[handler][1])
+                self.assertIn("g_Clients[client].clanChanged = GetEngineTime();", self.code[handler][1])
+        timer = self.code["Timer_PlayerStates"][1]
+        self.assertLess(timer.index("!IsClientInGame(client)"), timer.index("CheckClan(client, now);"))
+        check = self.code["CheckClan"][1]
+        self.assertLess(check.index("StrEqual(clanId, g_Clients[client].clanId)"), check.index("PushClan(client);"))
 
     def test_nothing_but_player_disconnect_closes_a_session(self):
         """OnClientDisconnect runs at the map end too, and a player carried to the next map has not left."""
@@ -388,6 +414,12 @@ class CoreSessionTests(unittest.TestCase):
                 body = self.code[opener][1]
                 self.assertLess(body.index("CloseStaleSession(client"), body.index("ForgetClient(client)"))
 
+    def test_a_player_death_the_player_survives_does_not_leave_them_dead(self):
+        """Zombie:Reloaded fires player_death for an infection, and no player_spawn follows: dead zombies win nothing."""
+        body = self.code["Event_PlayerDeathAlive"][1]
+        self.assertIn("if (GetClientHealth(client) <= 0)\n\t\tSetClientAlive(client, false);", body)
+        self.assertIn('RequestFrame(Frame_CheckAlive, event.GetInt("userid"));', body)
+
     def test_the_id_is_read_without_waiting_for_the_client_to_be_in_game(self):
         """PulseStats_GetClientId needs IsClientInGame, and at player_connect nobody is: the core has its own."""
         body = self.code["GetConnectedClientId"][1]
@@ -396,6 +428,43 @@ class CoreSessionTests(unittest.TestCase):
         self.assertIn('FormatEx(buffer, maxlen, "BOT_%s", name)', body)
         self.assertIn("GetConnectedClientId(client, g_Clients[client].id, PS_ID_SIZE)",
                       self.code["AnnounceClient"][1])
+
+
+class CoreWarmupTests(unittest.TestCase):
+    """sm_pulsestats_warmup_mode (#384): a warmup that starts must be one that ends."""
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+
+    def hooked(self, handler):
+        return set(re.findall(rf'HookEventEx\("(\w+)", {handler},', self.source))
+
+    def test_a_first_round_ends_in_every_game_that_has_a_first_round_warmup(self):
+        engines = re.search(r"case ([\w, ]+):\s*return true;", self.code["HasFirstRoundWarmup"][1]).group(1)
+        rounds = {                  # engine -> the events its rounds end and start with
+            "Engine_CSS": ({"round_end"}, "round_start"),
+            "Engine_CSGO": ({"round_end"}, "round_start"),
+            "Engine_TF2": ({"teamplay_round_win", "teamplay_restart_round"}, "teamplay_round_start"),
+            "Engine_DODS": ({"dod_round_win", "dod_restart_round"}, "dod_round_start"),
+        }
+        self.assertEqual(set(engines.split(", ")), set(rounds))
+        ends, starts = self.hooked("Event_RoundEndWarmup"), self.hooked("Event_RoundStartWarmup")
+        for engine, (end, start) in rounds.items():
+            with self.subTest(engine=engine):
+                self.assertLessEqual(end, ends)
+                self.assertIn(start, starts)
+        # any other game (no rounds, one round a map) starts none: it would last until the map ends
+        self.assertIn("mode == 0 && !HasFirstRoundWarmup()", self.code["StartWarmup"][1])
+
+    def test_the_warmup_starts_once_the_cfg_was_read(self):
+        # in OnMapStart the cvar still has its default after a server start: -1 or N started a first-round warmup
+        self.assertNotIn("StartWarmup();", self.code["OnMapStart"][1])
+        self.assertIn("g_bMapStarted = !g_bLateLoad;", self.code["OnMapStart"][1])
+        configs = self.code["OnConfigsExecuted"][1]
+        self.assertLess(configs.index("if (g_bMapStarted)"), configs.index("StartWarmup();"))
+
+    def test_a_warmup_follows_a_change_of_its_mode(self):
+        self.assertIn("g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);", self.source)
+        self.assertIn("StartWarmup();", self.code["OnWarmupModeChanged"][1])
 
 
 class GamePluginTests(unittest.TestCase):
@@ -541,6 +610,21 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("Stream_IsPlayingTeam(team)", stream["PushScores"][1])
         self.assertIn("Stream_IsPlayingTeam(winner)", stream["Event_RoundEnd"][1])
 
+    def test_a_team_a_plugin_names_is_a_team_of_its_pack(self):
+        """Another name makes a second team: the round wins and the team's points would go to it, not to the pack's."""
+        checked = set()
+        for plugin in PLUGINS:
+            if "Game_TeamName" not in plugin.code:
+                continue
+            named = set(re.findall(r'strcopy\(name, maxlen, "(\w+)"\)', plugin.code["Game_TeamName"][1])) - {"spec", "none"}
+            for pack_name, bundle in plugin.packs:
+                teams = {d["target_name"] for d in bundle["entities"] if d["entity_type"] == "team"} - {"spec", "none"}
+                with self.subTest(plugin=plugin.name, pack=pack_name):
+                    self.assertEqual(named, teams)
+            checked.add(plugin.name)
+        # Nuclear Dawn's GetTeamName() gives "#ND_Consortium" and "#ND_Empire", not the names of the pack
+        self.assertIn("pulsestats_nd.sp", checked)
+
     def test_the_tf2_plugin_reads_its_game(self):
         """A Dead Ringer death is nobody's kill, a kill's weapon is the game's log name, its headshot the game's own."""
         plugin = one("pulsestats_tf2.sp")
@@ -549,8 +633,38 @@ class GamePluginTests(unittest.TestCase):
         self.assertLess(death.index("Game_IgnoreDeath(event)"), death.index("GetClientOfUserId"))
         self.assertIn('"weapon_logclassname"', plugin.code["Game_DeathWeapon"][1])
         self.assertIn("TF_CUSTOM_HEADSHOT", plugin.code["Game_IsHeadshot"][1])
+        # player_builtobject is fired for a building that was carried and put down again too
+        self.assertIn("IsRedeployed(", plugin.code["Event_BuiltObject"][1])
+        self.assertIn('"m_bCarryDeploy"', plugin.code["IsRedeployed"][1])
+        # player_jarated is an event of the client, the server sends a message - for Mad Milk and the Gas Passer too
+        self.assertNotIn('"player_jarated"', plugin.source)
+        self.assertIn('GetUserMessageId("PlayerJarated")', plugin.code["Game_OnPluginStart"][1])
+        self.assertIn("TFCond_Jarated", plugin.code["Msg_Jarated"][1])
+        # a stalemate is the start of a sudden death: ending the round there left its teamplay_round_win uncounted
+        self.assertNotIn("teamplay_round_stalemate", plugin.code["Stream_HookRounds"][1])
+        self.assertIn('HookEventEx("teamplay_round_win", Event_RoundEnd)', plugin.code["Stream_HookRounds"][1])
         # TF2 has no weapon_fire: its attacks are its shots
         self.assertIn("Stream_AddShot(client)", plugin.code["TF2_CalcIsAttackCritical"][1])
+
+    def test_a_kill_the_daemon_does_not_count_has_no_headshot_and_no_streak(self):
+        """
+        player_death names the victim, so the daemon drops a bot's; headshot and kill_streak_N name the killer alone
+        and would count. Left 4 Dead's common infected die in player_death too, with no player as the victim.
+        """
+        counted = HELPERS["PulseStats_IsCountedVictim"][1]
+        self.assertIn("victim > 0", counted)
+        self.assertIn("!IsFakeClient(victim) || PulseStats_BotsCountWhenInvolved()", counted)
+        for plugin in MAIN:
+            death = plugin.code["Event_PlayerDeath"][1]
+            if "g_iKillStreak[attacker]++" not in death:
+                continue
+            with self.subTest(plugin=plugin.name):
+                guard = death.index("PulseStats_IsCountedVictim(victim)")
+                self.assertLess(guard, death.index("g_iKillStreak[attacker]++"))
+                self.assertLess(guard, death.index('"headshot", attacker'))
+                # Left 4 Dead's killed_<class> credits the killer of a bot on purpose: the game's own part still runs
+                if "Game_OnPlayerDeath" in death:
+                    self.assertRegex(death, r"\n\t\}\n#if defined PS_GAME_DEATH\n\tGame_OnPlayerDeath\(")
 
     def test_a_plugin_of_a_whole_game_pushes_its_deaths(self):
         """The reader is regular expressions over the source: this is what says it still reads a push."""
@@ -678,6 +792,14 @@ class GamePluginTests(unittest.TestCase):
                 self.assertEqual(pushed["team_score"], {"team", "score"})
                 self.assertEqual(pushed["player_score"], {"player", "score", "deaths"})
 
+    def test_a_throttle_goes_on_across_maps(self):
+        """GetGameTime() starts again with every map: "now - last" was negative, so below the limit, for minutes."""
+        for name, function in (("pulsestats_ges.sp", "Event_GesRoundEnd"), ("pulsestats_l4d.sp", "Event_FriendlyFire")):
+            body = plugin_code(name)[function][1]
+            with self.subTest(plugin=name):
+                self.assertIn("float now = GetEngineTime();", body)
+                self.assertNotIn("GetGameTime()", body)
+
     def test_the_packs_store_the_scoreboard_as_the_current_score_infos(self):
         """
         What the plugin pushes has to land somewhere: the `current_score` info of the team and of the player,
@@ -704,6 +826,14 @@ class GamePluginTests(unittest.TestCase):
                 body = plugin.code["OnMapStart"][1]
                 self.assertIn("if (g_bLateLoad)", body)
                 self.assertLess(body.index("if (g_bLateLoad)"), body.index("new PulseStatsEvent("))
+
+    def test_a_blocked_capture_counts_without_a_victim(self):
+        """Day of Defeat: Source never says whose capture was blocked, TF2 only when the blocker killed a capper."""
+        for name in ("pulsestats_dods.sp", "pulsestats_tf2.sp"):
+            body = plugin_code(name)["Event_CaptureBlocked"][1]
+            with self.subTest(plugin=name):
+                self.assertIn('Stream_PushAction("capture_blocked", blocker);', body)
+                self.assertNotIn("IsPlayer(blocker) && IsPlayer(victim)", body)
 
     @unittest.skipUnless(ZOMBIE_ENABLED, "pulsestats_zombie.sp is commented out while it is rewritten")
     def test_the_zombie_plugin_asks_zr_about_a_living_attacker_only(self):
@@ -748,6 +878,13 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("shots", css.pushed_events()["weapon_fire"])
         self.assertIn("FlushShots(", css.code["Event_PlayerTeam"][1])
         self.assertEqual(by_key(css.pack, "events")["weapon_fire"]["event_data"]["shots"], {"type": "int", "default": 1})
+
+    def test_the_horde_counts_for_the_survivors_only(self):
+        """infected_death names a special infected that hit the horde as the killer: it got the common_kills."""
+        body = plugin_code("pulsestats_l4d.sp")["Event_InfectedDeath"][1]
+        guard = "if (!IsClientInGame(attacker) || GetClientTeam(attacker) == TEAM_INFECTED)\n\t\treturn;"
+        self.assertIn(guard, body)
+        self.assertLess(body.index(guard), body.index("g_iCommonKills[attacker]++"))
 
     def test_a_hit_or_shot_counter_counts_the_hits_an_event_stands_for(self):
         # a rule that adds 1 per player_hurt / weapon_fire counts one per LINE once the plugins add them up
@@ -801,6 +938,22 @@ class GamePluginTests(unittest.TestCase):
         ):
             self.assertIn(f'HookEvent("{event_name}"', source)
         self.assertNotIn("FALLBACK_SCHEMA", source)
+
+    def test_the_bomb_given_at_the_spawn_is_not_a_bomb_picked_up(self):
+        """A new round spawns everybody, then gives the bomb: bomb_pickup on the tick of the carrier's player_spawn."""
+        for name, spawn in (("pulsestats_css.sp", "Event_PlayerSpawn"), ("pulsestats_csgo.sp", "Game_OnPlayerSpawn")):
+            code_of = plugin_code(name)
+            with self.subTest(plugin=name):
+                # nobody has the bomb yet when they spawn
+                self.assertNotIn("spawned_with_the_bomb", code_of[spawn][1])
+                self.assertIn("g_iSpawnTick[client] = GetGameTickCount();", code_of[spawn][1])
+                self.assertRegex(code_of["Event_BombPickup"][1],
+                                 r'if \(g_iSpawnTick\[client\] == GetGameTickCount\(\)\)\s+\w+\("spawned_with_the_bomb", client\);'
+                                 r'\s+else\s+\w+\("got_the_bomb", client\);')
+
+    def test_a_csgo_bomb_carrier_who_is_killed_did_not_drop_the_bomb(self):
+        """bomb_dropped comes before the game marks the carrier dead: IsPlayerAlive() is still true, the health is gone."""
+        self.assertIn("GetClientHealth(client) > 0", plugin_code("pulsestats_csgo.sp")["Event_BombDropped"][1])
 
     def test_css_default_pack_seeds_weapon_infos_without_hardcoded_multipliers(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
@@ -909,6 +1062,25 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn('if (attacker > 0 && !data.SetClient("attacker", attacker))', css)
         self.assertIn("bool attackerPresent = attacker > 0;", css)
         self.assertIn('data.SetBool("attacker_present", attackerPresent)', css)
+
+    def test_the_insurgency_plugin_reads_its_game(self):
+        """The mod's player_death has no weapon, its player_hurt's attacker is a client index, and team 1 plays."""
+        plugin = one("pulsestats_insmod.sp")
+        hurt = plugin.code["Game_HurtAttacker"][1]
+        self.assertIn('int attacker = event.GetInt("attacker");', hurt)
+        self.assertIn("strcopy(g_sLastWeapon[attacker]", hurt)
+        self.assertIn("int attacker = Game_HurtAttacker(event);", plugin.code["Event_PlayerHurt"][1])
+        weapon = plugin.code["Game_DeathWeapon"][1]
+        self.assertNotIn('event.GetString("weapon"', weapon)
+        self.assertIn("g_sLastWeapon[attacker]", weapon)
+        # a weapon is not the next player's who gets the slot
+        self.assertIn("g_sLastWeapon[client][0] = '\\0';", plugin.code["Game_OnClientDisconnect"][1])
+        # a Marine killing a Marine is a team kill
+        self.assertRegex(plugin.source, r"#define PS_GAME_FIRST_TEAM 1\b")
+        self.assertIn("PulseStats_IsTeamKill(attacker, victim, PS_GAME_FIRST_TEAM)", plugin.code["Event_PlayerDeath"][1])
+        self.assertIn("team >= firstTeam && team == GetClientTeam(victim)", HELPERS["PulseStats_IsTeamKill"][1])
+        for hook in ("START", "TEAM_NAME", "DEATH_WEAPON", "HURT_ATTACKER", "DISCONNECT", "FIRST_TEAM"):
+            self.assertLess(plugin.source.index(f"#define PS_GAME_{hook}"), plugin.source.index('#include "pulsestats_source'))
 
     def test_css_team_and_map_infos_follow_their_events(self):
         plugin = next(plugin for plugin in PLUGINS if plugin.name == "pulsestats_css.sp")
@@ -1023,7 +1195,8 @@ class ZombieEscapeTests(unittest.TestCase):
         two were one file and the shared half must not drift. Every definition of games/css_zombie.json is in
         games/css_ze.json, unchanged apart from the name of the config group it reads
         (`css_zombie.*` / `css_zescape.*`) - except that a stat of the shared half may react to MORE events
-        there, which is exactly what `skill` does with the boss fights.
+        there, which is exactly what `skill` does with the boss fights, and that the pages of its types lead with
+        other tiles (`overview_tiles`, #548): the bosses are only there.
         """
         zombie = imp.load_pack(ROOT / "games" / "css_zombie.json")
         escape = imp.load_pack(ROOT / "games" / "css_ze.json")
@@ -1050,6 +1223,9 @@ class ZombieEscapeTests(unittest.TestCase):
                     # a description may name the plugin that pushes it, which is not the same on both sides
                     mine.pop("description", None)
                     other.pop("description", None)
+                    if kind == "entity_types":
+                        for one in (mine, other):
+                            one["data"] = {k: v for k, v in (one.get("data") or {}).items() if k != "overview_tiles"}
                     self.assertEqual(normalized(mine), normalized(other))
 
         theirs = {(s["entity_type"], s["stat_key"]): s for s in escape["stats"]}
@@ -1230,6 +1406,16 @@ class CommandPluginTests(unittest.TestCase):
         self.assertIn('RequestAwards(client, parts[1], "", false)', handler)
         self.assertIn('RequestPeriod(client, "", parts[1], "", false)', handler)
         self.assertIn('RequestSession(client, parts[1], "", false)', handler)
+
+    def test_another_open_period_is_about_the_same_player(self):
+        """It was always about the one reading: "today" of somebody else's period menu showed your own gains."""
+        commands = functions(read(SCRIPTING / "pulsestats_commands.sp"))
+        menu = commands["ShowPeriodMenu"][1]
+        self.assertIn('result.GetString("target_name", target, sizeof(target))', menu)
+        self.assertIn(r'FormatEx(item, sizeof(item), "%s\t%s", other, target)', menu)
+        handler = commands["MenuHandler_Period"][1]
+        self.assertIn('RequestPeriod(client, parts[0], parts[1], "", false)', handler)
+        self.assertNotIn("PulseStats_GetClientId", handler)
 
     def test_a_menu_step_has_a_cooldown_of_its_own(self):
         source = read(SCRIPTING / "pulsestats_commands.sp")

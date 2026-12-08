@@ -8,6 +8,7 @@ checks `total` as well as the rows: a page sieved after the query would show the
 """
 from __future__ import annotations
 
+from pulsestats.Constants import HIDDEN_PLAYER_NAME
 from tests.test_integration import A, B
 # the module, not the class: a TestCase imported by name is collected (and run) a second time in this file
 from tests import test_web_api
@@ -217,3 +218,113 @@ class AwardLeadersTests(AwardSearchBase):
         self.repo.update_player_privacy(self.entity_id(B), False, True)
         public = await self.leaders()
         self.assertNotIn(B, {row["target_name"] for row in public["items"]})
+
+
+class HiddenWinnerTests(AwardSearchBase):
+    """
+    Alice took ze_a, Bob ze_b, and a third map is being played. A player who hid their rank or their profile keeps the
+    place they won - the podium is the one that was given - but a visitor is not told whose it is, and the rankings of
+    people leave them out.
+    """
+    SERVER = "/api/servers/test1"
+
+    async def start(self):          # not asyncSetUp: the fixture's own tests run here too, on a server without awards
+        self.first, _second = await self.two_maps()
+        self.open = await self.play_a_map("ze_c")
+        await self.server.flush()
+        self.admin = await self.as_admin()
+        self.visitor = test_web_api.WebClient(self.app)
+
+    async def hide(self, target=A, **flags):
+        response = await self.admin.patch(f"{self.SERVER}/players/{target}/privacy", flags)
+        self.assertEqual(response.status, 200, response.text)
+
+    async def get(self, client, page, **query):
+        response = await client.get(f"{self.SERVER}/{page}", **query)
+        self.assertEqual(response.status, 200, response.text)
+        return response.json()
+
+    async def podiums(self, client) -> dict:
+        """page -> the (rank, value, name, target_name) of best_killer on ze_a, wherever a podium is shown."""
+        def rows(winners):
+            return [(row["rank"], row["value"], row["name"], row["target_name"]) for row in winners
+                    if row.get("award_key", "best_killer") == "best_killer"]
+
+        wall = next(entry for entry in (await self.get(client, "awards/showcase", history=5))["items"]
+                    if entry["award_key"] == "best_killer")
+        of_map = next(entry for entry in (await self.get(client, "awards/periods", kind="map"))["items"]
+                      if entry["period_id"] == self.first)
+        history = next(entry for entry in (await self.get(client, "awards/best_killer/history"))["items"]
+                       if entry["period_id"] == self.first)
+        return {
+            "log": rows((await self.get(client, "awards", period_id=self.first))["items"]),
+            "period": rows((await self.get(client, f"periods/{self.first}"))["awards"]),
+            "open period": rows((await self.get(client, f"periods/{self.open}"))["pending_awards"]),
+            "showcase": rows(next(entry["winners"] for entry in wall["history"] if entry["period_id"] == self.first)),
+            "periods": rows(next(given["winners"] for given in of_map["awards"]
+                                 if given["award_key"] == "best_killer")),
+            "history": rows(history["winners"]),
+        }
+
+    async def ranked(self, client) -> dict:
+        """page -> the players it ranks."""
+        return {
+            "holders": {row["target_name"] for row in (await self.get(client, "awards/best_killer/history"))["holders"]},
+            "period": {row["target_name"] for row in (await self.get(client, f"periods/{self.first}", stat="kills",
+                                                                     entity_type="player"))["counters"]},
+            "open period": {row["target_name"] for row in (await self.get(client, f"periods/{self.open}", stat="kills",
+                                                                          entity_type="player"))["counters"]},
+        }
+
+    async def test_the_podium_keeps_the_place_without_the_name(self):
+        await self.start()
+        for flags in ({"hide_rank": True, "hide_profile": False}, {"hide_rank": False, "hide_profile": True}):
+            with self.subTest(**flags):
+                await self.hide(hide_rank=False, hide_profile=False)
+                before = await self.podiums(self.visitor)
+                for page, rows in before.items():
+                    self.assertEqual(rows[0], (1, 2.0, "Alice", A), page)
+                await self.hide(**flags)
+                after = await self.podiums(self.visitor)
+                for page, rows in after.items():
+                    self.assertEqual(rows, [(1, 2.0, HIDDEN_PLAYER_NAME, None), *before[page][1:]], page)
+                self.assertEqual(await self.podiums(self.admin), before)
+
+    async def test_the_rankings_leave_them_out(self):
+        await self.start()
+        everybody = await self.ranked(self.visitor)
+        await self.hide(hide_rank=True)
+        for page, players in (await self.ranked(self.visitor)).items():
+            self.assertIn(A, everybody[page], page)
+            self.assertEqual(players, everybody[page] - {A}, page)
+        self.assertEqual(await self.ranked(self.admin), everybody)
+
+    async def test_a_player_who_left_the_running_map_is_hidden_too(self):
+        """Out of the daemon's memory, their flags come from the database."""
+        await self.start()
+        await self.hide(hide_rank=True)
+        players = self.server.entity_manager.player_entity_type
+        players.remove_entity(players.get_entity_by_targetname(A))
+        self.assertNotIn(A, (await self.visitor.get(f"{self.SERVER}/periods/{self.open}")).text)
+
+    async def test_the_filters_of_the_log_do_not_find_them(self):
+        await self.start()
+        total = (await self.get(self.visitor, "awards"))["total"]
+        won = (await self.get(self.visitor, "awards", entity_type="player", target=A))["total"]
+        self.assertGreater(won, 0)
+        await self.hide(hide_profile=True)
+        self.assertEqual((await self.get(self.visitor, "awards"))["total"], total)             # the log itself is as long as it was
+        for asked in ({"winner": "alice"}, {"winner": A}, {"entity_type": "player", "target": A}):
+            self.assertEqual((await self.get(self.visitor, "awards", **asked))["total"], 0, asked)
+            self.assertEqual((await self.get(self.admin, "awards", **asked))["total"], won, asked)
+
+    async def test_the_awards_tab_of_a_public_profile_still_works(self):
+        """hide_rank alone leaves the profile public, with the awards on it: its tab is the log of that one player."""
+        await self.start()
+        won = (await self.get(self.visitor, "awards", entity_type="player", target=A))["total"]
+        await self.hide(hide_rank=True)
+        self.assertEqual((await self.get(self.visitor, f"players/{A}"))["awards_total"], won)
+        tab = await self.get(self.visitor, "awards", entity_type="player", target=A)
+        self.assertEqual((tab["total"], {row["name"] for row in tab["items"]}), (won, {"Alice"}))
+        self.assertEqual((await self.get(self.visitor, "awards", winner="alice"))["total"], 0)
+

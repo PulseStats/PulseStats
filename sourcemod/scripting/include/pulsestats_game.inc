@@ -111,9 +111,9 @@ stock void PulseStats_PushClientName(int client, const char[] name)
  *
  * Teams 0 and 1 are nobody's side (unassigned, spectators): a free-for-all puts everybody in 0, so nothing is a
  * team kill there. A game mode that puts every player on ONE real team and lets them fight sets
- * `sm_pulsestats_teamkills 0` (pulsestats_core).
+ * `sm_pulsestats_teamkills 0` (pulsestats_core). A game that plays team 1 says so with firstTeam.
  */
-stock bool PulseStats_IsTeamKill(int attacker, int victim)
+stock bool PulseStats_IsTeamKill(int attacker, int victim, int firstTeam = 2)
 {
 	if (attacker < 1 || victim < 1 || attacker == victim || attacker > MaxClients || victim > MaxClients)
 		return false;
@@ -125,7 +125,17 @@ stock bool PulseStats_IsTeamKill(int attacker, int victim)
 	if (cvTeamKills != null && !cvTeamKills.BoolValue)
 		return false;
 	int team = GetClientTeam(attacker);
-	return team > 1 && team == GetClientTeam(victim);
+	return team >= firstTeam && team == GetClientTeam(victim);
+}
+
+/**
+ * Whether the daemon counts a kill of this victim: an event that names a bot is dropped unless the server includes
+ * them (IncludeBotsInvoled). A headshot or a kill streak names the killer alone, so it would count without its kill.
+ */
+stock bool PulseStats_IsCountedVictim(int victim)
+{
+	return victim > 0 && victim <= MaxClients && IsClientInGame(victim)
+		&& (!IsFakeClient(victim) || PulseStats_BotsCountWhenInvolved());
 }
 
 /** A team kill (see PulseStats_IsTeamKill): attacker, victim, the weapon and the map. Only worth points (#254). */

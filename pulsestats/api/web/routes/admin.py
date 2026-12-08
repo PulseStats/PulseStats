@@ -73,6 +73,19 @@ def _mask(value: Any) -> Any:
     text = str(value or "")
     return f"{'*' * 12}{text[-4:]}" if len(text) > 4 else "*" * len(text)
 
+
+def masked_audit_detail(target: str, detail: Any) -> Any:
+    """
+    The detail of an audit entry with the credentials among the settings masked, for everybody: the log says that a
+    key was changed, not what it is. Masked when the entry is written, and again when the log is read, for the rows
+    an older version wrote in full.
+    """
+    if not isinstance(detail, dict):
+        return detail
+    created = target.removeprefix("setting:") in _SECRET_KEYS        # settings.create: {"value": ...}
+    return {key: _mask(value) if key in _SECRET_KEYS or (created and key == "value") else value
+            for key, value in detail.items()}
+
 # Rows another page edits, with checks this one does not have: the imported themes (#229) are CSS that every
 # visitor is served, validated by the Website page's routes. Listed here they would be one JSON blob, editable
 # around those checks (a write here is refused anyway: the key is not in Config.DEFAULTS).
@@ -169,7 +182,8 @@ async def update_settings(
     # A few of them the running daemon can adopt now - the Steam ones, which it had to, because the panel
     # reported a Web API key as live while the avatar lookup was built once at startup (#193).
     applied = context.handler.apply_settings(changed)
-    await context.audit(viewer, "settings.update", "settings", changed, client_ip(request))
+    await context.audit(viewer, "settings.update", "settings", masked_audit_detail("settings", changed),
+                        client_ip(request))
     pending = sorted(key for key in changed if key not in applied)
     return {
         "success": True,
@@ -228,7 +242,8 @@ async def create_setting(
     if not await context.run(repository.create_setting, key, body.value, description):
         raise HTTPException(status.HTTP_409_CONFLICT, f"'{key}' already has a row: edit it instead")
 
-    await context.audit(viewer, "settings.create", f"setting:{key}", {"value": body.value}, client_ip(request))
+    await context.audit(viewer, "settings.create", f"setting:{key}",
+                        masked_audit_detail(f"setting:{key}", {"value": body.value}), client_ip(request))
     return {
         "success": True,
         "key": key,
@@ -388,7 +403,8 @@ async def update_server(
     if "main_player_stat" in fields and fields["main_player_stat"]:
         player_type = server.entity_manager.player_entity_type
         definition = player_type.stats.get(fields["main_player_stat"]) if player_type else None
-        if definition is None or not definition.is_leaderboard or definition.is_derived:
+        if (definition is None or not definition.is_leaderboard or definition.is_derived
+                or definition.is_hidden):
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{fields['main_player_stat']}' is not a leaderboard stat of this server's players")
     await context.run(repository.update_server, server.id, **fields)

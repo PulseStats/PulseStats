@@ -33,7 +33,7 @@ Two things make an edit safe to do while the server is running:
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -45,15 +45,18 @@ from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
     Paging,
+    can_see_type,
     client_ip,
     get_context,
     get_paging,
     get_server,
     require,
+    unseen_types,
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.api.web.schemas import AwardDefinitionBody, AwardPresentationBody, PeriodTypeBody
+from pulsestats.Constants import HIDDEN_PLAYER_NAME
 from pulsestats.period.PeriodManager import award_config, parse_award_config
 from pulsestats.resolvers.Evaluator import EvaluationError
 from pulsestats.utils.common import utcnow
@@ -132,6 +135,11 @@ async def get_period(
     """
     One period with its counters (what each entity gained while it was open) and its awards. A still-open period's
     counters are read from memory, so the page follows the map that is being played.
+
+    What the viewer may not see elsewhere is not here either: a hidden stat needs `hidden.view`, and a type that is
+    hidden or staff only has no counter and no award on it. Asking for one answers like one that does not exist.
+    Without `players.view_sensitive`, a player who hid their rank or their profile is in no counter, as on the
+    leaderboards, and an award they won keeps its place without naming them (ser.without_hidden_winners).
     """
     row = await context.run(repository.get_period, period_id)
     if row is None or int(row["server_id"]) != server.id:
@@ -141,21 +149,22 @@ async def get_period(
     payload = ser.period_row(row, getattr(period_type, "display_name", None))
 
     open_period = next((period for period in manager.open.values() if period.id == period_id), None)
-    type_filter = None
-    if entity_type is not None:
-        type_object = server.entity_manager.get_entity_type(code=entity_type)
-        if type_object is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No entity type '{entity_type}' on this server")
-        type_filter = type_object.id
-    stat_filter: list[int] | None = None
-    if stat:
-        # every type that has this stat key (kills of players AND of weapons), unless ?entity_type= narrows it
-        stat_filter = [definition.id for type_object in server.entity_manager.entity_types.values()
-                       if (entity_type is None or type_object.code == entity_type)
-                       and (definition := type_object.stats.get(stat)) is not None]
-        if not stat_filter:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
+    type_filter = _asked_type(server, entity_type, viewer).id if entity_type is not None else None
+    unseen = unseen_types(server, viewer)
+    include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
+    definitions = [definition for type_object in server.entity_manager.entity_types.values()
+                   for definition in type_object.stats.values()]
+    # every type that has this stat key (kills of players AND of weapons), unless ?entity_type= narrows it
+    shown = [definition.id for definition in definitions
+             if definition.entity_type not in unseen and (include_hidden or not definition.is_hidden)
+             and (type_filter is None or definition.entity_type.id == type_filter)
+             and (not stat or definition.stat_key == stat)]
+    if stat and not shown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No stat '{stat}' on this server")
+    # None: every stat, so the usual page (nothing asked for, nothing hidden) does not list them all in its query
+    stat_filter = shown if len(shown) < len(definitions) else None
 
+    private = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     if open_period is not None:
         # what the awards would be if the period closed right now (compute_awards gives key, entity, rank, value)
         computed = list(manager.compute_awards(open_period))
@@ -167,7 +176,8 @@ async def get_period(
                           [entity_id for entity_id, _ in open_period.counters]
                           + [entity_id for _, entity_id, _, _ in computed]),
         )
-        payload["counters"] = _live_counters(server, open_period, stat, entity_type, stored)
+        unnamed = _hidden_players(server, open_period, stored) if private else set()
+        payload["counters"] = _live_counters(server, open_period, stat_filter, stored, unnamed)
         payload["is_open"] = True
         payload["players_count"] = len(open_period.players)
         payload["duration_seconds"] = int((utcnow() - open_period.started_at).total_seconds())
@@ -176,16 +186,21 @@ async def get_period(
         pending = []
         for award_key, entity_id, rank, value in computed:
             type_code, target_name = open_period.meta.get(entity_id, (None, None))
+            if any(type_object.code == type_code for type_object in unseen):
+                continue
             name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
+            if entity_id in unnamed:
+                entity_id, target_name, name, image = None, None, HIDDEN_PLAYER_NAME, None
             pending.append({"award_key": award_key, "display_name": titles.get(award_key) or award_key,
                             "entity_id": entity_id, "entity_type": type_code, "rank": rank, "value": value,
                             "target_name": target_name, "name": name,
                             "image": image, "image_fit": image_fit})
         payload["pending_awards"] = pending
     else:
-        counters = await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter)
+        counters = (await context.run(repository.period_stats, period_id, stat_filter, 500, type_filter, private)
+                    if stat_filter is None or stat_filter else [])
         payload["counters"] = [_counter_row(server, counter) for counter in counters]
-        awards = await context.run(repository.period_awards, period_id)
+        awards = _seen_awards(await context.run(repository.period_awards, period_id), unseen, private)
         definitions = {award.award_key: award for award in manager.applicable_awards(_period_stub(row))} \
             if period_type is not None else {}
         # types_by_id is what gives a winner their entity type, and with it their link and their picture:
@@ -195,6 +210,24 @@ async def get_period(
         payload["awards"] = [ser.award_row({**award, "period_id": period_id}, definitions, types_by_id)
                              for award in awards]
     return payload
+
+
+def _asked_type(server: Any, code: str, viewer: Viewer) -> Any:
+    """The type of an `?entity_type=` filter: one that does not exist, or not for this viewer, is a 400."""
+    entity_type = server.entity_manager.get_entity_type(code=code)
+    if entity_type is None or not can_see_type(server, entity_type, viewer):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No entity type '{code}' on this server")
+    return entity_type
+
+
+def _seen_awards(rows: Iterable[dict[str, Any]], unseen: Iterable[Any], private: bool) -> list[dict[str, Any]]:
+    """
+    The award rows whose winner is of a type the viewer sees, for a query with no limit of its own. `private`: the
+    players who hid their rank or their profile are not named.
+    """
+    hidden = {entity_type.id for entity_type in unseen}
+    rows = [row for row in rows if row.get("type_id") not in hidden]
+    return ser.without_hidden_winners(rows) if private else rows
 
 
 def _type_code(server: Any, type_id: Any) -> str | None:
@@ -237,17 +270,33 @@ def _counter_row(server: Any, row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _live_counters(server: Any, period: Any, stat: str | None, entity_type: str | None,
-                   stored: Mapping[int, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """The counters of an open period, straight from the Period object in memory."""
+def _hidden_players(server: Any, period: Any, stored: Mapping[int, Mapping[str, Any]]) -> set[int]:
+    """The players of an open period who hid their rank or their profile: from memory, or `stored` for who left."""
+    player_type = server.entity_manager.player_entity_type
+    hidden = set()
+    for entity_id, (type_code, _) in period.meta.items():
+        if type_code != player_type.code:
+            continue
+        player, row = player_type.get_entity_by_id(entity_id), stored.get(entity_id) or {}
+        if (player.hide_rank or player.hide_profile) if player else (row.get("hide_rank") or row.get("hide_profile")):
+            hidden.add(entity_id)
+    return hidden
+
+
+def _live_counters(server: Any, period: Any, stat_ids: Collection[int] | None,
+                   stored: Mapping[int, Mapping[str, Any]] | None = None,
+                   without: Collection[int] = ()) -> list[dict[str, Any]]:
+    """
+    The counters of an open period for those stats (None: all), straight from the Period object in memory, without
+    those of the entities in `without`.
+    """
     items = []
+    wanted = None if stat_ids is None else set(stat_ids)
     for (entity_id, stat_id), value in period.counters.items():
+        if entity_id in without or (wanted is not None and stat_id not in wanted):
+            continue
         type_code, target_name = period.meta.get(entity_id, (None, None))
-        if entity_type is not None and type_code != entity_type:
-            continue
         stat_key = _stat_key(server, stat_id)
-        if stat is not None and stat_key != stat:
-            continue
         before, after = (period.values.get((entity_id, stat_id)) or [None, None])[:2]
         # the picture too, not only the name: the leaderboards draw one beside every row (#213)
         name, image, image_fit = _live_winner(server, type_code, entity_id, target_name, stored)
@@ -314,7 +363,8 @@ def _period_stub(row: dict[str, Any]) -> Any:
     return _Stub()
 
 
-def _award_search(server: Any, award_name: str | None, entity_type: str | None) -> tuple[list[str] | None, int | None]:
+def _award_search(server: Any, award_name: str | None, entity_type: str | None,
+                  viewer: Viewer) -> tuple[list[str] | None, int | None]:
     """
     The two filters of an award search the database cannot read as typed: an award's NAME and a winner's TYPE.
 
@@ -334,23 +384,19 @@ def _award_search(server: Any, award_name: str | None, entity_type: str | None) 
                              for definition in definitions_of_kind
                              if needle in (definition.display_name or "").lower()
                              or needle in definition.award_key.lower()})
-    type_id = None
-    if entity_type:
-        type_object = server.entity_manager.get_entity_type(code=entity_type)
-        if type_object is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No entity type '{entity_type}' on this server")
-        type_id = type_object.id
-    return award_keys, type_id
+    return award_keys, _asked_type(server, entity_type, viewer).id if entity_type else None
 
 
-async def _award_filter_options(context: WebContext, server: Any, repository: WebRepository) -> dict[str, Any]:
+async def _award_filter_options(context: WebContext, server: Any, repository: WebRepository,
+                                unseen: Collection[Any]) -> dict[str, Any]:
     """
     What there is to filter the awards BY, for the page to build its controls from without a second request:
     the award definitions, the period kinds that define one, the scopes that have actually given one and the
-    kinds of thing an award is won by.
+    kinds of thing an award is won by. Without the awards of the `unseen` types.
     """
+    hidden = {entity_type.code for entity_type in unseen}
     definitions = [definition for definitions_of_kind in server.period_manager.awards.values()
-                   for definition in definitions_of_kind]
+                   for definition in definitions_of_kind if definition.entity_type_code not in hidden]
     # The kinds that define an award, not every kind the server has: a filter that can only return nothing is
     # noise. `level` rides along (and orders them, finest first) because a reader groups awards by period the
     # way the pack nests them - a map, then a day, then a week.
@@ -438,11 +484,19 @@ async def list_awards(
     given an award, the types awards are won by — so the page can build its own controls without a second
     round of requests. With `period_id` it carries that period too (`period`), so a page opened from a link
     can say which map it is showing the awards of.
+
+    Without `players.view_sensitive`, an award won by a player who hid their rank or their profile is in the log
+    without naming them, and `winner` does not find them. `target` is the awards tab of one profile: it answers for
+    whoever has a public one.
     """
-    award_keys, type_id = _award_search(server, award_name, entity_type)
+    award_keys, type_id = _award_search(server, award_name, entity_type, viewer)
+    unseen = unseen_types(server, viewer)
+    private = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     search = {"award_key": award_key, "period_kind": period_kind, "scope": scope, "winner": winner, "rank": rank,
               "since": since, "until": until, "period_id": period_id, "type_id": type_id, "target": target,
-              "award_keys": tuple(award_keys) if award_keys is not None else None}
+              "award_keys": tuple(award_keys) if award_keys is not None else None,
+              "exclude_types": tuple(one.id for one in unseen), "exclude_hidden_players": private and bool(winner),
+              "exclude_hidden_profiles": private and bool(target)}
     if winner or target:                  # who can be found by name is up to them: never a minute late
         total = await context.run(repository.count_awards, server.id, **search)
     else:
@@ -450,6 +504,8 @@ async def list_awards(
                                            lambda: context.run(repository.count_awards, server.id, **search))
     rows, _ = await context.run(repository.list_awards, server.id, limit=paging.limit, offset=paging.offset,
                                 sort=sort, with_total=False, **search)
+    if private and not target:
+        rows = ser.without_hidden_winners(rows)
     definitions = {definition.award_key: definition
                    for definitions_of_kind in server.period_manager.awards.values()
                    for definition in definitions_of_kind}
@@ -457,7 +513,7 @@ async def list_awards(
                    for entity_type in server.entity_manager.entity_types.values()}
     payload = ser.page([ser.award_row(row, definitions, types_by_id) for row in rows],
                        total, paging.limit, paging.offset)
-    payload.update(await _award_filter_options(context, server, repository))
+    payload.update(await _award_filter_options(context, server, repository, unseen))
     payload["period"] = await _period_summary(context, server, repository, period_id)
     payload["filters"] = {"award_key": award_key, "award_name": award_name, "period_kind": period_kind,
                           "period_id": period_id, "scope": scope, "entity_type": entity_type, "target": target,
@@ -499,12 +555,13 @@ async def award_leaders(
     is left out of it for anyone without `players.view_sensitive` - who sees everyone, as they do on the
     leaderboard.
     """
-    award_keys, type_id = _award_search(server, award_name, entity_type)
+    award_keys, type_id = _award_search(server, award_name, entity_type, viewer)
+    unseen = unseen_types(server, viewer)
     exclude_hidden = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     search = {"limit": paging.limit, "offset": paging.offset, "award_key": award_key, "period_kind": period_kind,
               "scope": scope, "since": since, "until": until, "period_id": period_id, "type_id": type_id,
               "award_keys": tuple(award_keys) if award_keys is not None else None,
-              "exclude_hidden_players": exclude_hidden}
+              "exclude_hidden_players": exclude_hidden, "exclude_types": tuple(one.id for one in unseen)}
     rows, total = await context.cached_async(("award_leaders", server.id, *search.items()), AWARDS_CACHE_SECONDS,
                                              lambda: context.run(repository.award_leaders, server.id, **search))
     types_by_id = {entity_type.id: entity_type
@@ -528,7 +585,7 @@ async def award_leaders(
             "last_won": ser.iso(row.get("last_won")),
         })
     payload = ser.page(items, total, paging.limit, paging.offset)
-    payload.update(await _award_filter_options(context, server, repository))
+    payload.update(await _award_filter_options(context, server, repository, unseen))
     payload["period"] = await _period_summary(context, server, repository, period_id)
     payload["hidden_players_excluded"] = exclude_hidden
     payload["filters"] = {"award_key": award_key, "award_name": award_name, "period_kind": period_kind,
@@ -558,7 +615,11 @@ async def award_showcase(
     keeps winning, which is the thing people look at an award for; the last few periods say it at a glance. The
     current holder stays in `winners` whatever `history` is, so a caller that only wants that is unaffected.
     """
-    podiums = await context.run(repository.latest_award_podiums, server.id, history)
+    unseen = unseen_types(server, viewer)
+    hidden = {entity_type.code for entity_type in unseen}
+    podiums = await context.run(repository.latest_award_podiums, server.id, history, [one.id for one in unseen])
+    if not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
+        podiums = ser.without_hidden_winners(podiums)
     counts = await context.cached(("award_counts", server.id), AWARDS_CACHE_SECONDS, repository.award_counts, server.id)
 
     by_key: dict[str, list[dict[str, Any]]] = {}
@@ -572,6 +633,8 @@ async def award_showcase(
             if definition.award_key in seen:
                 continue
             seen.add(definition.award_key)
+            if definition.entity_type_code in hidden:
+                continue
             items.append(_showcase_entry(server, definition, by_key.get(definition.award_key, []),
                                          counts.get(definition.award_key, 0)))
     # an award whose definition was removed still has winners: they are history, and dropping them would make
@@ -631,8 +694,11 @@ async def awards_by_period(
     if kind is None:
         return {"kind": None, "period_kinds": kinds, "latest_per_scope": latest_per_scope, "items": []}
 
-    periods = await context.run(repository.award_periods, server.id, kind, limit, latest_per_scope)
-    rows = await context.run(repository.awards_of_periods, [row["id"] for row in periods])
+    unseen = unseen_types(server, viewer)
+    periods = await context.run(repository.award_periods, server.id, kind, limit, latest_per_scope,
+                                [one.id for one in unseen])
+    rows = _seen_awards(await context.run(repository.awards_of_periods, [row["id"] for row in periods]), unseen,
+                        not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
     definitions = {definition.award_key: definition
                    for definitions_of_kind in server.period_manager.awards.values()
                    for definition in definitions_of_kind}
@@ -704,22 +770,29 @@ async def award_history(
       period was about (the map) and the whole podium it gave - the time included, which is the closing of the
       period, because that is when an award is given.
 
+    Privacy is the medal table's: `holders` ranks people, so it leaves out the players who hid their rank or their
+    profile for anyone without `players.view_sensitive`, and the podiums of `items` do not name them.
+
     A `?limit=`/`?offset=` walks the history; `total` is the number of periods, which is not the number of
     rows: one period hands out a podium.
     """
+    unseen = unseen_types(server, viewer)
+    hidden, hidden_ids = {one.code for one in unseen}, [one.id for one in unseen]
+    private = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
     definition = next((candidate
                        for definitions_of_kind in server.period_manager.awards.values()
                        for candidate in definitions_of_kind
-                       if candidate.award_key == award_key), None)
-    total_given = (await context.run(repository.award_counts, server.id)).get(award_key, 0)
-    if definition is None and not total_given:
+                       if candidate.award_key == award_key and candidate.entity_type_code not in hidden), None)
+    periods, total = await context.run(repository.award_history_periods, server.id, award_key,
+                                       paging.limit, paging.offset, hidden_ids)
+    if definition is None and not total:
         raise HTTPException(status.HTTP_404_NOT_FOUND,
                             f"[{server.short_name}] has no award '{award_key}' and has never given one")
+    total_given = (await context.run(repository.award_counts, server.id)).get(award_key, 0)
 
-    periods, total = await context.run(repository.award_history_periods, server.id, award_key,
-                                       paging.limit, paging.offset)
-    rows = await context.run(repository.awards_of_periods, [row["id"] for row in periods], award_key)
-    holder_rows = await context.run(repository.award_holders, server.id, award_key, holders)
+    rows = _seen_awards(await context.run(repository.awards_of_periods, [row["id"] for row in periods], award_key),
+                        unseen, private)
+    holder_rows = await context.run(repository.award_holders, server.id, award_key, holders, hidden_ids, private)
     definitions = {definition.award_key: definition} if definition is not None else {}
     types_by_id = {entity_type.id: entity_type
                    for entity_type in server.entity_manager.entity_types.values()}
@@ -1152,9 +1225,10 @@ async def list_award_definitions(
 
     `/awards/showcase` answers "who holds this" and leaves out what the daemon cannot resolve; this is the
     definitions themselves, the unusable ones included, because an award that is not firing is exactly what
-    somebody opening this page came to find.
+    somebody opening this page came to find. Not the ones of a type the viewer may not see.
     """
-    rows = sorted(server.period_manager._award_rows,
+    hidden = {entity_type.code for entity_type in unseen_types(server, viewer)}
+    rows = sorted((row for row in server.period_manager._award_rows if row["entity_type_code"] not in hidden),
                   key=lambda row: (row["period_kind"], row["award_key"], row.get("scope_target") or ""))
     return {"items": [_award_payload(server, row) for row in rows], "total": len(rows),
             "kinds": ser.period_kinds(server)}

@@ -30,10 +30,18 @@
 			X-Frame-Options SAMEORIGIN
 			Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
 		}
-		# the hashed bundles never change; index.html must always be asked again
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+		# the hashed bundles never change; everything else must always be asked again. Every page of the panel is
+		# index.html under its own path (try_files), and so is a bundle the last upgrade deleted: neither is cached
+		@bundle {
+			path /assets/*
+			file
+		}
+		@other not {
+			path /assets/*
+			file
+		}
+		header @bundle Cache-Control "public, max-age=31536000, immutable"
+		header @other Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
 	}

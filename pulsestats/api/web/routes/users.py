@@ -20,6 +20,7 @@ from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, client_ip, get_context, get_paging, require, web_repository
 from pulsestats.api.web.repository import WebRepository
+from pulsestats.api.web.routes.admin import masked_audit_detail
 from pulsestats.api.web.schemas import RoleCreateBody, RoleUpdateBody, UserCreateBody, UserUpdateBody
 from pulsestats.api.web.security import hash_password
 
@@ -329,5 +330,6 @@ async def list_audit(
     """
     rows, total = await context.run(repository.list_audit, paging.limit, paging.offset, action, username, target,
                                     since, until)
-    return {"items": [ser.with_iso(row, "created_at") for row in rows], "total": total, "limit": paging.limit,
-            "offset": paging.offset}
+    items = [{**ser.with_iso(row, "created_at"), "detail": masked_audit_detail(row.get("target") or "", row["detail"])}
+             for row in rows]
+    return {"items": items, "total": total, "limit": paging.limit, "offset": paging.offset}

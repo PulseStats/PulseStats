@@ -21,13 +21,14 @@ from urllib.parse import quote
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from pulsestats.Constants import SERVER_ENTITY_TYPE, ValueType
+from pulsestats.Constants import HIDDEN_PLAYER_NAME, SERVER_ENTITY_TYPE, ValueType
 from pulsestats.entity.Entity import Entity
 from pulsestats.entity.EntityType import IMAGE_FIT_DEFAULT, EntityType
 from pulsestats.entity.combined import combined_aggregate, combined_inputs, combined_stats  # noqa: F401
 from pulsestats.entity.info.info import EntityInfoDefinition
 from pulsestats.entity.stat.stat import EntityStatDefinition
 from pulsestats.game.Game import Game
+from pulsestats.period.PeriodManager import PeriodType, is_part
 from pulsestats.server.Server import Server
 from pulsestats.utils.common import json_loads_maybe, utcnow
 from pulsestats.utils.webhooks import mask_url, parse_kinds
@@ -461,21 +462,28 @@ def period_kinds(server: Server) -> list[dict[str, Any]]:
 
     `level` is the nesting the pack gave them, which is what "finest" means - and it is the order anything
     grouped by period kind is read in, because a map is the period a player notices and a week is the one they
-    hear about. A kind with no level follows the ones that have one.
+    hear about. A round is finer than its map but a part of it (`is_part`, #535), so it follows the map. A kind
+    with no level follows the ones that have one.
 
     Used by the charts (whose default is the finest kind, the one that moves), by the award wall and by a
     player's trophies, so all four agree on what comes first.
     """
-    kinds = [
+    types = list(server.period_manager.types.values())
+
+    def fineness(period_type: PeriodType) -> tuple[Any, ...]:
+        whole = max((other.level for other in types if is_part(period_type, [other])), default=None)
+        level = period_type.level or 0
+        return (period_type.level is None, level if whole is None else whole, whole is not None, level,
+                period_type.kind)
+
+    return [
         {"kind": period_type.kind, "display_name": period_type.display_name,
          "level": period_type.level, "is_active": bool(period_type.is_active),
          # what its periods are about, when they are about anything: a `map` role makes every period the map
          # that was played, which is what lets a caller ask for the last period of each one
          "scope_role": period_type.scope_role}
-        for period_type in server.period_manager.types.values()
+        for period_type in sorted(types, key=fineness)
     ]
-    kinds.sort(key=lambda entry: (entry["level"] is None, entry["level"] or 0, entry["kind"]))
-    return kinds
 
 
 def daily_kind(server: Server) -> dict[str, Any] | None:
@@ -541,20 +549,32 @@ def server_detail(server: Server, include_hidden: bool = False, include_restrict
     })
     if server.entity is not None:
         payload["entity"] = entity(server.entity, include_hidden=include_hidden)
+        payload["entity"]["favourites"] = visible_favourites(server, payload["entity"]["favourites"], include_hidden,
+                                                             include_restricted)
     return payload
 
 
-def type_visible(entity_type: EntityType, include_hidden: bool = False, include_restricted: bool | None = None) -> bool:
+def type_visible(entity_type: EntityType, include_hidden: bool = False, include_restricted: bool | None = None,
+                 entity_manager: Any = None) -> bool:
     """
     Whether a viewer sees an entity type at all: a hidden one needs `hidden.view` (`include_hidden`), a staff-only
     one (`data.restricted`) `entities.view_restricted` (`include_restricted`) - or `hidden.view`, which sees
     everything. `include_restricted` left out is `include_hidden`.
+
+    A filter sub-type (the Nemesis maps, #347) has no entities of its own, it lists its super type's: with
+    `entity_manager` it is only seen by whoever sees that type too.
     """
     if include_restricted is None:
         include_restricted = include_hidden
     if entity_type.is_hidden and not include_hidden:
         return False
-    return not entity_type.is_restricted or include_restricted or include_hidden
+    if entity_type.is_restricted and not include_restricted and not include_hidden:
+        return False
+    subtype = entity_type.subtype
+    if entity_manager is None or subtype is None or subtype.groups:
+        return True
+    super_type = entity_manager.get_entity_type_by_code(subtype.of)
+    return super_type is None or type_visible(super_type, include_hidden, include_restricted)
 
 
 def sorted_types(server: Server, include_hidden: bool = False,
@@ -564,7 +584,7 @@ def sorted_types(server: Server, include_hidden: bool = False,
     rest alphabetically.
     """
     types = [entity_type for entity_type in server.entity_manager.entity_types.values()
-             if type_visible(entity_type, include_hidden, include_restricted)]
+             if type_visible(entity_type, include_hidden, include_restricted, server.entity_manager)]
 
     def key(entity_type: EntityType) -> tuple:
         rank = 0 if entity_type.is_player else (1 if entity_type.code == SERVER_ENTITY_TYPE else 2)
@@ -591,7 +611,8 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
     are the same word and not the same fact.
     """
     resolved = server.main_stat(entity_type) if server is not None else None
-    main = resolved or next((d for d in entity_type.stats.values() if d.is_main and d.is_leaderboard), None)
+    main = resolved or next((d for d in entity_type.stats.values()
+                             if d.is_main and d.is_leaderboard and not d.is_hidden), None)
     by_players = players_ranking_stat(entity_type, server)
     return {
         "id": entity_type.id,
@@ -632,7 +653,7 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "entities_count": entities_count,
         "main_stat": main.stat_key if main else None,
         "main_stat_display_name": main.display_name if main else None,
-        "main_stat_choice": entity_type.main_stat_key,
+        "main_stat_choice": entity_type.data.get("main_stat") or None,
         # A country or a clan has no stat of its own: it is ranked by what its players did together in the stat
         # this server ranks players by (#318) - the default order of its listing. Null for every other type.
         "players_main_stat": by_players.stat_key if by_players else None,
@@ -894,6 +915,17 @@ def describe_favourites(rows: list[dict[str, Any]], entity_manager: Any = None, 
     return rows
 
 
+def visible_favourites(server: Server, rows: list[dict[str, Any]], include_hidden: bool = False,
+                       include_restricted: bool | None = None) -> list[dict[str, Any]]:
+    """The favourite rows whose entity type the viewer sees (type_visible): a favourite names one of its entities."""
+    def visible(code: str) -> bool:
+        entity_type = server.entity_manager.get_entity_type_by_code(code)
+        return entity_type is None or type_visible(entity_type, include_hidden, include_restricted,
+                                                   server.entity_manager)
+
+    return [row for row in rows if visible(row["entity_type"])]
+
+
 def stat_value(entity_object: Entity, definition: EntityStatDefinition, context: Mapping[str, Any] | None = None,
                stat_rows: Mapping[int, Any] | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {
@@ -1027,7 +1059,7 @@ def log_types_about(server: Server, entity_type: EntityType, include_hidden: boo
     for candidate in server.entity_manager.entity_types.values():
         if not candidate.is_log or candidate is entity_type:
             continue
-        if not type_visible(candidate, include_hidden, include_restricted):
+        if not type_visible(candidate, include_hidden, include_restricted, server.entity_manager):
             continue
         info = next((definition for definition in candidate.infos.values()
                      if definition.value_entity_type_code == entity_type.code
@@ -1460,6 +1492,15 @@ def period_row(row: Mapping[str, Any], display_name: str | None = None) -> dict[
         "aborted": bool(data.get("aborted")),
         "data": data,
     }
+
+
+def without_hidden_winners(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Award rows as everybody may read them: a player who hid their rank or their profile keeps the placing and the
+    value - the podium stays the one that was given - without the name, the SteamID, the id or the picture.
+    """
+    return [{**row, "entity_id": None, "target_name": None, "current_name": HIDDEN_PLAYER_NAME, "entity_data": None,
+             "data": None} if row.get("hide_rank") or row.get("hide_profile") else row for row in rows]
 
 
 def award_row(row: Mapping[str, Any], definitions: Mapping[str, Any] | None = None,

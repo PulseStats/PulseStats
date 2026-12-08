@@ -156,16 +156,19 @@ every rule of every pack. A stat can carry its own `notification` instead, besid
 {"entity_type": "player", "stat_key": "kills", "display_name": "Kills", "value_config": {
   "type": "int", "initial": 0,
   "notification": {
-    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills)",
+    "enabled": "config.MilestoneAnnounce and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills) and not this.is_bot",
     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
   },
   "events": {"player_death": {"role": "attacker", "increment": 1}}}}
 ```
 
 - It is sent after **any** event that changed the stat, once per entity and event: `variables.this_<stat>_old` is
-  the value before the event and `_new` the value after it, however many rules moved it in between.
+  the value before the event and `_new` the value after it, however many rules moved it in between. A change another
+  entity's rule made with `entity_manager.set_entity_stat` counts too: the skill a round win gives the team's players.
 - Its recipients are `this` (the player whose stat it is) and `broadcast`. The roles of an event (`attacker`...)
   are not there: no event is named. `enabled` reads `this`, its `variables.this_*`, `config`, `server` and `now`.
+  It is worked out after every event that moves the stat, so write what is nearly always false first: `this` is
+  only built when the expression gets to it.
 - It is not on a derived stat (`formula`): nothing changes one.
 - The messages go to the game server in the event's notify frame, like the ones `player_manager.send_notification`
   sends: a player who is not on the server gets nothing, and the same limits apply.
@@ -195,7 +198,8 @@ infections and their points), with these keys of its `server_config`, on a serve
 |---|---|---|
 | `MilestoneAnnounce` | `true` | `false` turns every milestone message off |
 | `MilestoneKills` | `100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000` | the kills (the zombie packs: zombie kills) announced |
-| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` (zombie packs: `2500, 5000, 10000`... up to `1000000`) | the skill / points announced |
+| `MilestoneSkill` | `1500, 2000, 2500, 3000, 4000, 5000` | not on the zombie packs: the skill announced |
+| `MilestonePoints` | `2500, 5000, 10000`... up to `1000000` | zombie packs only: the points announced (a key of its own, as a CS:S server can share the game) |
 | `MilestoneInfections` | `50, 100, 250, 500, 1000, 2500, 5000, 10000` | zombie packs only: the infections announced |
 
 A list or a single number (`1000`: every thousand); empty announces nothing for that stat.

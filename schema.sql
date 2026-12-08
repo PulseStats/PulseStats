@@ -157,6 +157,8 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_changes (
 -- last_seen = heartbeat (the daemon refreshes it every minute); after a crash open sessions are closed at it.
 --       state = what the player is doing right now: active / afk / spec (the plugin pushes state changes).
 -- session_seconds (JSON, set on disconnect): {"total": 1800, "active": 1500, "afk": 200, "spec": 100}
+--                 (+ "aborted": true when a crash ended it)
+-- live_seconds = the same as of last_seen, while the session is open: what a crash leaves of it.
 -- The website's live view: rows with disconnected_at IS NULL; it only needs connected_at + UTC_TIMESTAMP().
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
@@ -168,6 +170,7 @@ CREATE TABLE IF NOT EXISTS pulsestats_player_sessions (
     last_seen       DATETIME NOT NULL,
     state           VARCHAR(8) NOT NULL DEFAULT 'active',
     session_seconds JSON NULL,
+    live_seconds    JSON NULL,
 
     INDEX idx_sessions_open (server_id, disconnected_at),
     INDEX idx_sessions_player (player_id, connected_at),

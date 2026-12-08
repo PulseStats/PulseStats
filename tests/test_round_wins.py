@@ -96,6 +96,23 @@ class ZombieEscapeRoundWinsTests(PackBase):
         await self.push("round_end", winner="humans", team="humans")
         self.assertEqual([self.stat("player", p, "human_wins") for p in (A, B, C, D)], [2, 2, 2, 2])
 
+    async def test_a_survivor_still_wins_after_the_connection_dropped(self):
+        """The plugin announces them again, alive: it pushes a change only, and none is coming until they die."""
+        for player in (A, B):
+            await self.join(player, "humans")
+        await self.join(C, "zombies")
+        await self.server.player_manager.clear()          # the daemon restarted, or the link went down
+        for player, team, alive in ((A, "humans", True), (B, "humans", False), (C, "zombies", True)):
+            reply = await self.c.request({"method": "push", "push": {
+                "type": "player", "action": "connect", "player": {
+                    "unique_id": player, "name": "p", "userid": int(player[-2:]), "resumed": True, "alive": alive}}})
+            self.assertTrue(reply["success"], reply)
+            await self.push("player_team", player=player, team=team, oldteam="none")
+
+        await self.push("round_end", winner="humans", team="humans")
+
+        self.assertEqual([self.stat("player", p, "human_wins") for p in (A, B)], [1, 0])
+
     async def test_how_many_humans_won_says_solo_duo_or_trio(self):
         for player in (A, B, C, D):
             await self.join(player, "humans")

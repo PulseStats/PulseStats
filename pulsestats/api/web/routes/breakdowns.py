@@ -24,6 +24,7 @@ from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     Paging,
+    can_see_type,
     get_context,
     get_entity_type,
     get_paging,
@@ -52,11 +53,12 @@ def _scope_type(server: Any, code: str, viewer: Viewer) -> Any:
     return scope_type
 
 
-def describe_types(server: Any) -> list[dict[str, Any]]:
-    """The breakdowns a player's profile has a section for: `[{entity_type, display_name, period}]`."""
+def describe_types(server: Any, viewer: Viewer) -> list[dict[str, Any]]:
+    """The breakdowns a player's profile has a section for, for this viewer: `[{entity_type, display_name, period}]`."""
     return [{"entity_type": scope_type.code, "display_name": scope_type.display_name,
              "period": scope_type.breakdown_period}
-            for scope_type in breakdown.breakdown_types(server.entity_manager)]
+            for scope_type in breakdown.breakdown_types(server.entity_manager)
+            if can_see_type(server, scope_type, viewer)]
 
 
 async def player_favourites(context: WebContext, server: Any, player_id: int, with_stats: bool = False,

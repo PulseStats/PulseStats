@@ -722,7 +722,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_kills_old, variables.this_kills_new, config.MilestoneKills))}{default} kills!"
                 },
                 "scoreboard": 3,
@@ -806,7 +806,7 @@
                 "type": "int",
                 "initial": 1000,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached a skill of {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default}!"
                 },
                 "min": 0,
@@ -823,7 +823,7 @@
                         {
                             "role": "attacker",
                             "variables": {
-                                "skill_ratio": "victim.stats.skill / attacker.stats.skill"
+                                "skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"
                             },
                             "increment": {
                                 "variable": "attacker_skill_change",
@@ -1024,7 +1024,7 @@
                         "role": "player",
                         "increment": [
                             {
-                                "if": "event.award_rank == 1",
+                                "if": "event.award_rank == 1 and event.award_key not in ['most_deaths', 'most_suicides', 'most_teamkills']",
                                 "then": 10
                             }
                         ],
@@ -1041,13 +1041,18 @@
             "is_main": true,
             "display_name": "Kills with this weapon",
             "is_leaderboard": true,
-            "description": "No role needed: the event has exactly one 'weapon' role",
+            "description": "No role needed: the event has exactly one 'weapon' role. A suicide or a death with no attacker is nobody's kill",
             "value_config": {
                 "type": "int",
                 "initial": 0,
                 "events": {
                     "player_death": {
-                        "increment": 1
+                        "increment": [
+                            {
+                                "if": "attacker and attacker.target_name != victim.target_name",
+                                "then": 1
+                            }
+                        ]
                     }
                 }
             }
@@ -2606,6 +2611,54 @@
                 ]
             },
             {
+                "name": "a player at 0 skill earns points for a kill",
+                "_comment": "a team kill with a TeamKillPenalty of 1000 takes Alice to 0; her next kill is worth SkillMaxChange",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "TeamKillPenalty": 1000,
+                    "SkillMaxChange": 25
+                },
+                "steps": [
+                    {
+                        "event": "team_kill",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "pistol",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 25
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    }
+                ]
+            },
+            {
                 "name": "below MinPlayers the kill counts nothing, the teams and the map still follow the game",
                 "players": {
                     "A": "Alice",
@@ -2657,6 +2710,67 @@
                         "target_name": "test1",
                         "info": "current_map",
                         "equals": "dm_lockdown"
+                    }
+                ]
+            },
+            {
+                "name": "a suicide and a death with no attacker are not the weapon's kills",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$A",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "victim": "$A",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": false,
+                            "map": "dm_lockdown"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "grenade",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "dm_lockdown"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "grenade",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "deaths",
+                        "equals": 2
                     }
                 ]
             },

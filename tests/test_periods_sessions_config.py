@@ -209,11 +209,36 @@ class SessionTests(IntegrationBase):
         await self.server.player_manager.heartbeat()
         self.assertGreater(self.row()["last_seen"], old)
         # a "crash": the session stays open; the next start closes it at its last heartbeat
-        self.row()["last_seen"] = self.row()["connected_at"] + timedelta(seconds=90)
         await self.make_handler(self.repo)
         row = self.row()
         self.assertEqual(row["disconnected_at"], row["last_seen"])
-        self.assertEqual(row["session_seconds"], {"total": 90, "aborted": True})
+        self.assertTrue(row["session_seconds"]["aborted"])
+
+    async def test_a_crash_before_the_first_heartbeat_keeps_the_length(self):
+        self.row()["last_seen"] = self.row()["connected_at"] + timedelta(seconds=90)
+        await self.make_handler(self.repo)
+        self.assertEqual(self.row()["session_seconds"], {"total": 90, "aborted": True})
+
+    async def test_a_crash_keeps_the_active_time_of_the_last_heartbeat(self):
+        session = self.server.player_manager.sessions[A]
+        session.connected_at -= 90                                                          # a 90s session...
+        session.seconds["afk"] = 30.0                                                       # ...of which 30 afk
+        await self.server.player_manager.heartbeat()
+        await self.make_handler(self.repo)
+        seconds = self.row()["session_seconds"]
+        self.assertEqual((seconds["afk"], seconds["spec"], seconds["aborted"]), (30, 0, True))
+        self.assertEqual(seconds["active"], seconds["total"] - 30)
+        self.assertGreaterEqual(seconds["active"], 60)
+
+    async def test_a_crash_right_after_a_state_change_keeps_what_came_before_it(self):
+        session = self.server.player_manager.sessions[A]
+        session.connected_at -= 60
+        session.state_since = session.connected_at
+        await self.server.player_manager.set_state(unique_id=A, state="afk")
+        await self.make_handler(self.repo)
+        seconds = self.row()["session_seconds"]
+        self.assertGreaterEqual(seconds["active"], 60)
+        self.assertEqual(seconds["afk"], 0)
 
     async def test_bots_get_no_session_row(self):
         await self.c.connect_player("BOT", "Bot", userid=99, bot=True)
@@ -276,6 +301,22 @@ class AliveAndSessionContextTests(IntegrationBase):
         await self.push_alive(False)
         self.assertEqual([(d["alive"], d["previous"]) for n, d in fired if n == "player_alive"],
                          [(True, False), (False, True)])
+
+    async def test_a_connect_says_how_the_session_starts(self):
+        fired = []
+        original = self.server.event_manager.fire_builtin
+
+        async def spy(name, data, **kwargs):
+            fired.append(name)
+            return await original(name, data, **kwargs)
+
+        self.server.event_manager.fire_builtin = spy
+        for alive, expected in ((True, True), (False, False), (None, False), ("yes", False), (1, False)):
+            with self.subTest(alive=alive):
+                await self.c.request({"method": "push", "push": {"type": "player", "action": "connect", "player": {
+                    "unique_id": B, "name": "Bob", "userid": 12, "resumed": True, "alive": alive}}})
+                self.assertIs(self.server.player_manager.sessions[B].is_alive, expected)
+        self.assertNotIn("player_alive", fired)            # how it starts is not a change
 
     # ---- the context ---------------------------------------------------------------------------
     async def test_a_player_role_carries_the_whole_session(self):

@@ -13,7 +13,7 @@
 | `sm_pulsestats_reconnect_delay` | `10` | Seconds before reconnecting (60 after a refused token). |
 | `sm_pulsestats_queue_size` | `5000` | Events kept while the daemon is unreachable, sent when it is back. |
 | `sm_pulsestats_afk_time` | `120` | Seconds without activity before a player is `afk` (0 = never). Spectators are `spec`. See **AFK**. |
-| `sm_pulsestats_warmup_mode` | `0` | The warmup at the start of a map, when no points are counted: `-1` none, `0` the first round, `N` the first N seconds. See **Warmup**. |
+| `sm_pulsestats_warmup_mode` | `0` | The warmup at the start of a map, when no points are counted: `-1` none, `0` the first round (in the games that have one), `N` the first N seconds. See **Warmup**. |
 | `sm_pulsestats_teamkills` | `1` | A kill of a teammate is a **team kill**: sent as `team_kill` instead of `player_death`, so it earns no kill, headshot, streak or weapon kill, and the pack takes `TeamKillPenalty` skill away (10 by default; the teammate loses nothing and gets a death). `0` makes every kill a kill, for a mode that puts everybody on one team. Teams 0 and 1 (unassigned, spectators) are nobody's side, so a free-for-all has no team kills. |
 
 Admin commands (RCON flag): `sm_pulsestats_status` (the connection, every player's state, and the counting
@@ -26,7 +26,10 @@ Many servers start a map with a warmup (GunGame's first minute, the first round 
 fair game. `sm_pulsestats_warmup_mode` tells the core how long it lasts:
 
 - `0` (the default): the first round of the map. It ends at the `round_start` after the first `round_end`, so
-  the warmup round's own winners count nothing either. A game without rounds has no such warmup.
+  the warmup round's own winners count nothing either. In Team Fortress 2 and Day of Defeat: Source it is the
+  "waiting for players" time, or the first round when the server has none. The other games (no rounds, or a round
+  that lasts the whole map) have no such warmup: only Counter-Strike: Source, Counter-Strike: Global Offensive,
+  Team Fortress 2 and Day of Defeat: Source do. Give the others a number of seconds.
 - `N` above 0: the first `N` seconds after the map started.
 - `-1`: no warmup, everything counts from the first second.
 
@@ -34,7 +37,8 @@ While it lasts the game plugins hold back every event that is only worth points 
 reward), exactly as below `MinPlayers`; what carries state (the map, the rounds, teams, connections) still goes
 out. A plugin asks with `PulseStats_IsWarmup()` and hears the start and end through
 `PulseStats_OnWarmupChanged`; `PulseStats_ShouldPushPoints` already says no during the warmup. A plugin loaded
-in the middle of a map does not start one.
+in the middle of a map does not start one. Changing the setting during a warmup starts it again with the new value;
+after it, the new value waits for the next map.
 
 ## AFK
 

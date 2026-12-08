@@ -114,7 +114,7 @@ async def main() -> int:
     check("stats cloned once", n("pulsestats_stat_definitions") == len(MINI["stats"]), n("pulsestats_stat_definitions"))
     check("period types cloned", n("pulsestats_period_types") == len(MINI["period_types"]))
     check("awards cloned", n("pulsestats_award_definitions") == len(MINI["awards"]))
-    check("server config cloned", n("pulsestats_servers_config") == len(MINI["server_config"]))
+    check("server config left to the game's defaults", n("pulsestats_servers_config") == 0)
     check("event roles cloned", int(one(db, "SELECT COUNT(*) FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id WHERE e.server_id = %s", (srv,)))
           == sum(len(e["roles"]) for e in MINI["events"]))
 
@@ -125,6 +125,7 @@ async def main() -> int:
     await handler.start()
     server = handler.server_manager.get_server_by_id(srv)
     check("cloned schema loaded by the daemon", "kills" in server.entity_manager.player_entity_type.stats)
+    check("the game's config defaults are in force", all(server.config.get(key) == value for key, value in MINI["server_config"].items()))
     check("built-in events created", server.event_manager.get_event_by_name("player_connect") is not None)
 
     client, hello = await Client.connect(handler.server.bound_port, TOKEN)
@@ -219,6 +220,8 @@ async def main() -> int:
     check("the awards one player has won, newest first, each with the map it was won on",
           won and len(won) == repo.count_entity_awards(alice)
           and all(row["scope_target"] is not None for row in won), won)
+    check("the names a webhook announcement calls offline winners by", repo.entity_names([alice, 0]) == {alice: "Alice"},
+          repo.entity_names([alice, 0]))
     # the loaded definition rather than a query of its own: the value type lives in value_config, and which
     # column a stat is stored in is the server's answer, not something to re-derive here
     kills = server.entity_manager.get_entity_type(code="player").stats["kills"]
@@ -284,6 +287,43 @@ async def main() -> int:
     check("who owns the award: Alice took its only first, with the value she won on",
           A in holders and int(holders[A]["won"]) == 1 and int(holders[A]["podiums"]) >= 1
           and float(holders[A]["best_value"]) == 3.0 and holders[A]["last_won"] is not None, holders)
+    # the types a viewer may not see: every award query leaves their winners out, in its count too
+    types = server.entity_manager.entity_types
+    players_id = server.entity_manager.player_entity_type.id
+    others = [type_id for type_id in types if type_id != players_id]
+    read = {
+        "log": lambda ids: web.list_awards(srv, exclude_types=ids),
+        "leaders": lambda ids: web.award_leaders(srv, exclude_types=ids),
+        "podiums": lambda ids: web.latest_award_podiums(srv, 3, ids),
+        "periods": lambda ids: web.award_periods(srv, "map", 5, exclude_types=ids),
+        "periods per map": lambda ids: web.award_periods(srv, "map", 5, True, ids),
+        "history": lambda ids: web.award_history_periods(srv, "best_killer", exclude_types=ids),
+        "holders": lambda ids: web.award_holders(srv, "best_killer", 10, ids),
+    }
+    nothing = {"log": ([], 0), "leaders": ([], 0), "history": ([], 0)}
+    for name, query in read.items():
+        check(f"award {name}: without the players there is none, without the other types they are all there",
+              query([players_id]) == nothing.get(name, []) and query(others) == query([]) != nothing.get(name, []),
+              (query([players_id]), query(others)))
+    # a player who hid their rank: out of the holders and of the period's counters, and still in the log, flagged
+    repo.update_player_privacy(alice, True, False)
+    check("the daemon knows which winners hid", repo.hidden_players([alice, players_id + 10**6]) == {alice})
+    check("a hidden player holds no award and has no counter for the public",
+          A not in {r["target_name"] for r in web.award_holders(srv, "best_killer", 10, (), True)}
+          and A in {r["target_name"] for r in web.award_holders(srv, "best_killer", 10)}
+          and A not in {r["target_name"] for r in web.period_stats(period["id"], exclude_hidden_players=True)}
+          and A in {r["target_name"] for r in web.period_stats(period["id"])})
+    flagged = {name: {r["target_name"] for r in rows if r["hide_rank"]} for name, rows in (
+        ("log", web.list_awards(srv)[0]), ("period", web.period_awards(period["id"])),
+        ("periods", web.awards_of_periods([period["id"]])), ("podiums", web.latest_award_podiums(srv)),
+        ("entities", web.entity_rows_by_ids([alice]).values()))}
+    check("every award row says its winner hid", all(names == {A} for names in flagged.values()), flagged)
+    check("a search by name does not find them, their public profile's tab does",
+          web.list_awards(srv, winner=A, exclude_hidden_players=True)[1] == 0
+          and web.list_awards(srv, target=A, exclude_hidden_profiles=True)[1] > 0)
+    repo.update_player_privacy(alice, False, True)
+    check("a hidden profile has no tab", web.list_awards(srv, target=A, exclude_hidden_profiles=True) == ([], 0))
+    repo.update_player_privacy(alice, False, False)
     # the players page's ranking of one day: what a stat GAINED, summed in a derived table and joined after it,
     # which the memory repository of the unit tests cannot say MySQL accepts
     player_type = server.entity_manager.player_entity_type
@@ -298,6 +338,16 @@ async def main() -> int:
     trend = web.session_stat_trends(srv, [alice], [kills.id], "map")
     check("a player's trend is what moved in their latest session (Alice +3 kills on the map)",
           trend == {alice: {kills.id: 3.0}}, trend)
+    # the stat changes of one period (#500): the log, its reasons and the ranking of one, by the periods they are stored with
+    family = web.period_family_ids(week["id"]) if week else []
+    check("a period and the periods inside it", period is not None and family[:1] == [week["id"]] and period["id"] in family, family)
+    changes, changes_total = web.player_stat_changes(srv, alice, kills.id, period_ids=family)
+    reasons = web.player_stat_change_reasons(srv, alice, kills.id, period_ids=family)
+    by_reason, _ = web.stat_change_ranking(srv, kills.id, "player_death", player_type.id, period_ids=family)
+    check("the stat changes of a period: Alice's 3 kills", changes_total == len(changes) == 3
+          and [(r["reason"], int(r["changes"])) for r in reasons] == [("player_death", 3)]
+          and [(int(r["entity_id"]), int(r["changes"])) for r in by_reason] == [(alice, 3)], (changes, reasons, by_reason))
+    check("none in a period that has none", web.player_stat_changes(srv, alice, kills.id, period_ids=[0]) == ([], 0))
     # the head-to-head of a comparison of players (GET .../players/compare): a derived table of one player's newest
     # participant rows (DISTINCT, ORDER BY, LIMIT) joined back to the participants and the events by key
     bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE type_id = %s AND target_name = %s", (player_type.id, B)))
@@ -306,6 +356,16 @@ async def main() -> int:
     duel_counts = {int(row["event_type_id"]): int(row["times"]) for row in duels if int(row["attacker_id"]) == alice}
     check("what two players did to each other: Alice killed Bob 3 times and infected him twice",
           duel_counts == {duel_types[0]: 3, duel_types[1]: 2} and not duels_capped, duels)
+    # a page of players in every order: the page is chosen in a derived table, then ordered again with its sessions
+    orders = [(sort, {}) for sort in ("last_seen", "first_joined", "name", "playtime", "active_playtime", "activity")]
+    orders.append(("stat", {"sort_stat_id": kills.id, "sort_column": kills.stat_type.column}))
+    for sort, ranked_by in orders:
+        whole, count = web.list_players(srv, player_type.id, sort=sort, **ranked_by)
+        paged = [web.list_players(srv, player_type.id, sort=sort, limit=1, offset=n, **ranked_by)[0] for n in range(count)]
+        check(f"the players by {sort}: page after page is the whole listing, with each one's sessions",
+              count >= 2 and [row for rows in paged for row in rows] == whole
+              and all(int(row["sessions_count"]) == int(one(db, "SELECT COUNT(*) FROM pulsestats_player_sessions WHERE "
+                                                                "player_id = %s", (row["id"],))) for row in whole), whole)
     # the global player search (GET /api/players/search): a prefix read of idx_players_name (migration 027), the
     # contains fallback with its NOT LIKE, both with the "!" escape, and the SteamID's exact probe
     by_prefix = web.search_players([player_type.id], name="ali")
@@ -341,11 +401,33 @@ async def main() -> int:
     together = repo.holders_stat_totals(slot_info.id, [weapon_kills.id], ["ze_smoke"])
     check("one group's stats together", together.get("ze_smoke", {}).get(weapon_kills.id, {}).get("valued") == 1, together)
     check("how many hold each value", web.players_per_info_value(slot_info.id, ["ze_smoke"]) == {"ze_smoke": 1})
+    # the ranking of one reason: added up first, then who may be ranked, counted by a window in the same pass
+    players_id = server.entity_manager.player_entity_type.id
+    added_up = {int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in db.fetch_all(
+        "SELECT entity_id, SUM(delta) AS total, COUNT(*) AS changes FROM pulsestats_stat_changes sc WHERE server_id = %s "
+        "AND stat_id = %s AND reason = 'player_death' GROUP BY entity_id", (srv, kills.id))}
+    ranking, ranked = web.stat_change_ranking(srv, kills.id, "player_death", players_id)
+    check("the ranking of a reason", ranked == len(added_up) > 0 and added_up == {
+        int(row["entity_id"]): (float(row["total"]), int(row["changes"])) for row in ranking}, (ranking, added_up))
+    check("a page past its end still says how many there are",
+          web.stat_change_ranking(srv, kills.id, "player_death", players_id, "lost", 50, 50) == ([], ranked))
     db.execute("UPDATE pulsestats_info_values SET info_value = %s WHERE entity_id = %s AND info_id = %s",
                (saved_slot, ak47_id, slot_info.id))
     listed, _ = web.list_entities(map_type.id, holders_info_id=slot_info.id)
     check("a row nobody holds is still listed, at 0", [int(row["holders"]) for row in listed if row["target_name"] == "ze_smoke"] == [0],
           listed)
+    # a ranking by a formula: the ids a listing keeps (many in a row), then the rows of one page of them
+    player_type = server.entity_manager.player_entity_type
+    everyone, _ = web.list_players(srv, player_type.id, include_hidden=True, limit=1000)
+    found, count = web.list_players(srv, player_type.id, include_hidden=True, ids_only=True)
+    check("the ids of a listing are its rows'", count == len(everyone) > 1
+          and {row["id"] for row in found} == {row["id"] for row in everyone}
+          == {row["id"] for row in web.list_entities(player_type.id, ids_only=True)[0]}
+          == {row["id"] for row in web.entities_of_type(player_type.id)}, found)
+    some = [row["id"] for row in everyone[:1]]
+    check("a listing narrowed to a page of ids",
+          [row["id"] for row in web.list_players(srv, player_type.id, include_hidden=True, entity_ids=some)[0]] == some
+          == [row["id"] for row in web.list_entities(player_type.id, entity_ids=some)[0]])
     # a group's charts and days (#385): its members' rows, the periods picked first (EXISTS, STRAIGHT_JOIN)
     bob = int(one(db, "SELECT id FROM pulsestats_entities WHERE target_name = %s", (B,)))
     members = [alice, bob]
@@ -371,6 +453,21 @@ async def main() -> int:
           after["sessions"] == before["sessions"] + 1 and after["playtime"] == before["playtime"] + 60, (before, after))
     db.execute("DELETE FROM pulsestats_player_sessions WHERE server_id = %s AND player_id = %s AND connected_at IN (%s, %s)",
                (srv, alice, old_and_recent[0][0], old_and_recent[1][0]))
+    # a crash: the session left open is closed at its last heartbeat, with the active time known then
+    played_before = web.players_activity([alice])[alice]
+    crashed = repo.open_player_session(srv, alice, now - timedelta(minutes=10))
+    repo.touch_sessions(now - timedelta(minutes=5), {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0}})
+    check("an open session is in no playtime yet", web.players_activity([alice])[alice]["playtime"] == played_before["playtime"])
+    unseen = repo.open_player_session(srv, bob, now)                           # no heartbeat yet
+    repo.close_stale_sessions(srv)
+    stale = {int(row["id"]): json.loads(row["session_seconds"]) for row in db.fetch_all(
+        "SELECT id, session_seconds FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))}
+    played = web.players_activity([alice])[alice]
+    check("a session a crash left open keeps its active time",
+          stale == {crashed: {"total": 300, "active": 200, "afk": 100, "spec": 0, "aborted": True}, unseen: {"total": 0, "aborted": True}}
+          and int(played["playtime"]) == int(played_before["playtime"]) + 300
+          and int(played["active_playtime"]) == int(played_before["active_playtime"]) + 200, (stale, played_before, played))
+    db.execute("DELETE FROM pulsestats_player_sessions WHERE id IN (%s, %s)", (crashed, unseen))
     # PeriodCleanupTimeDays: the map ended 100 days ago -> its details go, the period and its awards stay
     pid = period["id"] if period else 0
     details = lambda p: int(one(db, "SELECT (SELECT COUNT(*) FROM pulsestats_period_stats WHERE period_id = %s) + "

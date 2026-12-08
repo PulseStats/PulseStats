@@ -934,7 +934,8 @@
             "SkillMinChange",
             "SkillMaxChange",
             "SkillRatioCap",
-            "SkillMode"
+            "SkillMode",
+            "MilestoneSkill"
         ]
     },
     "entity_types": [
@@ -942,6 +943,7 @@
             "code": "player",
             "_comment": "favourites: what decides each favourite on a profile (#172). team: the side they spend their time on; weapon: the one they deal the most defending damage with; hitgroup: where they hit zombies most; map: the one they defend, infect and come back to most - damage is weighted 0.001, a point per 1000 damage like the defense points (css_zombie.human_damage_required), so one infection or one more time played counts as much as 1000 damage",
             "data": {
+                "dashboard": ["zombie_kills", "infections"],
                 "ranking_columns": null,
                 "favourites": {
                     "team": {
@@ -1164,7 +1166,8 @@
             "value_config": {
                 "scoreboard": 3,
                 "notification": {
-                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestoneSkill))}{default} points!"
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints) and not this.is_bot",
+                    "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints))}{default} points!"
                 },
                 "events": {
                     "player_infect": [
@@ -1298,7 +1301,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!"
                 },
                 "events": {
@@ -1364,7 +1367,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!"
                 },
                 "events": {
@@ -2853,7 +2856,7 @@
         "css_zombie.top_defender_podium_points": 3,
         "css_zombie.top_infector_skill_points": 10,
         "css_zombie.top_infector_podium_points": 3,
-        "MilestoneSkill": "2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000",
+        "MilestonePoints": "2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000",
         "MilestoneInfections": "50, 100, 250, 500, 1000, 2500, 5000, 10000"
     },
     "server_config_descriptions": {
@@ -2867,10 +2870,10 @@
         "css_zombie.top_defender_podium_points": "Skill of the other places of the top defenders' podium.",
         "css_zombie.top_infector_skill_points": "Skill of the round's top infector (TopInfectors' first place).",
         "css_zombie.top_infector_podium_points": "Skill of the other places of the top infectors' podium.",
-        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections, MilestoneSkill): \"Alice just reached 1,000 zombie kills!\". false turns them all off.",
+        "MilestoneAnnounce": "Announce in chat when a player reaches a milestone (MilestoneKills, MilestoneInfections, MilestonePoints): \"Alice just reached 1,000 zombie kills!\". false turns them all off.",
         "MilestoneKills": "The zombie kills announced as milestones: a list (\"100, 500, 1000\"), or one number for each multiple of it (1000). Empty: none.",
         "MilestoneInfections": "The infections announced as milestones, written like MilestoneKills.",
-        "MilestoneSkill": "The points announced as milestones, written like MilestoneKills. Points can go down: climbing back over one announces it again."
+        "MilestonePoints": "The points announced as milestones, written like MilestoneKills. Points can go down: climbing back over one announces it again."
     },
     "tests": {
         "_comment": "What this pack's rules do with a game, run by tests/test_pack_scenarios.py on a daemon with this pack and nothing else (README: A pack's own tests). $A, $B... are the scenario's players.",
@@ -3010,6 +3013,44 @@
                 ]
             },
             {
+                "name": "a death with no attacker is not the weapon's kill",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
+                        "equals": 1
+                    }
+                ]
+            },
+            {
                 "name": "a milestone is announced once, on the kill that reaches it",
                 "_comment": "MilestoneKills 2, 5: Bob's 2nd zombie kill says it, the 3rd says nothing. Bob's points: 1005, 1010, 1015 (css_zombie.zombie_kill_skill_points), so 1010 is said once. Alice's 2nd infection reaches MilestoneInfections 2.",
                 "players": {
@@ -3020,7 +3061,7 @@
                 "config": {
                     "MilestoneKills": "2, 5",
                     "MilestoneInfections": "2",
-                    "MilestoneSkill": "1010"
+                    "MilestonePoints": "1010"
                 },
                 "steps": [
                     {
@@ -3134,7 +3175,7 @@
                     "MilestoneAnnounce": false,
                     "MilestoneKills": "2, 5",
                     "MilestoneInfections": "2",
-                    "MilestoneSkill": "1010"
+                    "MilestonePoints": "1010"
                 },
                 "steps": [
                     {

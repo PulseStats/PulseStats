@@ -25,16 +25,20 @@ The built-in roles are created on the first start (editable, not deletable):
 
 `WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
 is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
-hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
-profiles of players who set `hide_profile`) need `players.view_sensitive`.
+hidden servers and hidden stats are only ever serialized for someone holding `hidden.view` (hiding a game hides its
+servers too), and player IPs (plus the profiles of players who set `hide_profile`) need `players.view_sensitive`.
 
 **Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
 example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the
-listings, of a profile's chat history and of the server's best, and its pages are a 404, for every role without
-`entities.view_restricted` (or `hidden.view`, which sees everything). Moderator and Manager have it, Viewer does not.
-A role created by an older version does not have it yet: give it to the Moderator role (and any role of your own that is staff)
-in the role editor. **Hidden** in the same list is the stricter choice, for `hidden.view` only. Either survives the
-plugin applying its pack again on the next connect.
+listings, of a profile's chat history and favourites, of the periods' counters, of the awards and of the server's best,
+and its pages are a 404, for every role without `entities.view_restricted` (or `hidden.view`, which sees everything).
+Moderator and Manager have it, Viewer does not. A role created by an older version does not have it yet: give it to the
+Moderator role (and any role of your own that is staff) in the role editor. **Hidden** in the same list is the stricter
+choice, for `hidden.view` only: the event log leaves such a type's roles out for a role that reads the log without it.
+Either survives the plugin applying its pack again on the next connect.
+
+A filter sub-type (the Nemesis maps of the maps) follows the type it filters. What another entity says about itself
+stays: a player's `clan` is an info of the player, with its own hidden flag.
 
 **What a visitor is not shown about the daemon**. The site is stats; how the daemon goes about producing
 them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission
@@ -52,10 +56,12 @@ panel's own pages simply have one tile, one column or one card fewer.
 
 On the very first start, when there is no user yet, an administrator is created: username
 `WebAPI.BootstrapAdminUsername` (default `admin`), password from `PULSESTATS_WEB_ADMIN_PASSWORD` or generated and
-printed **once** on the daemon's stderr (not through the logger: log files and log shippers keep what they receive).
-Change it after the first sign-in. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
+written to `updates/admin-password.txt` (`/app/updates/admin-password.txt` in Docker), which only the daemon's user can
+read. It is never in the log; only when the file cannot be written is it printed once on stderr. Change it after the
+first sign-in and delete the file. Passwords are stored as PBKDF2-SHA256; a login returns an opaque session token (cookie
 for the browser, `Authorization: Bearer <token>` for a script) of which only the SHA-256 is stored, the same way a
-game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where.
+game server's token is. Every write is recorded in `pulsestats_web_audit` with who did it and from where; a setting
+that is a credential (`Steam.WebAPIKey`) is masked there, down to its last four characters.
 
 A few rules keep the permissions honest:
 

@@ -15,7 +15,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pulsestats.api.web import permissions as perms
 from pulsestats.api.web import serializers as ser
 from pulsestats.api.web.context import Viewer, WebContext
-from pulsestats.api.web.dependencies import NAIVE_UTC, Paging, get_context, get_paging, get_server, require, web_repository
+from pulsestats.api.web.dependencies import (
+    NAIVE_UTC,
+    Paging,
+    get_context,
+    get_entity_type,
+    get_paging,
+    get_server,
+    require,
+    unseen_types,
+    web_repository,
+)
 from pulsestats.api.web.repository import WebRepository
 from pulsestats.Constants import SERVER_ENTITY_TYPE
 
@@ -52,6 +62,20 @@ def with_server_roles(server: Any, rows: list[dict[str, Any]]) -> list[dict[str,
     return rows
 
 
+def without_unseen_types(server: Any, rows: list[dict[str, Any]], viewer: Viewer) -> list[dict[str, Any]]:
+    """
+    A page of logged events without the roles whose entity type the viewer may not see: the participant, and the
+    field of the payload that named it. The event itself stays, as do its other fields.
+    """
+    unseen = {entity_type.id for entity_type in unseen_types(server, viewer)}
+    for row in rows if unseen else []:
+        event = server.event_manager.events.get(int(row.get("event_type_id") or 0))
+        hidden = {key for key, role in event.roles.items() if role.entity_type.id in unseen} if event else set()
+        for column in ("participants", "event_data") if hidden else ():
+            row[column] = {key: value for key, value in (row.get(column) or {}).items() if key not in hidden}
+    return rows
+
+
 @router.get("/{server_ref}/events")
 async def list_events(
     event: str | None = Query(None, description="Only this event name (player_death, round_end...)"),
@@ -78,9 +102,7 @@ async def list_events(
     event_type_ids = None
     if target_name:
         code = entity_type or "player"
-        type_object = server.entity_manager.get_entity_type(code=code)
-        if type_object is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"[{server.short_name}] has no entity type '{code}'")
+        type_object = get_entity_type(server, code, viewer)
         row = await context.run(repository.get_entity_row, type_object.id, target_name)
         if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No {code} '{target_name}' on {server.short_name}")
@@ -93,6 +115,7 @@ async def list_events(
     rows, total = await context.run(repository.list_events, server.id, event_type_id, entity_id,
                                     paging.limit, paging.offset, since, until, event_type_ids)
     with_server_roles(server, rows)
+    without_unseen_types(server, rows, viewer)
     payload = ser.page([ser.event_row(row) for row in rows], total, paging.limit, paging.offset)
     payload["event_names"] = sorted(e.event_name for e in server.event_manager.events.values())
     # The types that keep no row (`dont_save`, #253): they are in the filter because they are events of this

@@ -11,11 +11,16 @@ opener under it) is mocked everywhere:
   * the API (WebhookApiTests) - the CRUD, the URL never answered whole, the guard on what may be saved, and the
     "Send a test message" button.
 """
+import asyncio
+import http.client
 import io
 import json
 import logging
+import threading
+import time
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from unittest import mock
 
@@ -78,6 +83,7 @@ class WebhookUnitTests(unittest.TestCase):
                     "https://169.254.169.254/latest/meta-data", "https://[::1]/x", "https://100.64.0.1/x",
                     "https://intranet/x", "https://db.internal/x", "https://nas.local/x",
                     "https://user:pass@discord.com/x", "https://", "", "https://disc ord.com/x",
+                    "https://example.com/a\x7fb",
                     "https://example.com:notaport/x", "https://example.com/" + "a" * 600):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 webhooks.check_webhook_url(url)
@@ -153,6 +159,13 @@ class WebhookUnitTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertNotIn("SECRET", why)
 
+    def test_an_answer_that_is_not_http_says_so_without_the_url(self):
+        for error in (http.client.BadStatusLine("garbage"), http.client.IncompleteRead(b""),
+                      http.client.InvalidURL(f"URL can't contain control characters. {SECRET}")):
+            with self.subTest(error=error), mock.patch.object(webhooks, "_open", side_effect=error):
+                self.assertEqual(webhooks.send(SECRET, {}),
+                                 (False, f"not a valid HTTP answer ({type(error).__name__})"))
+
     def test_an_internal_url_is_refused_before_anything_connects(self):
         with mock.patch.object(webhooks, "_open") as opened:
             ok, why = webhooks.send("https://127.0.0.1/hook", {})
@@ -204,6 +217,35 @@ class WebhookDaemonTests(PeriodBase):
         self.assertEqual([(a["winner"], a["target_name"], a["rank"], a["value"]) for a in body["awards"]],
                          [("Alice", A, 1, 2.0), ("Bob", B, 2, 1.0)])
 
+    async def test_a_player_who_hid_their_profile_is_not_named(self):
+        alice = self.server.entity_manager.player_entity_type.get_entity_by_targetname(A)
+        for flags in ((True, False), (False, True)):
+            for fmt in ("json", "discord"):
+                with self.subTest(hide_rank=flags[0], hide_profile=flags[1], format=fmt):
+                    self.repo.webhooks.clear()
+                    self.add(format=fmt)
+                    self.repo.update_player_privacy(alice.id, *flags)
+                    _pid, sent = await self.close_a_map()
+                    body = sent.call_args[0][1]
+                    text = json.dumps(body)
+                    self.assertNotIn("Alice", text)
+                    self.assertNotIn(A, text)
+                    if fmt == "json":
+                        self.assertEqual([(a["winner"], a["target_name"], a["rank"], a["value"]) for a in body["awards"]],
+                                         [("Hidden player", None, 1, 2.0), ("Bob", B, 2, 1.0)])
+                    else:
+                        self.assertEqual(body["embeds"][0]["fields"][0]["value"],
+                                         "1. **Hidden player** — 2\n2. **Bob** — 1")
+
+    async def test_nobody_is_named_when_the_database_cannot_say_who_hid(self):
+        self.add()
+        with (mock.patch.object(self.repo, "hidden_players", side_effect=RuntimeError("database down")),
+              self.assertLogs("PeriodManager", logging.WARNING)):
+            pid, sent = await self.close_a_map()
+        self.assertEqual(sent.call_args[0][1]["embeds"][0]["fields"][0]["value"],
+                         "1. **Hidden player** — 2\n2. **Hidden player** — 1")
+        self.assertIsNotNone(self.repo.periods[pid]["ended_at"])
+
     async def test_only_the_webhooks_that_announce_the_kind_and_are_on(self):
         self.add(name="days only", period_kinds="day")
         self.add(name="off", is_active=0)
@@ -241,6 +283,80 @@ class WebhookDaemonTests(PeriodBase):
                 await self.pm.wait_for_webhooks()
         self.assertIsNotNone(self.repo.periods[pid]["ended_at"])
         self.assertEqual(self.repo.webhooks[1]["last_ok"], 0)
+
+    async def test_a_winner_who_left_long_ago_is_called_by_name(self):
+        """Out of the cache, and nothing loads them back when award_given is switched off."""
+        self.add(format="json")
+        self.server.event_manager.get_event_by_name("award_given").is_active = False
+        with mock.patch.object(webhooks, "send", return_value=(True, None)) as sent:
+            await self.play_a_map()
+            await self.c.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                             "player": {"unique_id": A}}})
+            players = self.server.entity_manager.player_entity_type
+            players.entities[A].last_used -= 3600
+            await self.server.flush()
+            self.assertIsNone(players.get_entity_by_targetname(A))
+            await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            await self.pm.wait_for_webhooks()
+        self.assertEqual([(a["winner"], a["target_name"]) for a in sent.call_args[0][1]["awards"]],
+                         [("Alice", A), ("Bob", B)])
+
+    async def blocked_post(self):
+        """Close a map whose post gets no answer; the event that lets it end."""
+        self.add()
+        started, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+
+        def no_answer(_url, _body):
+            started.set()
+            answer.wait(30)
+            return False, "timed out"
+
+        patched = mock.patch.object(webhooks, "send", side_effect=no_answer)
+        patched.start()
+        self.addCleanup(patched.stop)
+        await self.play_a_map()
+        await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+        for _ in range(500):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(started.is_set())
+        return answer
+
+    async def test_a_post_without_an_answer_does_not_hold_the_database_calls(self):
+        """They run on asyncio's default executor: with one thread, a post there would hold every one of them."""
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+        answer = await self.blocked_post()
+        try:
+            await asyncio.wait_for(asyncio.to_thread(self.repo.load_webhooks, 1), 5)
+        finally:
+            answer.set()
+        await self.pm.wait_for_webhooks()
+
+    async def test_a_shutdown_finishes_the_posts(self):
+        for name in ("a", "b", "c"):
+            self.add(name=name)
+        sent = []
+
+        def slow(url, _body):
+            time.sleep(0.1)
+            sent.append(url)
+            return True, None
+
+        with mock.patch.object(webhooks, "send", side_effect=slow):
+            await self.play_a_map()
+            await self.c.push_events({"name": "map_end", "data": {"map": "ze_a"}})
+            await self.handler.shutdown()
+        self.assertEqual(len(sent), 3)
+        self.assertEqual([webhook["last_ok"] for webhook in self.repo.webhooks.values()], [1, 1, 1])
+
+    async def test_a_shutdown_does_not_wait_for_a_post_without_an_answer(self):
+        await self.blocked_post()
+        with (mock.patch("pulsestats.core.PulseStatsHandler.WEBHOOK_SHUTDOWN_SECONDS", 0.1),
+              self.assertLogs("PeriodManager", logging.WARNING) as logs):
+            await asyncio.wait_for(self.handler.shutdown(), 10)
+        self.assertIn("1 webhook announcement(s) not finished", "\n".join(logs.output))
 
 
 class WebhookApiTests(WebBase):
@@ -288,6 +404,20 @@ class WebhookApiTests(WebBase):
         self.assertEqual(deleted.status, 200, deleted.text)
         self.assertEqual(self.repo.webhooks, {})
 
+    async def test_a_webhook_of_a_deleted_period_type_can_still_be_edited(self):
+        created = await self.make(period_kinds=["map", "day"])
+        deleted = await self.admin.delete("/api/servers/test1/period-types/day")
+        self.assertEqual(deleted.status, 200, deleted.text)
+        path = f"/api/servers/test1/webhooks/{created['id']}"
+        renamed = await self.admin.patch(path, {"name": "renamed", "period_kinds": ["map", "day"]})
+        self.assertEqual(renamed.status, 200, renamed.text)
+        self.assertEqual((renamed.json()["name"], renamed.json()["period_kinds"]), ("renamed", ["map", "day"]))
+        unknown = await self.admin.patch(path, {"period_kinds": ["map", "fortnight"]})
+        self.assertEqual(unknown.status, 400, unknown.text)
+        # once dropped it is a kind like any other the server does not have
+        self.assertEqual((await self.admin.patch(path, {"period_kinds": ["map"]})).status, 200)
+        self.assertEqual((await self.admin.patch(path, {"period_kinds": ["map", "day"]})).status, 400)
+
     async def test_the_audit_log_never_holds_the_url(self):
         created = await self.make()
         await self.admin.patch(f"/api/servers/test1/webhooks/{created['id']}", {"url": SECRET + "x"})
@@ -333,3 +463,9 @@ class WebhookApiTests(WebBase):
         self.assertEqual(failed.status, 200, failed.text)
         self.assertEqual((failed.json()["ok"], failed.json()["error"]), (False, "HTTP 404: Unknown Webhook"))
         self.assertEqual(failed.json()["webhook"]["last_error"], "HTTP 404: Unknown Webhook")
+
+        with mock.patch.object(webhooks, "_open", side_effect=http.client.BadStatusLine("garbage")):
+            garbage = await self.admin.post(f"/api/servers/test1/webhooks/{created['id']}/test")
+        self.assertEqual(garbage.status, 200, garbage.text)
+        self.assertEqual((garbage.json()["ok"], garbage.json()["webhook"]["last_error"]),
+                         (False, "not a valid HTTP answer (BadStatusLine)"))

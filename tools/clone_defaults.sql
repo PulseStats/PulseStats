@@ -10,7 +10,7 @@
 -- * The daemon only reads servers at startup: restart it (or add a reload hook) after cloning a NEW server.
 -- * The daemon itself creates the 'player' and 'server' types and the built-in player_connect/player_disconnect
 --   events when it loads a server, and skips ones that already exist. The defaults contain 'player' and 'server'
---   as ENTITY TYPES (stats need them), not the built-in events.
+--   as ENTITY TYPES (stats need them), and only the built-in events the pack gives listeners to.
 -- ============================================================================
 SET @game = (SELECT id FROM pulsestats_games   WHERE short_name = 'css');
 SET @srv  = (SELECT id FROM pulsestats_servers WHERE short_name = 'css1');
@@ -33,6 +33,55 @@ WHERE server_id = @srv
   AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
               WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
                 AND JSON_EXTRACT(d.data, '$.favourites') IS NOT NULL);
+
+-- the same for the stats of the landing page
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.dashboard',
+                    (SELECT JSON_EXTRACT(d.data, '$.dashboard') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.dashboard') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.dashboard') IS NOT NULL);
+
+-- ...these three beside the admin's own choice (EntityType.PACK_DEFAULTS). A type that has the pack's value as its choice
+-- was cloned before the two were kept apart: it is left to the next load of the pack, which moves it.
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.pack_ranking_columns',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_ranking_columns') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.pack_ranking_columns') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.pack_ranking_columns') IS NOT NULL
+                AND (JSON_EXTRACT(pulsestats_entity_types.data, '$.ranking_columns') IS NULL
+                     OR JSON_EXTRACT(pulsestats_entity_types.data, '$.ranking_columns') <> JSON_EXTRACT(d.data, '$.pack_ranking_columns')));
+
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.pack_overview_tiles',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_overview_tiles') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.pack_overview_tiles') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.pack_overview_tiles') IS NOT NULL
+                AND (JSON_EXTRACT(pulsestats_entity_types.data, '$.overview_tiles') IS NULL
+                     OR JSON_EXTRACT(pulsestats_entity_types.data, '$.overview_tiles') <> JSON_EXTRACT(d.data, '$.pack_overview_tiles')));
+
+UPDATE pulsestats_entity_types
+SET data = JSON_SET(data, '$.pack_main_stat',
+                    (SELECT JSON_EXTRACT(d.data, '$.pack_main_stat') FROM pulsestats_entity_types_defaults d
+                     WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code))
+WHERE server_id = @srv
+  AND JSON_EXTRACT(data, '$.pack_main_stat') IS NULL
+  AND EXISTS (SELECT 1 FROM pulsestats_entity_types_defaults d
+              WHERE d.game_id = @game AND d.code = pulsestats_entity_types.code
+                AND JSON_EXTRACT(d.data, '$.pack_main_stat') IS NOT NULL
+                AND (JSON_EXTRACT(pulsestats_entity_types.data, '$.main_stat') IS NULL
+                     OR JSON_EXTRACT(pulsestats_entity_types.data, '$.main_stat') <> JSON_EXTRACT(d.data, '$.pack_main_stat')));
 
 -- 2. infos
 INSERT IGNORE INTO pulsestats_info_definitions
@@ -148,8 +197,5 @@ JOIN pulsestats_entity_types_defaults dt ON dt.id = d.entity_type_id
 JOIN pulsestats_entity_types t ON t.server_id = @srv AND t.code = dt.code
 WHERE d.game_id = @game;
 
--- 10. server config (css_zescape.* ...)
-INSERT IGNORE INTO pulsestats_servers_config (server_id, config_key, config_value)
-SELECT @srv, config_key, config_value
-FROM pulsestats_servers_config_defaults
-WHERE game_id = @game;
+-- The server config (css_zescape.* ...) is not cloned: the daemon reads the game's defaults itself, for every server of
+-- the game. A row in pulsestats_servers_config is the server's own override, and would hide a later pack's value.

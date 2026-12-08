@@ -22,6 +22,7 @@ overwrite a direct UPDATE with the value still held in memory.
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 
 from datetime import datetime
@@ -35,6 +36,7 @@ from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
     Paging,
+    can_see_type,
     client_ip,
     get_context,
     get_entity_type,
@@ -43,6 +45,7 @@ from pulsestats.api.web.dependencies import (
     get_viewer,
     require,
     restricted_allowed,
+    unseen_types,
     web_repository,
 )
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
@@ -161,13 +164,16 @@ async def _group_favourites(context: WebContext, repository: WebRepository, serv
     return favourites
 
 
-def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[tuple[int, str] | None,
-                                                                   tuple[int, str, str, Any] | None]:
+def _filter_subtype(server: Any, code: str, subtype: str,
+                    viewer: Viewer) -> tuple[tuple[int, str] | None, tuple[int, str, str, Any] | None]:
     """
     How `subtype`, a filter sub-type of `code` (#319), narrows a listing: (the info id, the value it must hold) -
     the Nemesis maps - or (#329) (the stat id, its column, the operator, the value) - the maps played 50 times.
+    A sub-type the viewer may not see is no sub-type.
     """
     part = server.entity_manager.get_entity_type_by_code(subtype)
+    if part is not None and not can_see_type(server, part, viewer):
+        part = None
     rule = part.subtype if part is not None else None
     link = server.entity_manager.subtype_link(part) if rule is not None else None
     if rule is None or rule.groups or rule.of != code or link is None or rule.value is None:
@@ -312,7 +318,7 @@ async def list_entities(
     if subtype:
         if info:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?subtype= or by ?info=, not both")
-        by_info, stat_filter = _filter_subtype(server, code, subtype)
+        by_info, stat_filter = _filter_subtype(server, code, subtype, viewer)
         if by_info is not None:
             filter_info_id, info_values = by_info[0], [by_info[1]]
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
@@ -421,16 +427,18 @@ async def list_entities(
         if position is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{around} is not an entity of '{code}'")
         offset = position // paging.limit * paging.limit
-    rows, total = await context.run(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
-                                    order == "desc",
-                                    listings.DERIVED_SORT_MAX if derived_sort is not None else paging.limit,
-                                    0 if derived_sort is not None else offset, hide_private, min_value,
-                                    max_value, created_since, created_before, searchable_infos,
-                                    filter_info_id, info_values, search_info_targets, holders_info_id,
-                                    holders_sort, text, text_infos, text_match, stat_filter=stat_filter)
+    listing = functools.partial(repository.list_entities, entity_type.id, search, sort_stat_id, sort_column,
+                                order == "desc", exclude_hidden_profiles=hide_private, min_value=min_value,
+                                max_value=max_value, created_since=created_since, created_before=created_before,
+                                search_info_ids=searchable_infos, info_id=filter_info_id, info_value=info_values,
+                                search_info_targets=search_info_targets, holders_info_id=holders_info_id,
+                                holders_sort=holders_sort, text=text, text_info_ids=text_infos,
+                                text_match=text_match, stat_filter=stat_filter)
     if derived_sort is not None:
-        rows = await listings.sort_by_derived(context, repository, entity_type, derived_sort, rows, order == "desc",
-                                              offset, paging.limit)
+        rows, total = await listings.page_by_formula(context, repository, entity_type, derived_sort, listing,
+                                                     order == "desc", offset, paging.limit)
+    else:
+        rows, total = await context.run(listing, limit=paging.limit, offset=offset)
     items = []
     for row in rows:
         item = ser.entity_row(row, entity_type)
@@ -587,27 +595,24 @@ async def leaderboard(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    by_info, by_stat = _filter_subtype(server, code, subtype) if subtype else (None, None)
+    by_info, by_stat = _filter_subtype(server, code, subtype, viewer) if subtype else (None, None)
     bot_filter = {"with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
     if definition.is_derived:
-        # a computed stat (a KPD) has no column to rank by: every candidate is read, computed and sorted here
+        # a computed stat (a KPD) has no column to rank by: the order is worked out apart from the listing
         if entity_type.is_player:
             if by_info or by_stat:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                     f"'{definition.stat_key}' is computed: a sub-type's players cannot be ranked by it")
-            candidates, _total = await context.run(repository.list_players, server.id, entity_type.id, None,
-                                                   "last_seen", True, listings.DERIVED_SORT_MAX, 0,
-                                                   not hide_privately, bots=bot_filter)
-            if hide_privately:              # the leaderboard's privacy: a hidden rank is not ranked
-                candidates = [row for row in candidates if not row.get("hide_rank") and not row.get("hide_profile")]
+            listing = functools.partial(repository.list_players, server.id, entity_type.id,
+                                        include_hidden=not hide_privately, bots=bot_filter,
+                                        exclude_hidden_ranks=hide_privately)      # a hidden rank is not ranked
         else:
-            candidates, _total = await context.run(repository.list_entities, entity_type.id, None, None, None, True,
-                                                   listings.DERIVED_SORT_MAX, 0, hide_privately,
-                                                   info_id=by_info[0] if by_info else None,
-                                                   info_value=by_info[1] if by_info else None, stat_filter=by_stat)
-        total = len(candidates)
-        rows = await listings.sort_by_derived(context, repository, entity_type, definition, candidates,
-                                              order == "desc", paging.offset, paging.limit)
+            listing = functools.partial(repository.list_entities, entity_type.id,
+                                        exclude_hidden_profiles=hide_privately,
+                                        info_id=by_info[0] if by_info else None,
+                                        info_value=by_info[1] if by_info else None, stat_filter=by_stat)
+        rows, total = await listings.page_by_formula(context, repository, entity_type, definition, listing,
+                                                     order == "desc", paging.offset, paging.limit)
     else:
         rows, total = await context.run(repository.leaderboard, definition.id, definition.stat_type.column,
                                         paging.limit, paging.offset, hide_privately,
@@ -677,7 +682,8 @@ async def server_best(
     before - each one IS that type's leaderboard (or, for a group, its listing) at limit 1 - kept for a minute
     per server and per what the viewer may see.
     """
-    key = ("server_best", server.id, _hidden_allowed(viewer), restricted_allowed(viewer),
+    # what they may see includes which types: hiding one must not leave its best on the card for that minute
+    key = ("server_best", server.id, _hidden_allowed(viewer), tuple(one.id for one in unseen_types(server, viewer)),
            viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
            viewer.can(perms.PERM_PLAYERS_VIEW), viewer.can(perms.PERM_ENTITIES_VIEW))
     return await context.cached_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
@@ -809,6 +815,8 @@ async def get_entity(
         # a group counts nothing of its own: its favourites are its members', added up (#385)
         payload["favourites"] = await _group_favourites(context, repository, server, entity_type,
                                                         str(payload["target_name"]), int(payload["players_count"]))
+    payload["favourites"] = ser.visible_favourites(server, payload["favourites"], include_hidden,
+                                                   restricted_allowed(viewer))
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name
@@ -1138,9 +1146,10 @@ async def stat_change_ranking(
                          "target_name": group,
                          "name": group_entity.display_name if group_entity is not None else group}
     hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
-    since, until, period_row = await player_routes.period_window(context, repository, server, period, since, until)
+    since, until, period_row, period_ids = await player_routes.period_window(context, repository, server, period,
+                                                                             since, until)
     rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
-                                    order, paging.limit, paging.offset, entity_ids, hide, since, until)
+                                    order, paging.limit, paging.offset, entity_ids, hide, since, until, period_ids)
     names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
     items = []
     for index, row in enumerate(rows):

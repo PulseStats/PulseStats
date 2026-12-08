@@ -21,7 +21,7 @@ from pulsestats.event.Event import Event, StatChange, unpack_event_data
 from pulsestats.event.builtin import BUILTIN_EVENT_NAMES, BUILTIN_EVENTS, PERIOD_EVENT_NAMES
 from pulsestats.event.listeners import evaluate as evaluate_listener_value, parse_listeners
 from pulsestats.player.PlayerManager import is_bot_id, normalize_unique_id
-from pulsestats.resolvers.ContextResolver import ContextResolver, load_online_players
+from pulsestats.resolvers.ContextResolver import ContextResolver, LazyView, load_online_players
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from pulsestats.resolvers.ValueResolver import TEMPLATE_TOKEN, TRUSTED_PREFIXES, is_color_token, operand_loops
 from pulsestats.server.Connection import RateLimiter
@@ -62,12 +62,34 @@ class _RuleNotifications:
     items: list[dict[str, str]] = field(default_factory=list)
     seen: set[tuple[str, str]] = field(default_factory=set)
     size: int = 0
+    # every stat the event moved, in order: its own changes and the ones made with entity_manager.set_entity_stat
+    moved: list[StatChange] = field(default_factory=list)
 
 
 # The queue of the event whose rules are running. A ContextVar rather than an attribute because events of the same
 # server can be processed concurrently - a push, a schedule, a period timer are separate tasks, and each task has
 # its own value here - and a built-in event fired from inside another one sets and restores its own.
 _RULE_NOTIFICATIONS: ContextVar[_RuleNotifications | None] = ContextVar("rule_notifications", default=None)
+
+
+class StatsView(Mapping[str, Any]):
+    """An entity's stats as a template reads them: the stored ones, and a derived one worked out when it is read."""
+
+    def __init__(self, stored: dict[str, Any], derived: list[str], compute: Callable[[str], Any]):
+        self._values = stored
+        self._derived = derived
+        self._compute = compute
+
+    def __getitem__(self, key: str) -> Any:
+        if key not in self._values and key in self._derived:
+            self._values[key] = self._compute(key)
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter({**self._values, **dict.fromkeys(self._derived)})
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 class ChangeVariables(Mapping[str, Any]):
@@ -311,7 +333,7 @@ class EventManager:
 
     def _template_context(
         self, event: Event, payload: Mapping[str, Any], participants: Mapping[str, Entity], changes: list[StatChange]
-    ) -> tuple[dict[str, Any], Callable[[Entity], tuple[dict[str, Any], ChangeVariables]]]:
+    ) -> tuple[dict[str, Any], Callable[[Entity], tuple[LazyView, ChangeVariables]]]:
         """
         What a notification template and its `enabled` read after an event: the event, its roles (null when one
         did not resolve), the config, the server and the change variables, and `this_data(entity)` for the `this`
@@ -328,7 +350,7 @@ class EventManager:
             "variables": variables,
             "config": config_context,
             "now": now_ts(),
-            "server": self.server.to_context(),
+            "server": LazyView(self.server.to_context),
             # every role the event declares, so a template can ASK whether one is there: a role that did not
             # resolve is null, not absent. A bot with IncludeBotsInvoled on and IncludeBotsPlayers off has no
             # entity, and `{victim.current_name}` then failed with "Undefined variable key: victim" and printed
@@ -336,28 +358,31 @@ class EventManager:
             # and it only works if the name exists to be tested (the ternary evaluates one branch).
             **{role_key: None for role_key in event.roles},
         }
-        for role_key, entity in participants.items():
-            role_context = entity.to_context()
-            stats = role_context["stats"]
-            for stat_key, definition in entity.type.stats.items():
-                if definition.is_derived:
-                    stats[stat_key] = self.server.entity_manager.stat_manager.read_value(
-                        entity, stat_key, config_context
-                    )
-            context[role_key] = role_context
 
-        this_cache: dict[int, tuple[dict[str, Any], ChangeVariables]] = {}
+        def build(entity: Entity) -> dict[str, Any]:
+            entity_context = entity.to_context()
+            entity_context["stats"] = StatsView(
+                entity_context["stats"], [key for key, definition in entity.type.stats.items() if definition.is_derived],
+                lambda key: self.server.entity_manager.stat_manager.read_value(entity, key, config_context))
+            return entity_context
 
-        def this_data(entity: Entity) -> tuple[dict[str, Any], ChangeVariables]:
+        # built when an expression reads one: the `enabled` of a milestone reads the config and the change variables, and
+        # is false on nearly every kill and hit. The roles and `this` share one view per entity.
+        views: dict[int, LazyView] = {}
+
+        def view(entity: Entity) -> LazyView:
+            if id(entity) not in views:
+                views[id(entity)] = LazyView(lambda: build(entity))
+            return views[id(entity)]
+
+        context.update({role_key: view(entity) for role_key, entity in participants.items()})
+
+        this_cache: dict[int, tuple[LazyView, ChangeVariables]] = {}
+
+        def this_data(entity: Entity) -> tuple[LazyView, ChangeVariables]:
             cached = this_cache.get(id(entity))
             if cached is None:
-                this_context = entity.to_context()
-                for stat_key, definition in entity.type.stats.items():
-                    if definition.is_derived:
-                        this_context["stats"][stat_key] = self.server.entity_manager.stat_manager.read_value(
-                            entity, stat_key, config_context)
-                cached = (this_context, variables.with_role("this", entity))
-                this_cache[id(entity)] = cached
+                cached = this_cache[id(entity)] = (view(entity), variables.with_role("this", entity))
             return cached
 
         return context, this_data
@@ -376,6 +401,8 @@ class EventManager:
 
         Each stat is announced once per entity and event, from its first old value to its last new one (the change
         variables already read it that way), so two rules moving it in one event do not send two messages.
+        `changes` is everything the event moved, the stats a rule of another entity gave with set_entity_stat too: a
+        round win is a rule of the team that adds to each player's skill.
         The messages join the event's notify frame through send_notification, the way a rule's own
         player_manager.send_notification does: the same limits, the same "not to a player who is not here",
         and nothing for a game plugin to learn - a push reply's reports (notify_events) do not change.
@@ -880,6 +907,13 @@ class EventManager:
         queue.items.append(item)
         return True
 
+    @staticmethod
+    def note_stat_change(entity: Entity, stat_key: str, old: Any, new: Any) -> None:
+        """A rule changed a stat that is not its own (EntityManager.set_entity_stat): its milestones count too."""
+        queue = _RULE_NOTIFICATIONS.get()
+        if queue is not None:
+            queue.moved.append(StatChange(entity, stat_key, old, new))
+
     async def _send_rule_notifications(self, queue: _RuleNotifications) -> None:
         """
         The messages the rules of one event sent, in one frame: the same {"method": "notify"} the daemon's own
@@ -1007,13 +1041,14 @@ class EventManager:
             # who counts is MinPlayersActive and MinPlayersBot: the players who are playing, and no bots by default
             below_minimum = not exempt and not server.min_players_state()[0]
             changes = [] if below_minimum else self._apply_rules(event, payload, participants)
+            notifications.moved.extend(changes)     # after what the rules gave others, before what the listeners will
             # what the event does on its own (#497): after the stats, so a listener reads what the event left
             if event.parsed_listeners:
                 self._run_listeners(event, payload, participants)
             # the stats' own notifications (milestones): after the listeners, so a milestone reads what they left too
-            if changes:
+            if notifications.moved:
                 try:
-                    self._queue_stat_notifications(event, payload, participants, changes)
+                    self._queue_stat_notifications(event, payload, participants, notifications.moved)
                 except Exception:
                     # a message must never cost the event: its stats have changed and are kept
                     self.logger.exception("[%s] could not render the stat notifications of '%s'",
