@@ -260,6 +260,29 @@ class ApiTests(WebBase):
         self.assertEqual((await self.admin.post("/api/servers/test1/config-groups", base)).status, 201)
         self.assertEqual((await self.admin.post("/api/servers/test1/config-groups", base)).status, 409)
 
+    async def test_a_number_over_a_formula_is_a_number(self):
+        """"5" over a formula stayed text, and the rules that read the key failed while the group was on."""
+        self.server.config.set_game_default("boss_points", "10 if server.players > 10 else 5")
+        body = {"name": "xmas", "config_values": {"boss_points": "5"}, "mode": "on"}
+        response = await self.admin.post("/api/servers/test1/config-groups", body)
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIn("is a formula", response.text)
+        response = await self.admin.post("/api/servers/test1/config-groups", {**body, "config_values": {"boss_points": 5}})
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(self.server.config.get("boss_points"), 5)
+
+    async def test_an_override_is_removed_while_a_group_sets_its_key(self):
+        await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": 4}})
+        await self.admin.post("/api/servers/test1/config-groups",
+                              {"name": "xmas", "config_values": {"SkillMode": 2}, "mode": "on"})
+        rows = {row["key"]: row for row in (await self.admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual((rows["SkillMode"]["source"], rows["SkillMode"]["override"]), ("group", 4))
+        response = await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": None}})
+        self.assertEqual(response.status, 200, response.text)
+        rows = {row["key"]: row for row in (await self.admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual((rows["SkillMode"]["value"], rows["SkillMode"]["override"]), (2, None))
+        self.assertNotEqual(rows["SkillMode"]["base"], 4)
+
     async def test_it_is_for_whoever_manages_the_server(self):
         viewer = await self.as_role("Viewer")
         self.assertEqual((await viewer.get("/api/servers/test1/config-groups")).status, 403)

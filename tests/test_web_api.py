@@ -1354,9 +1354,38 @@ class ReviewFixesTests(WebBase):
         self.assertEqual(self.server.config.get("boss_points"), 2)
         response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": "two"}})
         self.assertEqual(response.status, 400, response.text)
+        # "5" over a formula stayed text: every rule that added it to a number failed from then on
+        self.server.config.set_override("boss_points", formula)
+        for text in ("5", " 5.5 ", "true", "False"):
+            with self.subTest(text=text):
+                response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": text}})
+                self.assertEqual(response.status, 400, response.text)
+                self.assertIn("is a formula", response.text)
+        self.assertEqual(self.server.config.get("boss_points"), formula)
+        for value in (5, True, "-5", "config.SkillMode * 2"):
+            with self.subTest(value=value):
+                self.server.config.set_override("boss_points", formula)
+                response = await admin.put("/api/servers/test1/config", {"values": {"boss_points": value}})
+                self.assertEqual(response.status, 200, response.text)
+                self.assertIs(type(self.server.config.get("boss_points")), type(value))
+        # a title with a dash reads as a formula: another title still replaces it
+        self.server.config.set_override("title", "Top-Killer")
+        response = await admin.put("/api/servers/test1/config", {"values": {"title": "Best player"}})
+        self.assertEqual(response.status, 200, response.text)
         # the daemon reads MinPlayers itself and would never work a formula out
         response = await admin.put("/api/servers/test1/config", {"values": {"MinPlayers": formula}})
         self.assertEqual(response.status, 400, response.text)
+
+    async def test_the_config_says_which_keys_hold_or_may_hold_a_formula(self):
+        admin = await self.as_admin()
+        self.server.config.set_game_default("boss_points", "10 if server.players > 10 else 5")
+        self.server.config.set_game_default("wave_points", 5)
+        self.server.config.set_group_layer({"boss_points": 20}, {"boss_points": "xmas"})
+        rows = {row["key"]: row for row in (await admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual({key: (rows[key]["takes_formula"], rows[key]["is_formula"], rows[key].get("base_is_formula"))
+                          for key in ("boss_points", "wave_points", "MinPlayers")},
+                         {"boss_points": (True, False, True), "wave_points": (True, False, None),
+                          "MinPlayers": (False, False, None)})
 
     # ---- exposure ------------------------------------------------------------------------------
     async def test_visitors_cannot_read_settings_schedules_or_server_config(self):

@@ -7,7 +7,8 @@
  * server immediately, since rules read `config.*` on every event.
  *
  * A value keeps the type it has (a number stays a number, `true` a boolean; text for a string key needs no
- * quotes) and what does not parse is flagged here instead of being sent as a string. Clearing a field is "no
+ * quotes) and what does not parse is flagged here instead of being sent as a string. A formula (#294) and the
+ * number or boolean it works out to may replace each other, in a key rules read. Clearing a field is "no
  * change"; "Remove override" is the explicit action that sends `null`, which the API reads as "delete the
  * override row, back to the default".
  *
@@ -49,8 +50,15 @@ import {
 import { useUrlState } from "../hooks/useUrlState";
 
 function expectedKind(row: ConfigRow) {
+  // a formula is a string, but 5 typed over it is the number: "unknown" takes the type of what is typed
+  if (row.is_formula) return "unknown";
   const kind = jsonKind(row.value);
   return kind === "unknown" ? jsonKind(row.default) : kind;
+}
+
+/** Whether this server has a value of its own, in force now or waiting for a config group to go off. */
+function hasOverride(row: ConfigRow) {
+  return row.override !== null && row.override !== undefined;
 }
 
 type Source = "" | "group" | "override" | "default" | "game" | "plugin";
@@ -81,7 +89,7 @@ export default function ConfigPage() {
   const parsed = Object.fromEntries(
     Object.entries(edits).map(([key, raw]) => {
       const row = byKey.get(key);
-      return [key, parseTyped(raw, row ? expectedKind(row) : "unknown", { scalarOnly: true })];
+      return [key, parseTyped(raw, row ? expectedKind(row) : "unknown", { scalarOnly: true, formulas: row?.takes_formula })];
     }),
   );
   const invalid = Object.values(parsed).some((result) => "error" in result);
@@ -138,7 +146,7 @@ export default function ConfigPage() {
         (!needle ||
           row.key.toLowerCase().includes(needle) ||
           (row.description ?? "").toLowerCase().includes(needle)) &&
-        (!source || row.source === source),
+        (!source || (source === "override" ? hasOverride(row) : row.source === source)),
     );
   }, [config.data, filter, source]);
 
@@ -283,7 +291,7 @@ export default function ConfigPage() {
                           <div className="row nowrap">
                             <input
                               className="input input-value"
-                              aria-label={`Override for ${row.key} (${expectedKind(row)})`}
+                              aria-label={`Override for ${row.key} (${row.is_formula ? "formula" : expectedKind(row)})`}
                               aria-invalid={Boolean(error)}
                               aria-describedby={error ? errorId : undefined}
                               disabled={removing}
@@ -291,7 +299,7 @@ export default function ConfigPage() {
                               value={edits[row.key] ?? ""}
                               onChange={(event) => edit(row.key, event.target.value)}
                             />
-                            {row.source === "override" && (
+                            {hasOverride(row) && (
                               <>
                                 <button
                                   type="button"
