@@ -224,6 +224,9 @@ public void Event_InfectedDeath(Event event, const char[] name, bool dontBroadca
 	if (attacker < 1 || g_sMap[0] == '\0')
 		return;
 	PulseStats_MarkPlaying(attacker);
+	// a special infected hits the horde too, and the game names it as the killer
+	if (!IsClientInGame(attacker) || GetClientTeam(attacker) == TEAM_INFECTED)
+		return;
 	if (!PulseStats_ShouldPushPoints("infected_kills"))     // #254
 		return;
 	if (g_iCommonKills[attacker] == 0 && !PulseStats_GetClientId(attacker, g_sKillerId[attacker], sizeof(g_sKillerId[])))

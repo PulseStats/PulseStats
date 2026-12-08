@@ -879,6 +879,13 @@ class GamePluginTests(unittest.TestCase):
         self.assertIn("FlushShots(", css.code["Event_PlayerTeam"][1])
         self.assertEqual(by_key(css.pack, "events")["weapon_fire"]["event_data"]["shots"], {"type": "int", "default": 1})
 
+    def test_the_horde_counts_for_the_survivors_only(self):
+        """infected_death names a special infected that hit the horde as the killer: it got the common_kills."""
+        body = plugin_code("pulsestats_l4d.sp")["Event_InfectedDeath"][1]
+        guard = "if (!IsClientInGame(attacker) || GetClientTeam(attacker) == TEAM_INFECTED)\n\t\treturn;"
+        self.assertIn(guard, body)
+        self.assertLess(body.index(guard), body.index("g_iCommonKills[attacker]++"))
+
     def test_a_hit_or_shot_counter_counts_the_hits_an_event_stands_for(self):
         # a rule that adds 1 per player_hurt / weapon_fire counts one per LINE once the plugins add them up
         for plugin in PLUGINS:
