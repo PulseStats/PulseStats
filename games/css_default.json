@@ -933,7 +933,7 @@
                         {
                             "role": "attacker",
                             "variables": {
-                                "skill_ratio": "victim.stats.skill / attacker.stats.skill"
+                                "skill_ratio": "victim.stats.skill / max(attacker.stats.skill, 1)"
                             },
                             "increment": {
                                 "variable": "attacker_skill_change",
@@ -5646,6 +5646,54 @@
                         "target_name": "test1",
                         "info": "current_map",
                         "equals": "de_dust2"
+                    }
+                ]
+            },
+            {
+                "name": "a player at 0 skill earns points for a kill",
+                "_comment": "a team kill with a TeamKillPenalty of 1000 takes Alice to 0; her next kill is worth SkillMaxChange",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "config": {
+                    "TeamKillPenalty": 1000,
+                    "SkillMaxChange": 25
+                },
+                "steps": [
+                    {
+                        "event": "team_kill",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "map": "de_dust2"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$A",
+                            "victim": "$B",
+                            "weapon": "ak47",
+                            "headshot": false,
+                            "attacker_present": true,
+                            "map": "de_dust2"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 25
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "kills",
+                        "equals": 1
                     }
                 ]
             },
