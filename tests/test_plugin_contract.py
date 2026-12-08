@@ -398,6 +398,43 @@ class CoreSessionTests(unittest.TestCase):
                       self.code["AnnounceClient"][1])
 
 
+class CoreWarmupTests(unittest.TestCase):
+    """sm_pulsestats_warmup_mode (#384): a warmup that starts must be one that ends."""
+    source = read(SCRIPTING / "pulsestats_core.sp")
+    code = functions(source)
+
+    def hooked(self, handler):
+        return set(re.findall(rf'HookEventEx\("(\w+)", {handler},', self.source))
+
+    def test_a_first_round_ends_in_every_game_that_has_a_first_round_warmup(self):
+        engines = re.search(r"case ([\w, ]+):\s*return true;", self.code["HasFirstRoundWarmup"][1]).group(1)
+        rounds = {                  # engine -> the events its rounds end and start with
+            "Engine_CSS": ({"round_end"}, "round_start"),
+            "Engine_CSGO": ({"round_end"}, "round_start"),
+            "Engine_TF2": ({"teamplay_round_win", "teamplay_restart_round"}, "teamplay_round_start"),
+            "Engine_DODS": ({"dod_round_win", "dod_restart_round"}, "dod_round_start"),
+        }
+        self.assertEqual(set(engines.split(", ")), set(rounds))
+        ends, starts = self.hooked("Event_RoundEndWarmup"), self.hooked("Event_RoundStartWarmup")
+        for engine, (end, start) in rounds.items():
+            with self.subTest(engine=engine):
+                self.assertLessEqual(end, ends)
+                self.assertIn(start, starts)
+        # any other game (no rounds, one round a map) starts none: it would last until the map ends
+        self.assertIn("mode == 0 && !HasFirstRoundWarmup()", self.code["StartWarmup"][1])
+
+    def test_the_warmup_starts_once_the_cfg_was_read(self):
+        # in OnMapStart the cvar still has its default after a server start: -1 or N started a first-round warmup
+        self.assertNotIn("StartWarmup();", self.code["OnMapStart"][1])
+        self.assertIn("g_bMapStarted = !g_bLateLoad;", self.code["OnMapStart"][1])
+        configs = self.code["OnConfigsExecuted"][1]
+        self.assertLess(configs.index("if (g_bMapStarted)"), configs.index("StartWarmup();"))
+
+    def test_a_warmup_follows_a_change_of_its_mode(self):
+        self.assertIn("g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);", self.source)
+        self.assertIn("StartWarmup();", self.code["OnWarmupModeChanged"][1])
+
+
 class GamePluginTests(unittest.TestCase):
     def test_every_plugin_but_the_core_and_the_commands_is_read_as_a_game_plugin(self):
         others = sorted(p.name for p in SCRIPTING.glob("*.sp")

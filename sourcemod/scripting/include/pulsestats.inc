@@ -356,8 +356,8 @@ native int PulseStats_NoteHeldEvent();
 
 /**
  * True during the warmup at the start of a map (#384), set by `sm_pulsestats_warmup_mode`: -1 none, 0 the first
- * round (until the round_start after the first round_end), N the first N seconds. Nothing is worth points then,
- * not even an `ignore_min_players` event: `PulseStats_ShouldPushPoints` already says no.
+ * round (until the round_start after the first round_end; CS:S, CS:GO, TF2 and DoD:S only), N the first N seconds.
+ * Nothing is worth points then, not even an `ignore_min_players` event: `PulseStats_ShouldPushPoints` already says no.
  */
 native bool PulseStats_IsWarmup();
 
