@@ -224,6 +224,16 @@ class BreakdownWebTests(BreakdownBase):
         response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="deaths", order="desc")
         self.assertEqual(response.json()["items"][0]["target_name"], C)
 
+    async def test_a_maps_players_have_their_picture(self):
+        """The map's Players tab drew names only, while every other list of players shows their avatar."""
+        player_type = self.server.entity_manager.player_entity_type
+        avatar = "https://avatars.steamstatic.com/alice_full.jpg"
+        self.repo.entity_data[self.repo.entities[(player_type.id, A)]] = {"image": avatar}
+        payload = (await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="kills")).json()
+        images = {row["target_name"]: row["image"] for row in payload["items"]}
+        self.assertEqual(images[A], avatar)
+        self.assertIn(B, images)                     # no avatar of their own: the type's default, or nothing
+
     async def test_an_unknown_column_or_type_is_refused(self):
         response = await self.web.get("/api/servers/test1/entities/map/ze_a/players", sort="nope")
         self.assertEqual(response.status, 400)

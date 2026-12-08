@@ -1039,7 +1039,8 @@ class Repository:
                           exclude_hidden_players: bool = True) -> tuple[list[dict[str, Any]], int]:
         """
         The players of one scope entity (everybody who played a period of it), ranked by `order_by`: a stat id,
-        or "periods" / "seconds". Returns ([{player_id, target_name, current_name, value}], total).
+        or "periods" / "seconds". Returns ([{player_id, target_name, current_name, data, value}], total): `data`
+        is the player entity's, for their picture.
         """
         presence, presence_params = self._breakdown_presence_sql(server_id, kind, scope_type_id, now, None,
                                                                  scope_entity_id)
@@ -1058,11 +1059,12 @@ class Repository:
         params = (*presence_params, *joined_params)
         total = self.db.fetch_one(f"SELECT COUNT(*) AS total {base}", params)
         rows = self.db.fetch_all(
-            f"SELECT pr.player_id, e.target_name, pl.current_name, {value} AS value {base} "
+            f"SELECT pr.player_id, e.target_name, e.data, pl.current_name, {value} AS value {base} "
             f"ORDER BY value {'DESC' if descending else 'ASC'}, pr.player_id LIMIT %s OFFSET %s",
             (*params, int(limit), int(offset)))
         return ([{"player_id": int(r["player_id"]), "target_name": r["target_name"],
-                  "current_name": r["current_name"], "value": float(r["value"] or 0)} for r in rows],
+                  "current_name": r["current_name"], "data": json_loads_maybe(r["data"]),
+                  "value": float(r["value"] or 0)} for r in rows],
                 int(total["total"]) if total else 0)
 
     def reset_breakdowns(self, entity_type_id: int, entity_id: int | None = None,
