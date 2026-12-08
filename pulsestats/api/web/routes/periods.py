@@ -73,6 +73,11 @@ MAX_AWARD_PERIODS = 25
 # question is "every winner ever", which is the log with a `?winner=` on it.
 MAX_AWARD_HOLDERS = 50
 
+# How long what is counted over every award of a server is reused (the log's total, the medal table, the maps to
+# filter by, how often each award was given): public pages, and awards are kept forever. The log's rows and the wall's
+# podiums are read anew.
+AWARDS_CACHE_SECONDS = 60.0
+
 
 @router.get("/{server_ref}/periods")
 async def list_periods(
@@ -396,7 +401,7 @@ async def _award_filter_options(context: WebContext, server: Any, repository: We
     # noise. `level` rides along (and orders them, finest first) because a reader groups awards by period the
     # way the pack nests them - a map, then a day, then a week.
     defines_an_award = {definition.period_kind for definition in definitions}
-    scopes = await context.run(repository.award_scopes, server.id)
+    scopes = await context.cached(("award_scopes", server.id), AWARDS_CACHE_SECONDS, repository.award_scopes, server.id)
     # who an award can be won by - players, maps, weapons, clans - named the way the rest of the panel names them
     won_by: dict[str, str] = {}
     for definition in definitions:
@@ -487,12 +492,18 @@ async def list_awards(
     award_keys, type_id = _award_search(server, award_name, entity_type, viewer)
     unseen = unseen_types(server, viewer)
     private = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    rows, total = await context.run(repository.list_awards, server.id, None, award_key, paging.limit,
-                                    paging.offset, period_kind, scope, winner, rank, since, until,
-                                    period_id, type_id, target, award_keys, sort,
-                                    exclude_types=[one.id for one in unseen],
-                                    exclude_hidden_players=private and bool(winner),
-                                    exclude_hidden_profiles=private and bool(target))
+    search = {"award_key": award_key, "period_kind": period_kind, "scope": scope, "winner": winner, "rank": rank,
+              "since": since, "until": until, "period_id": period_id, "type_id": type_id, "target": target,
+              "award_keys": tuple(award_keys) if award_keys is not None else None,
+              "exclude_types": tuple(one.id for one in unseen), "exclude_hidden_players": private and bool(winner),
+              "exclude_hidden_profiles": private and bool(target)}
+    if winner or target:                  # who can be found by name is up to them: never a minute late
+        total = await context.run(repository.count_awards, server.id, **search)
+    else:
+        total = await context.cached_async(("awards_total", server.id, *search.items()), AWARDS_CACHE_SECONDS,
+                                           lambda: context.run(repository.count_awards, server.id, **search))
+    rows, _ = await context.run(repository.list_awards, server.id, limit=paging.limit, offset=paging.offset,
+                                sort=sort, with_total=False, **search)
     if private and not target:
         rows = ser.without_hidden_winners(rows)
     definitions = {definition.award_key: definition
@@ -547,9 +558,12 @@ async def award_leaders(
     award_keys, type_id = _award_search(server, award_name, entity_type, viewer)
     unseen = unseen_types(server, viewer)
     exclude_hidden = not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    rows, total = await context.run(repository.award_leaders, server.id, paging.limit, paging.offset, award_key,
-                                    period_kind, scope, since, until, period_id, type_id, award_keys,
-                                    exclude_hidden, exclude_types=[one.id for one in unseen])
+    search = {"limit": paging.limit, "offset": paging.offset, "award_key": award_key, "period_kind": period_kind,
+              "scope": scope, "since": since, "until": until, "period_id": period_id, "type_id": type_id,
+              "award_keys": tuple(award_keys) if award_keys is not None else None,
+              "exclude_hidden_players": exclude_hidden, "exclude_types": tuple(one.id for one in unseen)}
+    rows, total = await context.cached_async(("award_leaders", server.id, *search.items()), AWARDS_CACHE_SECONDS,
+                                             lambda: context.run(repository.award_leaders, server.id, **search))
     types_by_id = {entity_type.id: entity_type
                    for entity_type in server.entity_manager.entity_types.values()}
     items = []
@@ -606,7 +620,7 @@ async def award_showcase(
     podiums = await context.run(repository.latest_award_podiums, server.id, history, [one.id for one in unseen])
     if not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE):
         podiums = ser.without_hidden_winners(podiums)
-    counts = await context.run(repository.award_counts, server.id)
+    counts = await context.cached(("award_counts", server.id), AWARDS_CACHE_SECONDS, repository.award_counts, server.id)
 
     by_key: dict[str, list[dict[str, Any]]] = {}
     for row in podiums:
