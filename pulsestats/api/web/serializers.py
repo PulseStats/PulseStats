@@ -1167,6 +1167,69 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
 
 
 # ======================================================================================
+# The tiles at the top of one entity's page (#545)
+# ======================================================================================
+# The page's own tiles each page can show (EntityType.OVERVIEW_BUILTINS); a choice keeps the ones its page has.
+OVERVIEW_BUILTINS_OF = {
+    "player": ("rank", "playtime", "active_playtime", "activity", "last_seen", "created", "awards"),
+    "entity": ("rank",),
+    "group": ("players", "playtime"),
+}
+
+
+def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = False,
+                   members_type: EntityType | None = None, members_main: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """
+    The tiles of one entity's page, in their order: [{"kind": "stat" | "info" | "builtin", "key"}]. `page` is
+    "player" (a profile), "entity" (a map, a weapon) or "group" (a country, a clan).
+
+    `data.overview_tiles` is the admin's choice (EntityType.overview_tiles): exactly those, leaving out a stat or an
+    info that is gone or hidden from this viewer, and a tile its page does not have. Without one, what each page
+    always showed: the first main or ranked stats, and a profile's playtime, activity and last seen.
+
+    A group counts nothing of its own, so its stats are its members' (`members_type`), added up: one that does not
+    add up (a text, a yes/no) is no tile. Its defaults are its members' main stats, `members_main`.
+    """
+    allowed = OVERVIEW_BUILTINS_OF[page]
+    if members_type is not None and not members_type.is_player:
+        allowed = tuple(key for key in allowed if key != "playtime")
+    stats_type = members_type or entity_type
+    stats = {definition.stat_key for definition in stats_type.stats.values()
+             if (include_hidden or not definition.is_hidden)
+             and (members_type is None or combined_aggregate(definition) is not None)}
+
+    chosen = entity_type.overview_tiles
+    if chosen is None:
+        if page == "group":
+            chosen = [("builtin", "players"), ("builtin", "playtime"), *(("stat", key) for key in members_main)] \
+                if stats else []
+        else:
+            main = [definition.stat_key for definition in stats_type.stats.values()
+                    if definition.stat_key in stats and (definition.is_main or definition.is_leaderboard)]
+            chosen = [("stat", key) for key in main[:5]]
+            if page == "player":
+                chosen += [("builtin", "playtime"), ("builtin", "activity"), ("builtin", "last_seen")]
+    infos = {definition.info_key for definition in entity_type.infos.values()
+             if include_hidden or not definition.is_hidden}
+    shown = {"stat": stats, "info": infos, "builtin": allowed}
+    return [{"kind": kind, "key": key} for kind, key in chosen if key in shown[kind]]
+
+
+def overview_chart_definitions(entity_type: EntityType, stats_type: EntityType, server: Server,
+                               include_hidden: bool = False) -> list[EntityStatDefinition]:
+    """
+    The stats an entity's page charts under its tiles: the ones chosen as tiles (#545) that the periods count, or
+    the main ones when nobody chose - or chose only what has no history (infos, computed stats, untracked ones).
+    `stats_type` is the type they are stats of: a group's members', its own otherwise.
+    """
+    chosen = [stats_type.stats.get(key) for kind, key in entity_type.overview_tiles or [] if kind == "stat"]
+    charted = [definition for definition in chosen
+               if definition is not None and (include_hidden or not definition.is_hidden)
+               and definition.can_be_ranked and not definition.is_derived and server.period_manager.tracks(definition)]
+    return charted or main_stat_definitions(stats_type, server, include_hidden)
+
+
+# ======================================================================================
 # The stats a listing shows
 # ======================================================================================
 def main_stat_definitions(entity_type: EntityType, server: Server | None = None,

@@ -293,6 +293,10 @@ class EntityManager:
         if isinstance(type_data, Mapping) and "subtype" not in type_data and existing is not None \
                 and existing.data.get("subtype") is not None:
             type_data = {**type_data, "subtype": existing.data["subtype"]}
+        # ...and the tiles an admin chose for its pages (#545): a pack that has no opinion keeps them
+        if isinstance(type_data, Mapping) and "overview_tiles" not in type_data and existing is not None \
+                and existing.data.get("overview_tiles") is not None:
+            type_data = {**type_data, "overview_tiles": existing.data["overview_tiles"]}
         entity_type = await self.register_entity_type(data["code"], data["display_name"], type_data)
         return entity_type.id
 

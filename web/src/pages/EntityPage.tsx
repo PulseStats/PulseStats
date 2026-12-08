@@ -6,7 +6,7 @@
  * of, and the two things a reader actually wants — what it is, and how it is doing — were separated by a screen
  * and a half of edit forms. So it is tabbed now, the way a player's profile already was:
  *
- * * **Overview** — the headline stats and the charts. What you came to see.
+ * * **Overview** — the headline tiles (an admin chooses them, #545) and the charts. What you came to see.
  * * **Stats** — every stat, with the editor for whoever has `entities.manage`.
  * * **Infos** — the pack's own fields, editable by the same people and in the same way (a team's colour is an
  *   info, and until now the panel could show it but not change it).
@@ -33,6 +33,7 @@ import { EntityAwards } from "../components/AwardSearch";
 import { ScopePlayersTable } from "../components/Breakdowns";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import { InfoTile, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import StatChanges from "../components/StatChanges";
 import PlayersPage from "./PlayersPage";
 import { Chart, type ChartPoint } from "../components/Chart";
@@ -87,16 +88,6 @@ const COMBINED_HOW: Record<CombinedStat["aggregate"], string> = {
 function orderedCombined(stats: CombinedStat[]): CombinedStat[] {
   const headline = (stat: CombinedStat) => stat.is_main || stat.is_leaderboard;
   return [...stats.filter(headline), ...stats.filter((stat) => !headline(stat))];
-}
-
-/**
- * The tiles of a country's head: its players' main stats, as their own ranking list shows them (#330) - the
- * daemon says which, in `main` - added up. An older daemon that does not say falls back to the first four.
- */
-function headlineCombined(stats: CombinedStat[], main?: string[]): CombinedStat[] {
-  if (!main) return orderedCombined(stats).slice(0, 4);
-  const byKey = new Map(stats.map((stat) => [stat.stat_key, stat]));
-  return main.map((key) => byKey.get(key)).filter((stat): stat is CombinedStat => stat !== undefined);
 }
 
 function combinedHint(stat: CombinedStat): string {
@@ -185,6 +176,7 @@ export default function EntityPage() {
   const [infoEdits, setInfoEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editingMedia, setEditingMedia] = useState(false);
+  const [editingTiles, setEditingTiles] = useState(false);
   // the search is in the URL, so a link carries it (#271)
   const [url, setUrl] = useUrlState(ENTITY_SEARCH);
   const statSearch = url.find;
@@ -298,6 +290,13 @@ export default function EntityPage() {
   };
   const groupLink = isCountry && /^https?:\/\//.test(infoText("url")) ? infoText("url") : "";
   const groupName = infoText("name");
+  // the tiles of its head, in order: an admin's choice (data.overview_tiles, #545) or the defaults
+  const tiles = data.tiles ?? [];
+  // a group's stats are its members', added up
+  const combinedOf = (key: string) => (data.players_stats ?? []).find((stat) => stat.stat_key === key);
+  const combinedTiles = tiles
+    .map((tile) => (tile.kind === "stat" ? combinedOf(tile.key) : undefined))
+    .filter((stat): stat is CombinedStat => stat !== undefined);
   const series = history.data?.series ?? [];
   // the tile's arrow is the LAST point of the chart below it, not the sum of all of them: "what it did the
   // most recent map" is a trend, where a re-added career total only looks like one (see PlayerPage)
@@ -305,6 +304,59 @@ export default function EntityPage() {
     const points = series.find((entry) => entry.stat_key === statKey)?.points ?? [];
     return points.length > 0 ? points[points.length - 1].gained : null;
   };
+
+  const drawTile = ({ kind: tileKind, key }: (typeof tiles)[number]) => {
+    const id = `${tileKind}:${key}`;
+    if (tileKind === "info") {
+      const info = data.infos.find((entry) => entry.info_key === key);
+      return info && <InfoTile key={id} info={info} serverRef={serverRef} />;
+    }
+    if (tileKind === "builtin") return key === "rank" ? <RankTile key={id} rank={data.rank} /> : null;
+    const stat = data.stats.find((entry) => entry.stat_key === key);
+    return (
+      stat && (
+        <Stat
+          key={id}
+          label={stat.display_name}
+          value={formatTypedValue(stat.value, stat.type)}
+          trend={stat.is_derived ? null : lastGain(stat.stat_key)}
+          hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
+        />
+      )
+    );
+  };
+  // a group's tiles lead both its Players tab, the one it opens on, and its Overview
+  const groupTiles = tiles.length > 0 && (
+    <div className="stats-row">
+      {tiles.map((tile) => {
+        const id = `${tile.kind}:${tile.key}`;
+        if (tile.kind === "info") return drawTile(tile);
+        if (tile.kind === "builtin") {
+          return tile.key === "players" ? (
+            <Stat key={id} label="Players" value={formatValue(data.players_count ?? 0)} />
+          ) : tile.key === "playtime" && data.players_playtime != null ? (
+            <Stat
+              key={id}
+              label="Playtime"
+              value={formatTypedValue(data.players_playtime, "duration")}
+              hint="all of its players together"
+            />
+          ) : null;
+        }
+        const stat = combinedOf(tile.key);
+        return (
+          stat && (
+            <Stat
+              key={id}
+              label={stat.display_name}
+              value={formatTypedValue(stat.value, stat.type)}
+              hint={combinedHint(stat)}
+            />
+          )
+        );
+      })}
+    </div>
+  );
 
   // a type with thirty stats needs a filter; one with four must not show an empty control
   const needle = statSearch.trim().toLowerCase();
@@ -390,6 +442,13 @@ export default function EntityPage() {
               #{data.rank.position} by {data.rank.display_name}
             </Badge>
           )}
+          {!isPlayerLike && (
+            <Can permission="definitions.manage">
+              <button type="button" className="button ghost small" onClick={() => setEditingTiles(true)}>
+                Overview tiles
+              </button>
+            </Can>
+          )}
           <Can permission="entities.manage">
             <button type="button" className="button ghost small" onClick={() => setEditingMedia(true)}>
               <IconImage /> Name and image
@@ -431,17 +490,11 @@ export default function EntityPage() {
 
       {tab === "overview" && (
         <>
-          {mainStats.length > 0 && (
+          {isCountry && groupTiles}
+          {!isCountry && tiles.length > 0 && <div className="stats-row">{tiles.map(drawTile)}</div>}
+          {isCountry && mainStats.length > 0 && (
             <div className="stats-row">
-              {mainStats.map((stat) => (
-                <Stat
-                  key={stat.stat_key}
-                  label={stat.display_name}
-                  value={formatTypedValue(stat.value, stat.type)}
-                  trend={stat.is_derived ? null : lastGain(stat.stat_key)}
-                  hint={stat.is_derived ? "computed" : stat.updated_at ? formatAgo(stat.updated_at) : undefined}
-                />
-              ))}
+              {mainStats.map((stat) => drawTile({ kind: "stat", key: stat.stat_key }))}
             </div>
           )}
 
@@ -662,40 +715,22 @@ export default function EntityPage() {
               </dl>
             </Card>
           )}
-          {/* The head of a profile, for a whole country: how many people, then their main stats added up. */}
-          {(data.players_stats ?? []).length > 0 && (
-            <div className="stats-row">
-              <Stat label="Players" value={formatValue(data.players_count ?? 0)} />
-              {data.players_playtime != null && (
-                <Stat
-                  label="Playtime"
-                  value={formatTypedValue(data.players_playtime, "duration")}
-                  hint="all of its players together"
-                />
-              )}
-              {headlineCombined(data.players_stats ?? [], data.players_main).map((stat) => (
-                <Stat
-                  key={stat.stat_key}
-                  label={stat.display_name}
-                  value={formatTypedValue(stat.value, stat.type)}
-                  hint={combinedHint(stat)}
-                />
-              ))}
-            </div>
-          )}
+          {/* The head of a profile, for a whole country: how many people, then their main stats added up - or the
+              tiles an admin chose (#545). */}
+          {groupTiles}
           {/* ...and what that is for one of them (#330): the average player of it */}
           {(data.players_count ?? 0) > 0 &&
-            headlineCombined(data.players_stats ?? [], data.players_main).some((stat) => stat.average != null) && (
+            combinedTiles.some((stat) => stat.average != null) && (
               <>
                 <h3 className="section-title">Per player, on average</h3>
                 <div className="stats-row">
-                  {data.players_playtime != null && (
+                  {data.players_playtime != null && tiles.some((tile) => tile.kind === "builtin" && tile.key === "playtime") && (
                     <Stat
                       label="Average playtime"
                       value={formatTypedValue(Math.round(data.players_playtime / (data.players_count ?? 1)), "duration")}
                     />
                   )}
-                  {headlineCombined(data.players_stats ?? [], data.players_main)
+                  {combinedTiles
                     .filter((stat) => stat.average != null)
                     .map((stat) => (
                       <Stat
@@ -879,6 +914,19 @@ export default function EntityPage() {
             </Card>
           </Can>
         </div>
+      )}
+
+      {editingTiles && (
+        <OverviewTilesEditor
+          serverRef={serverRef}
+          entity={data}
+          page={isCountry ? "group" : "entity"}
+          onClose={() => setEditingTiles(false)}
+          onSaved={() => {
+            reload();
+            history.reload();
+          }}
+        />
       )}
 
       {editingMedia && (

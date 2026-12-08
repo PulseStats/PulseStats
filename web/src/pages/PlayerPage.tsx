@@ -2,8 +2,9 @@
  * A player's profile.
  *
  * The page answers "how good are they" first and everything else second. The header carries who they are and
- * where they rank; under it a row of tiles shows the stats the server ranks by, each with the direction it has
- * been moving and the shape of the last few sessions; under that, a graph of those stats over time.
+ * where they rank; under it a row of tiles - the stats the server ranks by, or whatever an admin chose (#545) -
+ * each stat with the direction it has been moving and the shape of the last few sessions; under that, a graph of
+ * those stats over time.
  *
  * The rest — every stat, their sessions, their awards, the names and IPs they used — lives behind the profile's
  * own navigation rather than stacked down one very long page. Each section is a real URL (`?tab=sessions`), so
@@ -17,7 +18,7 @@
  * what somebody wants to show off, and the thing to paste into a forum signature belongs next to the identity
  * it is of rather than on a page of its own.
  */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api, serverPath } from "../api/client";
@@ -30,6 +31,7 @@ import PlayerSignature from "../components/PlayerSignature";
 import StatChanges from "../components/StatChanges";
 import DailyStats from "../components/DailyStats";
 import Favourites from "../components/Favourites";
+import { InfoTile, InfoValue, OverviewTilesEditor, RankTile } from "../components/OverviewTiles";
 import { AwardGrid, MedalTally } from "../components/Awards";
 import { PlayerAwards } from "../components/AwardSearch";
 import { Chart, Sparkline, type ChartPoint } from "../components/Chart";
@@ -97,6 +99,7 @@ export default function PlayerPage() {
   );
   const [cumulative, setCumulative] = useState(true);
   const [editingImage, setEditingImage] = useState(false);
+  const [editingTiles, setEditingTiles] = useState(false);
 
   async function setPrivacy(field: "hide_rank" | "hide_profile", value: boolean) {
     try {
@@ -136,6 +139,71 @@ export default function PlayerPage() {
   const rankOf = (key: string) => (IDENTITY_FIRST.includes(key) ? IDENTITY_FIRST.indexOf(key) : IDENTITY_FIRST.length);
   const identityInfos = [...infos].sort((left, right) => rankOf(left.info_key) - rankOf(right.info_key));
   const featured = identityInfos.filter((info) => IDENTITY_FIRST.includes(info.info_key) && info.value !== null);
+
+  // one tile of the head, as the API ordered them: an admin's choice (data.overview_tiles, #545) or the defaults
+  const drawTile = ({ kind: tileKind, key }: NonNullable<EntityDetail["tiles"]>[number]) => {
+    if (tileKind === "stat") {
+      const stat = data.stats.find((entry) => entry.stat_key === key);
+      return (
+        stat && (
+          <Stat
+            label={stat.display_name}
+            value={formatTypedValue(stat.value, stat.type)}
+            trend={stat.is_derived ? null : lastGain(stat.stat_key)}
+            spark={sparkOf(stat.stat_key)}
+            hint={stat.is_derived ? "computed" : undefined}
+          />
+        )
+      );
+    }
+    if (tileKind === "info") {
+      const info = infos.find((entry) => entry.info_key === key);
+      return info && <InfoTile info={info} serverRef={serverRef} />;
+    }
+    const active = (
+      <LiveDuration seconds={data.playtime?.active} live={data.online && data.session?.state === "active"} />
+    );
+    switch (key) {
+      case "rank":
+        return <RankTile rank={data.rank} />;
+      // A clock, not a fact: while they are on the server it counts, instead of standing at whatever it was when
+      // the page was opened (see LiveDuration).
+      case "playtime":
+        return (
+          <Stat
+            label="Playtime"
+            value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
+            hint={<>active {active}</>}
+          />
+        );
+      case "active_playtime":
+        return <Stat label="Active playtime" value={active} />;
+      // how active they are (#339): the bar of the players listing, with its percentage
+      case "activity":
+        return (
+          data.activity != null && (
+            <Stat
+              label="Activity"
+              value={`${data.activity}%`}
+              hint={
+                <>
+                  <ActivityBar percent={data.activity} days={data.active_days ?? 0} /> played on {data.active_days ?? 0}{" "}
+                  of the last {data.activity_days ?? 14} days
+                </>
+              }
+            />
+          )
+        );
+      case "last_seen":
+        return <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />;
+      case "created":
+        return <Stat label="First joined" value={formatDate(profile?.first_joined, false)} />;
+      case "awards":
+        return <Stat label="Awards" value={(data.awards_total ?? 0).toLocaleString()} />;
+      default:
+        return null;
+    }
+  };
 
   return (
     <>
@@ -180,11 +248,29 @@ export default function PlayerPage() {
               Their events
             </Link>
           )}
+          <Can permission="definitions.manage">
+            <button type="button" className="button ghost small" onClick={() => setEditingTiles(true)}>
+              Overview tiles
+            </button>
+          </Can>
           <button type="button" className="button ghost small" onClick={reload}>
             Refresh
           </button>
         </div>
       </header>
+
+      {editingTiles && (
+        <OverviewTilesEditor
+          serverRef={serverRef}
+          entity={data}
+          page="player"
+          onClose={() => setEditingTiles(false)}
+          onSaved={() => {
+            reload();
+            history.reload();
+          }}
+        />
+      )}
 
       {message && (
         <div className="notice" role="status">
@@ -193,41 +279,9 @@ export default function PlayerPage() {
       )}
 
       <div className="stats-row">
-        {mainStats.map((stat) => (
-          <Stat
-            key={stat.stat_key}
-            label={stat.display_name}
-            value={formatTypedValue(stat.value, stat.type)}
-            trend={stat.is_derived ? null : lastGain(stat.stat_key)}
-            spark={sparkOf(stat.stat_key)}
-            hint={stat.is_derived ? "computed" : undefined}
-          />
+        {(data.tiles ?? []).map((tile) => (
+          <Fragment key={`${tile.kind}:${tile.key}`}>{drawTile(tile)}</Fragment>
         ))}
-        {/* A clock, not a fact: while they are on the server it counts, instead of standing at whatever it
-            was when the page was opened (see LiveDuration). */}
-        <Stat
-          label="Playtime"
-          value={<LiveDuration seconds={data.playtime?.total} live={data.online} />}
-          hint={
-            <>
-              active <LiveDuration seconds={data.playtime?.active} live={data.online && data.session?.state === "active"} />
-            </>
-          }
-        />
-        {/* how active they are (#339): the bar of the players listing, with its percentage */}
-        {data.activity != null && (
-          <Stat
-            label="Activity"
-            value={`${data.activity}%`}
-            hint={
-              <>
-                <ActivityBar percent={data.activity} days={data.active_days ?? 0} /> played on {data.active_days ?? 0} of
-                the last {data.activity_days ?? 14} days
-              </>
-            }
-          />
-        )}
-        <Stat label="Last seen" value={formatAgo(profile?.last_seen)} />
       </div>
 
       <div className="toolbar">
@@ -617,24 +671,6 @@ export default function PlayerPage() {
         </>
       )}
     </>
-  );
-}
-
-/**
- * An info as a profile shows it: an info that points at another entity (their clan, their country) by that
- * entity's name, linking to its page - not by the Steam group's id or the code it stores.
- */
-function InfoValue({ info, serverRef }: { info: EntityDetail["infos"][number]; serverRef: string }) {
-  const text = info.display ?? formatTypedValue(info.value, info.type);
-  if (!info.entity_type || typeof info.value !== "string" || !info.value) return <>{text}</>;
-  const to =
-    info.entity_type === "player"
-      ? `/servers/${serverRef}/players/${encodeURIComponent(info.value)}`
-      : `/servers/${serverRef}/types/${encodeURIComponent(info.entity_type)}/${encodeURIComponent(info.value)}`;
-  return (
-    <Link to={to} title={info.value}>
-      {text}
-    </Link>
   );
 }
 

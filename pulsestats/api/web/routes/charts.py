@@ -205,7 +205,8 @@ async def new_players(
 async def entity_history(
     code: str,
     target_name: str,
-    stat: str | None = Query(None, description="Stat to chart; defaults to the type's main stats"),
+    stat: str | None = Query(None, description="Stat to chart; defaults to the stats chosen as the page's tiles "
+                                                 "(data.overview_tiles), or the type's main stats"),
     kind: str | None = Query(None, description="Period kind to chart over; defaults to the finest one"),
     limit: int = Query(DEFAULT_POINTS, ge=2, le=MAX_POINTS, description="How many periods to draw"),
     context: WebContext = Depends(get_context),
@@ -245,7 +246,7 @@ async def entity_history(
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{stat}' is not a stat of '{code}'")
         definitions = [definition]
     else:
-        definitions = ser.main_stat_definitions(stats_type, server, include_hidden)
+        definitions = ser.overview_chart_definitions(entity_type, stats_type, server, include_hidden)
     definitions = [definition for definition in definitions if not definition.is_derived]
     if not definitions:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,

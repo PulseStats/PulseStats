@@ -352,6 +352,8 @@ export interface EntityDetail {
     entity_type?: string;
     display?: string | null;
   }[];
+  /** The tiles its page leads with, in order: an admin's choice (data.overview_tiles, #545) or the defaults. */
+  tiles?: { kind: "stat" | "info" | "builtin"; key: string }[];
   /** What its categorised stats add up to: its favourite team, its favourite weapon. One row per group. */
   favourites: Favourite[];
   /**

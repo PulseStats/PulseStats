@@ -117,7 +117,7 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
     totals = await context.run(repository.holders_stat_totals, definition.id, [stat.id for stat in inputs], [code])
     payload["players_stats"] = ser.combined_stats(player_type, definitions, players, totals.get(code, {}), inputs)
     # The head of its page (#330): what the members' own ranking list shows of each of them - their main stats,
-    # in that order - added up, and how long they played together. Not a choice of this page's.
+    # in that order - added up, and how long they played together. The defaults of its tiles (`tiles`, #545).
     combined = {stat["stat_key"] for stat in payload["players_stats"]}
     payload["players_main"] = [stat.stat_key for stat in ser.listing_columns(player_type, server, include_hidden)[0]
                                if stat.stat_key in combined]
@@ -130,6 +130,7 @@ async def _attach_players(context: WebContext, repository: WebRepository, server
             if isinstance(held, str) and held.strip() == code:
                 playtime += int(live.totals(now).get("total") or 0)
         payload["players_playtime"] = playtime
+    payload["tiles"] = ser.overview_tiles(entity_type, "group", include_hidden, player_type, payload["players_main"])
 
 
 async def _group_favourites(context: WebContext, repository: WebRepository, server: Any, entity_type: Any,
@@ -798,6 +799,8 @@ async def get_entity(
     # which breakdown this entity is a scope of (a map: its page lists its players, GET .../players)
     payload["breakdown"] = (None if entity_type.breakdown_period is None or entity_type.is_player
                             else {"period": entity_type.breakdown_period})
+    # the tiles its page leads with: the admin's choice (data.overview_tiles, #545) or the defaults
+    payload["tiles"] = ser.overview_tiles(entity_type, "entity", include_hidden)
     # a country's content is its people: how many, and what they did together, before listing them (?country=)
     await _attach_players(context, repository, server, entity_type, payload, include_hidden)
     if payload.get("group_of"):

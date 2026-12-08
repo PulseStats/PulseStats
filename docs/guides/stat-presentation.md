@@ -1,7 +1,7 @@
 # How stats are presented
 
 !!! abstract "In short"
-    - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the columns of the online scoreboard, and rankings of infos.
+    - How stats are **shown**: what a stat is about (a weapon, a team...), which is what makes "favourite weapon" work, the columns of the online scoreboard, rankings of infos, and the tiles at the top of a page.
     - Pure presentation: none of it changes what is counted.
 
 
@@ -200,3 +200,34 @@ The columns are only what a table *shows*: the ranking itself is still by the st
 for the whole listing. A clan's or a country's page leads with the same columns of its
 players, added up. A stat or an info that is deleted later is simply left out. A child pack that does not want its
 parent's columns sets `"ranking_columns": null` (css_zombie and css_ze do: their players have other stats).
+
+## The tiles of an overview (`overview_tiles`)
+
+A player's profile, a group's page (a country, a clan) and any other entity's page (a map, a weapon) start with a row
+of tiles. Which ones, and in which order, is the type's `data.overview_tiles`, a list of at most 16 written like
+`ranking_columns`:
+
+- a stat key (`"kills"`), a **derived** one included (`"kpd"`). On a group's page it is a stat of its **members**,
+  added up: `"kills"` on `country` is the kills of all its players;
+- an info, `"info:country"`: one that points at another entity shows its name and links to its page;
+- the page's own tiles:
+
+| Page | Its own tiles |
+| --- | --- |
+| A player's profile | `"@rank"`, `"@playtime"`, `"@active_playtime"`, `"@activity"`, `"@last_seen"`, `"@created"` (first joined), `"@awards"` (how many) |
+| A group | `"@players"` (how many), `"@playtime"` (a group of players: all of them together) |
+| Any other entity | `"@rank"` |
+
+```json
+{"code": "player", "data": {"overview_tiles": ["skill", "@rank", "kills", "kpd", "info:country", "@playtime", "@last_seen"]}}
+```
+
+An admin with `definitions.manage` changes it with **Overview tiles**, at the top of any page of the type: it adds,
+removes and reorders them for every entity of that type, and **Back to the defaults** clears the choice. A pack can set
+it too. A pack that does not name `overview_tiles` keeps what the admin chose when it is applied again; one that does
+replaces it, and `null` is the defaults.
+
+Without a choice a page shows what it always did: the first five main or ranked stats, with a profile's playtime,
+activity and last seen; for a group, its players, their playtime and their main stats. The **charts** under the tiles
+are of the chosen stats that the periods keep (`period_tracked`), or of the main stats when none of them is. A stat or
+an info that is deleted later, or hidden from the reader, is left out.
