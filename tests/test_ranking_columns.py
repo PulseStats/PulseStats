@@ -50,7 +50,7 @@ class RankingColumnsTests(WebBase):
         # the ranking is still by the server's main stat: a column choice is not a ranking choice
         self.assertEqual(payload["ranked_by"], "skill")
 
-        # back to the defaults: [] clears the choice (the main stats, as before any pack chose)
+        # back to the defaults: [] clears the choice (the pack's columns)
         cleared = await admin.patch("/api/servers/test1/entity-types/player", {"ranking_columns": []})
         self.assertEqual(cleared.status, 200, cleared.text)
         self.assertNotIn("ranking_columns", cleared.json()["data"])

@@ -1,8 +1,8 @@
 """
 Which stat players are ranked by, and who gets to decide it (#207).
 
-The order is: the server's `main_player_stat` column, the pack's `config.MainPlayerStat`, the player type's own
-`data.main_stat`, then is_main / the first leaderboard stat. The pack's layer is the one #207 added: ranking
+The order is: the server's `main_player_stat` column, the admin's "Ranked by" (the player type's `data.main_stat`),
+the pack's `config.MainPlayerStat`, the type's `data.pack_main_stat`, then is_main / the first leaderboard stat. The pack's layer is the one #207 added: ranking
 players was a per-server column only, so a pack could say how every other type was ranked (`data.main_stat`) but
 not its own players, and a community with eight servers set the same value eight times by hand.
 """
@@ -76,8 +76,18 @@ class MainPlayerStatTests(IntegrationBase):
         """A pack may still choose per type; the player-wide key is only read for players."""
         self.server.main_player_stat = None
         self.choose("")                                       # no pack-wide choice
+        self.players.data["pack_main_stat"] = "deaths"
+        self.assertEqual(self.ranked_by(), "deaths")
+        self.choose("skill")
+        self.assertEqual(self.ranked_by(), "skill")
+
+    async def test_what_an_admin_chose_for_the_type_wins_over_the_pack(self):
+        self.server.main_player_stat = None
+        self.choose("skill")
         self.players.data["main_stat"] = "deaths"
         self.assertEqual(self.ranked_by(), "deaths")
+        self.server.main_player_stat = "kills"
+        self.assertEqual(self.ranked_by(), "kills")
 
 
 if __name__ == "__main__":

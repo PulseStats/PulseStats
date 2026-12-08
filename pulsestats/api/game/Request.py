@@ -12,6 +12,7 @@ Messages and examples are documented in docs/reference/protocol.md.
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 from datetime import UTC, datetime
 from typing import Any, TYPE_CHECKING
@@ -102,7 +103,7 @@ class RegisterRequest(Request):
         handlers = {
             "entity_type": em.manage_entity_type_registry,
             "info": em.info_manager.manage_info_registry,
-            "stat": em.stat_manager.manage_stat_registry,
+            "stat": functools.partial(em.stat_manager.manage_stat_registry, from_pack=True),
             "event": self.server.event_manager.manage_event_registry,
         }
 

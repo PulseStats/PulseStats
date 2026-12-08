@@ -632,7 +632,7 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         "entities_count": entities_count,
         "main_stat": main.stat_key if main else None,
         "main_stat_display_name": main.display_name if main else None,
-        "main_stat_choice": entity_type.main_stat_key,
+        "main_stat_choice": entity_type.data.get("main_stat") or None,
         # A country or a clan has no stat of its own: it is ranked by what its players did together in the stat
         # this server ranks players by (#318) - the default order of its listing. Null for every other type.
         "players_main_stat": by_players.stat_key if by_players else None,
