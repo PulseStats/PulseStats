@@ -1310,7 +1310,7 @@
             "value_config": {
                 "scoreboard": 3,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_skill_old, variables.this_skill_new, config.MilestonePoints))}{default} points!"
                 },
                 "events": {
@@ -1463,7 +1463,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_infections_old, variables.this_infections_new, config.MilestoneInfections))}{default} infections!"
                 },
                 "events": {
@@ -1529,7 +1529,7 @@
                 "type": "int",
                 "initial": 0,
                 "notification": {
-                    "enabled": "config.MilestoneAnnounce and not this.is_bot and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills)",
+                    "enabled": "config.MilestoneAnnounce and milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills) and not this.is_bot",
                     "broadcast": "{config.ChatTag} {lightgreen}{this.current_name}{default} just reached {olive}{format_num(milestone(variables.this_zombie_kills_old, variables.this_zombie_kills_new, config.MilestoneKills))}{default} zombie kills!"
                 },
                 "events": {
@@ -3912,6 +3912,44 @@
                         "entity_type": "map",
                         "target_name": "ze_test",
                         "stat": "bosses_killed",
+                        "equals": 1
+                    }
+                ]
+            },
+            {
+                "name": "a death with no attacker is not the weapon's kill",
+                "players": {
+                    "A": "Alice",
+                    "B": "Bob"
+                },
+                "steps": [
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    },
+                    {
+                        "event": "player_death",
+                        "data": {
+                            "attacker": "$B",
+                            "victim": "$A",
+                            "weapon": "p90"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "weapon",
+                        "target_name": "p90",
+                        "stat": "kills",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$B",
+                        "stat": "zombie_kills",
                         "equals": 1
                     }
                 ]

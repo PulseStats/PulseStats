@@ -10,7 +10,7 @@
 -- * The daemon only reads servers at startup: restart it (or add a reload hook) after cloning a NEW server.
 -- * The daemon itself creates the 'player' and 'server' types and the built-in player_connect/player_disconnect
 --   events when it loads a server, and skips ones that already exist. The defaults contain 'player' and 'server'
---   as ENTITY TYPES (stats need them), not the built-in events.
+--   as ENTITY TYPES (stats need them), and only the built-in events the pack gives listeners to.
 -- ============================================================================
 SET @game = (SELECT id FROM pulsestats_games   WHERE short_name = 'css');
 SET @srv  = (SELECT id FROM pulsestats_servers WHERE short_name = 'css1');

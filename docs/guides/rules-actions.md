@@ -101,7 +101,9 @@ the event per player — 30 requests for a round end on a full server.
   role so those copies are accepted, and nothing reacts to them any more, so an old plugin gives no skill twice.
   The other way round needs the pack updated: 1.1.3 with the old pack gives no team reward skill at all.
 - A stat changed through `entity_manager` is not one of the event's changes, so these wins and rewards are not in
-  the chat line a player is shown for the event (the team's own broadcast is unchanged).
+  the chat line a player is shown for the event (the team's own broadcast is unchanged). The stat's own
+  [notification](rules-time-and-notifications.md#a-stats-own-notification-milestones) does see it: a milestone
+  reached through a reward is announced.
 ## Sending a message from a rule (`player_manager.send_notification`)
 
 A rule's [`notification`](rules-time-and-notifications.md#stat-event-notifications) is sent when the rule changes its stat, to the roles of the

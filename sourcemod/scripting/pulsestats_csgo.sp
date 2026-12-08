@@ -45,6 +45,7 @@ public Plugin myinfo =
 };
 
 bool g_bTargetBombed;          // bomb_exploded fires once, but a reload mid-round must not give it twice
+int g_iSpawnTick[MAXPLAYERS + 1] = {-1, ...};
 
 void Game_OnPluginStart()
 {
@@ -80,8 +81,7 @@ void Game_OnRoundStart()
 void Game_OnPlayerSpawn(Event event, int client)
 {
 	#pragma unused event
-	if (IsClientInGame(client) && GetPlayerWeaponSlot(client, CS_SLOT_C4) != -1)
-		Stream_PushAction("spawned_with_the_bomb", client);
+	g_iSpawnTick[client] = GetGameTickCount();
 }
 
 public void Event_BombPlanted(Event event, const char[] name, bool dontBroadcast)
@@ -119,15 +119,21 @@ public void Event_BombBeginDefuse(Event event, const char[] name, bool dontBroad
 public void Event_BombPickup(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client > 0)
+	if (client < 1)
+		return;
+	// a new round spawns everybody first and gives the bomb after that, on the same tick and with this same event
+	if (g_iSpawnTick[client] == GetGameTickCount())
+		Stream_PushAction("spawned_with_the_bomb", client);
+	else
 		Stream_PushAction("got_the_bomb", client);
 }
 
 public void Event_BombDropped(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	// the bomb a carrier drops by dying is the kill's, not something they did
-	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
+	// the bomb a carrier drops by dying is the kill's, not something they did. It drops before the game marks them
+	// dead: they still read as alive, with no health left
+	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client) && GetClientHealth(client) > 0)
 		Stream_PushAction("dropped_the_bomb", client);
 }
 

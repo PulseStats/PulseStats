@@ -17,6 +17,7 @@ Building a Server has no side effect: ServerManager calls `server.load()` once t
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections import deque
 from datetime import datetime
@@ -188,7 +189,7 @@ class Server:
         plan = (
             ("entity_types", em.manage_entity_type_registry),
             ("infos", em.info_manager.manage_info_registry),
-            ("stats", em.stat_manager.manage_stat_registry),
+            ("stats", functools.partial(em.stat_manager.manage_stat_registry, from_pack=True)),
             ("events", self.event_manager.manage_event_registry),
         )
         counts: dict[str, int] = {}
@@ -447,12 +448,14 @@ class Server:
         !top, the website's default leaderboard), in order:
 
         1. for players, the server's `main_player_stat` column - the per-server override `!top` has always used;
-        2. for players, `config.MainPlayerStat`, which is how a **game pack** names it (#207): the pack's
+        2. for players, what an admin chose as "Ranked by" in the type's editor (`data.main_stat`);
+        3. for players, `config.MainPlayerStat`, which is how a **game pack** names it (#207): the pack's
            `server_config` becomes the game's defaults, so one line in the pack ranks every server of that game
            by skill instead of by whichever stat happens to be flagged is_main - and an admin still overrides it
-           per server, with the column above or with a config override;
-        3. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills);
-        4. the type's main stat (`is_main`, one per type), then the first leaderboard stat.
+           per server, with one of the two above or with a config override;
+        4. the type's own `data.main_stat`, which works for **every** type (maps by rounds, weapons by kills), then
+           the one its pack names;
+        5. the type's main stat (`is_main`, one per type), then the first leaderboard stat.
 
         The main stat is always rankable: it is the one the type is ranked by, so flagging it main is enough.
 
@@ -474,6 +477,7 @@ class Server:
                 return self.main_stat(super_type)
         if entity_type.is_player:
             for key, source in ((self.main_player_stat, "main_player_stat"),
+                                (entity_type.data.get("main_stat"), "player.main_stat"),
                                 (self.config.get("MainPlayerStat"), "config.MainPlayerStat")):
                 if not key or not isinstance(key, str):
                     continue

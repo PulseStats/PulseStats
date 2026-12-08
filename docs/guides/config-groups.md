@@ -33,8 +33,9 @@ Every part is optional, and every part that is filled in has to hold. **All time
 
 The panel has ready-made schedules for Christmas, Halloween, weekends and an evening happy hour.
 
-The daemon checks the groups every 30 seconds, after every change made in the panel, and when it starts (so a
-group whose window started while the daemon was down is on at once). Each change is written to the log:
+The daemon reads and checks the groups every 30 seconds (so a row you add, change or delete in SQL needs no restart),
+after every change made in the panel, and when it starts (so a group whose window started while the daemon was down is
+on at once). Each change is written to the log:
 `[css1] config group 'christmas' is on`.
 
 ## Where the values come from

@@ -60,6 +60,7 @@
 #define PS_EVENTS_PER_PUSH    100
 #define PS_ID_SIZE            32
 #define PS_STATE_SIZE         8
+#define PS_CLAN_SETTLE        3.0         // seconds without a change before a client's clan is pushed (CheckClan)
 #define PS_CLAN_SIZE          16          // cl_clanid: a Steam group's 32-bit account id, as text
 #define PS_CLAN_TAG_SIZE      48          // the tag the game says the group has (ClanTagChanged), UTF-8
 #define PS_CLAN_NAME_SIZE     192         // ...and the group's name
@@ -91,6 +92,9 @@ enum struct ClientInfo
 	char clanId[PS_CLAN_SIZE];            // the last cl_clanid pushed (#304): the Steam group they wear the tag of
 	char clanTag[PS_CLAN_TAG_SIZE];       // what the game says that group is called: the clan's name while Steam
 	char clanName[PS_CLAN_NAME_SIZE];     // does not answer (ClanTagChanged)
+	char sentClanTag[PS_CLAN_TAG_SIZE];   // and the two as they were pushed
+	char sentClanName[PS_CLAN_NAME_SIZE];
+	float clanChanged;                    // GetEngineTime() of the last change of these not pushed yet, 0 = none
 	bool alive;                           // the last alive flag pushed (#181): IsPlayerAlive a frame after a spawn
 	// GetEngineTime() of the last input. ENGINE time, not game time: GetGameTime() restarts at 0 on every map
 	// change, so for everybody carried over to the next map `now - lastActive` was hugely negative and nobody
@@ -159,6 +163,7 @@ StringMap g_smNotifyEvents;
 // ---- Warmup (#384) ------------------------------------------------------------------------------
 // sm_pulsestats_warmup_mode: -1 none, 0 the first round of a map, N > 0 the first N seconds of a map. While it
 // lasts PulseStats_ShouldPushPoints holds the point events back, exactly as below MinPlayers.
+bool g_bMapStarted;                       // a map started and its configs have not been executed yet
 bool g_bWarmup;
 bool g_bWarmupRoundEnded;                 // mode 0: the first round ended, the warmup ends at the next round_start
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
@@ -176,6 +181,9 @@ float g_fConnectStarted;                  // GetEngineTime() of Connect(): the h
 int g_iAwaitedReplies;                    // requests sent on this connection whose reply has not come back
 float g_fWaitingSince;                    // GetEngineTime() since which the daemon owes a reply (see NoteRequestSent)
 int g_iPushInFlight;                      // request id of the event push waiting for its reply, 0 = none
+int g_iPushedEvents;                      // how many events that push carries
+int g_iLastAnswered;                      // request id of the last reply: the daemon answers in order (NoteRefusedFrame)
+int g_iOneByOne;                          // events to send one per push, after a push the daemon could not read
 
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
@@ -292,7 +300,8 @@ public void OnPluginStart()
 	g_cvAfkTime = CreateConVar("sm_pulsestats_afk_time", "120", "Seconds without input before a player counts as AFK (0 = never).", _, true, 0.0);
 	// read by the game plugins (PulseStats_IsTeamKill, pulsestats_game.inc): one setting for all of them
 	CreateConVar("sm_pulsestats_teamkills", "1", "A kill of a teammate is a team kill (team_kill: a penalty, no kill rewards). 0 = every kill is a kill, for a mode that puts everybody on one team.", _, true, 0.0, true, 1.0);
-	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round, N = the first N seconds.", _, true, -1.0);
+	g_cvWarmupMode = CreateConVar("sm_pulsestats_warmup_mode", "0", "Warmup at the start of a map, when no points are counted: -1 = none, 0 = the first round (CS:S, CS:GO, TF2 and DoD:S, none in the other games), N = the first N seconds.", _, true, -1.0);
+	g_cvWarmupMode.AddChangeHook(OnWarmupModeChanged);
 	AutoExecConfig(true, "pulsestats_core");
 
 	RegAdminCmd("sm_pulsestats_status", Command_Status, ADMFLAG_RCON, "Show the connection to the PulseStats daemon.");
@@ -309,12 +318,20 @@ public void OnPluginStart()
 	HookEvent("player_connect", Event_PlayerConnect, EventHookMode_Post);
 	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
 	// alive or not (#181). A spawn is read a frame later, because IsPlayerAlive is still false while the
-	// event runs; a death is true the moment it fires, so it needs no frame.
+	// event runs; a death is pushed as it fires, then checked a frame later.
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeathAlive, EventHookMode_Post);
-	// the end of a first-round warmup (#384); a game without rounds has no such warmup
+	// the end of a first-round warmup (#384), in the games that have one (HasFirstRoundWarmup)
 	HookEventEx("round_end", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
 	HookEventEx("round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
+	// Team Fortress 2 and Day of Defeat: Source have their own. The restart is the end of "waiting for players",
+	// a round nobody wins: it is the warmup of these games, whose first real round can last the whole map
+	HookEventEx("teamplay_round_win", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("teamplay_restart_round", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("teamplay_round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_round_win", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_restart_round", Event_RoundEndWarmup, EventHookMode_PostNoCopy);
+	HookEventEx("dod_round_start", Event_RoundStartWarmup, EventHookMode_PostNoCopy);
 
 	CreateTimer(0.25, Timer_SendEvents, _, TIMER_REPEAT);
 	CreateTimer(5.0, Timer_PlayerStates, _, TIMER_REPEAT);
@@ -343,7 +360,10 @@ public void OnMapStart()
 	g_iSpectatorTeam = -1;
 	if (g_bReady)
 		PushServerInfo();
-	StartWarmup();
+	// the warmup starts in OnConfigsExecuted: after a server start the cfg has not been read yet here, and the
+	// cvar still has its default. A late load, mid-map, starts none.
+	g_bMapStarted = !g_bLateLoad;
+	g_bLateLoad = false;
 }
 
 public void OnMapEnd()
@@ -355,19 +375,28 @@ public void OnMapEnd()
 // ==================================================================================================
 // Warmup (#384)
 // ==================================================================================================
-/** The start of a map: begin the warmup sm_pulsestats_warmup_mode asks for. Not on a late load, mid-map. */
+/**
+ * Whether the first round of a map can be a warmup in this game: only where a round is known to end and another to
+ * start after it. Everywhere else - no rounds (Half-Life 2: Deathmatch), one round for the whole map (a Left 4 Dead
+ * chapter, a Nuclear Dawn match), a mod with round events of its own - it would hold the points back all map long.
+ */
+bool HasFirstRoundWarmup()
+{
+	switch (GetEngineVersion())
+	{
+		case Engine_CSS, Engine_CSGO, Engine_TF2, Engine_DODS:
+			return true;
+	}
+	return false;
+}
+
+/** Begin the warmup sm_pulsestats_warmup_mode asks for: the start of a map, or the cvar changed during a warmup. */
 void StartWarmup()
 {
-	if (g_bLateLoad)
-	{
-		g_bLateLoad = false;
-		return;
-	}
-
 	delete g_hWarmupTimer;
 	g_bWarmupRoundEnded = false;
 	int mode = g_cvWarmupMode.IntValue;
-	if (mode < 0)
+	if (mode < 0 || (mode == 0 && !HasFirstRoundWarmup()))
 	{
 		SetWarmup(false);
 		return;
@@ -375,6 +404,13 @@ void StartWarmup()
 	if (mode > 0)
 		g_hWarmupTimer = CreateTimer(float(mode), Timer_WarmupEnd, _, TIMER_FLAG_NO_MAPCHANGE);
 	SetWarmup(true);
+}
+
+/** A warmup follows the mode it is under: one started as a first round would never end under another mode. */
+public void OnWarmupModeChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (g_bWarmup)
+		StartWarmup();
 }
 
 public Action Timer_WarmupEnd(Handle timer)
@@ -390,7 +426,7 @@ public Action Timer_WarmupEnd(Handle timer)
  */
 public void Event_RoundEndWarmup(Event event, const char[] name, bool dontBroadcast)
 {
-	if (g_bWarmup && g_hWarmupTimer == null && g_cvWarmupMode.IntValue == 0)
+	if (g_bWarmup && g_hWarmupTimer == null)
 		g_bWarmupRoundEnded = true;
 }
 
@@ -416,6 +452,11 @@ void SetWarmup(bool warmup)
 
 public void OnConfigsExecuted()
 {
+	if (g_bMapStarted)
+	{
+		g_bMapStarted = false;
+		StartWarmup();
+	}
 	if (g_Socket == null && g_hReconnectTimer == null)
 		Connect();
 }
@@ -571,7 +612,7 @@ public void OnSocketConnected(Socket socket, any arg)
 	hello.SetString("token", token);
 	hello.SetInt("version", PS_PROTOCOL_VERSION);
 	char buffer[512];
-	hello.Encode(buffer, sizeof(buffer));
+	EncodeJson(hello, buffer, sizeof(buffer));
 	json_cleanup_and_delete(hello);
 	SendFrame(buffer, strlen(buffer));
 }
@@ -739,6 +780,7 @@ void HandleHandshake(JSON_Object reply)
 
 	g_bAuthRefused = false;
 	g_bReady = true;
+	g_iLastAnswered = g_iLastRequestId;
 	g_iServerId = reply.GetInt("id", -1);
 	g_fHeartbeat = GetJsonFloat(reply, "heartbeat", 40.0);
 	if (g_fHeartbeat < 1.0)
@@ -787,6 +829,10 @@ void HandleReply(JSON_Object reply, const char[] message)
 	int requestId = reply.GetInt("request_id", -1);
 	bool success = reply.GetBool("success", false);
 	NoteReplyReceived();
+	if (requestId > 0)
+		g_iLastAnswered = requestId;
+	else if (!success)
+		NoteRefusedFrame();
 	// the event push that was waiting: the next one may go (SendQueuedEvents sends one at a time)
 	bool pushAnswered = g_iPushInFlight != 0 && requestId == g_iPushInFlight;
 	if (pushAnswered)
@@ -832,8 +878,40 @@ void HandleReply(JSON_Object reply, const char[] message)
 	if (data != null && data.HasKey("stored_seq"))
 		ForgetStoredEvents(data.GetInt("stored_seq", 0));
 	// a backlog (after a reconnection) goes out at the pace the daemon answers, not one batch per timer tick
-	if (pushAnswered && g_alEvents.Length - g_iSentEvents >= PS_EVENTS_PER_PUSH)
+	if (pushAnswered && (g_iOneByOne > 0 || g_alEvents.Length - g_iSentEvents >= PS_EVENTS_PER_PUSH))
 		SendQueuedEvents();
+}
+
+/**
+ * The daemon could not read a frame: its answer has no request id, and it closes the connection. It answers in
+ * order, so the frame is the one after the last it answered.
+ *
+ * When that is an event push, the same push would be refused after every reconnection and no event of this server
+ * would ever be counted again. So its events are sent one at a time, and one that is refused alone is dropped. The
+ * events the core encodes are always valid (EncodeJson): this is for whatever else can go wrong with one, and for
+ * the JSON another plugin wrote by hand.
+ */
+void NoteRefusedFrame()
+{
+	if (g_iPushInFlight == 0 || g_iPushInFlight != (g_iLastAnswered % 2000000000) + 1)
+		return;
+	if (g_iPushedEvents > 1)
+	{
+		LogError("The PulseStats daemon could not read a push of %d events: they are sent again one at a time", g_iPushedEvents);
+		g_iOneByOne = g_iPushedEvents;
+		return;
+	}
+	int index = g_iSentEvents - 1;
+	if (index < 0)
+		return;                                          // the queue was full and dropped it already
+	QueuedEvent event;
+	g_alEvents.GetArray(index, event);
+	LogError("The PulseStats daemon cannot read the event '%s', it is dropped: %s", event.name, event.data);
+	for (int i = index + 1; i < g_alEvents.Length; i++)
+		g_alEvents.SwapAt(i - 1, i);
+	g_alEvents.Resize(g_alEvents.Length - 1);
+	g_iSentEvents--;
+	FailEventCallback(event.callback, event.seq, "error", "the daemon cannot read its data");
 }
 
 /** {"event": "award_given", "notifications": [{"recipient", "target_name", "message"}, ...]} -> PulseStats_OnNotify */
@@ -843,14 +921,14 @@ void HandleNotify(JSON_Object notify)
 		return;
 	char eventName[PS_EVENT_NAME];
 	notify.GetString("event", eventName, sizeof(eventName));
-	int size = notify.EncodeSize() + 1;
+	int size = JsonSize(notify) + 1;
 	if (size > PS_FORWARD_MAX)
 	{
 		LogError("The notifications of '%s' are too large to hand to the game plugins (%d bytes, max %d): not shown", eventName, size - 1, PS_FORWARD_MAX - 1);
 		return;
 	}
 	char[] encoded = new char[size];
-	notify.Encode(encoded, size);
+	EncodeJson(notify, encoded, size);
 	Call_StartForward(g_fwdOnNotify);
 	Call_PushString(eventName);
 	Call_PushString(encoded);
@@ -1232,17 +1310,19 @@ public any Native_PushEvent(Handle plugin, int numParams)
 	}
 	char data[PS_EVENT_DATA];
 	GetNativeString(2, data, sizeof(data));
-	// `encoded` (PulseStats_PushJsonEvent sets it): the data is what sm-json has just encoded, valid JSON, so only
-	// its braces are checked - parsing it again was one more full JSON pass per event on the game thread. Text
-	// built by hand is parsed: one invalid event makes the whole push invalid JSON, which the daemon answers by
-	// closing the connection, and the same push would be refused again after every reconnection.
-	bool encoded = numParams >= 5 && GetNativeCell(5);
+	// parsed whatever the caller says of it (`encoded`, the fifth parameter, is not read any more): one invalid event
+	// makes the whole push invalid JSON, and sm-json's own encoder writes invalid JSON for some player names. Only
+	// what the core encoded itself skips this (PulseStatsEvent.Send), which is every event of PulseStats' plugins.
 	// (name, data_json, callback, data): a plugin compiled before the callback passes only the first two
 	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
-	return QueueEvent(plugin, name, data, encoded, callback, numParams >= 4 ? GetNativeCell(4) : 0);
+	return QueueEvent(plugin, name, data, false, callback, numParams >= 4 ? GetNativeCell(4) : 0);
 }
 
-/** Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`. */
+/**
+ * Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`.
+ * `encoded`: the data is EncodeJson's, whole. It is valid JSON, and parsing it again was one more full pass per
+ * event on the game thread.
+ */
 bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata)
 {
 	QueuedEvent event;
@@ -1253,10 +1333,9 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 		return false;
 	}
 	strcopy(event.data, sizeof(event.data), data);
-	int length = strlen(event.data);
 	if (event.data[0] == '\0')
 		strcopy(event.data, sizeof(event.data), "{}");
-	else if (encoded ? !(event.data[0] == '{' && event.data[length - 1] == '}') : !IsJsonObject(event.data))
+	else if (!encoded && !IsJsonObject(event.data))
 	{
 		LogError("The data of PulseStats event '%s' is not a JSON object: %s", event.name, event.data);
 		return false;
@@ -1395,10 +1474,8 @@ public any Native_EventBuilder_Send(Handle plugin, int numParams)
 	if (!GetBuilder(builder, key))
 		return false;
 	char data[PS_EVENT_DATA];
-	int size = builder.data.EncodeSize();
+	int size = EncodeJson(builder.data, data, sizeof(data));
 	bool fits = size < sizeof(data);
-	if (fits)
-		builder.data.Encode(data, sizeof(data));
 	FreeBuilder(builder, key);
 	if (!fits)
 	{
@@ -1857,7 +1934,7 @@ public any Native_Json_EncodeSize(Handle plugin, int numParams)
 {
 	JsonLease lease;
 	JSON_Object value = LentJson(lease);
-	return value != null ? value.EncodeSize() : 0;
+	return value != null ? JsonSize(value) : 0;
 }
 
 public any Native_Json_Encode(Handle plugin, int numParams)
@@ -1867,11 +1944,8 @@ public any Native_Json_Encode(Handle plugin, int numParams)
 	int maxlen = GetNativeCell(3);
 	if (value == null || maxlen < 1)
 		return false;
-	// EncodeSize is sm-json's upper bound, not the length: the text itself says whether it fits
-	int size = value.EncodeSize() + 1;
-	char[] buffer = new char[size];
-	value.Encode(buffer, size);
-	if (strlen(buffer) >= maxlen)
+	char[] buffer = new char[maxlen];
+	if (EncodeJson(value, buffer, maxlen) >= maxlen)
 		return false;
 	SetNativeString(2, buffer, maxlen);
 	return true;
@@ -2095,6 +2169,11 @@ void SendQueuedEvents()
 	int count = total - g_iSentEvents;
 	if (count > PS_EVENTS_PER_PUSH)
 		count = PS_EVENTS_PER_PUSH;
+	if (g_iOneByOne > 0)
+	{
+		g_iOneByOne--;
+		count = 1;
+	}
 
 	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 64;
 	int size = count * itemSize + 128;
@@ -2138,6 +2217,7 @@ void SendQueuedEvents()
 	SendFrame(request, written);
 	NoteRequestSent();
 	g_iPushInFlight = requestId;
+	g_iPushedEvents = count;
 	g_iSentEvents += count;
 }
 
@@ -2204,8 +2284,9 @@ void FailEventCallback(int id, int seq, const char[] status, const char[] error)
 	result.SetString("status", status);
 	result.SetString("error", error);
 	result.SetObject("changes", new JSON_Array());
-	char buffer[512];
-	result.Encode(buffer, sizeof(buffer));
+	int size = JsonSize(result) + 1;
+	char[] buffer = new char[size];
+	EncodeJson(result, buffer, size);
 	json_cleanup_and_delete(result);
 	CallEventCallback(id, false, buffer);
 }
@@ -2246,14 +2327,14 @@ void ReportEvents(ArrayList pushed, JSON_Object reply, bool success)
 			FailEventCallback(id, seq, "error", error);
 			continue;
 		}
-		int size = report.EncodeSize() + 1;
+		int size = JsonSize(report) + 1;
 		if (size > PS_FORWARD_MAX)
 		{
 			FailEventCallback(id, seq, "error", "the report is too large to hand over");
 			continue;
 		}
 		char[] result = new char[size];
-		report.Encode(result, size);
+		EncodeJson(report, result, size);
 		report.GetString("status", status, sizeof(status));
 		CallEventCallback(id, StrEqual(status, "processed"), result);
 	}
@@ -2397,13 +2478,19 @@ public void Frame_CheckAlive(any userid)
 	SetClientAlive(client, IsPlayerAlive(client));
 }
 
-/** A death is true as it fires: the victim is already dead, so there is nothing to wait a frame for. */
+/**
+ * A death is pushed as it fires, so that it is there before the end of a round it causes. But not every player_death
+ * is one: Zombie:Reloaded fires it for a human who is infected and plays on as a zombie, with no player_spawn after
+ * it. So somebody with health left is not taken for dead, and the next frame says what they really are.
+ */
 public void Event_PlayerDeathAlive(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client < 1 || client > MaxClients)
+	if (client < 1 || client > MaxClients || !IsClientInGame(client))
 		return;
-	SetClientAlive(client, false);
+	if (GetClientHealth(client) <= 0)
+		SetClientAlive(client, false);
+	RequestFrame(Frame_CheckAlive, event.GetInt("userid"));
 }
 
 /** Push it only when it changed, and tell the game plugins, exactly as Timer_PlayerStates does for a state. */
@@ -2442,7 +2529,7 @@ void AnnounceClient(int client)
 
 /**
  * A client changed a userinfo cvar. The one PulseStats reads is cl_clanid (#304): somebody who picks another
- * Steam group's tag in the game's options is in that clan from now on, without reconnecting.
+ * Steam group's tag in the game's options is in that clan from now on, without reconnecting (CheckClan pushes it).
  */
 public void OnClientSettingsChanged(int client)
 {
@@ -2451,8 +2538,7 @@ public void OnClientSettingsChanged(int client)
 	char clanId[PS_CLAN_SIZE];
 	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)) || StrEqual(clanId, g_Clients[client].clanId))
 		return;
-	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
-	PushClan(client);
+	g_Clients[client].clanChanged = GetEngineTime();
 }
 
 /**
@@ -2477,11 +2563,28 @@ public void OnClientCommandKeyValues_Post(int client, KeyValues kv)
 	strcopy(g_Clients[client].clanTag, PS_CLAN_TAG_SIZE, tag);
 	strcopy(g_Clients[client].clanName, PS_CLAN_NAME_SIZE, name);
 	// not announced yet: the connect push carries them
-	if (!g_bReady || !g_Clients[client].announced)
+	if (g_Clients[client].announced)
+		g_Clients[client].clanChanged = GetEngineTime();
+}
+
+/**
+ * Push a client's clan once it has stopped changing, and only when it is not the one pushed before. A client can say
+ * it has no clan while it loads a map, then its clan again: pushed as it came, that was leaving the clan on every map,
+ * and the daemon held the way back for 5 minutes. Called while they are in game, so never in the middle of a load.
+ */
+void CheckClan(int client, float now)
+{
+	if (g_Clients[client].clanChanged == 0.0 || now - g_Clients[client].clanChanged < PS_CLAN_SETTLE)
 		return;
+	g_Clients[client].clanChanged = 0.0;
 	char clanId[PS_CLAN_SIZE];
-	if (GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
-		strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
+	if (!GetClientInfo(client, "cl_clanid", clanId, sizeof(clanId)))
+		return;
+	if (StrEqual(clanId, g_Clients[client].clanId)
+		&& StrEqual(g_Clients[client].clanTag, g_Clients[client].sentClanTag)
+		&& StrEqual(g_Clients[client].clanName, g_Clients[client].sentClanName))
+		return;
+	strcopy(g_Clients[client].clanId, PS_CLAN_SIZE, clanId);
 	PushClan(client);
 }
 
@@ -2501,6 +2604,8 @@ void AddClanNames(int client, JSON_Object player)
 		player.SetString("clan_tag", g_Clients[client].clanTag);
 	if (g_Clients[client].clanName[0] != '\0')
 		player.SetString("clan_name", g_Clients[client].clanName);
+	strcopy(g_Clients[client].sentClanTag, PS_CLAN_TAG_SIZE, g_Clients[client].clanTag);
+	strcopy(g_Clients[client].sentClanName, PS_CLAN_NAME_SIZE, g_Clients[client].clanName);
 }
 
 /** Tell the daemon the session is over (once), then forget the client. */
@@ -2526,6 +2631,9 @@ void ForgetClient(int client)
 	g_Clients[client].clanId[0] = '\0';
 	g_Clients[client].clanTag[0] = '\0';
 	g_Clients[client].clanName[0] = '\0';
+	g_Clients[client].sentClanTag[0] = '\0';
+	g_Clients[client].sentClanName[0] = '\0';
+	g_Clients[client].clanChanged = 0.0;
 	strcopy(g_Clients[client].state, PS_STATE_SIZE, "active");
 	// and the idle baseline: a slot is reused, so without this the next player to land on it inherits the
 	// previous occupant's last input and is AFK from the moment they arrive
@@ -2612,6 +2720,7 @@ public Action Timer_PlayerStates(Handle timer)
 		// the "active" their session started with until they are in game and this can read something true
 		if (!g_Clients[client].announced || !IsClientInGame(client))
 			continue;
+		CheckClan(client, now);
 		if (IsSpectating(client))                             // no team yet, or the spectators
 			strcopy(state, sizeof(state), "spec");
 		else if (afkTime > 0.0 && !IsFakeClient(client) && now - g_Clients[client].lastActive >= afkTime)
@@ -2640,18 +2749,22 @@ public Action Timer_PlayerStates(Handle timer)
 }
 
 /**
- * The event's name is used while there is one: a client who is still loading has no GetClientName yet.
+ * The event's name is used for a client who is still loading: they have no GetClientName yet. Once they are in game
+ * it is the name they have now, which is no longer the event's when they renamed themselves.
  *
  * `resumed` says the daemon was told about this visit before: the connection dropped (or the plugin was
  * reloaded) and the session is announced again. The daemon opens it without firing `player_connect`, so it is
  * not counted as a connection nor announced in the chat a second time. A client who joined while the link was
  * down was never pushed, so their first push is a real connect.
+ *
+ * `alive` is how the session starts: somebody announced in the middle of a round is alive already, and the next push
+ * about it (SetClientAlive) only comes when it changes.
  */
 void PushPlayerConnect(int client)
 {
 	char name[MAX_NAME_LENGTH];
 	strcopy(name, sizeof(name), g_Clients[client].name);
-	if (name[0] == '\0')
+	if (name[0] == '\0' || IsClientInGame(client))
 		GetClientName(client, name, sizeof(name));
 	JSON_Object player = new JSON_Object();
 	player.SetString("unique_id", g_Clients[client].id);
@@ -2672,6 +2785,8 @@ void PushPlayerConnect(int client)
 	}
 	if (g_Clients[client].counted)
 		player.SetBool("resumed", true);
+	g_Clients[client].alive = IsClientInGame(client) && !IsSpectating(client) && IsPlayerAlive(client);
+	player.SetBool("alive", g_Clients[client].alive);
 	PushPlayer("connect", player);
 	g_Clients[client].announced = true;
 	g_Clients[client].counted = true;
@@ -2685,8 +2800,10 @@ void PushPlayer(const char[] action, JSON_Object player)
 	push.SetString("type", "player");
 	push.SetString("action", action);
 	push.SetObject("player", player);
-	char buffer[1024];
-	push.Encode(buffer, sizeof(buffer));
+	// as large as it is: a push that was cut is refused, and the player would have no session for their whole visit
+	int size = JsonSize(push) + 1;
+	char[] buffer = new char[size];
+	EncodeJson(push, buffer, size);
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer);
 }
@@ -2700,9 +2817,198 @@ void PushServerInfo()
 	push.SetString("type", "server");
 	push.SetObject("server", server);
 	char buffer[512];
-	push.Encode(buffer, sizeof(buffer));
+	EncodeJson(push, buffer, sizeof(buffer));
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer);
+}
+
+// ==================================================================================================
+// JSON encoding
+// ==================================================================================================
+// The core's own and not sm-json's Encode, which is wrong about the text players choose (names, chat, clans):
+//   - a byte that is not UTF-8 (a name or a chat line cut inside a character, a cfg saved as ANSI) makes its buffer
+//     too small, and the end of the text can be cut inside an escape: the push is not valid JSON any more, and the
+//     daemon closes the connection on it;
+//   - a character past U+FFFF (an emoji) is written as another one;
+//   - a control character is left as it is, which is not valid JSON either.
+// This one writes UTF-8 as it is, which is what the daemon reads, and takes one pass.
+
+/**
+ * Encode `value`. Returns the length of its whole text, as snprintf does: when that is maxlen or more, the text in
+ * the buffer is cut and must not be used.
+ */
+int EncodeJson(JSON_Object value, char[] buffer, int maxlen)
+{
+	int pos = 0;
+	WriteJson(value, buffer, maxlen, pos);
+	if (maxlen > 0)
+		buffer[pos < maxlen ? pos : maxlen - 1] = '\0';
+	return pos;
+}
+
+/** The length of its text: a buffer of this + 1 fits it. */
+int JsonSize(JSON_Object value)
+{
+	char none[1];
+	return EncodeJson(value, none, 0);
+}
+
+// what these write past maxlen is only counted
+
+void WriteJson(JSON_Object value, char[] buffer, int maxlen, int &pos)
+{
+	bool isArray = value.IsArray;
+	WriteJsonText(isArray ? "[" : "{", buffer, maxlen, pos);
+	int length = value.Length;
+	bool first = true;
+	for (int i = 0; i < length; i++)
+	{
+		int keySize = value.GetKeySize(i);
+		char[] key = new char[keySize];
+		value.GetKey(i, key, keySize);
+		JSONCellType type = value.GetType(key);
+		if (type == JSON_Type_Invalid)
+			continue;
+
+		if (!first)
+			WriteJsonText(",", buffer, maxlen, pos);
+		first = false;
+		if (!isArray)
+		{
+			WriteJsonString(key, buffer, maxlen, pos);
+			WriteJsonText(":", buffer, maxlen, pos);
+		}
+
+		char number[64];                                 // the longest is a float: 39 digits, the point and 6 more
+		switch (type)
+		{
+			case JSON_Type_String:
+			{
+				int size = value.GetSize(key);
+				char[] text = new char[size];
+				value.GetString(key, text, size);
+				WriteJsonString(text, buffer, maxlen, pos);
+			}
+			case JSON_Type_Int:
+			{
+				IntToString(value.GetInt(key), number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+#if SM_INT64_SUPPORTED
+			case JSON_Type_Int64:
+			{
+				int int64[2];
+				value.GetInt64(key, int64);
+				Int64ToString(int64, number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+#endif
+			case JSON_Type_Float:
+			{
+				FormatJsonFloat(value.GetFloat(key), number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+			case JSON_Type_Bool:
+				WriteJsonText(value.GetBool(key) ? "true" : "false", buffer, maxlen, pos);
+			case JSON_Type_Object:
+			{
+				JSON_Object child = value.GetObject(key);
+				if (child != null)
+					WriteJson(child, buffer, maxlen, pos);
+				else
+					WriteJsonText("null", buffer, maxlen, pos);
+			}
+		}
+	}
+	WriteJsonText(isArray ? "]" : "}", buffer, maxlen, pos);
+}
+
+/** "1.5", "2.0"; null for what JSON has no number for (NaN, infinity: every bit of the exponent is set). */
+void FormatJsonFloat(float value, char[] buffer, int maxlen)
+{
+	if ((view_as<int>(value) & 0x7F800000) == 0x7F800000)
+	{
+		strcopy(buffer, maxlen, "null");
+		return;
+	}
+	FloatToString(value, buffer, maxlen);
+	int last = strlen(buffer) - 1;
+	while (last > 1 && buffer[last] == '0' && buffer[last - 1] != '.')
+		buffer[last--] = '\0';
+}
+
+/** Text that needs no escape. */
+void WriteJsonText(const char[] text, char[] buffer, int maxlen, int &pos)
+{
+	if (pos < maxlen)
+		strcopy(buffer[pos], maxlen - pos, text);
+	pos += strlen(text);
+}
+
+/** A quoted string, valid JSON and valid UTF-8 whatever bytes `text` has: a broken character becomes one '?'. */
+void WriteJsonString(const char[] text, char[] buffer, int maxlen, int &pos)
+{
+	WriteJsonText("\"", buffer, maxlen, pos);
+	int i = 0;
+	while (text[i] != '\0')
+	{
+		int c = text[i];
+		int bytes = 1;
+		if (c >= 0x80)
+		{
+			bytes = Utf8Length(text[i]);
+			if (bytes == 0)
+			{
+				WriteJsonText("?", buffer, maxlen, pos);
+				i++;
+				while ((text[i] & 0xC0) == 0x80)         // the rest of the broken character
+					i++;
+				continue;
+			}
+		}
+		else if (c == '"' || c == '\\')
+			WriteJsonText("\\", buffer, maxlen, pos);
+		else if (c < 0x20)
+		{
+			int digit = c & 0x0F;
+			WriteJsonText(c < 0x10 ? "\\u000" : "\\u001", buffer, maxlen, pos);
+			if (pos < maxlen)
+				buffer[pos] = digit < 10 ? '0' + digit : 'a' + digit - 10;
+			pos++;
+			i++;
+			continue;
+		}
+		for (int end = i + bytes; i < end; i++)
+		{
+			if (pos < maxlen)
+				buffer[pos] = text[i];
+			pos++;
+		}
+	}
+	WriteJsonText("\"", buffer, maxlen, pos);
+}
+
+/**
+ * How many bytes the UTF-8 character at the start of `text` (a byte of 0x80 or more) has; 0 when it is not one.
+ * The terminating zero continues no character, so a text that ends inside one is never read past its end.
+ */
+int Utf8Length(const char[] text)
+{
+	int lead = text[0];
+	if (lead < 0xC2 || lead > 0xF4)
+		return 0;
+	int bytes = lead < 0xE0 ? 2 : (lead < 0xF0 ? 3 : 4);
+	for (int i = 1; i < bytes; i++)
+	{
+		if ((text[i] & 0xC0) != 0x80)
+			return 0;
+	}
+	// the second byte tells what is not a character: written longer than it is, a surrogate, past U+10FFFF
+	int second = text[1];
+	if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second > 0x9F)
+		|| (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second > 0x8F))
+		return 0;
+	return bytes;
 }
 
 // ==================================================================================================

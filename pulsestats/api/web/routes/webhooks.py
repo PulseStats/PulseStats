@@ -29,11 +29,15 @@ from pulsestats.utils import webhooks
 router = APIRouter(prefix="/api/servers", tags=["webhooks"])
 
 
-def _check_kinds(server: Any, kinds: list[str] | None) -> str | None:
-    """The kinds as stored (NULL: every kind), refusing a kind the server does not declare: it would never post."""
+def _check_kinds(server: Any, kinds: list[str] | None, stored: Any = None) -> str | None:
+    """
+    The kinds as stored (NULL: every kind), refusing a kind the server does not declare: it would never post.
+    Those the webhook already has (`stored`) are kept: its period type may have been deleted since, and that must
+    not block a new name or a new URL.
+    """
     if not kinds:
         return None
-    known = set(server.period_manager.types)
+    known = {*server.period_manager.types, *webhooks.parse_kinds(stored)}
     unknown = [kind for kind in kinds if kind not in known]
     if unknown:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -107,7 +111,7 @@ async def update_webhook(
     if nulls:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{', '.join(nulls)} cannot be null")
     if "period_kinds" in fields:
-        fields["period_kinds"] = _check_kinds(server, fields["period_kinds"])
+        fields["period_kinds"] = _check_kinds(server, fields["period_kinds"], row.get("period_kinds"))
     if "name" in fields and fields["name"] != row["name"]:
         await _assert_name_free(context, repository, server.id, fields["name"], webhook_id)
     await context.run(repository.update_webhook, webhook_id, **fields)

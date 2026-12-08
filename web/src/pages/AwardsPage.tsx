@@ -67,7 +67,7 @@ import {
   groupAwardsByPeriod,
 } from "../components/Awards";
 import { awardLogHref, winnerHref as winnerPath } from "../components/AwardSearch";
-import { useApi } from "../hooks/useApi";
+import { useApi, useDebounced } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
 import { IconAwards, IconChevronDown, IconImage } from "../components/icons";
 import {
@@ -206,10 +206,13 @@ export default function AwardsPage() {
   const schema = useApi<{ entity_types: EntityTypeSummary[] } | Page<EntityTypeSummary>>(
     tab === "definitions" ? serverPath(serverRef, "/entity-types") : null,
   );
+  // typing a name is one request, not one per letter; an emptied box applies at once
+  const typedAward = useDebounced(filters.award_name.trim());
+  const typedWinner = useDebounced(filters.winner.trim());
   /** The search both the log and the medal table are narrowed by: one set of filters, the API's own names. */
   const narrowed = {
     award_key: filters.award_key || undefined,
-    award_name: filters.award_name.trim() || undefined,
+    award_name: (filters.award_name && typedAward) || undefined,
     period_kind: filters.period_kind || undefined,
     period_id: filters.period_id || undefined,
     scope: filters.scope || undefined,
@@ -220,7 +223,7 @@ export default function AwardsPage() {
   const log = useApi<AwardsPayload>(tab === "log" ? serverPath(serverRef, "/awards") : null, {
     ...narrowed,
     target: filters.target || undefined,
-    winner: filters.winner || undefined,
+    winner: (filters.winner && typedWinner) || undefined,
     rank: filters.rank || undefined,
     sort: sort === "newest" ? undefined : sort,
     limit: 50,

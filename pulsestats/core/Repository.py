@@ -485,6 +485,11 @@ class Repository:
         )
         return int(row["id"]) if row else None
 
+    def load_entity_data(self, entity_id: int) -> dict[str, Any]:
+        """The `data` column of one entity: its display name, its picture and who chose it."""
+        row = self.db.fetch_one("SELECT data FROM pulsestats_entities WHERE id = %s", (entity_id,))
+        return json_loads_maybe(row["data"], {}) if row else {}
+
     # ---- every entity of a server at once (startup), except the types not worth bulk-loading: the players and
     # any type with keep_in_memory=false (EntityType.keep_in_memory) ----------------------------------------
     def load_entities(self, server_id: int, except_type_ids: Collection[int]) -> list[dict[str, Any]]:
@@ -830,24 +835,31 @@ class Repository:
                 "VALUES (%s, %s, %s, %s, 'active')", (server_id, player_id, connected_at, connected_at))
             return int(cur.lastrowid)
 
-    def update_session_state(self, session_id: int, state: str, now: Any) -> None:
-        self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s WHERE id = %s", (state, now, session_id))
+    def update_session_state(self, session_id: int, state: str, now: Any, seconds: dict) -> None:
+        self.db.execute("UPDATE pulsestats_player_sessions SET state = %s, last_seen = %s, live_seconds = %s WHERE id = %s",
+                        (state, now, json.dumps(seconds), session_id))
 
     def close_player_session(self, session_id: int, disconnected_at: Any, seconds: dict) -> None:
         self.db.execute(
-            "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s WHERE id = %s",
+            "UPDATE pulsestats_player_sessions SET disconnected_at = %s, last_seen = %s, session_seconds = %s, "
+            "live_seconds = NULL WHERE id = %s",
             (disconnected_at, disconnected_at, json.dumps(seconds), session_id))
 
-    def touch_sessions(self, server_id: int, now: Any) -> None:
-        """Heartbeat for every open session of a server (one UPDATE)."""
-        self.db.execute("UPDATE pulsestats_player_sessions SET last_seen = %s WHERE server_id = %s AND disconnected_at IS NULL",
-                        (now, server_id))
+    @retry_on_lock_conflict  # one transaction
+    def touch_sessions(self, now: Any, seconds: dict[int, dict]) -> None:
+        """Heartbeat of the open sessions: {session id: its seconds per state so far}."""
+        with self.db.transaction() as cur:
+            cur.executemany(
+                "UPDATE pulsestats_player_sessions SET last_seen = %s, live_seconds = %s "
+                "WHERE id = %s AND disconnected_at IS NULL",
+                [(now, json.dumps(totals), session_id) for session_id, totals in sorted(seconds.items())])
 
     def close_stale_sessions(self, server_id: int) -> int:
-        """After a crash: close open sessions at their last heartbeat."""
+        """After a crash: close open sessions at their last heartbeat, with what it knew of them."""
         return self.db.execute(
-            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, "
-            "session_seconds = JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen), 'aborted', TRUE) "
+            "UPDATE pulsestats_player_sessions SET disconnected_at = last_seen, session_seconds = JSON_MERGE_PATCH("
+            "COALESCE(live_seconds, JSON_OBJECT('total', TIMESTAMPDIFF(SECOND, connected_at, last_seen))), "
+            "JSON_OBJECT('aborted', TRUE)), live_seconds = NULL "
             "WHERE server_id = %s AND disconnected_at IS NULL", (server_id,))
 
     # ======================================================================================
@@ -888,6 +900,18 @@ class Repository:
         self.db.execute(
             "UPDATE pulsestats_webhooks SET last_sent_at = %s, last_ok = %s, last_error = %s WHERE id = %s",
             (utcnow(), int(bool(ok)), (error or None) and str(error)[:255], webhook_id))
+
+    def entity_names(self, entity_ids: Collection[int]) -> dict[int, str]:
+        """entity id -> what it is called (a player's last name, another entity's display name), when it has a name."""
+        ids = tuple(int(one) for one in entity_ids)
+        if not ids:
+            return {}
+        rows = self.db.fetch_all(
+            "SELECT e.id, e.data, p.current_name FROM pulsestats_entities e "
+            f"LEFT JOIN pulsestats_players p ON p.entity_id = e.id WHERE e.id IN ({_placeholders(ids)})", ids)
+        names = {int(row["id"]): row["current_name"] or (json_loads_maybe(row["data"]) or {}).get("display_name")
+                 for row in rows}
+        return {entity_id: str(name) for entity_id, name in names.items() if name}
 
     def load_open_periods(self, server_id: int) -> list[dict[str, Any]]:
         return self.db.fetch_all(

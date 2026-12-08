@@ -7,7 +7,8 @@
 
 `pulsestats_player_sessions` has a row per connection of a player (live view: `disconnected_at IS NULL`). The plugin
 pushes the player's state (`active`, `afk`, `spec`) and the daemon adds up the seconds of each. A heartbeat keeps
-`last_seen` fresh; after a crash, the open sessions are closed at their last heartbeat.
+`last_seen` and these seconds (`live_seconds`) fresh every minute; after a crash, the open sessions are closed at their
+last heartbeat, with the seconds known then.
 
 **Being away.** `pulsestats_core` is the one place that decides it: no input for `sm_pulsestats_afk_time`
 (default 120) is `afk`, being in no team or in the spectators is `spec`, everything else is `active`. Typing
@@ -19,7 +20,8 @@ time: `PulseStats_IsClientAfk()`, `PulseStats_GetClientState()`, `PulseStats_Get
 `PulseStats_OnClientStateChanged()` forward. `sm_pulsestats_status` prints every player's state and idle time.
 
 **Alive or dead.** `pulsestats_core` also pushes whether a player is alive right now: it reads `IsPlayerAlive`
-one frame after `player_spawn` (during the event it is still false) and on `player_death`. Unlike the state
+one frame after `player_spawn` (during the event it is still false) and on `player_death`. A `player_death` the
+player survives does not count: Zombie:Reloaded fires one for a human who is infected and plays on. Unlike the state
 above there is nothing to add up — being alive is a question a rule asks *while* it runs, not a duration — so
 the daemon keeps the flag and fires `player_alive` (`alive`, `previous`) for a pack that wants to count spawns
 or deaths of its own. A game plugin gets the same answer from the `PulseStats_OnClientAliveChanged()` forward.
@@ -80,4 +82,7 @@ session of that server is closed, and after the next handshake the plugin announ
 there with `"resumed": true`. A resumed connect opens a new session row like any other but does not fire the
 built-in `player_connect`, so the `connections` stat, the "connected from" message and any rule that runs on
 joining only react to people who really joined. A player who joined while the link was down was never announced,
-so their push is a normal connect.
+so their push is a normal connect. Every connect also says whether the player is `alive` at that moment, so the
+survivors of a round still win it after a daemon restart in the middle of it. This needs a `pulsestats_core` and a
+daemon of the same version: with an older one of either, a resumed player counts as dead until their next death and
+spawn.

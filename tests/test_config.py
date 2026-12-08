@@ -162,6 +162,14 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(config["Database"], {"host": "db"})
         self.assertEqual(config.get("PulseStats.port"), 0)
 
+    def test_a_setting_changed_while_running_is_this_configs_only(self):
+        before = Config.flat_defaults()
+        config = Config.from_dict({"PulseStats": {"port": 0}})
+        self.assertTrue(config.set_runtime("Steam.WebAPIKey", "x" * 32))
+        self.assertEqual(config.get("Steam.WebAPIKey"), "x" * 32)
+        self.assertEqual(Config.flat_defaults(), before)
+        self.assertEqual(Config.from_dict().get("Steam.WebAPIKey"), before["Steam.WebAPIKey"])
+
     def test_every_description_is_for_a_setting(self):
         # a typo in a description key would leave the panel without the description of the real setting
         self.assertEqual(set(Config.DESCRIPTIONS) - set(Config.flat_defaults()), set())

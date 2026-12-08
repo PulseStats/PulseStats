@@ -331,6 +331,9 @@ export function PlayerAwards({ serverRef, targetName }: { serverRef: string; tar
     target: targetName,
     award_key: url.award,
     period_kind: url.award_kind,
+    // the log's two fields are moments: from the first second of the first day to the last of the last one
+    since: url.won_since && `${url.won_since}T00:00`,
+    until: url.won_until && `${url.won_until}T23:59:59`,
   });
 
   return (

@@ -14,8 +14,8 @@ The rules, from the operator's side:
     five, which is what keeps a busy server under Discord's rate limit (a few messages a second per webhook).
   * **Which periods** is per webhook (`period_kinds`): a channel that wants the days and weeks does not want
     every map of a 24/7 server. Empty means every kind.
-  * **Best effort.** The post runs in a worker thread, after the period is closed and its events fired, with a
-    short deadline. A dead Discord, a deleted webhook or a typo'd URL is a warning in the log and a `last_error`
+  * **Best effort.** The post runs in a worker thread of its own, after the period is closed and its events fired,
+    with a short deadline. A dead Discord, a deleted webhook or a typo'd URL is a warning in the log and a `last_error`
     on the row the panel shows - never a period that fails to close, never a game event that waits.
   * **The URL is a secret.** A Discord webhook URL is the credential: whoever holds it can post in that channel
     as anything. It is stored as typed and never leaves the daemon whole: the API answers `mask_url()`, and
@@ -29,11 +29,13 @@ Two formats: `discord` (content + one embed, mentions disabled so a player calle
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Iterable, Mapping
 
@@ -47,6 +49,9 @@ POST_TIMEOUT = 5.0                     # per socket operation
 POST_DEADLINE = 8.0                    # the whole post: connect, TLS, body and answer
 MAX_URL_LENGTH = 512                   # pulsestats_webhooks.url
 USER_AGENT = "PulseStats (webhook announcements)"
+# The announcements' own threads. On the default executor, the one every database call of the daemon waits on, the
+# days of a few servers closing together while Discord does not answer held all its threads (as SteamGroups' did).
+_POSTS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="webhooks")
 
 # Discord's own limits for one message (https://discord.com/developers/docs/resources/message#embed-object-
 # embed-limits). Past any of them the whole post is refused with a 400, so the message is cut to fit instead.
@@ -305,6 +310,8 @@ def send(url: str, body: Mapping[str, Any]) -> tuple[bool, str | None]:
         return False, "timed out" if deadline.expired else _cut(f"could not connect ({error.reason})", 200)
     except (OSError, ValueError) as error:
         return False, "timed out" if deadline.expired else _cut(f"could not connect ({error})", 200)
+    except http.client.HTTPException as error:             # its text can hold the path of the URL: only its name
+        return False, "timed out" if deadline.expired else f"not a valid HTTP answer ({type(error).__name__})"
     finally:
         deadline.stop()
 
@@ -332,7 +339,8 @@ async def deliver(repository: Any, server_id: int, kind: str, announcement: Mapp
         if not wants(row, kind):
             continue
         try:
-            ok, error = await asyncio.to_thread(send, row["url"], payload(row.get("format"), announcement))
+            ok, error = await asyncio.get_running_loop().run_in_executor(
+                _POSTS, send, row["url"], payload(row.get("format"), announcement))
         except Exception as unexpected:                    # send() does not raise; a bug in it must not either
             ok, error = False, f"could not post ({type(unexpected).__name__})"
         if ok:
