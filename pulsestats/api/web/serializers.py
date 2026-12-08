@@ -1088,7 +1088,8 @@ def info_columns(definitions: Sequence[EntityInfoDefinition]) -> list[dict[str, 
 # ======================================================================================
 # The row's own columns each table can show (EntityType.RANKING_BUILTINS); a choice keeps the ones its table has.
 TABLE_BUILTINS = {
-    "players": ("rank", "image", "name", "target_name", "created", "last_seen", "playtime", "activity", "sessions", "ip"),
+    "players": ("rank", "image", "name", "target_name", "created", "last_seen", "playtime", "active_playtime",
+                "activity", "sessions", "ip"),
     "entities": ("image", "name", "target_name", "created", "updated", "last_seen"),
     "leaderboard": ("rank", "image", "name", "target_name", "created", "updated", "last_seen"),
 }
@@ -1131,7 +1132,8 @@ def listing_columns(entity_type: EntityType, server: Server | None = None, inclu
         stat_refs = [{"kind": "stat", "key": definition.stat_key} for definition in stats]
         info_refs = [{"kind": "info", "key": definition.info_key} for definition in infos]
         if table == "players":
-            columns = [*identity, *stat_refs[:1], *builtin("playtime", "activity"), *stat_refs[1:], *info_refs,
+            # active playtime by default: the time spent playing ranks who is active, not who sits in spec
+            columns = [*identity, *stat_refs[:1], *builtin("active_playtime", "activity"), *stat_refs[1:], *info_refs,
                        *builtin("last_seen", "sessions", "ip")]
         elif table == "leaderboard":
             columns = [*identity, *stat_refs, *info_refs, *builtin("last_seen")]

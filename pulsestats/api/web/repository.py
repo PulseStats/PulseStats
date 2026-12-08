@@ -888,7 +888,11 @@ class WebRepository:
                       # every closed session's seconds (#315), what the Playtime column shows minus a live sitting
                       "playtime": "(SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s5.session_seconds, "
                                   "'$.total')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s5 "
-                                  "WHERE s5.player_id = e.id)"}.get(sort, "p.last_seen")
+                                  "WHERE s5.player_id = e.id)",
+                      # only the seconds they were playing: not AFK, not spectating
+                      "active_playtime": "(SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s7.session_seconds, "
+                                         "'$.active')) AS UNSIGNED)), 0) FROM pulsestats_player_sessions s7 "
+                                         "WHERE s7.player_id = e.id)"}.get(sort, "p.last_seen")
             order = f"{column} {direction}"
 
         total = self.db.fetch_one(
@@ -1201,11 +1205,15 @@ class WebRepository:
         rows = self.db.fetch_all(
             "SELECT player_id, "
             "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.total')) AS UNSIGNED), 0)) AS playtime, "
+            "SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(session_seconds, '$.active')) AS UNSIGNED), 0)) "
+            "AS active_playtime, "
             "COUNT(DISTINCT CASE WHEN connected_at >= %s THEN DATE(connected_at) END) AS active_days "
             f"FROM pulsestats_player_sessions WHERE player_id IN ({_placeholders(player_ids)}) GROUP BY player_id",
             (since, *(int(one) for one in player_ids)),
         )
-        return {int(row["player_id"]): {"playtime": int(row["playtime"] or 0), "active_days": int(row["active_days"] or 0)}
+        return {int(row["player_id"]): {"playtime": int(row["playtime"] or 0),
+                                        "active_playtime": int(row["active_playtime"] or 0),
+                                        "active_days": int(row["active_days"] or 0)}
                 for row in rows}
 
     def online_players(self, server_id: int) -> list[dict[str, Any]]:

@@ -106,7 +106,7 @@ def _sensitive(viewer: Viewer) -> bool:
 @router.get("/{server_ref}/players")
 async def list_players(
     search: str | None = Query(None, max_length=128, description="Name or SteamID"),
-    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat|playtime|activity)$"),
+    sort: str = Query("last_seen", pattern="^(last_seen|first_joined|name|stat|playtime|active_playtime|activity)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     stat: str | None = Query(None, description="Rank by this stat (with sort=stat); defaults to the main one"),
     trend_days: int = Query(7, ge=1, le=365, description="Over how many days a non-player trend is measured (players use their last session)"),
@@ -222,8 +222,10 @@ async def list_players(
     for item in items:
         found = activity.get(item["id"]) or {}
         live = server.player_manager.sessions.get(item["target_name"])
-        current = int(live.totals(now).get("total") or 0) if live is not None else 0
-        item["playtime"] = int(found.get("playtime") or 0) + current
+        totals = live.totals(now) if live is not None else {}
+        item["playtime"] = int(found.get("playtime") or 0) + int(totals.get("total") or 0)
+        # the seconds they were PLAYING (not AFK, not spectating): who is active, not who idles in spec
+        item["active_playtime"] = int(found.get("active_playtime") or 0) + int(totals.get("active") or 0)
         active_days = int(found.get("active_days") or 0)
         item["active_days"] = active_days
         item["activity"] = activity_percent(last_seen.get(item["id"]), bool(item["is_online"]), today)

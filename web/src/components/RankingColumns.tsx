@@ -59,6 +59,7 @@ export const BUILTIN_COLUMNS: Record<string, string> = {
   updated: "Last change",
   last_seen: "Last seen",
   playtime: "Playtime",
+  active_playtime: "Active playtime",
   activity: "Activity",
   sessions: "Sessions",
   ip: "IP (staff only)",
@@ -67,7 +68,7 @@ export const BUILTIN_COLUMNS: Record<string, string> = {
 /** Which of them a type's tables have: every one for players, the entity ones for the rest. */
 export function builtinsOf(isPlayer: boolean): string[] {
   return isPlayer
-    ? ["rank", "image", "name", "target_name", "created", "last_seen", "playtime", "activity", "sessions", "ip"]
+    ? ["rank", "image", "name", "target_name", "created", "last_seen", "playtime", "active_playtime", "activity", "sessions", "ip"]
     : ["rank", "image", "name", "target_name", "created", "updated", "last_seen"];
 }
 
@@ -75,6 +76,7 @@ export function builtinsOf(isPlayer: boolean): string[] {
 const BUILTIN_NOTES: Record<string, string> = {
   rank: "Ranking tab",
   playtime: "players page",
+  active_playtime: "players page",
   activity: "players page",
   sessions: "players page",
   ip: "players page, staff",

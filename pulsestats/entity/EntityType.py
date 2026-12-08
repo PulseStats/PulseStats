@@ -29,7 +29,7 @@ MAX_RANKING_COLUMNS = 24      # columns of a type's ranking table an admin can c
 # The picture, the name, the target name, the rank number and the dates are every table's; playtime, activity,
 # sessions and IP are the players page's.
 RANKING_BUILTINS = ("rank", "image", "name", "target_name", "created", "updated", "last_seen",
-                    "playtime", "activity", "sessions", "ip")
+                    "playtime", "active_playtime", "activity", "sessions", "ip")
 
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #

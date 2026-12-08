@@ -28,7 +28,7 @@ class RankingColumnsTests(WebBase):
     async def test_css_default_puts_kpd_after_kills_and_deaths(self):
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(keys(payload), ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
-                                         "builtin:playtime", "builtin:activity", "stat:kills", "stat:deaths",
+                                         "builtin:active_playtime", "builtin:activity", "stat:kills", "stat:deaths",
                                          "stat:kpd", "stat:headshots", "builtin:last_seen", "builtin:sessions",
                                          "builtin:ip"])
         alice = next(row for row in payload["items"] if row["target_name"] == A)
@@ -56,7 +56,7 @@ class RankingColumnsTests(WebBase):
         self.assertNotIn("ranking_columns", cleared.json()["data"])
         payload = (await self.web.get(PLAYERS)).json()
         self.assertEqual(keys(payload)[:6], ["builtin:rank", "builtin:image", "builtin:name", "stat:skill",
-                                             "builtin:playtime", "builtin:activity"])
+                                             "builtin:active_playtime", "builtin:activity"])
 
     async def test_players_show_no_infos_unless_chosen(self):
         """A player's infos are their profile: no default column (only a pack's `ranking` flag, or a choice)."""

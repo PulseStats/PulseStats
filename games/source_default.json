@@ -19,7 +19,7 @@
                     "@image",
                     "@name",
                     "skill",
-                    "@playtime",
+                    "@active_playtime",
                     "@activity",
                     "kills",
                     "deaths",

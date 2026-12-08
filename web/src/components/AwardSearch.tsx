@@ -22,7 +22,17 @@ import { serverPath } from "../api/client";
 import type { Award, AwardsPage } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useUrlState } from "../hooks/useUrlState";
-import { AwardGrid, AwardMark, AwardPeriodHead, AwardsByKind, Medal, MedalTally, groupAwardsByPeriod } from "./Awards";
+import {
+  AwardGivenCard,
+  AwardGrid,
+  AwardMark,
+  AwardPeriodHead,
+  AwardsByKind,
+  Medal,
+  MedalTally,
+  groupAwardsByPeriod,
+  groupGivenAwards,
+} from "./Awards";
 import {
   Card,
   Empty,
@@ -139,10 +149,33 @@ export function AwardRows({
 }
 
 /** How many of an entity's awards its page shows before "see them all" takes over. */
-const ENTITY_AWARDS_SHOWN = 10;
+const ENTITY_AWARDS_SHOWN = 12;
+/** How many placings a map's "won on it" reads at once: enough for the last few periods' podiums. */
+const SCOPE_AWARDS_READ = 100;
 
 /**
- * The "Awards" tab of a map's, a weapon's or a clan's page: what it won, and what was won on it.
+ * The log's placings as one group per period, newest first, each grouped again per award (its podium). A page
+ * of the log can end in the middle of a period, so when there is more than the page, the last period read is
+ * dropped rather than shown with half its podiums.
+ */
+function periodsOf(awards: Award[], complete: boolean): { id: number; awards: Award[] }[] {
+  const periods: { id: number; awards: Award[] }[] = [];
+  for (const award of awards) {
+    const id = award.period_id ?? 0;
+    const last = periods[periods.length - 1];
+    if (last && last.id === id) last.awards.push(award);
+    else periods.push({ id, awards: [award] });
+  }
+  return !complete && periods.length > 1 ? periods.slice(0, -1) : periods;
+}
+
+/**
+ * The "Awards" tab of a map's, a weapon's or a clan's page: what was won on it and what it won.
+ *
+ * It reads like the rest of the site's awards - the trophy cards of a period's page, one card per award with
+ * its podium - rather than a table of placings: on a map every row of such a table said the same map and the
+ * same award again, three rows per podium. A map is almost never a winner itself, so the "it won" half is only
+ * there when it has won something, instead of an empty card above the list people opened the tab for.
  */
 export function EntityAwards({ serverRef, code, targetName }: { serverRef: string; code: string; targetName: string }) {
   const won = useApi<AwardsPage>(serverPath(serverRef, "/awards"), {
@@ -154,63 +187,89 @@ export function EntityAwards({ serverRef, code, targetName }: { serverRef: strin
   const isScope = (won.data?.scopes ?? []).some((scope) => scope.target_name === targetName);
   const on = useApi<AwardsPage>(isScope ? serverPath(serverRef, "/awards") : null, {
     scope: targetName,
-    limit: ENTITY_AWARDS_SHOWN,
+    limit: SCOPE_AWARDS_READ,
   });
 
   if (won.error) return <ErrorBox error={won.error} onRetry={won.reload} />;
   if (won.loading && !won.data) return <Spinner />;
   const wonItems = won.data?.items ?? [];
   const wonTotal = won.data?.total ?? 0;
+  const onItems = on.data?.items ?? [];
+  const onTotal = on.data?.total ?? 0;
+  const periods = periodsOf(onItems, onItems.length >= onTotal);
+
+  const wonCard = (
+    <Card
+      title={`Awards it won (${wonTotal.toLocaleString()})`}
+      action={
+        wonTotal > 0 && (
+          <Link className="button quiet small" to={awardLogHref(serverRef, { entity_type: code, target: targetName })}>
+            {wonTotal > wonItems.length ? `All ${wonTotal.toLocaleString()} in the awards log` : "In the awards log"}
+          </Link>
+        )
+      }
+    >
+      {wonItems.length === 0 ? (
+        <Empty>No award has been won by it — this server's awards may not rank this kind of thing.</Empty>
+      ) : (
+        <>
+          <MedalTally awards={wonItems} total={wonTotal} />
+          <AwardGrid awards={wonItems} serverRef={serverRef} />
+        </>
+      )}
+    </Card>
+  );
+
+  if (!isScope) return wonCard;
 
   return (
     <>
       <Card
-        title={`Awards it won (${wonTotal.toLocaleString()})`}
+        title={`Awards won on it (${onTotal.toLocaleString()})`}
         action={
-          wonTotal > 0 && (
-            <span className="row">
-              <Link className="button quiet small" to={awardLogHref(serverRef, { entity_type: code, target: targetName })}>
-                {wonTotal > wonItems.length ? `All ${wonTotal.toLocaleString()} in the awards log` : "In the awards log"}
-              </Link>
-            </span>
-          )
+          <span className="row">
+            <Link className="button quiet small" to={awardLogHref(serverRef, { scope: targetName })}>
+              Every one in the awards log
+            </Link>
+            <Link className="button quiet small" to={awardLogHref(serverRef, { scope: targetName }, "leaders")}>
+              Who won the most here
+            </Link>
+          </span>
         }
-        bodyClassName={wonItems.length ? "flush" : ""}
       >
-        {wonItems.length === 0 ? (
-          <Empty>No award has been won by it — this server's awards may not rank this kind of thing.</Empty>
+        {on.error ? (
+          <ErrorBox error={on.error} onRetry={on.reload} />
+        ) : on.loading && !on.data ? (
+          <Spinner />
+        ) : periods.length === 0 ? (
+          <Empty>Nothing has been won on it yet.</Empty>
         ) : (
-          <>
-            <MedalTally awards={wonItems} total={wonTotal} />
-            <AwardRows serverRef={serverRef} awards={wonItems} />
-          </>
+          periods.map((period) => {
+            const first = period.awards[0];
+            const given = groupGivenAwards(period.awards);
+            return (
+              <section key={period.id} className="award-period-section">
+                <AwardPeriodHead
+                  label={`${first.period_kind ?? "period"} · ${formatDate(first.period_ended_at)}`}
+                  meta={
+                    period.id ? (
+                      <Link to={`/servers/${serverRef}/periods/${period.id}`}>{formatAgo(first.period_ended_at)}</Link>
+                    ) : (
+                      formatAgo(first.period_ended_at)
+                    )
+                  }
+                />
+                <div className="award-given-grid">
+                  {given.map((entry) => (
+                    <AwardGivenCard key={entry.award_key} given={entry} serverRef={serverRef} />
+                  ))}
+                </div>
+              </section>
+            );
+          })
         )}
       </Card>
-
-      {isScope && (
-        <Card
-          title={`Awards won on it (${(on.data?.total ?? 0).toLocaleString()})`}
-          action={
-            <span className="row">
-              <Link className="button quiet small" to={awardLogHref(serverRef, { scope: targetName })}>
-                Every one in the awards log
-              </Link>
-              <Link className="button quiet small" to={awardLogHref(serverRef, { scope: targetName }, "leaders")}>
-                Who won the most here
-              </Link>
-            </span>
-          }
-          bodyClassName="flush"
-        >
-          {on.error ? (
-            <ErrorBox error={on.error} onRetry={on.reload} />
-          ) : on.loading && !on.data ? (
-            <Spinner />
-          ) : (
-            <AwardRows serverRef={serverRef} awards={on.data?.items ?? []} showWinner />
-          )}
-        </Card>
-      )}
+      {wonTotal > 0 && wonCard}
     </>
   );
 }
