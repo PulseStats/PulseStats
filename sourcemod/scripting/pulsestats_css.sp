@@ -59,6 +59,7 @@ char g_sShooterId[MAXPLAYERS + 1][32];
 bool g_bHasStartedMap;
 bool g_bLateLoad;                         // OnMapStart of a late load is not the start of a map
 bool g_bTargetBombedRewardSent;
+int g_iSpawnTick[MAXPLAYERS + 1] = {-1, ...};
 
 public void OnPluginStart()
 {
@@ -356,8 +357,7 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 		return;
 
 	g_iKillStreak[client] = 0;
-	if (GetPlayerWeaponSlot(client, 4) != -1)
-		PulseStats_PushCssAction("spawned_with_the_bomb", client);
+	g_iSpawnTick[client] = GetGameTickCount();
 	if (HasEntProp(client, Prop_Send, "m_bIsVIP") && GetEntProp(client, Prop_Send, "m_bIsVIP"))
 		PulseStats_PushCssAction("became_vip", client);
 }
@@ -402,7 +402,12 @@ public void Event_BombDropped(Event event, const char[] name, bool dontBroadcast
 public void Event_BombPickup(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client > 0)
+	if (client < 1)
+		return;
+	// a new round spawns everybody first and gives the bomb after that, on the same tick and with this same event
+	if (g_iSpawnTick[client] == GetGameTickCount())
+		PulseStats_PushCssAction("spawned_with_the_bomb", client);
+	else
 		PulseStats_PushCssAction("got_the_bomb", client);
 }
 
