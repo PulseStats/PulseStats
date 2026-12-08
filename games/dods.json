@@ -57,7 +57,7 @@
         {
             "event_name": "capture_blocked",
             "event_displayname": "Blocked a capture",
-            "description": "Stopped a capture: attacker is the blocker, victim the player whose capture they stopped.",
+            "description": "Stopped a capture: attacker is the blocker. The game does not say whose capture it was.",
             "roles": {
                 "attacker": "player",
                 "victim": "player",
@@ -638,7 +638,7 @@
         {
             "entity_type": "player",
             "stat_key": "kills_riflegren_us",
-            "display_name": "M1 Garand Rifle kills",
+            "display_name": "US Rifle Grenade kills",
             "is_leaderboard": true,
             "value_config": {
                 "type": "int",
@@ -1335,7 +1335,7 @@
         {
             "period_kind": "day",
             "award_key": "best_riflegren_us_kills",
-            "display_name": "Most M1 Garand Rifle kills today",
+            "display_name": "Most US Rifle Grenade kills today",
             "entity_type": "player",
             "value_expression": "kills_riflegren_us",
             "sort_order": "desc",
@@ -1532,7 +1532,7 @@
         {
             "entity_type": "weapon",
             "target_name": "riflegren_us",
-            "display_name": "M1 Garand Rifle",
+            "display_name": "US Rifle Grenade",
             "infos": {
                 "slot": "unknown",
                 "multiplier": 1.3
@@ -1840,6 +1840,49 @@
                         "target_name": "$A",
                         "info": "current_team",
                         "equals": "allies"
+                    }
+                ]
+            },
+            {
+                "name": "a capture blocked, whose nobody knows",
+                "players": {
+                    "A": "Alice"
+                },
+                "steps": [
+                    {
+                        "event": "map_start",
+                        "data": {
+                            "map": "dod_avalanche"
+                        }
+                    },
+                    {
+                        "event": "player_team",
+                        "data": {
+                            "player": "$A",
+                            "team": "allies",
+                            "oldteam": "none"
+                        }
+                    },
+                    {
+                        "event": "capture_blocked",
+                        "data": {
+                            "attacker": "$A",
+                            "map": "dod_avalanche"
+                        }
+                    }
+                ],
+                "expect": [
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "action_capture_blocked",
+                        "equals": 1
+                    },
+                    {
+                        "entity_type": "player",
+                        "target_name": "$A",
+                        "stat": "skill",
+                        "equals": 1006
                     }
                 ]
             }

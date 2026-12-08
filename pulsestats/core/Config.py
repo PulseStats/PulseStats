@@ -26,6 +26,7 @@ Kept from the earlier version: get("A.B.C", default), path(), config["Section"],
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -315,7 +316,8 @@ class Config:
         self.validate()
 
     def _rebuild(self) -> None:
-        merged = deep_merge(self.DEFAULTS, unflatten_dict(self._stored))
+        # a copy: deep_merge shares the sections nothing overrides, and set_runtime writes into them
+        merged = deep_merge(copy.deepcopy(self.DEFAULTS), unflatten_dict(self._stored))
         merged = deep_merge(merged, unflatten_dict(self.overrides))
         legacy_key = "ServerConfig_Default.IncludeBots"
         if legacy_key in self.overrides:

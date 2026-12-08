@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
+from pulsestats.Constants import OFFLINE_PLAYER_TTL_SECONDS
 from pulsestats.utils.steam import SteamAvatars
 from tests.test_integration import A, B, IntegrationBase
 
@@ -148,6 +149,60 @@ class ConnectAvatarTests(IntegrationBase):
         player = self.player()
         self.assertIsNone(await self.server.player_manager.apply_steam_avatar(player))
         self.assertEqual(len(self.fetched), calls)
+
+    async def come_back_later(self):
+        """Alice leaves, the flush drops her from memory, and she connects again: loaded from the database."""
+        await self.client_.request({"method": "push", "push": {"type": "player", "action": "disconnect",
+                                                               "player": {"unique_id": A}}})
+        before = self.player()
+        before.last_used -= OFFLINE_PLAYER_TTL_SECONDS + 1
+        await self.server.flush()
+        before.last_used -= OFFLINE_PLAYER_TTL_SECONDS + 1
+        await self.server.flush()          # the first may only write what she owed
+        self.assertIsNone(self.player())
+        self.handler.steam_avatars.forget(A)
+        await self.connect()
+        self.assertIsNot(self.player(), before)
+
+    async def test_a_picture_set_by_hand_is_still_there_on_the_next_visit(self):
+        await self.connect()
+        chosen = {"image": "/images/players/alice.png", "image_source": "manual"}
+        self.repo.set_entity_data(self.player().id, chosen)
+        self.player().data = dict(chosen)
+        calls = len(self.fetched)
+        await self.come_back_later()
+        self.assertEqual(self.player().data, chosen)
+        self.assertEqual(self.repo.entity_data[self.player().id], chosen)
+        self.assertEqual(len(self.fetched), calls)
+
+    async def test_a_fresh_picture_is_not_looked_up_again_on_the_next_visit(self):
+        await self.connect()
+        stored, calls = self.player().data, len(self.fetched)
+        await self.come_back_later()                               # well within Steam.AvatarRefreshDays
+        self.assertEqual(self.player().data, stored)
+        self.assertEqual(len(self.fetched), calls)
+
+    async def test_a_picture_chosen_while_steam_answers_is_kept(self):
+        for answer in ({A: "https://avatars/a.jpg"}, {}):
+            with self.subTest(answer=answer):
+                asked, carry_on = threading.Event(), threading.Event()
+
+                def fetch(ids, answer=answer, asked=asked, carry_on=carry_on):
+                    asked.set()
+                    carry_on.wait(5)
+                    return answer
+
+                self.handler.steam_avatars._fetch = fetch
+                self.handler.steam_avatars.forget(A)
+                await self.client_.connect_player(A, "Alice", 1)
+                player = self.player()
+                player.data = {}
+                lookup = asyncio.create_task(self.server.player_manager.apply_steam_avatar(player))
+                await asyncio.to_thread(asked.wait, 5)
+                player.data = {"image": "/images/players/alice.png", "image_source": "manual"}
+                carry_on.set()
+                self.assertIsNone(await lookup)
+                self.assertEqual(player.data, {"image": "/images/players/alice.png", "image_source": "manual"})
 
     async def test_a_bot_is_never_looked_up(self):
         await self.client_.connect_player("BOT_01", "Bot Pete", 7, bot=True)

@@ -4,9 +4,9 @@ pulsestats_game.inc), so no rule of a kill rewards it, and the shipped packs tak
 """
 import unittest
 
-from tests.packs import load_pack
+from tests.packs import ALL_PACKS, load_pack, start_pack_server
 from tests.test_event_reports import ReportBase, reported
-from tests.test_integration import A, B
+from tests.test_integration import A, B, FakeGameServer
 
 
 def team_kill(seq, attacker=A, victim=B, weapon="ak47"):
@@ -42,7 +42,36 @@ class TeamKillTests(ReportBase):
         self.assertEqual(self.stat("player", A, "skill"), 1000)
 
 
+class ClassDeathTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_team_kill_is_a_death_of_the_class(self):
+        handler, _repo = await start_pack_server(load_pack("tf2.json"), {"MinPlayers": 0})
+        client = await FakeGameServer.connect(handler.server.bound_port)
+        try:
+            await client.connect_player(A, "Alice")
+            await client.connect_player(B, "Bob")
+            await client.request({"method": "push", "push": {
+                "type": "info", "entity_type": "player", "target_name": B, "info_key": "current_class", "value": "scout"}})
+            await client.push_events(team_kill(1, weapon="scattergun"))
+            players = handler.server_manager.get_server_by_id(1).entity_manager.player_entity_type.entities
+            self.assertEqual([players[B].get_stat_value(key) for key in ("deaths", "deaths_as_scout", "deaths_as_spy")],
+                             [1, 1, 0])
+        finally:
+            await client.close()
+            await handler.shutdown()
+
+
 class EveryPackTests(unittest.TestCase):
+    def test_every_death_stat_counts_a_team_kill(self):
+        """`deaths` counts both events, so a stat that splits it up (deaths_as_<class>) has the same rule for both."""
+        for path in ALL_PACKS:
+            for stat in load_pack(path)["stats"]:
+                events = stat["value_config"].get("events") or {}
+                death = events.get("player_death")
+                if stat["entity_type"] == "player" and stat["stat_key"].startswith("deaths") and death:
+                    with self.subTest(pack=path.name, stat=stat["stat_key"]):
+                        self.assertEqual(events.get("team_kill"), death)
+
+
     def test_every_source_pack_has_it(self):
         """The packs built on css_default or source_default inherit the event, the penalty and the stat."""
         for name in ("css_default", "source_default", "tf2", "csgo", "dods", "l4d2", "hl2mp", "insmod"):

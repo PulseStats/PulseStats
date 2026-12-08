@@ -76,9 +76,8 @@ typedef PulseStats_EventCallback = function void (const char[] name, bool succes
  * @param data_json    The event's data as a JSON object, e.g. {"attacker":"7656...","victim":"7656...","headshot":true}.
  * @param callback     Called with the event's result (see PulseStats_EventCallback). INVALID_FUNCTION = no result.
  * @param data         Passed to the callback.
- * @param encoded      True when data_json is what an encoder has just written, whole (PulseStatsEvent.Send does it):
- *                     the core then checks its braces instead of parsing it again. Never for text built by hand: one
- *                     invalid event makes the whole push invalid, and the daemon closes the connection on it.
+ * @param encoded      Not used any more: data_json is always parsed before it is queued. PulseStatsEvent needs no such
+ *                     check, and is the cheaper way to send an event.
  * @return             False when the data is not a JSON object or is too long.
  */
 native bool PulseStats_PushEvent(const char[] name, const char[] data_json = "{}", PulseStats_EventCallback callback = INVALID_FUNCTION, any data = 0, bool encoded = false);
@@ -226,7 +225,7 @@ methodmap PulseStatsJson __nullable__
 	/** Put a root (new PulseStatsJson / PulseStatsJsonArray) at "key": it is a part of this tree from now on. */
 	public native bool SetObject(const char[] key, PulseStatsJson value);
 
-	/** At least the size of the encoded text, without its terminating zero: a buffer of this + 1 always fits it. */
+	/** The size of the encoded text, without its terminating zero: a buffer of this + 1 fits it. */
 	public native int EncodeSize();
 
 	/** Encode it. False (and nothing written) when the buffer is too small for it. */
@@ -356,8 +355,8 @@ native int PulseStats_NoteHeldEvent();
 
 /**
  * True during the warmup at the start of a map (#384), set by `sm_pulsestats_warmup_mode`: -1 none, 0 the first
- * round (until the round_start after the first round_end), N the first N seconds. Nothing is worth points then,
- * not even an `ignore_min_players` event: `PulseStats_ShouldPushPoints` already says no.
+ * round (until the round_start after the first round_end; CS:S, CS:GO, TF2 and DoD:S only), N the first N seconds.
+ * Nothing is worth points then, not even an `ignore_min_players` event: `PulseStats_ShouldPushPoints` already says no.
  */
 native bool PulseStats_IsWarmup();
 
@@ -470,7 +469,8 @@ forward void PulseStats_OnWarmupChanged(bool warmup);
  * A client started or stopped being alive, fired just after the core told the daemon (#181).
  *
  * The core reads it a frame after `player_spawn` (IsPlayerAlive is still false during the event) and on
- * `player_death`, so no game plugin has to hook either one to know. On the daemon's side the same flag is
+ * `player_death`, so no game plugin has to hook either one to know. A `player_death` the player survives (an infection
+ * of Zombie:Reloaded) is not a death here. On the daemon's side the same flag is
  * `player.is_alive` on any player role of a rule, and `<role>.session.is_alive`.
  *
  * @param client     The client.

@@ -65,8 +65,13 @@ class EntityStatManager:
             data["entity_type"] = data.pop("entity_type_code")
         return data
 
-    async def manage_stat_registry(self, data: Mapping[str, Any]) -> int:
-        """Create or update a stat definition. Returns its database id. Raises ValueError if invalid."""
+    async def manage_stat_registry(self, data: Mapping[str, Any], from_pack: bool = False) -> int:
+        """
+        Create or update a stat definition. Returns its database id. Raises ValueError if invalid.
+
+        `from_pack`: a pack or a plugin registers it, so its `is_main` is only the default: the stat the type was
+        chosen to be ranked by (EntityType.main_stat_key) stays the main one.
+        """
         data = self.normalize(data)
         validate_data(EntityStatDefinition.FIELDS, data)
 
@@ -84,6 +89,9 @@ class EntityStatManager:
             "is_leaderboard": data.get("is_leaderboard", False),
             "is_hidden": data.get("is_hidden", False),
         }
+        chosen = entity_type.main_stat_key if from_pack else None
+        if chosen is not None and (chosen == stat_key or chosen in entity_type.stats):
+            fields["is_main"] = chosen == stat_key
 
         candidate = EntityStatDefinition(0, stat_key, entity_type=None, **fields)
         if candidate.is_main:
@@ -112,16 +120,17 @@ class EntityStatManager:
         self.rebuild_index()
         em.server.period_manager.refresh_awards()       # an award may be waiting for this stat
         if fields["is_main"]:
-            await self._only_main(entity_type, stat_key)
+            await self._only_main(entity_type, stat_key, keep_choice=from_pack)
         return definition_id
 
-    async def _only_main(self, entity_type: Any, stat_key: str) -> None:
+    async def _only_main(self, entity_type: Any, stat_key: str, keep_choice: bool = False) -> None:
         """
         A type has ONE main stat, and it is the one the type is ranked by.
 
         Two of them was the mess: the players' `kills` flagged main while the ranking said skill, a "main" badge
         on one stat and "ranked by" on another. So the stat that becomes main takes it from the others, and the
-        type's ranking choice (`data.main_stat`, the panel's "Ranked by") follows it when it named another one.
+        type's ranking choice (`data.main_stat`, the panel's "Ranked by") follows it when it named another one -
+        but not a pack's (`keep_choice`), which may register the chosen stat after this one.
         """
         em = self.entity_manager
         for other in list(entity_type.stats.values()):
@@ -134,7 +143,7 @@ class EntityStatManager:
             )
             entity_type.add_or_modify_entity_stat(id=definition_id, stat_key=other.stat_key, **fields)
         chosen = entity_type.main_stat_key
-        if chosen and chosen != stat_key:
+        if chosen and chosen != stat_key and not keep_choice:
             await em.register_entity_type(entity_type.code, entity_type.display_name,
                                           {**entity_type.data, "main_stat": stat_key})
 

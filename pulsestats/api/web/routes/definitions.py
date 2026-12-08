@@ -157,6 +157,12 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any], server: Any = None)
     if definition.is_derived:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is computed from other stats, it cannot be ranked")
+    # a stat of the super type does not become its main one because a sub-type is ranked by it, so it has to be
+    # rankable already. Only when it changes: the form sends the stored choice back with every save.
+    if ranked is not entity_type and not definition.is_leaderboard and chosen != entity_type.data.get("main_stat"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"'{chosen}' is not a leaderboard stat of '{ranked.code}': turn its leaderboard flag on "
+                            f"first")
     # not a leaderboard stat yet is fine: the stat a type is ranked by becomes its main stat, which is always
     # rankable (StatManager.set_main_stat) - as long as it is something a leaderboard can order
     if not definition.is_leaderboard and not definition.can_be_ranked:
@@ -239,13 +245,21 @@ async def update_entity_type(
         if not data.get("keep_in_memory", True):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{code}' is a built-in type: it must stay in memory")
     _check_main_stat(entity_type, data, server)
+    previous, chosen = entity_type.data.get("main_stat"), data.get("main_stat")
+    if entity_type.is_player and chosen and chosen != previous and (server.main_player_stat or chosen) != chosen:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"The server's settings rank its players by '{server.main_player_stat}' (main player "
+                            f"stat): change it there")
     _check_breakdown(server, data, entity_type.data)
     display_name = sent.get("display_name") or entity_type.display_name
     try:
         updated = await server.entity_manager.register_entity_type(entity_type.code, display_name, data)
         # "Ranked by" and the main stat are one thing: the chosen stat becomes the type's main stat
-        if data.get("main_stat") and str(data["main_stat"]) in updated.stats:
-            await server.entity_manager.stat_manager.set_main_stat(updated, str(data["main_stat"]))
+        if not chosen and previous:         # back to the default: whatever ranks it now
+            default = server.main_stat(updated)
+            chosen = default.stat_key if default is not None else None
+        if chosen and str(chosen) in updated.stats:
+            await server.entity_manager.stat_manager.set_main_stat(updated, str(chosen))
     except ValueError as error:
         raise _bad_request(error) from None
     await context.audit(viewer, "entity_type.update", f"server:{server.short_name}/{code}",

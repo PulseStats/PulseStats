@@ -256,6 +256,13 @@ class GeneratePackTests(PackFilesBase):
         self.assertEqual(applied.status, 200, applied.text)
         self.assertEqual(applied.json()["errors"], [])
 
+    async def test_a_built_in_events_listeners_are_carried_and_are_no_problem(self):
+        listeners = [{"notification": {"player": "Hello {event.name}"}}]
+        await self.server.event_manager.set_builtin_listeners("player_connect", {"listeners": listeners})
+        body = (await self.admin.post("/api/servers/test1/packs/generate", {"name": "greets"})).json()
+        self.assertIn({"event_name": "player_connect", "listeners": listeners}, body["content"]["events"])
+        self.assertEqual(body["problems"], [])
+
     async def test_the_players_and_the_server_are_never_carried(self):
         for code in ("player", "server", "nothing"):
             response = await self.admin.post("/api/servers/test1/packs/generate", {"entity_types": [code]})

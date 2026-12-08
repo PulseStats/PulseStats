@@ -9,8 +9,11 @@ the time - a Christmas event every year, a weekend happy hour, a one-off tournam
   * ManagerTests    the running daemon: rows -> refresh() -> config.* and `server.config_groups`.
   * ApiTests        the panel's CRUD, its checks, and the Configuration page saying where a value comes from.
 """
+import asyncio
+import contextlib
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from pulsestats.server.ConfigGroups import check_group, is_on, layer
 from pulsestats.server.ServerConfig import ServerConfig
@@ -165,6 +168,45 @@ class ManagerTests(IntegrationBase):
         await self.server.config_groups.reload()
         self.assertEqual(self.server.config_groups.names(), ["fine"])
 
+    async def check_until(self, names):
+        """The daemon's own loop, checking every few milliseconds, until these groups are the ones on."""
+        with mock.patch("pulsestats.core.PulseStatsHandler.CONFIG_GROUP_CHECK_SECONDS", 0.005):
+            loop = asyncio.create_task(self.handler._config_group_loop())
+            for _ in range(500):
+                await asyncio.sleep(0.01)
+                if self.server.config_groups.names() == names:
+                    break
+            loop.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await loop
+        self.assertEqual(self.server.config_groups.names(), names)
+
+    async def test_a_row_written_in_sql_is_picked_up_without_a_restart(self):
+        base = self.server.config.get("SkillMode")
+        group_id = self.add(name="by_hand", mode="on", config_values={"SkillMode": 7})
+        await self.check_until(["by_hand"])
+        self.assertEqual(self.server.config.get("SkillMode"), 7)
+        del self.repo.config_groups[group_id]
+        await self.check_until([])
+        self.assertEqual(self.server.config.get("SkillMode"), base)
+
+    async def test_the_groups_already_loaded_follow_their_schedule_while_the_database_is_away(self):
+        self.add(name="evening", daily_from="20:00", daily_until="22:00")
+        await self.server.config_groups.reload(datetime(2026, 12, 9, 21))
+        self.assertEqual(self.server.config_groups.names(), ["evening"])
+        with mock.patch.object(self.repo, "load_config_groups", side_effect=RuntimeError("database down")):
+            with self.assertLogs("ConfigGroupManager", "WARNING"):
+                self.assertFalse(await self.server.config_groups.check(datetime(2026, 12, 9, 21, 30)))
+                self.assertTrue(await self.server.config_groups.check(datetime(2026, 12, 9, 22)))
+        self.assertEqual(self.server.config_groups.names(), [])
+
+    async def test_a_row_that_is_not_valid_is_logged_once(self):
+        self.add(name="broken")
+        with self.assertLogs("ConfigGroupManager", "WARNING") as logs:
+            for _ in range(3):
+                await self.server.config_groups.check()
+        self.assertEqual(len(logs.output), 1, logs.output)
+
 
 class ApiTests(WebBase):
     async def asyncSetUp(self):
@@ -217,6 +259,29 @@ class ApiTests(WebBase):
                 self.assertEqual(response.status, expected, response.text)
         self.assertEqual((await self.admin.post("/api/servers/test1/config-groups", base)).status, 201)
         self.assertEqual((await self.admin.post("/api/servers/test1/config-groups", base)).status, 409)
+
+    async def test_a_number_over_a_formula_is_a_number(self):
+        """"5" over a formula stayed text, and the rules that read the key failed while the group was on."""
+        self.server.config.set_game_default("boss_points", "10 if server.players > 10 else 5")
+        body = {"name": "xmas", "config_values": {"boss_points": "5"}, "mode": "on"}
+        response = await self.admin.post("/api/servers/test1/config-groups", body)
+        self.assertEqual(response.status, 400, response.text)
+        self.assertIn("is a formula", response.text)
+        response = await self.admin.post("/api/servers/test1/config-groups", {**body, "config_values": {"boss_points": 5}})
+        self.assertEqual(response.status, 201, response.text)
+        self.assertEqual(self.server.config.get("boss_points"), 5)
+
+    async def test_an_override_is_removed_while_a_group_sets_its_key(self):
+        await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": 4}})
+        await self.admin.post("/api/servers/test1/config-groups",
+                              {"name": "xmas", "config_values": {"SkillMode": 2}, "mode": "on"})
+        rows = {row["key"]: row for row in (await self.admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual((rows["SkillMode"]["source"], rows["SkillMode"]["override"]), ("group", 4))
+        response = await self.admin.put("/api/servers/test1/config", {"values": {"SkillMode": None}})
+        self.assertEqual(response.status, 200, response.text)
+        rows = {row["key"]: row for row in (await self.admin.get("/api/servers/test1/config")).json()["items"]}
+        self.assertEqual((rows["SkillMode"]["value"], rows["SkillMode"]["override"]), (2, None))
+        self.assertNotEqual(rows["SkillMode"]["base"], 4)
 
     async def test_it_is_for_whoever_manages_the_server(self):
         viewer = await self.as_role("Viewer")

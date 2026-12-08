@@ -262,11 +262,16 @@ function ConfigGroupDialog({ serverRef, group, configRows, onClose, onSaved }: {
   const byKey = new Map(configRows.map((row) => [row.key, row]));
   const kindOf = (key: string) => {
     const row = byKey.get(key);
-    if (!row) return "unknown" as const;
+    // over a formula (#294) the value has the type of what is typed: 5 is the number
+    if (!row || (row.base !== undefined ? row.base_is_formula : row.is_formula)) return "unknown" as const;
     const kind = jsonKind(row.base !== undefined ? row.base : row.value);
     return kind === "unknown" ? jsonKind(row.default) : kind;
   };
-  const parsed = lines.map((line) => (line.key ? parseTyped(line.raw, kindOf(line.key), { scalarOnly: true }) : null));
+  const parsed = lines.map((line) =>
+    line.key
+      ? parseTyped(line.raw, kindOf(line.key), { scalarOnly: true, formulas: byKey.get(line.key)?.takes_formula })
+      : null,
+  );
   const invalidValue = parsed.some((result) => result && "error" in result);
 
   function applyPreset(fields: Partial<ConfigGroup>) {

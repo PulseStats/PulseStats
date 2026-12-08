@@ -85,8 +85,9 @@ class PlayerSession:
     state: str = "active"                                      # active | afk | spec (the plugin pushes changes)
     state_since: float = 0.0                                   # monotonic time the current state began
     # Whether they are alive in the round right now (the plugin pushes it: `player_spawn` and `player_death`).
-    # False until the first push says otherwise: somebody who just connected is in no round yet, and claiming
-    # they are alive would let a rule reward them for a round they are not in.
+    # False until a push says otherwise: somebody who just connected is in no round yet, and claiming they are
+    # alive would let a rule reward them for a round they are not in. The connect itself says it (`alive`) for
+    # somebody announced in the middle of a round.
     is_alive: bool = False
     seconds: dict = field(default_factory=lambda: {"active": 0.0, "afk": 0.0, "spec": 0.0})
     # which side of the game they are on, and since when - the same accounting as `state` above, one level
@@ -217,6 +218,7 @@ class PlayerManager:
         # clans (#304): when each player's clan last changed (CLAN_CHANGE_SECONDS), the change waiting for its turn
         # and the task that applies it, and the clans being looked up on Steam right now (evict_unused_clans)
         self._clan_changed: dict[str, float] = {}
+        self._clan_left: dict[str, str] = {}               # the clan each of them left since, for none
         self._clan_pending: dict[str, Any] = {}
         self._clan_tasks: set[asyncio.Task] = set()
         self._clan_lookups: set[str] = set()
@@ -296,6 +298,7 @@ class PlayerManager:
     async def add_player(
         self, unique_id: Any, name: Any, ip: Any = "", userid: int | None = None, is_bot: bool = False,
         resumed: bool = False, clan_id: Any = None, clan_tag: Any = None, clan_name: Any = None,
+        alive: bool = False,
     ) -> PlayerSession | None:
         """
         Called when the plugin reports a client as connected+authorized. Returns None if rejected.
@@ -305,6 +308,10 @@ class PlayerManager:
         and a new one opens exactly as for a join - the session row, the open periods, the avatar - but nobody
         connected, so the built-in `player_connect` is not fired: no connection is counted, no greeting is sent to
         the chat again and no rule that resets a player on joining runs in the middle of their visit.
+
+        `alive` is how the session starts. Somebody announced in the middle of a round is alive already, and the
+        plugin only pushes a change: without it they were dead here, in every round, until they died and spawned
+        again. It is not a change, so it does not fire `player_alive`.
         """
         raw_id, unique_id = unique_id, normalize_unique_id(unique_id)
         if unique_id is None:
@@ -367,6 +374,7 @@ class PlayerManager:
 
         session = PlayerSession(unique_id, name, ip, userid, is_bot, player, time.monotonic())
         session.state_since = session.connected_at
+        session.is_alive = alive
         if player is not None:                                  # one row per connection (humans only)
             try:
                 session.db_id = await asyncio.to_thread(self.server.repository.open_player_session, self.server.id, player.id, utcnow())
@@ -466,6 +474,10 @@ class PlayerManager:
             avatars.forget(player.target_name)
 
         url = await avatars.url(player.target_name)
+        # read again: somebody may have chosen a picture in the panel while Steam was answering
+        data = dict(player.data or {})
+        if not force and data.get("image_source") == "manual":
+            return None
         if not url:
             # remember that it was asked, so a player Steam has nothing for is not looked up on every connect
             data["image_checked_at"] = utcnow().isoformat()
@@ -659,14 +671,18 @@ class PlayerManager:
         apply_clan, at most once per CLAN_CHANGE_SECONDS for each player. A change that comes sooner is kept and
         applied when its turn comes, if they are still connected; a later one replaces it. The clan they already
         have is not a change (it is looked up again at once, as before), and neither is leaving their clan: no row,
-        no lookup, nothing to limit.
+        no lookup, nothing to limit. Nor is coming back to the clan they just left: a game client can say it has none
+        while it loads a map, then its clan again.
         """
         from pulsestats.utils.steam import clan_gid
 
         key = player.target_name
         gid = clan_gid(clan_id)
-        if gid is None or gid == player.get_info_value(PLAYER_CLAN_INFO):
+        old = player.get_info_value(PLAYER_CLAN_INFO)
+        if gid is None or gid == (old or self._clan_left.get(key)):
             self._clan_pending.pop(key, None)              # what waited is moot: this is the latest
+            if gid is None and old and key in self._clan_changed:
+                self._clan_left[key] = old
             return await self.apply_clan(player, clan_id, clan_tag, clan_name)
         now = time.monotonic()
         last = self._clan_changed.get(key)
@@ -679,8 +695,10 @@ class PlayerManager:
             self._clan_pending[key] = (clan_id, clan_tag, clan_name)
             return False
         self._clan_changed[key] = now
+        self._clan_left.pop(key, None)
         if len(self._clan_changed) > 256:                  # only the recent ones matter
             self._clan_changed = {k: t for k, t in self._clan_changed.items() if now - t < CLAN_CHANGE_SECONDS}
+            self._clan_left = {k: gid for k, gid in self._clan_left.items() if k in self._clan_changed}
         return await self.apply_clan(player, clan_id, clan_tag, clan_name)
 
     async def _apply_pending_clan(self, key: str, delay: float) -> None:
@@ -996,7 +1014,8 @@ class PlayerManager:
             previous, session.state, session.state_since = session.state, state, now
             self._state_version += 1
             if session.db_id is not None:
-                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow())
+                await asyncio.to_thread(self.server.repository.update_session_state, session.db_id, state, utcnow(),
+                                        session.totals(now))
             # The span that just closed, announced the way _close_team_span() announces a team's: the number is
             # final when the state is LEFT, so a pack can keep an `afk_time` of its own instead of waiting for
             # the disconnect to learn how long somebody was away.
@@ -1097,9 +1116,14 @@ class PlayerManager:
             await self.set_team(session, value)
 
     async def heartbeat(self) -> None:
-        """Refresh last_seen of every open session (one UPDATE). After a crash the sessions are closed at this time."""
-        if any(s.db_id is not None for s in self.sessions.values()):
-            await asyncio.to_thread(self.server.repository.touch_sessions, self.server.id, utcnow())
+        """
+        Refresh last_seen and the seconds per state of every open session: after a crash the sessions are closed at
+        this time, with these seconds.
+        """
+        now = time.monotonic()
+        seconds = {s.db_id: s.totals(now) for s in self.sessions.values() if s.db_id is not None}
+        if seconds:
+            await asyncio.to_thread(self.server.repository.touch_sessions, utcnow(), seconds)
 
     async def clear(self) -> None:
         """The server disconnected: nobody is online on it any more (their stats stay in memory until flushed)."""

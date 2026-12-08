@@ -52,7 +52,7 @@
 | `flag_picked_up` / `flag_captured` / `flag_defended` / `flag_dropped` | 2 / 5 / 1 / −2 | dropping it by dying does not count |
 | `point_captured` | 5 | each capper; `team_point_captured` gives the team 5 team points |
 | `capture_blocked` | 1 | |
-| `built_sentrygun` / `built_minisentry` / `built_dispenser` / `built_teleporter` | 3 / 3 / 3 / 2 | |
+| `built_sentrygun` / `built_minisentry` / `built_dispenser` / `built_teleporter` | 3 / 3 / 3 / 2 | not one carried somewhere else and put down again |
 | `destroyed_sentrygun` / `destroyed_minisentry` / `destroyed_dispenser` / `destroyed_teleporter` | 4 / 4 / 3 / 2 | not an engineer's own |
 | `sapper_placed` / `sapper_removed` | 2 / 1 | |
 | `kill_assist` / `kill_assist_medic` | 2 / 3 | |
@@ -74,7 +74,8 @@ which is built on it. The teams are `survivor` (Left 4 Dead 2's passing survivor
 - **The infected are mostly bots** in a campaign, and the daemon drops an event that names a bot unless the server
   includes bots (`IncludeBotsInvoled`). So a special infected killed is credited to the killer alone, as
   `killed_<class>`, and adds to their `special_kills`. A survivor helping a bot teammate is credited the same way.
-  The `kills` / `deaths` of `player_death` are the fights between players (versus).
+  The `kills` / `deaths` of `player_death`, the headshots and the kill streaks are the fights between players
+  (versus).
 - **The horde**: every common infected killed is added up per survivor and sent with the hits as one
   `infected_kills` event (`common_kills`, `common_headshots`, per map and per server too).
 - **Classes**: `player_class` when a player spawns (`survivor`, or the special infected), their `current_class`
@@ -103,7 +104,7 @@ being worth 5 team points as in HLstats):
 | Event | Points | |
 |---|---|---|
 | `point_captured` | 6 | every capper; `team_point_captured` gives their team 1 team point |
-| `capture_blocked` | 6 | the blocker, and the player they stopped |
+| `capture_blocked` | 6 | the blocker |
 | `bomb_planted` / `bomb_defused` | 6 | and 1 team point (`team_bomb_planted` / `team_bomb_defused`) |
 | `killed_planter` / `killed_defuser` | 2 | |
 
@@ -145,7 +146,8 @@ The 2007 Source mod, not the 2014 game. `pulsestats_insmod` adds to the shared e
   finds the spectators by the name the game gives them.
 - **Objectives**: an objective (A to E) a team takes is one `objective_captured` event naming the team, read from
   the mod's own `ObjMsg` message: 5 team points. A won round is worth 10 team points, as in HLstats.
-- **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat.
+- **Weapons**: the mod's names without their `weapon_` (`ak47`, `m16a4`, `svd`...), each with a headshot stat. The
+  mod's kills do not name their weapon: it is the one of the killer's last hit.
 
 ## Zombie Panic! Source
 
@@ -285,9 +287,8 @@ The teams are `consortium` and `empire`. A kill by the commander's ability is `c
 `pulsestats_source` reads the events the Source engine and almost every game on it share:
 
 - `player_death`, `player_hurt` and `player_team`, and `weapon_fire` where the game has it;
-- the rounds, from whichever of `round_start` / `round_end`, `teamplay_round_start` / `teamplay_round_win` /
-  `teamplay_round_stalemate` or `dod_round_start` / `dod_round_win` the game fires (a round told twice is counted
-  once);
+- the rounds, from whichever of `round_start` / `round_end`, `teamplay_round_start` / `teamplay_round_win` or
+  `dod_round_start` / `dod_round_win` the game fires (a round told twice is counted once);
 - where a player was hit, from the game's `hitgroup` or, when it has none, from the bullet itself, and a headshot
   from the game's `headshot` or from a kill whose last bullet hit the head.
 

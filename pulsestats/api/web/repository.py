@@ -90,8 +90,8 @@ AWARD_LOG_ORDERS = {
 
 
 def _stat_change_condition(server_id: int, ids: list[int], stat_id: int, reason: str | None,
-                           since: datetime | None, until: datetime | None,
-                           direction: str | None) -> tuple[str, list[Any]]:
+                           since: datetime | None, until: datetime | None, direction: str | None,
+                           period_ids: Collection[int] | None) -> tuple[str, list[Any]]:
     """The WHERE of the stat changes log and of its reasons: the same search for both (#500)."""
     condition = f"server_id = %s AND entity_id IN ({_placeholders(ids)}) AND stat_id = %s"
     params: list[Any] = [int(server_id), *ids, int(stat_id)]
@@ -104,6 +104,9 @@ def _stat_change_condition(server_id: int, ids: list[int], stat_id: int, reason:
     if until is not None:
         condition += " AND changed_at < %s"
         params.append(until)
+    if period_ids is not None:
+        condition += f" AND period_id IN ({_placeholders(period_ids)})"
+        params += period_ids
     if direction == "gained":
         condition += " AND delta > 0"
     elif direction == "lost":
@@ -1063,20 +1066,22 @@ class WebRepository:
     def player_stat_changes(self, server_id: int, player_id: int, stat_id: int, limit: int = 50, offset: int = 0,
                             reason: str | None = None, with_total: bool = True, *, since: datetime | None = None,
                             until: datetime | None = None, direction: str | None = None,
+                            period_ids: Collection[int] | None = None,
                             order: str = "newest") -> tuple[list[dict[str, Any]], int]:
         """
         The main stat's log of one player (#363), newest first, optionally of one reason. `player_id` may be a
         list of them: the members of a group (#385), every row then saying whose it is (`entity_id`).
         `with_total=False` skips the COUNT(*) (the total is then 0): a group's page takes it from its reasons.
-        The search (#500): `since`/`until` a time range, `direction` gained or lost, `order` one of
-        STAT_CHANGE_LOG_ORDERS.
+        The search (#500): `since`/`until` a time range, `period_ids` the periods the changes are stored with
+        (never empty), `direction` gained or lost, `order` one of STAT_CHANGE_LOG_ORDERS.
         """
         ids = _entity_ids(player_id)
         if not ids:
             return [], 0
         if order not in STAT_CHANGE_LOG_ORDERS:
             raise ValueError(f"Cannot order by {order!r}")
-        condition, params = _stat_change_condition(server_id, ids, stat_id, reason, since, until, direction)
+        condition, params = _stat_change_condition(server_id, ids, stat_id, reason, since, until, direction,
+                                                   period_ids)
         rows = self.db.fetch_all(
             f"SELECT id, entity_id, reason, delta, value, changed_at, period_id FROM pulsestats_stat_changes "
             f"WHERE {condition} "
@@ -1087,24 +1092,36 @@ class WebRepository:
         return rows, int(row["n"]) if row else 0
 
     def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict[str, Any]]:
-        """period id -> {id, kind, started_at, ended_at, scope_target_name}: the periods a page of stat changes names."""
+        """period id -> {id, kind, parent_id, started_at, ended_at, scope_target_name}: the periods of some stat changes."""
         wanted = sorted({int(one) for one in ids if one is not None})
         if not wanted:
             return {}
         rows = self.db.fetch_all(
-            f"SELECT p.id, p.kind, p.started_at, p.ended_at, e.target_name AS scope_target_name "
+            f"SELECT p.id, p.kind, p.parent_id, p.started_at, p.ended_at, e.target_name AS scope_target_name "
             f"FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             f"WHERE p.id IN ({_placeholders(wanted)})", tuple(wanted))
         return {int(row["id"]): row for row in rows}
 
+    def period_family_ids(self, period_id: int) -> list[int]:
+        """A period and every period inside it, however deep: a map and its rounds."""
+        found = [int(period_id)]
+        inside = found
+        while inside:
+            rows = self.db.fetch_all(
+                f"SELECT id FROM pulsestats_periods WHERE parent_id IN ({_placeholders(inside)})", tuple(inside))
+            inside = [int(row["id"]) for row in rows]
+            found = found + inside
+        return found
+
     def stat_change_ranking(self, server_id: int, stat_id: int, reason: str, type_id: int, order: str = "total",
                             limit: int = 50, offset: int = 0, entity_ids: Collection[int] | None = None,
                             exclude_hidden_players: bool = True, since: datetime | None = None,
-                            until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+                            until: datetime | None = None,
+                            period_ids: Collection[int] | None = None) -> tuple[list[dict[str, Any]], int]:
         """
         The entities of one type ranked by what one reason did to their main stat (#363): who got the most skill
         from a kill, which weapon the most kills from a headshot. `order` is total, gained, lost or changes;
-        `entity_ids` narrows it to a group's members.
+        `entity_ids` narrows it to a group's members, `period_ids` to the changes stored with those periods.
         """
         if order not in ("total", "gained", "lost", "changes"):
             raise ValueError(f"Cannot rank by {order!r}")
@@ -1122,6 +1139,9 @@ class WebRepository:
         if until is not None:
             conditions += " AND sc.changed_at < %s"
             params.append(until)
+        if period_ids is not None:
+            conditions += f" AND sc.period_id IN ({_placeholders(period_ids)})"
+            params += period_ids
         visibility = _RANK_VISIBILITY if exclude_hidden_players else ""
         grouped = (
             "SELECT sc.entity_id, SUM(sc.delta) AS total, "
@@ -1137,15 +1157,16 @@ class WebRepository:
 
     def player_stat_change_reasons(self, server_id: int, player_id: int, stat_id: int, *,
                                    since: datetime | None = None, until: datetime | None = None,
-                                   direction: str | None = None) -> list[dict[str, Any]]:
+                                   direction: str | None = None,
+                                   period_ids: Collection[int] | None = None) -> list[dict[str, Any]]:
         """
         What each reason added up to, for one player's main stat (#363) - or a group's members' (#385) - within
-        the same search as the log (#500): a time range, gains or losses only.
+        the same search as the log (#500): a time range, a period, gains or losses only.
         """
         ids = _entity_ids(player_id)
         if not ids:
             return []
-        condition, params = _stat_change_condition(server_id, ids, stat_id, None, since, until, direction)
+        condition, params = _stat_change_condition(server_id, ids, stat_id, None, since, until, direction, period_ids)
         return self.db.fetch_all(
             "SELECT reason, SUM(delta) AS total, COUNT(*) AS changes, "
             "SUM(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS gained, "

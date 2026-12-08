@@ -6,11 +6,11 @@
  *
  * Ranked by the net change by default; Gained, Lost and Times are the other three questions the same rows answer.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { serverPath } from "../api/client";
-import { useApi } from "../hooks/useApi";
+import { useApi, useDebounced } from "../hooks/useApi";
 import { AdvancedSearch, Card, ErrorBox, Field, Pager, Spinner, Table, Tabs, Thumb } from "../components/ui";
 
 type Order = "total" | "gained" | "lost" | "changes";
@@ -67,13 +67,16 @@ export default function StatChangeRankingPage() {
   const until = params.get("until") ?? "";
   const periodId = params.get("period") ?? "";
   const [offset, setOffset] = useState(0);
+  // a time is complete from the first digit of its minutes on: the request waits for the second one
+  const searchedSince = useDebounced(since);
+  const searchedUntil = useDebounced(until);
   const page = useApi<Payload>(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}/stat-change-ranking`), {
     reason,
     order,
     group_type: groupType,
     group,
-    since: since || undefined,
-    until: until || undefined,
+    since: searchedSince || undefined,
+    until: searchedUntil || undefined,
     period: periodId || undefined,
     limit: 50,
     offset,
@@ -89,7 +92,10 @@ export default function StatChangeRankingPage() {
   const toLocal = (iso: string) => {
     const date = new Date(iso);
     if (!iso || Number.isNaN(date.getTime())) return "";
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    // field by field: a year being typed goes through 0002 and 0020, whose offsets are not whole minutes
+    const pad = (part: number, length = 2) => String(part).padStart(length, "0");
+    const day = `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    return `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   };
   const fromLocal = (local: string) => {
     const date = new Date(local);
@@ -104,34 +110,35 @@ export default function StatChangeRankingPage() {
     setOffset(0);
   };
 
-  if (page.error) return <ErrorBox error={page.error} onRetry={page.reload} />;
-  if (!page.data) return <Spinner />;
-  const data = page.data;
-  const linkOf = (row: Row) =>
-    data.is_player
-      ? `/servers/${serverRef}/players/${encodeURIComponent(row.target_name)}`
-      : `/servers/${serverRef}/types/${encodeURIComponent(data.entity_type)}/${encodeURIComponent(row.target_name)}`;
-  const stat = data.stat.display_name;
+  // The title and "When" stay on the page while the next answer loads or when it is an error: without them the open
+  // panel closes on every change, and the filter that failed cannot be cleared. The names are the last answer's.
+  const subject = [serverRef, code, reason, groupType, group].join("\n");
+  const last = useRef<{ subject: string; data: Payload } | null>(null);
+  if (page.data) last.current = { subject, data: page.data };
+  const known = last.current?.subject === subject ? last.current.data : null;
+  const period = known?.period && String(known.period.id) === periodId ? known.period : null;
 
-  return (
+  const head = (
     <>
       <header className="page-head">
         <div>
-          <h1>{data.name}</h1>
-          <p className="muted">
-            {data.type_name} ranked by the {stat.toLowerCase()} {data.name} gave or took
-            {data.group && (
-              <>
-                {" "}
-                · only the members of{" "}
-                <Link
-                  to={`/servers/${serverRef}/types/${encodeURIComponent(data.group.entity_type)}/${encodeURIComponent(data.group.target_name)}`}
-                >
-                  {data.group.name || data.group.target_name}
-                </Link>
-              </>
-            )}
-          </p>
+          <h1>{known?.name ?? reason}</h1>
+          {known && (
+            <p className="muted">
+              {known.type_name} ranked by the {known.stat.display_name.toLowerCase()} {known.name} gave or took
+              {known.group && (
+                <>
+                  {" "}
+                  · only the members of{" "}
+                  <Link
+                    to={`/servers/${serverRef}/types/${encodeURIComponent(known.group.entity_type)}/${encodeURIComponent(known.group.target_name)}`}
+                  >
+                    {known.group.name || known.group.target_name}
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </div>
       </header>
 
@@ -166,13 +173,40 @@ export default function StatChangeRankingPage() {
             />
           </Field>
         </AdvancedSearch>
-        {data.period && (
+        {periodId && (
           <button type="button" className="button ghost small" title="Any time" onClick={() => setParam("period", "")}>
-            {data.period.kind_name}: {data.period.label} ×
+            {period ? `${period.kind_name}: ${period.label}` : `Period #${periodId}`} ×
           </button>
         )}
       </div>
+    </>
+  );
+  if (page.error) {
+    return (
+      <>
+        {head}
+        <ErrorBox error={page.error} onRetry={page.reload} />
+      </>
+    );
+  }
+  if (!page.data) {
+    return (
+      <>
+        {head}
+        <Spinner />
+      </>
+    );
+  }
+  const data = page.data;
+  const linkOf = (row: Row) =>
+    data.is_player
+      ? `/servers/${serverRef}/players/${encodeURIComponent(row.target_name)}`
+      : `/servers/${serverRef}/types/${encodeURIComponent(data.entity_type)}/${encodeURIComponent(row.target_name)}`;
+  const stat = data.stat.display_name;
 
+  return (
+    <>
+      {head}
       <Card
         title={`${data.total.toLocaleString()} ${data.type_name.toLowerCase()}`}
         action={

@@ -9,8 +9,10 @@ was crossed. Every shipped pack announces its kills (zombie kills and infections
 behind MilestoneAnnounce, MilestoneKills and MilestoneSkill.
 """
 import unittest
+from unittest import mock
 
 from pulsestats.entity.stat.stat import EntityStatDefinition
+from pulsestats.event.Event import StatChange
 from pulsestats.resolvers.Evaluator import EvaluationError, Evaluator
 from tests.packs import ALL_PACKS, load_pack
 from tests.test_defaults_import import imp, mini
@@ -121,6 +123,45 @@ class StatNotificationTests(ReportBase):
         await self.c.push_events(death(4, A, B))
         self.assertEqual(len(self.milestones()), 1)
 
+    async def test_a_team_reward_announces_it_too(self):
+        """The round win is a rule of the team that gives each of its players the skill (set_entity_stat)."""
+        await self.c.request({"method": "push", "push": {"type": "info", "entity_type": "player", "target_name": A,
+                                                         "info_key": "current_team", "value": "CT"}})
+        self.player(A).set_stat_value("skill", 1499)
+        reply = await self.c.push_events({"name": "cts_win", "seq": 1, "data": {"team": "CT"}})
+        self.assertEqual(self.player(A).get_stat_value("skill"), 1501, reply)
+        self.assertEqual(self.milestones("cts_win"), ["{green}[PulseStats]{default} {lightgreen}Alice{default} just "
+                                                      "reached a skill of {olive}1,500{default}!"])
+        await self.c.push_events(death(2, A, B))                    # above the line already: nothing more to say
+        self.assertEqual(self.milestones(), [])
+
+    async def test_a_rule_and_a_set_entity_stat_moving_it_in_one_event_say_it_once(self):
+        give = "entity_manager.set_entity_stat('player', attacker, 'frags', 'increment', 1) and 1"
+        await self.register("giver", {"type": "int", "initial": 0, "events": {
+            "player_death": {"role": "attacker", "increment": give}}})
+        await self.register("frags", {"type": "int", "initial": 0, "events": {
+            "player_death": {"role": "attacker", "increment": 1}},
+            "notification": {"enabled": "milestone(variables.this_frags_old, variables.this_frags_new, 2)",
+                             "this": "{variables.this_frags_old} -> {variables.this_frags_new}"}})
+        await self.c.push_events(death(1, A, B))
+        self.assertEqual([n["message"] for n in self.sent()], ["0 -> 2"])
+
+    async def test_a_kill_that_crosses_no_line_computes_nothing_for_the_messages(self):
+        """The computed stats and the roles are only worked out for a message that is sent."""
+        await self.c.push_events(death(1, A, B))
+        event = self.server.event_manager.get_event_by_name("player_death")
+        participants = {"attacker": self.player(A), "victim": self.player(B)}
+        changes = [StatChange(self.player(A), "kills", 1, 2), StatChange(self.player(A), "skill", 1005, 1010)]
+        stat_manager = self.server.entity_manager.stat_manager
+        built = []
+        original = type(self.player(A)).to_context
+        with mock.patch.object(type(self.player(A)), "to_context",
+                               lambda entity: built.append(entity.target_name) or original(entity)), \
+                mock.patch.object(stat_manager, "read_value") as computed:
+            self.server.event_manager._queue_stat_notifications(event, {}, participants, changes)
+        self.assertEqual(built, [])
+        computed.assert_not_called()
+
     async def register(self, stat_key, value_config):
         reply = await self.c.request({"method": "register", "register": {"type": "stat", "stat": {
             "entity_type": "player", "stat_key": stat_key, "display_name": stat_key, "value_config": value_config}}})
@@ -191,7 +232,8 @@ class ShippedPacksTests(unittest.TestCase):
             with self.subTest(pack=path.name):
                 config = pack["server_config"]
                 self.assertIs(config.get("MilestoneAnnounce"), True)
-                for key in ("MilestoneAnnounce", "MilestoneKills", "MilestoneSkill"):
+                points = "MilestonePoints" if "zombie_kills" in stats else "MilestoneSkill"
+                for key in ("MilestoneAnnounce", "MilestoneKills", points):
                     self.assertIn(key, pack["server_config_descriptions"])
                 announced = [key for key in ("kills", "zombie_kills") if key in stats]
                 self.assertTrue(announced, "a pack without a kills stat")

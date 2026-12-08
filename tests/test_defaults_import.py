@@ -170,6 +170,28 @@ class ValidationTests(unittest.TestCase):
                 bundle["events"][0]["listeners"] = listeners
                 self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
 
+    def test_a_built_in_event_takes_listeners_and_nothing_else(self):
+        """The form docs/guides/rules-actions.md shows, and the one an exported pack has."""
+        item = {"event_name": "player_connect", "_comment": "greet them", "listeners": [
+            {"enabled": "not event.is_bot and event.rank > 0",
+             "notification": {"broadcast": "{event.name} (#{event.rank}) joined", "player": "Hello"}}]}
+        bundle = mini()
+        bundle["events"].append(item)
+        self.assertEqual(imp.validate_pack(bundle), [])
+        cases = {
+            "another field": ({**item, "description": "mine"}, "only its 'listeners' can be set (not description)"),
+            "a role it has not": ({**item, "listeners": [{"notification": {"victim": "x"}}]}, "player role"),
+            "a config key the pack has not": ({**item, "listeners": [{"run": "config.nothing"}]}, "config 'nothing'"),
+        }
+        for label, (changed, expected) in cases.items():
+            with self.subTest(label):
+                bundle = mini()
+                bundle["events"].append(changed)
+                self.assertIn(expected, " | ".join(imp.validate_pack(bundle)))
+        bundle = mini()
+        bundle["events"] += [item, item]
+        self.assertIn("events[player_connect]: duplicate", imp.validate_pack(bundle))
+
     def test_notification_enabled_is_checked(self):
         cases = {
             "evnt.headshot": "evnt",
@@ -446,7 +468,8 @@ class CloneTests(unittest.TestCase):
     @staticmethod
     def json_set_json(data, path, value):
         """MySQL's JSON_SET of a JSON value: SQLite's own would store the list JSON_EXTRACT gives as a text."""
-        return json.dumps({**json.loads(data), path.removeprefix("$."): json.loads(value)})
+        value = json.loads(value) if value[:1] in "[{" else value        # a text comes without its quotes
+        return json.dumps({**json.loads(data), path.removeprefix("$."): value})
 
     def clone(self, server_id, game_id=1):
         for statement in self.CLONE:
@@ -496,6 +519,31 @@ class CloneTests(unittest.TestCase):
         self.assertEqual(self.count("pulsestats_award_definitions", 10), 4)                       # restored, nothing duplicated
         value = self.c.execute("SELECT config_value FROM pulsestats_servers_config WHERE server_id = 10 AND config_key = 'css_zescape.human_damage_required'").fetchone()[0]
         self.assertEqual(value, "500")                                                              # the server's own edit survived
+
+    def test_the_listeners_of_a_built_in_event_reach_the_server(self):
+        listeners = [{"notification": {"player": "Hello"}}]
+        pack = mini()
+        pack["events"].append({"event_name": "player_connect", "listeners": listeners})
+        imp.import_pack(SqliteStore(self.c), 1, pack)
+
+        def event(server_id):
+            name, data, listeners = self.c.execute(
+                "SELECT event_displayname, event_data, listeners FROM pulsestats_event_types "
+                "WHERE server_id = ? AND event_name = 'player_connect'", (server_id,)).fetchone()
+            roles = self.c.execute(
+                "SELECT r.role_key, t.code FROM pulsestats_event_roles r JOIN pulsestats_event_types e ON e.id = r.event_type_id "
+                "JOIN pulsestats_entity_types t ON t.id = r.role_entity_type_id "
+                "WHERE e.server_id = ? AND e.event_name = 'player_connect'", (server_id,)).fetchall()
+            return name, sorted(json.loads(data)), json.loads(listeners), roles
+
+        self.clone(10)                                  # before the daemon ever started it: the whole row, as the daemon's
+        expected = ("Player connected", ["is_bot", "name", "rank"], listeners, [("player", "player")])
+        self.assertEqual(event(10), expected)
+        # after it: the daemon has made its own row, without listeners
+        self.clone(20)
+        self.c.execute("UPDATE pulsestats_event_types SET listeners = NULL WHERE server_id = 20 AND event_name = 'player_connect'")
+        self.clone(20)
+        self.assertEqual(event(20), expected)
 
     def levels(self, server_id):
         return dict(self.c.execute("SELECT kind, level FROM pulsestats_period_types WHERE server_id = ?", (server_id,)).fetchall())
@@ -550,21 +598,27 @@ class CloneTests(unittest.TestCase):
 
     def test_the_packs_choices_of_a_type_stay_the_packs(self):
         """What "Load a pack" stores: the pack's tiles under pack_overview_tiles, overview_tiles is an admin's choice."""
-        chosen = {"favourites": {"map": {"breakdown": "map"}}, "dashboard": ["kills"], "ranking_columns": ["@rank", "kills"]}
+        chosen = {"favourites": {"map": {"breakdown": "map"}}, "dashboard": ["kills"]}
+        defaults = {"overview_tiles": ["kills", "@rank"], "ranking_columns": ["@rank", "kills"], "main_stat": "kills"}
         pack = mini()
         pack["entity_types"].append({"code": "player", "display_name": "Players",
-                                     "data": {"auto_create": True, "overview_tiles": ["kills", "@rank"], **chosen}})
+                                     "data": {"auto_create": True, **defaults, **chosen}})
         imp.import_pack(SqliteStore(self.c), 1, pack)
-        stored = {"auto_create": True, "pack_overview_tiles": ["kills", "@rank"], **chosen}
+        stored = {"auto_create": True, **{f"pack_{key}": value for key, value in defaults.items()}, **chosen}
         self.clone(10)
         self.assertEqual(self.type_data(10, "player"), stored)
         # the daemon made `player` before the clone, and an admin has chosen the columns and the tiles of another server
-        mine = {"auto_create": True, "ranking_columns": ["@name"], "overview_tiles": ["@rank"]}
+        mine = {"auto_create": True, "ranking_columns": ["@name"], "overview_tiles": ["@rank"], "main_stat": "deaths"}
         for server_id, data in ((20, {"auto_create": True}), (30, mine)):
             self.c.execute("INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) VALUES (?, 'player', 'Players', ?)",
                            (server_id, json.dumps(data)))
             self.clone(server_id)
             self.assertEqual(self.type_data(server_id, "player"), {**stored, **data})
+        # cloned before the two were kept apart: still the pack's values, for the next load of the pack to move
+        self.c.execute("INSERT INTO pulsestats_entity_types (server_id, code, display_name, data) VALUES (40, 'player', 'Players', ?)",
+                       (json.dumps({"auto_create": True, **defaults}),))
+        self.clone(40)
+        self.assertEqual(self.type_data(40, "player"), {"auto_create": True, **defaults, **chosen})
 
 
 if __name__ == "__main__":

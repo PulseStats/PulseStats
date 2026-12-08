@@ -1138,9 +1138,10 @@ async def stat_change_ranking(
                          "target_name": group,
                          "name": group_entity.display_name if group_entity is not None else group}
     hide = not (entity_type.is_player and viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE))
-    since, until, period_row = await player_routes.period_window(context, repository, server, period, since, until)
+    since, until, period_row, period_ids = await player_routes.period_window(context, repository, server, period,
+                                                                             since, until)
     rows, total = await context.run(repository.stat_change_ranking, server.id, int(main.id), reason, entity_type.id,
-                                    order, paging.limit, paging.offset, entity_ids, hide, since, until)
+                                    order, paging.limit, paging.offset, entity_ids, hide, since, until, period_ids)
     names = await context.run(repository.entity_rows_by_ids, [int(row["entity_id"]) for row in rows])
     items = []
     for index, row in enumerate(rows):

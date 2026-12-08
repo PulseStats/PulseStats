@@ -37,6 +37,21 @@ class BuiltinEntityTypeTests(IntegrationBase):
         self.assertTrue(player_type.auto_create)
         self.assertTrue(repo.entity_types[(1, PLAYER_ENTITY_TYPE)]["data"]["auto_create"])
 
+    async def test_registering_a_builtin_without_auto_create_keeps_it(self):
+        """A pack that only sets the players' columns (or turns the flag off) must not stop new players from counting."""
+        c = await self.client()
+        for code in ("player", "server", "country", "clan"):
+            for data in ({"ranking_columns": ["@name"]}, {"auto_create": False}):
+                with self.subTest(code=code, data=data):
+                    reply = await c.request({"method": "register", "register": {"type": "entity_type", "entity_type": {
+                        "code": code, "display_name": code, "data": data}}})
+                    self.assertTrue(reply["success"], reply)
+                    self.assertTrue(self.server.entity_manager.get_entity_type(code=code).auto_create)
+                    self.assertTrue(self.repo.entity_types[(1, code)]["data"]["auto_create"])
+        reply = await c.connect_player(A, "Alice", 1)
+        self.assertEqual(reply["data"]["accepted"], 1, reply)
+        self.assertIsNotNone(self.server.player_manager.sessions[A].player)
+
 
 class NoJunkEntityTests(IntegrationBase):
     def entity_rows(self):
