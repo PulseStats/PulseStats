@@ -92,7 +92,8 @@ out: it is always the server that sends the request, and another name is refused
 - **Clans**: `clan_id` is the player's `cl_clanid`, sent on `connect` and by the `clan` action when it changes; `"0"`
   is no clan. A player's clan changes at most once every 5 minutes, reconnects included: a change that comes sooner
   is answered `"accepted": 0` and applied when its turn comes if they are still connected, the latest one winning.
-  Going back to the clan they have, or to none, is never held back. Steam is asked about two groups at a time.
+  Going back to the clan they have or just left, or to none, is never held back. `pulsestats_core` sends a change once
+  the player is in game and it has not moved for 3 seconds, so a map load is not a change. Steam is asked about two groups at a time.
   `clan_tag` and `clan_name` (optional, on `connect` and `clan`) are what the game says the group is called: a
   CS:S or CS:GO client sends them itself (`ClanTagChanged`), and pulsestats_core passes them on. They name the clan
   while Steam has not answered about it, or for good when it never does (steamcommunity.com unreachable, a private

@@ -217,6 +217,7 @@ class PlayerManager:
         # clans (#304): when each player's clan last changed (CLAN_CHANGE_SECONDS), the change waiting for its turn
         # and the task that applies it, and the clans being looked up on Steam right now (evict_unused_clans)
         self._clan_changed: dict[str, float] = {}
+        self._clan_left: dict[str, str] = {}               # the clan each of them left since, for none
         self._clan_pending: dict[str, Any] = {}
         self._clan_tasks: set[asyncio.Task] = set()
         self._clan_lookups: set[str] = set()
@@ -659,14 +660,18 @@ class PlayerManager:
         apply_clan, at most once per CLAN_CHANGE_SECONDS for each player. A change that comes sooner is kept and
         applied when its turn comes, if they are still connected; a later one replaces it. The clan they already
         have is not a change (it is looked up again at once, as before), and neither is leaving their clan: no row,
-        no lookup, nothing to limit.
+        no lookup, nothing to limit. Nor is coming back to the clan they just left: a game client can say it has none
+        while it loads a map, then its clan again.
         """
         from pulsestats.utils.steam import clan_gid
 
         key = player.target_name
         gid = clan_gid(clan_id)
-        if gid is None or gid == player.get_info_value(PLAYER_CLAN_INFO):
+        old = player.get_info_value(PLAYER_CLAN_INFO)
+        if gid is None or gid == (old or self._clan_left.get(key)):
             self._clan_pending.pop(key, None)              # what waited is moot: this is the latest
+            if gid is None and old and key in self._clan_changed:
+                self._clan_left[key] = old
             return await self.apply_clan(player, clan_id, clan_tag, clan_name)
         now = time.monotonic()
         last = self._clan_changed.get(key)
@@ -679,8 +684,10 @@ class PlayerManager:
             self._clan_pending[key] = (clan_id, clan_tag, clan_name)
             return False
         self._clan_changed[key] = now
+        self._clan_left.pop(key, None)
         if len(self._clan_changed) > 256:                  # only the recent ones matter
             self._clan_changed = {k: t for k, t in self._clan_changed.items() if now - t < CLAN_CHANGE_SECONDS}
+            self._clan_left = {k: gid for k, gid in self._clan_left.items() if k in self._clan_changed}
         return await self.apply_clan(player, clan_id, clan_tag, clan_name)
 
     async def _apply_pending_clan(self, key: str, delay: float) -> None:
