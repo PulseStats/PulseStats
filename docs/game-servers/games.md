@@ -74,7 +74,8 @@ which is built on it. The teams are `survivor` (Left 4 Dead 2's passing survivor
 - **The infected are mostly bots** in a campaign, and the daemon drops an event that names a bot unless the server
   includes bots (`IncludeBotsInvoled`). So a special infected killed is credited to the killer alone, as
   `killed_<class>`, and adds to their `special_kills`. A survivor helping a bot teammate is credited the same way.
-  The `kills` / `deaths` of `player_death` are the fights between players (versus).
+  The `kills` / `deaths` of `player_death`, the headshots and the kill streaks are the fights between players
+  (versus).
 - **The horde**: every common infected killed is added up per survivor and sent with the hits as one
   `infected_kills` event (`common_kills`, `common_headshots`, per map and per server too).
 - **Classes**: `player_class` when a player spawns (`survivor`, or the special infected), their `current_class`

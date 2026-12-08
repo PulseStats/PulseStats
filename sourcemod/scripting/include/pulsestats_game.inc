@@ -128,6 +128,16 @@ stock bool PulseStats_IsTeamKill(int attacker, int victim)
 	return team > 1 && team == GetClientTeam(victim);
 }
 
+/**
+ * Whether the daemon counts a kill of this victim: an event that names a bot is dropped unless the server includes
+ * them (IncludeBotsInvoled). A headshot or a kill streak names the killer alone, so it would count without its kill.
+ */
+stock bool PulseStats_IsCountedVictim(int victim)
+{
+	return victim > 0 && victim <= MaxClients && IsClientInGame(victim)
+		&& (!IsFakeClient(victim) || PulseStats_BotsCountWhenInvolved());
+}
+
 /** A team kill (see PulseStats_IsTeamKill): attacker, victim, the weapon and the map. Only worth points (#254). */
 stock bool PulseStats_PushTeamKill(int attacker, int victim, const char[] weapon, const char[] map)
 {

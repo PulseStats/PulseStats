@@ -64,7 +64,8 @@ back.
   count towards it, not the AFK players, the spectators or the bots (`MinPlayersActive`, `MinPlayersBot`), and every
   round start says in the chat that stats are paused and how many more players it takes. A kill streak only counts
   the kills that were counted: the kills from before the minimum was reached do not pay out later.
-- **Bots.** Bots and events involving bots are ignored, unless you turn them on in **Settings**.
+- **Bots.** Bots and events involving bots are ignored, unless you turn them on in **Settings**: killing a bot gives
+  no kill, no headshot and no kill streak.
 
 ## Time windows: maps, days, weeks
 

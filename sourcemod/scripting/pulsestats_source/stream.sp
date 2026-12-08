@@ -272,7 +272,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	bool headshot = Stream_IsHeadshot(event, victim);
 	Stream_PushDeath(event, attacker, victim, headshot);
 
-	if (attacker > 0 && attacker != victim)
+	// a kill the daemon does not count has no headshot and is no part of a streak: a bot's, or one whose victim is
+	// not a player at all (Left 4 Dead's common infected and Witch die in player_death too, with userid 0)
+	if (attacker > 0 && attacker != victim && PulseStats_IsCountedVictim(victim))
 	{
 		g_iKillStreak[attacker]++;
 		if (headshot)
