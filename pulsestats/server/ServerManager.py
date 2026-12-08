@@ -141,6 +141,8 @@ class ServerManager:
             describe = getattr(repo, "load_game_config_descriptions", None)
             descriptions = await asyncio.to_thread(describe, game_id) if describe is not None else {}
             server.config.set_game_defaults(await asyncio.to_thread(loader, game_id), descriptions)
+        # the config groups that are on right now go on top (a Christmas event that started while we were down)
+        await server.config_groups.reload()
 
     # ----------------------------------------------------------------------------------
     # Authentication / connection lifecycle

@@ -33,7 +33,10 @@ from pulsestats.api.web.schemas import (
     ApplyPackBody,
     PackGenerateBody,
     COUNTDOWN_REQUIRED,
+    CONFIG_GROUP_REQUIRED,
     ConfigCopyBody,
+    ConfigGroupCreateBody,
+    ConfigGroupUpdateBody,
     CountdownCreateBody,
     CountdownUpdateBody,
     SCHEDULE_REQUIRED,
@@ -45,8 +48,9 @@ from pulsestats.api.web.schemas import (
     check_schedule,
 )
 from pulsestats.api.web.security import new_server_token
-from pulsestats.api.web.serializers import countdown_row, countdown_target, schedule_row
+from pulsestats.api.web.serializers import config_group_row, countdown_row, countdown_target, schedule_row
 from pulsestats.resolvers.Evaluator import config_formula_names
+from pulsestats.server.ConfigGroups import CONFIG_GROUP_CHECK_SECONDS, check_group
 from pulsestats.server.ServerConfig import ServerConfig
 
 router = APIRouter(prefix="/api/servers", tags=["servers"])
@@ -159,9 +163,14 @@ async def get_config(
     for key in sorted(merged):
         source = "override" if key in overrides else ("default" if key in defaults else
                                                       (server.config.source_of(key) or "plugin"))
+        group = server.config.group_of(key)
+        if group is not None:
+            # a config group that is on sets it now: what the server goes back to is `base`
+            source = "group"
         items.append({"key": key, "value": merged[key], "source": source,
                       "override": overrides.get(key), "default": defaults.get(key),
-                      "description": server.config.description_of(key)})
+                      "description": server.config.description_of(key),
+                      **({"group": group, "base": server.config.base_value(key)} if group is not None else {})})
     return {"items": items, "overrides": overrides}
 
 
@@ -413,6 +422,124 @@ async def rotate_token(
     await context.handler.server_manager.drop_connection(server, "its token was replaced")
     await context.audit(viewer, "server.token", f"server:{server.short_name}", ip=client_ip(request))
     return {"token": token, "note": "Shown once. Set it as sm_pulsestats_token on the game server."}
+
+
+# ======================================================================================
+# Config groups (pulsestats_config_groups, server/ConfigGroups.py)
+# ======================================================================================
+@router.get("/{server_ref}/config-groups")
+async def list_config_groups(
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    """The server's config groups, each saying whether it is on right now, and how often that is checked."""
+    rows = await context.run(repository.list_config_groups, server.id)
+    active = set(server.config_groups.names())
+    return {"items": [config_group_row(row, row["name"] in active) for row in rows],
+            "active": sorted(active), "check_interval_seconds": CONFIG_GROUP_CHECK_SECONDS}
+
+
+def _check_group_values(server: Any, values: dict[str, Any]) -> None:
+    """
+    The keys a group sets are config keys, and a key the server already has keeps its kind (a boolean stays a
+    boolean), exactly like the editor's own check: a group that turns `MinPlayers` into "ten" would break the
+    server the moment it came on, which is the moment nobody is watching.
+    """
+    invalid = [key for key in values if not ServerConfig.valid_key(key)]
+    if invalid:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid config keys: {', '.join(invalid)}")
+    for key, value in values.items():
+        current = server.config.base_value(key)
+        if current is not None and not _same_kind(current, value, formulas=not server.config.is_setting(key)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"'{key}' is a {_kind(current)}, not a {_kind(value)} ({value!r})")
+
+
+async def _assert_group_name_free(context: WebContext, repository: WebRepository, server_id: int, name: str) -> None:
+    rows = await context.run(repository.list_config_groups, server_id)
+    if any(row["name"] == name for row in rows):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A config group named '{name}' already exists")
+
+
+async def _group_answer(context: WebContext, repository: WebRepository, server: Any, group_id: int) -> dict:
+    """Apply what was just written to the running server, then answer with the row as it is now."""
+    await server.config_groups.reload()
+    row = await context.run(repository.get_config_group, group_id, server.id)
+    return config_group_row(row, row["name"] in server.config_groups.names()) if row else {"id": group_id}
+
+
+@router.post("/{server_ref}/config-groups", status_code=status.HTTP_201_CREATED)
+async def create_config_group(
+    body: ConfigGroupCreateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    fields = body.model_dump()
+    try:
+        check_group(fields)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    _check_group_values(server, body.config_values)
+    await _assert_group_name_free(context, repository, server.id, body.name)
+    group_id = await context.run(repository.create_config_group, server.id, **fields)
+    await context.audit(viewer, "config_group.create", f"server:{server.short_name}/{body.name}",
+                        body.model_dump(mode="json"), client_ip(request))
+    return await _group_answer(context, repository, server, group_id)
+
+
+@router.patch("/{server_ref}/config-groups/{group_id}")
+async def update_config_group(
+    group_id: int,
+    body: ConfigGroupUpdateBody,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    row = await context.run(repository.get_config_group, group_id, server.id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such config group")
+    fields = body.model_dump(exclude_unset=True)
+    nulls = [key for key in CONFIG_GROUP_REQUIRED if key in fields and fields[key] is None]
+    if nulls:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"These fields cannot be null: {', '.join(nulls)}")
+    try:
+        check_group({**row, **fields})
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    if "config_values" in fields:
+        _check_group_values(server, fields["config_values"])
+    if "name" in fields and fields["name"] != row["name"]:
+        await _assert_group_name_free(context, repository, server.id, fields["name"])
+    await context.run(repository.update_config_group, group_id, **fields)
+    await context.audit(viewer, "config_group.update", f"server:{server.short_name}/{row['name']}",
+                        body.model_dump(mode="json", exclude_unset=True), client_ip(request))
+    return await _group_answer(context, repository, server, group_id)
+
+
+@router.delete("/{server_ref}/config-groups/{group_id}")
+async def delete_config_group(
+    group_id: int,
+    request: Request,
+    context: WebContext = Depends(get_context),
+    server: Any = Depends(get_server),
+    viewer: Viewer = Depends(require(perms.PERM_SERVERS_MANAGE)),
+    repository: WebRepository = Depends(web_repository),
+) -> dict:
+    row = await context.run(repository.get_config_group, group_id, server.id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such config group")
+    await context.run(repository.delete_config_group, group_id)
+    await server.config_groups.reload()              # its values go with it, now
+    await context.audit(viewer, "config_group.delete", f"server:{server.short_name}/{row['name']}",
+                        ip=client_ip(request))
+    return {"success": True}
 
 
 # ======================================================================================

@@ -30,6 +30,7 @@ from pulsestats.period.PeriodManager import PeriodManager
 from pulsestats.player.PlayerManager import PlayerManager
 from pulsestats.resolvers.ContextResolver import LazyView
 from pulsestats.schedule.ScheduleManager import ScheduleManager
+from pulsestats.server.ConfigGroups import ConfigGroupManager
 from pulsestats.server.Connection import Connection
 from pulsestats.server.ServerConfig import ServerConfig
 from pulsestats.utils.common import utcnow
@@ -93,6 +94,7 @@ class Server:
         self.player_manager = PlayerManager(self)
         self.period_manager = PeriodManager(self, self.repository)      # periods + awards
         self.schedule_manager = ScheduleManager(self, self.repository)  # operator-configured maintenance
+        self.config_groups = ConfigGroupManager(self, self.repository)  # seasonal config values (Christmas...)
 
         # only one flush at a time (periodic loop, disconnect and shutdown can all ask for one)
         self._flush_lock = asyncio.Lock()
@@ -508,6 +510,8 @@ class Server:
             # (`player.infos.current_team.target_name`), and built only when something reads it (LazyView)
             "online_players": [LazyView(session.player.to_context) for session in online if session.player is not None],
             "max_players": self.max_players_count,
+            # the config groups that are on now: `"christmas" in server.config_groups` (server/ConfigGroups.py)
+            "config_groups": self.config_groups.names(),
         }
         # MinPlayers: `server.counting.counted` is false while the stats are paused, so a pack can say so (the
         # round_start notice of the shipped packs) - `players` is who MinPlayers counts (MinPlayersActive,
