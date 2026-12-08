@@ -177,6 +177,9 @@ float g_fConnectStarted;                  // GetEngineTime() of Connect(): the h
 int g_iAwaitedReplies;                    // requests sent on this connection whose reply has not come back
 float g_fWaitingSince;                    // GetEngineTime() since which the daemon owes a reply (see NoteRequestSent)
 int g_iPushInFlight;                      // request id of the event push waiting for its reply, 0 = none
+int g_iPushedEvents;                      // how many events that push carries
+int g_iLastAnswered;                      // request id of the last reply: the daemon answers in order (NoteRefusedFrame)
+int g_iOneByOne;                          // events to send one per push, after a push the daemon could not read
 
 int g_iLastRequestId;
 StringMap g_smCallbacks;                  // request id -> DataPack (plugin, function, data)
@@ -605,7 +608,7 @@ public void OnSocketConnected(Socket socket, any arg)
 	hello.SetString("token", token);
 	hello.SetInt("version", PS_PROTOCOL_VERSION);
 	char buffer[512];
-	hello.Encode(buffer, sizeof(buffer));
+	EncodeJson(hello, buffer, sizeof(buffer));
 	json_cleanup_and_delete(hello);
 	SendFrame(buffer, strlen(buffer));
 }
@@ -773,6 +776,7 @@ void HandleHandshake(JSON_Object reply)
 
 	g_bAuthRefused = false;
 	g_bReady = true;
+	g_iLastAnswered = g_iLastRequestId;
 	g_iServerId = reply.GetInt("id", -1);
 	g_fHeartbeat = GetJsonFloat(reply, "heartbeat", 40.0);
 	if (g_fHeartbeat < 1.0)
@@ -821,6 +825,10 @@ void HandleReply(JSON_Object reply, const char[] message)
 	int requestId = reply.GetInt("request_id", -1);
 	bool success = reply.GetBool("success", false);
 	NoteReplyReceived();
+	if (requestId > 0)
+		g_iLastAnswered = requestId;
+	else if (!success)
+		NoteRefusedFrame();
 	// the event push that was waiting: the next one may go (SendQueuedEvents sends one at a time)
 	bool pushAnswered = g_iPushInFlight != 0 && requestId == g_iPushInFlight;
 	if (pushAnswered)
@@ -866,8 +874,40 @@ void HandleReply(JSON_Object reply, const char[] message)
 	if (data != null && data.HasKey("stored_seq"))
 		ForgetStoredEvents(data.GetInt("stored_seq", 0));
 	// a backlog (after a reconnection) goes out at the pace the daemon answers, not one batch per timer tick
-	if (pushAnswered && g_alEvents.Length - g_iSentEvents >= PS_EVENTS_PER_PUSH)
+	if (pushAnswered && (g_iOneByOne > 0 || g_alEvents.Length - g_iSentEvents >= PS_EVENTS_PER_PUSH))
 		SendQueuedEvents();
+}
+
+/**
+ * The daemon could not read a frame: its answer has no request id, and it closes the connection. It answers in
+ * order, so the frame is the one after the last it answered.
+ *
+ * When that is an event push, the same push would be refused after every reconnection and no event of this server
+ * would ever be counted again. So its events are sent one at a time, and one that is refused alone is dropped. The
+ * events the core encodes are always valid (EncodeJson): this is for whatever else can go wrong with one, and for
+ * the JSON another plugin wrote by hand.
+ */
+void NoteRefusedFrame()
+{
+	if (g_iPushInFlight == 0 || g_iPushInFlight != (g_iLastAnswered % 2000000000) + 1)
+		return;
+	if (g_iPushedEvents > 1)
+	{
+		LogError("The PulseStats daemon could not read a push of %d events: they are sent again one at a time", g_iPushedEvents);
+		g_iOneByOne = g_iPushedEvents;
+		return;
+	}
+	int index = g_iSentEvents - 1;
+	if (index < 0)
+		return;                                          // the queue was full and dropped it already
+	QueuedEvent event;
+	g_alEvents.GetArray(index, event);
+	LogError("The PulseStats daemon cannot read the event '%s', it is dropped: %s", event.name, event.data);
+	for (int i = index + 1; i < g_alEvents.Length; i++)
+		g_alEvents.SwapAt(i - 1, i);
+	g_alEvents.Resize(g_alEvents.Length - 1);
+	g_iSentEvents--;
+	FailEventCallback(event.callback, event.seq, "error", "the daemon cannot read its data");
 }
 
 /** {"event": "award_given", "notifications": [{"recipient", "target_name", "message"}, ...]} -> PulseStats_OnNotify */
@@ -877,14 +917,14 @@ void HandleNotify(JSON_Object notify)
 		return;
 	char eventName[PS_EVENT_NAME];
 	notify.GetString("event", eventName, sizeof(eventName));
-	int size = notify.EncodeSize() + 1;
+	int size = JsonSize(notify) + 1;
 	if (size > PS_FORWARD_MAX)
 	{
 		LogError("The notifications of '%s' are too large to hand to the game plugins (%d bytes, max %d): not shown", eventName, size - 1, PS_FORWARD_MAX - 1);
 		return;
 	}
 	char[] encoded = new char[size];
-	notify.Encode(encoded, size);
+	EncodeJson(notify, encoded, size);
 	Call_StartForward(g_fwdOnNotify);
 	Call_PushString(eventName);
 	Call_PushString(encoded);
@@ -1266,17 +1306,19 @@ public any Native_PushEvent(Handle plugin, int numParams)
 	}
 	char data[PS_EVENT_DATA];
 	GetNativeString(2, data, sizeof(data));
-	// `encoded` (PulseStats_PushJsonEvent sets it): the data is what sm-json has just encoded, valid JSON, so only
-	// its braces are checked - parsing it again was one more full JSON pass per event on the game thread. Text
-	// built by hand is parsed: one invalid event makes the whole push invalid JSON, which the daemon answers by
-	// closing the connection, and the same push would be refused again after every reconnection.
-	bool encoded = numParams >= 5 && GetNativeCell(5);
+	// parsed whatever the caller says of it (`encoded`, the fifth parameter, is not read any more): one invalid event
+	// makes the whole push invalid JSON, and sm-json's own encoder writes invalid JSON for some player names. Only
+	// what the core encoded itself skips this (PulseStatsEvent.Send), which is every event of PulseStats' plugins.
 	// (name, data_json, callback, data): a plugin compiled before the callback passes only the first two
 	Function callback = numParams >= 3 ? GetNativeFunction(3) : INVALID_FUNCTION;
-	return QueueEvent(plugin, name, data, encoded, callback, numParams >= 4 ? GetNativeCell(4) : 0);
+	return QueueEvent(plugin, name, data, false, callback, numParams >= 4 ? GetNativeCell(4) : 0);
 }
 
-/** Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`. */
+/**
+ * Queue one event (PulseStats_PushEvent, PulseStatsEvent.Send). `callback` is a function of `plugin`.
+ * `encoded`: the data is EncodeJson's, whole. It is valid JSON, and parsing it again was one more full pass per
+ * event on the game thread.
+ */
 bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encoded, Function callback, any cbdata)
 {
 	QueuedEvent event;
@@ -1287,10 +1329,9 @@ bool QueueEvent(Handle plugin, const char[] name, const char[] data, bool encode
 		return false;
 	}
 	strcopy(event.data, sizeof(event.data), data);
-	int length = strlen(event.data);
 	if (event.data[0] == '\0')
 		strcopy(event.data, sizeof(event.data), "{}");
-	else if (encoded ? !(event.data[0] == '{' && event.data[length - 1] == '}') : !IsJsonObject(event.data))
+	else if (!encoded && !IsJsonObject(event.data))
 	{
 		LogError("The data of PulseStats event '%s' is not a JSON object: %s", event.name, event.data);
 		return false;
@@ -1429,10 +1470,8 @@ public any Native_EventBuilder_Send(Handle plugin, int numParams)
 	if (!GetBuilder(builder, key))
 		return false;
 	char data[PS_EVENT_DATA];
-	int size = builder.data.EncodeSize();
+	int size = EncodeJson(builder.data, data, sizeof(data));
 	bool fits = size < sizeof(data);
-	if (fits)
-		builder.data.Encode(data, sizeof(data));
 	FreeBuilder(builder, key);
 	if (!fits)
 	{
@@ -1891,7 +1930,7 @@ public any Native_Json_EncodeSize(Handle plugin, int numParams)
 {
 	JsonLease lease;
 	JSON_Object value = LentJson(lease);
-	return value != null ? value.EncodeSize() : 0;
+	return value != null ? JsonSize(value) : 0;
 }
 
 public any Native_Json_Encode(Handle plugin, int numParams)
@@ -1901,11 +1940,8 @@ public any Native_Json_Encode(Handle plugin, int numParams)
 	int maxlen = GetNativeCell(3);
 	if (value == null || maxlen < 1)
 		return false;
-	// EncodeSize is sm-json's upper bound, not the length: the text itself says whether it fits
-	int size = value.EncodeSize() + 1;
-	char[] buffer = new char[size];
-	value.Encode(buffer, size);
-	if (strlen(buffer) >= maxlen)
+	char[] buffer = new char[maxlen];
+	if (EncodeJson(value, buffer, maxlen) >= maxlen)
 		return false;
 	SetNativeString(2, buffer, maxlen);
 	return true;
@@ -2129,6 +2165,11 @@ void SendQueuedEvents()
 	int count = total - g_iSentEvents;
 	if (count > PS_EVENTS_PER_PUSH)
 		count = PS_EVENTS_PER_PUSH;
+	if (g_iOneByOne > 0)
+	{
+		g_iOneByOne--;
+		count = 1;
+	}
 
 	int itemSize = PS_EVENT_NAME + PS_EVENT_DATA + 64;
 	int size = count * itemSize + 128;
@@ -2172,6 +2213,7 @@ void SendQueuedEvents()
 	SendFrame(request, written);
 	NoteRequestSent();
 	g_iPushInFlight = requestId;
+	g_iPushedEvents = count;
 	g_iSentEvents += count;
 }
 
@@ -2238,8 +2280,9 @@ void FailEventCallback(int id, int seq, const char[] status, const char[] error)
 	result.SetString("status", status);
 	result.SetString("error", error);
 	result.SetObject("changes", new JSON_Array());
-	char buffer[512];
-	result.Encode(buffer, sizeof(buffer));
+	int size = JsonSize(result) + 1;
+	char[] buffer = new char[size];
+	EncodeJson(result, buffer, size);
 	json_cleanup_and_delete(result);
 	CallEventCallback(id, false, buffer);
 }
@@ -2280,14 +2323,14 @@ void ReportEvents(ArrayList pushed, JSON_Object reply, bool success)
 			FailEventCallback(id, seq, "error", error);
 			continue;
 		}
-		int size = report.EncodeSize() + 1;
+		int size = JsonSize(report) + 1;
 		if (size > PS_FORWARD_MAX)
 		{
 			FailEventCallback(id, seq, "error", "the report is too large to hand over");
 			continue;
 		}
 		char[] result = new char[size];
-		report.Encode(result, size);
+		EncodeJson(report, result, size);
 		report.GetString("status", status, sizeof(status));
 		CallEventCallback(id, StrEqual(status, "processed"), result);
 	}
@@ -2719,8 +2762,10 @@ void PushPlayer(const char[] action, JSON_Object player)
 	push.SetString("type", "player");
 	push.SetString("action", action);
 	push.SetObject("player", player);
-	char buffer[1024];
-	push.Encode(buffer, sizeof(buffer));
+	// as large as it is: a push that was cut is refused, and the player would have no session for their whole visit
+	int size = JsonSize(push) + 1;
+	char[] buffer = new char[size];
+	EncodeJson(push, buffer, size);
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer);
 }
@@ -2734,9 +2779,198 @@ void PushServerInfo()
 	push.SetString("type", "server");
 	push.SetObject("server", server);
 	char buffer[512];
-	push.Encode(buffer, sizeof(buffer));
+	EncodeJson(push, buffer, sizeof(buffer));
 	json_cleanup_and_delete(push);
 	SendRequest("push", buffer);
+}
+
+// ==================================================================================================
+// JSON encoding
+// ==================================================================================================
+// The core's own and not sm-json's Encode, which is wrong about the text players choose (names, chat, clans):
+//   - a byte that is not UTF-8 (a name or a chat line cut inside a character, a cfg saved as ANSI) makes its buffer
+//     too small, and the end of the text can be cut inside an escape: the push is not valid JSON any more, and the
+//     daemon closes the connection on it;
+//   - a character past U+FFFF (an emoji) is written as another one;
+//   - a control character is left as it is, which is not valid JSON either.
+// This one writes UTF-8 as it is, which is what the daemon reads, and takes one pass.
+
+/**
+ * Encode `value`. Returns the length of its whole text, as snprintf does: when that is maxlen or more, the text in
+ * the buffer is cut and must not be used.
+ */
+int EncodeJson(JSON_Object value, char[] buffer, int maxlen)
+{
+	int pos = 0;
+	WriteJson(value, buffer, maxlen, pos);
+	if (maxlen > 0)
+		buffer[pos < maxlen ? pos : maxlen - 1] = '\0';
+	return pos;
+}
+
+/** The length of its text: a buffer of this + 1 fits it. */
+int JsonSize(JSON_Object value)
+{
+	char none[1];
+	return EncodeJson(value, none, 0);
+}
+
+// what these write past maxlen is only counted
+
+void WriteJson(JSON_Object value, char[] buffer, int maxlen, int &pos)
+{
+	bool isArray = value.IsArray;
+	WriteJsonText(isArray ? "[" : "{", buffer, maxlen, pos);
+	int length = value.Length;
+	bool first = true;
+	for (int i = 0; i < length; i++)
+	{
+		int keySize = value.GetKeySize(i);
+		char[] key = new char[keySize];
+		value.GetKey(i, key, keySize);
+		JSONCellType type = value.GetType(key);
+		if (type == JSON_Type_Invalid)
+			continue;
+
+		if (!first)
+			WriteJsonText(",", buffer, maxlen, pos);
+		first = false;
+		if (!isArray)
+		{
+			WriteJsonString(key, buffer, maxlen, pos);
+			WriteJsonText(":", buffer, maxlen, pos);
+		}
+
+		char number[64];                                 // the longest is a float: 39 digits, the point and 6 more
+		switch (type)
+		{
+			case JSON_Type_String:
+			{
+				int size = value.GetSize(key);
+				char[] text = new char[size];
+				value.GetString(key, text, size);
+				WriteJsonString(text, buffer, maxlen, pos);
+			}
+			case JSON_Type_Int:
+			{
+				IntToString(value.GetInt(key), number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+#if SM_INT64_SUPPORTED
+			case JSON_Type_Int64:
+			{
+				int int64[2];
+				value.GetInt64(key, int64);
+				Int64ToString(int64, number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+#endif
+			case JSON_Type_Float:
+			{
+				FormatJsonFloat(value.GetFloat(key), number, sizeof(number));
+				WriteJsonText(number, buffer, maxlen, pos);
+			}
+			case JSON_Type_Bool:
+				WriteJsonText(value.GetBool(key) ? "true" : "false", buffer, maxlen, pos);
+			case JSON_Type_Object:
+			{
+				JSON_Object child = value.GetObject(key);
+				if (child != null)
+					WriteJson(child, buffer, maxlen, pos);
+				else
+					WriteJsonText("null", buffer, maxlen, pos);
+			}
+		}
+	}
+	WriteJsonText(isArray ? "]" : "}", buffer, maxlen, pos);
+}
+
+/** "1.5", "2.0"; null for what JSON has no number for (NaN, infinity: every bit of the exponent is set). */
+void FormatJsonFloat(float value, char[] buffer, int maxlen)
+{
+	if ((view_as<int>(value) & 0x7F800000) == 0x7F800000)
+	{
+		strcopy(buffer, maxlen, "null");
+		return;
+	}
+	FloatToString(value, buffer, maxlen);
+	int last = strlen(buffer) - 1;
+	while (last > 1 && buffer[last] == '0' && buffer[last - 1] != '.')
+		buffer[last--] = '\0';
+}
+
+/** Text that needs no escape. */
+void WriteJsonText(const char[] text, char[] buffer, int maxlen, int &pos)
+{
+	if (pos < maxlen)
+		strcopy(buffer[pos], maxlen - pos, text);
+	pos += strlen(text);
+}
+
+/** A quoted string, valid JSON and valid UTF-8 whatever bytes `text` has: a broken character becomes one '?'. */
+void WriteJsonString(const char[] text, char[] buffer, int maxlen, int &pos)
+{
+	WriteJsonText("\"", buffer, maxlen, pos);
+	int i = 0;
+	while (text[i] != '\0')
+	{
+		int c = text[i];
+		int bytes = 1;
+		if (c >= 0x80)
+		{
+			bytes = Utf8Length(text[i]);
+			if (bytes == 0)
+			{
+				WriteJsonText("?", buffer, maxlen, pos);
+				i++;
+				while ((text[i] & 0xC0) == 0x80)         // the rest of the broken character
+					i++;
+				continue;
+			}
+		}
+		else if (c == '"' || c == '\\')
+			WriteJsonText("\\", buffer, maxlen, pos);
+		else if (c < 0x20)
+		{
+			int digit = c & 0x0F;
+			WriteJsonText(c < 0x10 ? "\\u000" : "\\u001", buffer, maxlen, pos);
+			if (pos < maxlen)
+				buffer[pos] = digit < 10 ? '0' + digit : 'a' + digit - 10;
+			pos++;
+			i++;
+			continue;
+		}
+		for (int end = i + bytes; i < end; i++)
+		{
+			if (pos < maxlen)
+				buffer[pos] = text[i];
+			pos++;
+		}
+	}
+	WriteJsonText("\"", buffer, maxlen, pos);
+}
+
+/**
+ * How many bytes the UTF-8 character at the start of `text` (a byte of 0x80 or more) has; 0 when it is not one.
+ * The terminating zero continues no character, so a text that ends inside one is never read past its end.
+ */
+int Utf8Length(const char[] text)
+{
+	int lead = text[0];
+	if (lead < 0xC2 || lead > 0xF4)
+		return 0;
+	int bytes = lead < 0xE0 ? 2 : (lead < 0xF0 ? 3 : 4);
+	for (int i = 1; i < bytes; i++)
+	{
+		if ((text[i] & 0xC0) != 0x80)
+			return 0;
+	}
+	// the second byte tells what is not a character: written longer than it is, a surrogate, past U+10FFFF
+	int second = text[1];
+	if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second > 0x9F)
+		|| (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second > 0x8F))
+		return 0;
+	return bytes;
 }
 
 // ==================================================================================================
