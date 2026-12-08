@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "red_wins", "blue_wins", "kills", "headshots"],
                 "image": "/api/images/games/tf2/maps/{target_name_lower}.jpg"
             }
         }

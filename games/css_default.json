@@ -24,6 +24,8 @@
             "code": "weapon",
             "display_name": "Weapons",
             "data": {
+                "_comment_overview_tiles": "overview_tiles: the tiles at the top of the page of one of its entities, in order - stats, infos (info:<key>) and the page's own (@rank); an admin changes them from the panel (Overview tiles on the page), and that choice stays when the pack is applied again",
+                "overview_tiles": ["@rank", "kills"],
                 "type_image": "/api/images/types/weapon.svg",
                 "image": "/api/images/games/css/weapons/{target_name_lower}.png",
                 "auto_create": true
@@ -34,6 +36,7 @@
             "display_name": "Maps",
             "_comment": "breakdown: when a map period closes, each player's counters are added to their totals on that map (a player's stats per map, kept after PeriodCleanupTimeDays)",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "ct_wins", "ts_wins", "kills", "headshots", "bombs_planted", "bombs_defused"],
                 "type_image": "/api/images/types/map.svg",
                 "image": "/api/images/games/css/maps/{target_name_lower}.jpg",
                 "image_fit": "cover",
@@ -45,6 +48,7 @@
             "code": "team",
             "display_name": "Teams",
             "data": {
+                "overview_tiles": ["@rank", "round_wins", "team_points"],
                 "type_image": "/api/images/types/team.svg",
                 "auto_create": true
             }
@@ -84,6 +88,7 @@
             "code": "hitgroup",
             "display_name": "Hit Groups",
             "data": {
+                "overview_tiles": ["@rank", "hits_count"],
                 "auto_create": false,
                 "type_image": "/api/images/hitgroups/svg/overview.svg"
             }

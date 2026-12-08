@@ -42,6 +42,7 @@ from pulsestats.api.web.dependencies import (
     get_server,
     get_viewer,
     require,
+    restricted_allowed,
     web_repository,
 )
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
@@ -676,7 +677,8 @@ async def server_best(
     before - each one IS that type's leaderboard (or, for a group, its listing) at limit 1 - kept for a minute
     per server and per what the viewer may see.
     """
-    key = ("server_best", server.id, _hidden_allowed(viewer), viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
+    key = ("server_best", server.id, _hidden_allowed(viewer), restricted_allowed(viewer),
+           viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
            viewer.can(perms.PERM_PLAYERS_VIEW), viewer.can(perms.PERM_ENTITIES_VIEW))
     return await context.cached_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
 
@@ -684,7 +686,7 @@ async def server_best(
 async def _server_best(context: WebContext, repository: WebRepository, server: Any, viewer: Viewer) -> dict:
     first = Paging(limit=1, offset=0)
     items: list[dict[str, Any]] = []
-    for entity_type in ser.sorted_types(server, _hidden_allowed(viewer)):
+    for entity_type in ser.sorted_types(server, _hidden_allowed(viewer), restricted_allowed(viewer)):
         summary = ser.entity_type_summary(entity_type, None, server)
         if summary["is_server"] or summary["is_log"] or not viewer.can(_read_permission(entity_type)):
             continue

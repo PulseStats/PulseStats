@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "consortium_wins", "empire_wins", "kills", "headshots"],
                 "image": "/api/images/games/nd/maps/{target_name_lower}.jpg"
             }
         }

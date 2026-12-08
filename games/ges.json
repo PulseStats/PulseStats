@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "mi6_wins", "janus_wins", "kills", "headshots"],
                 "image": "/api/images/games/ges/maps/{target_name_lower}.jpg"
             }
         }

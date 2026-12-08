@@ -3,6 +3,12 @@
     "extends": "source_default.json",
     "entity_types": [
         {
+            "code": "map",
+            "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "survivor_wins", "undead_wins", "kills", "headshots"]
+            }
+        },
+        {
             "code": "player",
             "data": {
                 "favourites": {

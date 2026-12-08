@@ -20,13 +20,21 @@ The built-in roles are created on the first start (editable, not deletable):
 |---|---|
 | **Administrator** | everything, including panel users and settings (it always keeps `*`) |
 | **Manager** | runs the servers: schema, entities, players, schedules, countdowns, server configuration, hidden servers |
-| **Moderator** | watches the servers and moderates players (privacy flags), sees player IPs and the event log |
+| **Moderator** | watches the servers and moderates players (privacy flags), sees player IPs, the event log and the staff-only entity types |
 | **Viewer** | read-only, and the role visitors get when they are not signed in (`WebAPI.AnonymousRole`) |
 
 `WebAPI.AnonymousRole` is what makes the public stats pages work: a request without a session is not an error, it
 is simply a viewer with that role's permissions. Set it to `""` and the whole site needs a login. Hidden games,
 hidden servers and hidden stats are only ever serialized for someone holding `hidden.view`, and player IPs (plus the
 profiles of players who set `hide_profile`) need `players.view_sensitive`.
+
+**Staff-only entity types.** An entity type's editor (**Who sees it**) keeps a type for staff: the chat messages, for
+example, read by the people who moderate and not by every visitor. Such a type (`data.restricted`) is left out of the
+listings, of a profile's chat history and of the server's best, and its pages are a 404, for every role without
+`entities.view_restricted` (or `hidden.view`, which sees everything). Moderator and Manager have it, Viewer does not.
+A role created by an older version does not have it yet: give it to the Moderator role (and any role of your own that is staff)
+in the role editor. **Hidden** in the same list is the stricter choice, for `hidden.view` only. Either survives the
+plugin applying its pack again on the next connect.
 
 **What a visitor is not shown about the daemon**. The site is stats; how the daemon goes about producing
 them is the team's business, and a reader has no use for it. So the operator half of it is behind a permission

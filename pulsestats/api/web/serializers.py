@@ -513,7 +513,7 @@ def period_day(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any]:
+def server_detail(server: Server, include_hidden: bool = False, include_restricted: bool | None = None) -> dict[str, Any]:
     payload = server_summary(server)
     payload.update({
         "last_seq": server.last_seq,
@@ -521,7 +521,7 @@ def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any
         "buffered_events": len(server.event_buffer),
         "cached_entities": server.entity_manager.cached_entity_count,
         "entity_types": [entity_type_summary(entity_type, server=server)
-                         for entity_type in sorted_types(server, include_hidden)],
+                         for entity_type in sorted_types(server, include_hidden, include_restricted)],
         "open_periods": [open_period(server, period) for period in server.period_manager.open.values()],
         "period_types": [
             {
@@ -544,11 +544,27 @@ def server_detail(server: Server, include_hidden: bool = False) -> dict[str, Any
     return payload
 
 
-def sorted_types(server: Server, include_hidden: bool = False) -> list[EntityType]:
-    """The entity types of a server: player first, then the server itself, then the rest alphabetically."""
-    types = list(server.entity_manager.entity_types.values())
-    if not include_hidden:
-        types = [entity_type for entity_type in types if not entity_type.data.get("hidden")]
+def type_visible(entity_type: EntityType, include_hidden: bool = False, include_restricted: bool | None = None) -> bool:
+    """
+    Whether a viewer sees an entity type at all: a hidden one needs `hidden.view` (`include_hidden`), a staff-only
+    one (`data.restricted`) `entities.view_restricted` (`include_restricted`) - or `hidden.view`, which sees
+    everything. `include_restricted` left out is `include_hidden`.
+    """
+    if include_restricted is None:
+        include_restricted = include_hidden
+    if entity_type.is_hidden and not include_hidden:
+        return False
+    return not entity_type.is_restricted or include_restricted or include_hidden
+
+
+def sorted_types(server: Server, include_hidden: bool = False,
+                 include_restricted: bool | None = None) -> list[EntityType]:
+    """
+    The entity types of a server the viewer sees (type_visible): player first, then the server itself, then the
+    rest alphabetically.
+    """
+    types = [entity_type for entity_type in server.entity_manager.entity_types.values()
+             if type_visible(entity_type, include_hidden, include_restricted)]
 
     def key(entity_type: EntityType) -> tuple:
         rank = 0 if entity_type.is_player else (1 if entity_type.code == SERVER_ENTITY_TYPE else 2)
@@ -593,7 +609,9 @@ def entity_type_summary(entity_type: EntityType, entities_count: int | None = No
         # EntityType.is_log. The panel cannot work it out on its own - it never sees the hidden definitions -
         # and a type wrongly read as a log loses its names, its links and its editing.
         "is_log": entity_type.is_log,
-        "hidden": bool(entity_type.data.get("hidden")),
+        "hidden": entity_type.is_hidden,
+        # staff only: seen with entities.view_restricted (or hidden.view), see type_visible
+        "restricted": entity_type.is_restricted,
         # the default image of this type's ENTITIES (an entity's own data.image wins); the panel shows it as a
         # fallback behind each row. A pattern that names the entity (`{target_name}`) is one picture per entity
         # and none for the type, so it is null here; `image_setting` is what is stored, for the type's editor.
@@ -991,8 +1009,8 @@ def listed_infos(definitions: Sequence[EntityInfoDefinition], entity_id: int,
     return values
 
 
-def log_types_about(server: Server, entity_type: EntityType,
-                    include_hidden: bool = False) -> list[dict[str, Any]]:
+def log_types_about(server: Server, entity_type: EntityType, include_hidden: bool = False,
+                    include_restricted: bool | None = None) -> list[dict[str, Any]]:
     """
     The log types whose rows are ABOUT entities of this type: a profile's chat history (#202).
 
@@ -1009,7 +1027,7 @@ def log_types_about(server: Server, entity_type: EntityType,
     for candidate in server.entity_manager.entity_types.values():
         if not candidate.is_log or candidate is entity_type:
             continue
-        if candidate.data.get("hidden") and not include_hidden:
+        if not type_visible(candidate, include_hidden, include_restricted):
             continue
         info = next((definition for definition in candidate.infos.values()
                      if definition.value_entity_type_code == entity_type.code
@@ -1183,9 +1201,10 @@ def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = Fa
     The tiles of one entity's page, in their order: [{"kind": "stat" | "info" | "builtin", "key"}]. `page` is
     "player" (a profile), "entity" (a map, a weapon) or "group" (a country, a clan).
 
-    `data.overview_tiles` is the admin's choice (EntityType.overview_tiles): exactly those, leaving out a stat or an
-    info that is gone or hidden from this viewer, and a tile its page does not have. Without one, what each page
-    always showed: the first main or ranked stats, and a profile's playtime, activity and last seen.
+    `data.overview_tiles` is the admin's choice, else the pack's order (EntityType.overview_tiles): exactly those,
+    leaving out a stat or an info that is gone or hidden from this viewer, and a tile its page does not have. Without
+    one, the defaults: an entity's rank then its first main or ranked stats; a profile's first main or ranked stats,
+    playtime, activity and last seen.
 
     A group counts nothing of its own, so its stats are its members' (`members_type`), added up: one that does not
     add up (a text, a yes/no) is no tile. Its defaults are its members' main stats, `members_main`.
@@ -1207,6 +1226,9 @@ def overview_tiles(entity_type: EntityType, page: str, include_hidden: bool = Fa
             main = [definition.stat_key for definition in stats_type.stats.values()
                     if definition.stat_key in stats and (definition.is_main or definition.is_leaderboard)]
             chosen = [("stat", key) for key in main[:5]]
+            if page == "entity":
+                # where it stands comes first: "#3 by kills" is what a map's or a weapon's page is read for
+                chosen.insert(0, ("builtin", "rank"))
             if page == "player":
                 chosen += [("builtin", "playtime"), ("builtin", "activity"), ("builtin", "last_seen")]
     infos = {definition.info_key for definition in entity_type.infos.values()

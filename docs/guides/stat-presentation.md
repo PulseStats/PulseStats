@@ -216,18 +216,23 @@ of tiles. Which ones, and in which order, is the type's `data.overview_tiles`, a
 | --- | --- |
 | A player's profile | `"@rank"`, `"@playtime"`, `"@active_playtime"`, `"@activity"`, `"@last_seen"`, `"@created"` (first joined), `"@awards"` (how many) |
 | A group | `"@players"` (how many), `"@playtime"` (a group of players: all of them together) |
-| Any other entity | `"@rank"` |
+| Any other entity | `"@rank"` (where it stands by the stat its type is ranked by) |
 
 ```json
 {"code": "player", "data": {"overview_tiles": ["skill", "@rank", "kills", "kpd", "info:country", "@playtime", "@last_seen"]}}
 ```
 
-An admin with `definitions.manage` changes it with **Overview tiles**, at the top of any page of the type: it adds,
-removes and reorders them for every entity of that type, and **Back to the defaults** clears the choice. A pack can set
-it too. A pack that does not name `overview_tiles` keeps what the admin chose when it is applied again; one that does
-replaces it, and `null` is the defaults.
+**The pack decides the order** of its types' pages: every shipped pack names `overview_tiles` on its weapons, maps,
+teams and hit groups (and css_ze on its bosses), the rank first, then the stats a reader of that game looks for - a
+map's wins per side after how often it was played. A pack keeps it as the type's default (`data.pack_overview_tiles`).
 
-Without a choice a page shows what it always did: the first five main or ranked stats, with a profile's playtime,
-activity and last seen; for a group, its players, their playtime and their main stats. The **charts** under the tiles
+An admin with `definitions.manage` changes it with **Overview tiles**, at the top of any page of the type: it adds,
+removes and reorders them for every entity of that type, and **Back to the defaults** clears the choice, back to the
+pack's order. The admin's choice wins over the pack's, and applying the pack again - a plugin does on every connect -
+never undoes it; a pack that sets `null` drops its own order.
+
+Without either a page shows the built-in defaults: an entity's **rank** then its first five main or ranked stats; a
+profile's first five main or ranked stats, playtime, activity and last seen; for a group, its players, their playtime
+and their main stats. The **charts** under the tiles
 are of the chosen stats that the periods keep (`period_tracked`), or of the main stats when none of them is. A stat or
 an info that is deleted later, or hidden from the reader, is left out.

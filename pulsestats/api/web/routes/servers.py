@@ -25,6 +25,7 @@ from pulsestats.api.web.dependencies import (
     get_server,
     get_viewer,
     require,
+    restricted_allowed,
     web_repository,
 )
 from pulsestats.api.web.repository import WebRepository
@@ -80,7 +81,7 @@ async def get_server_detail(
     repository: WebRepository = Depends(web_repository),
 ) -> dict:
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    payload = ser.server_detail(server, include_hidden)
+    payload = ser.server_detail(server, include_hidden, restricted_allowed(viewer))
 
     types = {entity_type["id"]: entity_type for entity_type in payload["entity_types"]}
     counts = await context.run(repository.count_entities_by_type, list(types))
@@ -107,7 +108,7 @@ async def list_entity_types(
     many stats/infos it defines and how many entities it has. This is the menu of the server's pages.
     """
     include_hidden = viewer.can(perms.PERM_HIDDEN_VIEW)
-    types = ser.sorted_types(server, include_hidden)
+    types = ser.sorted_types(server, include_hidden, restricted_allowed(viewer))
     counts = await context.run(repository.count_entities_by_type, [entity_type.id for entity_type in types])
     return {"items": [ser.entity_type_summary(entity_type, counts.get(entity_type.id, 0), server)
                       for entity_type in types]}

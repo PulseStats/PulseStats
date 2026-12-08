@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "combine_wins", "rebels_wins", "kills", "headshots"],
                 "image": "/api/images/games/hl2mp/maps/{target_name_lower}.jpg"
             }
         }

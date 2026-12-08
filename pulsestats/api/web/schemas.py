@@ -308,6 +308,8 @@ class EntityTypeCreateBody(Body):
     auto_create: bool = Field(False, description="Unknown target names seen in events create an entity")
     keep_in_memory: bool = Field(True, description="False for write-once types (chat messages): not cached")
     hidden: bool = Field(False, description="Only visible to a viewer with 'hidden.view'")
+    restricted: bool = Field(False, description="Staff only: visible to a viewer with 'entities.view_restricted' "
+                                                "(or 'hidden.view')")
     image: str | None = Field(None, max_length=256, description="Default image of the type's entities")
     type_image: str | None = Field(None, max_length=256,
                                    description="The TYPE's own icon, separate from its entities' default")
@@ -327,10 +329,12 @@ class EntityTypeUpdateBody(Body):
     overview_tiles: list[str] | None = Field(
         None, max_length=16, description='The tiles at the top of the page of one of its entities, in order (#545): stat '
                                          'keys (a group\'s are its members\', added up), "info:<key>" and the page\'s own '
-                                         '("@playtime"). [] goes back to the defaults')
+                                         '("@playtime"). [] goes back to the defaults: the pack\'s order, else the built-in ones')
     auto_create: bool | None = None
     keep_in_memory: bool | None = None
     hidden: bool | None = None
+    restricted: bool | None = Field(None, description="Staff only: visible to a viewer with 'entities.view_restricted' "
+                                                      "(or 'hidden.view')")
     image: str | None = Field(None, max_length=256)
     type_image: str | None = Field(None, max_length=256,
                                    description="The TYPE's own icon, separate from its entities' default")

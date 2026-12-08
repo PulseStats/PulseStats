@@ -24,6 +24,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "desperados_wins", "vigilantes_wins", "kills", "headshots"],
                 "image": "/api/images/games/fof/maps/{target_name_lower}.jpg"
             }
         }

@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "survivor_wins", "infected_wins", "common_kills", "kills", "headshots"],
                 "image": "/api/images/games/l4d/maps/{target_name_lower}.jpg"
             }
         }

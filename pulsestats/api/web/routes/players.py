@@ -35,6 +35,7 @@ from pulsestats.api.web.dependencies import (
     get_server,
     get_viewer,
     require,
+    restricted_allowed,
     web_repository,
 )
 from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_SCAN_MAX, HEAD_TO_HEAD_VICTIM,
@@ -946,7 +947,8 @@ async def get_player(
     # the logs that are about this player - their chat history (#202). The rows are already an entity type with
     # an info pointing here, so the profile only has to say which types those are; the listing of one narrowed
     # to this player is what the section reads.
-    payload["logs"] = (ser.log_types_about(server, player_type, viewer.can(perms.PERM_HIDDEN_VIEW))
+    payload["logs"] = (ser.log_types_about(server, player_type, viewer.can(perms.PERM_HIDDEN_VIEW),
+                                           restricted_allowed(viewer))
                        if viewer.can(perms.PERM_ENTITIES_VIEW) else [])
     # What a signature draws when nobody has picked anything, and how many columns it has room for (#245).
     # The panel's picker starts from these rather than guessing them: the defaults are `main_stat_definitions`,

@@ -1,7 +1,7 @@
 {
   "name": "pulsestats-panel",
   "private": true,
-  "version": "1.3.3",
+  "version": "1.3.2",
   "type": "module",
   "description": "Website and admin panel for the PulseStats daemon",
   "scripts": {

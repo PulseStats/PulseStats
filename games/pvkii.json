@@ -31,6 +31,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "pirates_wins", "vikings_wins", "knights_wins", "kills", "headshots"],
                 "image": "/api/images/games/pvkii/maps/{target_name_lower}.jpg"
             }
         }

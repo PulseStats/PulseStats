@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "allies_wins", "axis_wins", "kills", "headshots"],
                 "image": "/api/images/games/dods/maps/{target_name_lower}.jpg"
             }
         }

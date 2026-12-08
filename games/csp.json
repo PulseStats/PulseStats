@@ -30,6 +30,7 @@
         {
             "code": "map",
             "data": {
+                "overview_tiles": ["@rank", "played", "rounds", "counter_terrorists_wins", "terrorists_wins", "kills", "headshots"],
                 "image": "/api/images/games/csp/maps/{target_name_lower}.jpg"
             }
         }
