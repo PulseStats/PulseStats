@@ -8,7 +8,8 @@ not its own players, and a community with eight servers set the same value eight
 """
 import unittest
 
-from tests.test_integration import IntegrationBase
+from tests.test_integration import A, B, IntegrationBase, death
+from tests.test_web_api import WebBase
 
 
 class MainPlayerStatTests(IntegrationBase):
@@ -72,6 +73,20 @@ class MainPlayerStatTests(IntegrationBase):
         self.assertNotEqual(self.ranked_by(), unrankable.stat_key)
         self.assertEqual(self.ranked_by(), "skill")
 
+    async def test_a_hidden_stat_is_not_a_ranking_whichever_layer_names_it(self):
+        """The stat players are ranked by is on every public page, so a hidden one is skipped like a deleted one."""
+        self.players.stats["deaths"].is_hidden = True
+        self.server.main_player_stat = "deaths"
+        self.choose("deaths")
+        self.players.data["main_stat"] = "deaths"
+        with self.assertLogs("Server", level="WARNING"):
+            self.assertEqual(self.ranked_by(), "skill")
+        self.players.stats["skill"].is_hidden = True              # the fallback, hidden too: the next visible one
+        self.assertFalse(self.server.main_stat(self.players).is_hidden)
+        for definition in self.players.stats.values():
+            definition.is_hidden = True
+        self.assertIsNone(self.ranked_by())
+
     async def test_the_types_own_choice_is_the_next_layer_down(self):
         """A pack may still choose per type; the player-wide key is only read for players."""
         self.server.main_player_stat = None
@@ -88,6 +103,41 @@ class MainPlayerStatTests(IntegrationBase):
         self.assertEqual(self.ranked_by(), "deaths")
         self.server.main_player_stat = "kills"
         self.assertEqual(self.ranked_by(), "kills")
+
+
+class HiddenMainStatWebTests(WebBase):
+    """Players are ranked by skill (the pack), then an admin hides skill."""
+
+    async def test_the_public_pages_rank_by_the_next_visible_stat(self):
+        game = await self.client()
+        await game.connect_player(A, "Alice", 1)
+        await game.connect_player(B, "Bob", 2)
+        await game.push_events(death(1, A, B))
+        await self.server.flush()
+        admin, server = await self.as_admin(), "/api/servers/test1"
+        self.server.entity_manager.player_entity_type.stats["skill"].is_hidden = True
+        ranked_by = self.server.main_stat(self.server.entity_manager.player_entity_type).stat_key
+        self.assertNotEqual(ranked_by, "skill")
+
+        visitor = self.web.__class__(self.app)
+        table = await visitor.get(f"{server}/entity-types/player/leaderboard")
+        self.assertEqual((table.status, table.json()["stat"]["stat_key"]), (200, ranked_by))
+        online = (await visitor.get(f"{server}/players/online")).json()["items"]
+        self.assertEqual({row["main_stat"]["stat_key"] for row in online}, {ranked_by})
+        for changes in (f"players/{A}/stat-changes", f"entities/player/{A}/stat-changes"):
+            self.assertEqual((await visitor.get(f"{server}/{changes}")).json()["stat"]["stat_key"], ranked_by)
+        ranking = await visitor.get(f"{server}/entity-types/player/stat-change-ranking", reason="player_death")
+        self.assertEqual(ranking.json()["stat"]["stat_key"], ranked_by)
+        self.assertEqual((await visitor.get(f"{server}/players/{A}")).json()["rank"]["stat_key"], ranked_by)
+
+        # and it cannot be chosen again while it is hidden, without locking the rest of the type's editor
+        refused = await admin.patch(f"{server}/settings", {"main_player_stat": "skill"})
+        self.assertEqual(refused.status, 400, refused.text)
+        refused = await admin.patch(f"{server}/entity-types/player", {"main_stat": "skill"})
+        self.assertEqual(refused.status, 400, refused.text)
+        self.server.entity_manager.player_entity_type.data["main_stat"] = "skill"
+        renamed = await admin.patch(f"{server}/entity-types/player", {"display_name": "People"})
+        self.assertEqual(renamed.status, 200, renamed.text)
 
 
 if __name__ == "__main__":

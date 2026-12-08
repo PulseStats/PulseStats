@@ -29,6 +29,7 @@ from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
     Paging,
+    can_see_type,
     client_ip,
     get_context,
     get_paging,
@@ -41,7 +42,7 @@ from pulsestats.api.web.dependencies import (
 from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_SCAN_MAX, HEAD_TO_HEAD_VICTIM,
                                           WebRepository)
 from pulsestats.api.web.routes import breakdowns
-from pulsestats.api.web.routes.events import with_server_roles
+from pulsestats.api.web.routes.events import with_server_roles, without_unseen_types
 from pulsestats.entity import breakdown
 from pulsestats.period.PeriodManager import is_part
 from pulsestats.utils.common import parse_steam_id, steam_ids, utcnow
@@ -74,13 +75,13 @@ def activity_percent(last_seen: datetime | None, online: bool, now: datetime) ->
     return max(0, min(100, 100 - ACTIVITY_DECAY_PER_DAY * max(0, away - ACTIVITY_GRACE_DAYS)))
 
 
-def _group_filter(server: Any, country: str | None, clan: str | None, group_type: str | None = None,
+def _group_filter(server: Any, viewer: Viewer, country: str | None, clan: str | None, group_type: str | None = None,
                   group: str | None = None) -> tuple[int | None, str | None]:
     """
     The info filter of `?group_type=&group=` (#319): the player info a group's rule reads, and the value it has
     to hold. Any grouping sub-type of the players is one - a country and a clan by default, whatever a pack adds
     - and `?country=` / `?clan=` are the short forms of those two (#152, #304). A group's page is this listing
-    with that one filter.
+    with that one filter, so a type the viewer may not see is no group either.
     """
     asked = [(code, value) for code, value in (("country", country), ("clan", clan), (group_type, group))
              if value is not None]
@@ -93,6 +94,8 @@ def _group_filter(server: Any, country: str | None, clan: str | None, group_type
     code, value = asked[0]
     em = server.entity_manager
     group_entity_type = em.get_entity_type_by_code(code or "")
+    if group_entity_type is not None and not can_see_type(server, group_entity_type, viewer):
+        group_entity_type = None
     link = ser.group_link(em, group_entity_type) if group_entity_type is not None else None
     if link is None or link[0] is not em.player_entity_type:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
@@ -163,7 +166,7 @@ async def list_players(
     # the columns: the admin's choice for the players' ranking table (data.ranking_columns), or the defaults
     definitions, shown_infos, columns = ser.listing_columns(player_type, server, include_hidden)
 
-    group_id, group_value = _group_filter(server, country, clan, group_type, group)
+    group_id, group_value = _group_filter(server, viewer, country, clan, group_type, group)
 
     ranked = None
     if sort == "stat":
@@ -353,7 +356,7 @@ async def daily_ranking(
     daily = ser.daily_kind(server)
     empty = {**ser.page([], 0, paging.limit, paging.offset), "daily_kind": daily, "day": None, "days": [],
              "ranked_by": None, "stat": None, "stats": [], "country": country, "clan": clan}
-    group_id, group_value = _group_filter(server, country, clan, group_type, group)
+    group_id, group_value = _group_filter(server, viewer, country, clan, group_type, group)
     if daily is None:
         return empty
 
@@ -1005,7 +1008,9 @@ async def get_player(
     payload["favourites"] = breakdown.order_favourites(
         server.entity_manager.player_entity_type,
         payload["favourites"] + await breakdowns.player_favourites(context, server, int(row["id"])))
-    payload["breakdowns"] = breakdowns.describe_types(server)
+    payload["favourites"] = ser.visible_favourites(server, payload["favourites"], include_hidden,
+                                                   restricted_allowed(viewer))
+    payload["breakdowns"] = breakdowns.describe_types(server, viewer)
     # the logs that are about this player - their chat history (#202). The rows are already an entity type with
     # an info pointing here, so the profile only has to say which types those are; the listing of one narrowed
     # to this player is what the section reads.
@@ -1208,6 +1213,7 @@ async def player_favourite(
     rows = ser.describe_favourites(player_type.favourites(lambda definition: values.get(definition.stat_key)),
                                    server.entity_manager, with_stats=True, hidden=hidden)
     rows += await breakdowns.player_favourites(context, server, int(row["id"]), with_stats=True, hidden=hidden)
+    rows = ser.visible_favourites(server, rows, viewer.can(perms.PERM_HIDDEN_VIEW), restricted_allowed(viewer))
     favourite = next((one for one in rows if one["group"] == group), None)
     if favourite is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Players of {server.short_name} have no favourite '{group}'")
@@ -1247,6 +1253,7 @@ async def player_events(
     rows, total = await context.run(repository.list_events, server.id, None, int(row["id"]),
                                     paging.limit, paging.offset)
     with_server_roles(server, rows)     # an award_given still says which server gave it (#265)
+    without_unseen_types(server, rows, viewer)
     return ser.page([ser.event_row(event) for event in rows], total, paging.limit, paging.offset)
 
 

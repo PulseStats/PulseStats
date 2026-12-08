@@ -403,7 +403,8 @@ async def update_server(
     if "main_player_stat" in fields and fields["main_player_stat"]:
         player_type = server.entity_manager.player_entity_type
         definition = player_type.stats.get(fields["main_player_stat"]) if player_type else None
-        if definition is None or not definition.is_leaderboard or definition.is_derived:
+        if (definition is None or not definition.is_leaderboard or definition.is_derived
+                or definition.is_hidden):
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 f"'{fields['main_player_stat']}' is not a leaderboard stat of this server's players")
     await context.run(repository.update_server, server.id, **fields)

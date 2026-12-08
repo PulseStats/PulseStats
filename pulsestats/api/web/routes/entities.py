@@ -35,6 +35,7 @@ from pulsestats.api.web.context import Viewer, WebContext
 from pulsestats.api.web.dependencies import (
     NAIVE_UTC,
     Paging,
+    can_see_type,
     client_ip,
     get_context,
     get_entity_type,
@@ -43,6 +44,7 @@ from pulsestats.api.web.dependencies import (
     get_viewer,
     require,
     restricted_allowed,
+    unseen_types,
     web_repository,
 )
 from pulsestats.api.web.repository import TEXT_MAX_WORDS, WebRepository
@@ -161,13 +163,16 @@ async def _group_favourites(context: WebContext, repository: WebRepository, serv
     return favourites
 
 
-def _filter_subtype(server: Any, code: str, subtype: str) -> tuple[tuple[int, str] | None,
-                                                                   tuple[int, str, str, Any] | None]:
+def _filter_subtype(server: Any, code: str, subtype: str,
+                    viewer: Viewer) -> tuple[tuple[int, str] | None, tuple[int, str, str, Any] | None]:
     """
     How `subtype`, a filter sub-type of `code` (#319), narrows a listing: (the info id, the value it must hold) -
     the Nemesis maps - or (#329) (the stat id, its column, the operator, the value) - the maps played 50 times.
+    A sub-type the viewer may not see is no sub-type.
     """
     part = server.entity_manager.get_entity_type_by_code(subtype)
+    if part is not None and not can_see_type(server, part, viewer):
+        part = None
     rule = part.subtype if part is not None else None
     link = server.entity_manager.subtype_link(part) if rule is not None else None
     if rule is None or rule.groups or rule.of != code or link is None or rule.value is None:
@@ -312,7 +317,7 @@ async def list_entities(
     if subtype:
         if info:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Narrow by ?subtype= or by ?info=, not both")
-        by_info, stat_filter = _filter_subtype(server, code, subtype)
+        by_info, stat_filter = _filter_subtype(server, code, subtype, viewer)
         if by_info is not None:
             filter_info_id, info_values = by_info[0], [by_info[1]]
     # which infos a free-text search looks inside: the string-ish ones, never a number or a bool
@@ -587,7 +592,7 @@ async def leaderboard(
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"'{definition.stat_key}' is not a stat of '{code}'")
 
     hide_privately = entity_type.is_player and not viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE)
-    by_info, by_stat = _filter_subtype(server, code, subtype) if subtype else (None, None)
+    by_info, by_stat = _filter_subtype(server, code, subtype, viewer) if subtype else (None, None)
     bot_filter = {"with": None, "without": False, "only": True}[bots] if entity_type.is_player else None
     if definition.is_derived:
         # a computed stat (a KPD) has no column to rank by: every candidate is read, computed and sorted here
@@ -677,7 +682,8 @@ async def server_best(
     before - each one IS that type's leaderboard (or, for a group, its listing) at limit 1 - kept for a minute
     per server and per what the viewer may see.
     """
-    key = ("server_best", server.id, _hidden_allowed(viewer), restricted_allowed(viewer),
+    # what they may see includes which types: hiding one must not leave its best on the card for that minute
+    key = ("server_best", server.id, _hidden_allowed(viewer), tuple(one.id for one in unseen_types(server, viewer)),
            viewer.can(perms.PERM_PLAYERS_VIEW_SENSITIVE),
            viewer.can(perms.PERM_PLAYERS_VIEW), viewer.can(perms.PERM_ENTITIES_VIEW))
     return await context.cached_async(key, 60.0, lambda: _server_best(context, repository, server, viewer))
@@ -809,6 +815,8 @@ async def get_entity(
         # a group counts nothing of its own: its favourites are its members', added up (#385)
         payload["favourites"] = await _group_favourites(context, repository, server, entity_type,
                                                         str(payload["target_name"]), int(payload["players_count"]))
+    payload["favourites"] = ser.visible_favourites(server, payload["favourites"], include_hidden,
+                                                   restricted_allowed(viewer))
     payload["server"] = {"id": server.id, "short_name": server.short_name, "name": server.name}
     payload["entity_id"] = entity_id
     # an info that points at another entity (a clan, a country, a map) by name, not by its target name

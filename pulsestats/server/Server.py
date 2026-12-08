@@ -461,10 +461,11 @@ class Server:
 
         None when the type has no rankable stat at all. A configured key that names nothing rankable is skipped
         rather than honoured: a pack is loaded before its stats exist, and a stat can be deleted after somebody
-        chose it, neither of which should leave a type with no ranking.
+        chose it, neither of which should leave a type with no ranking. A hidden stat is one of them: the stat a
+        type is ranked by is on every public page (the leaderboard, the online players, the stat changes).
         """
-        rankable = [d for d in entity_type.stats.values()
-                    if (d.is_leaderboard or (d.is_main and d.can_be_ranked)) and not d.is_derived]
+        rankable = [d for d in entity_type.stats.values() if not d.is_hidden and not d.is_derived
+                    and (d.is_leaderboard or (d.is_main and d.can_be_ranked))]
         # A filter sub-type (the Nemesis maps, #347) has no entities of its own, so it is ranked by a stat of its
         # super type: its own `data.main_stat` when that names one (Nemesis kills), else the super type's ranking.
         subtype = entity_type.subtype
@@ -472,7 +473,8 @@ class Server:
             super_type = self.entity_manager.get_entity_type_by_code(subtype.of)
             if super_type is not None and super_type is not entity_type and super_type.subtype is None:
                 chosen = super_type.stats.get(entity_type.main_stat_key or "")
-                if chosen is not None and (chosen.is_leaderboard or chosen.is_main) and not chosen.is_derived:
+                if (chosen is not None and (chosen.is_leaderboard or chosen.is_main) and not chosen.is_derived
+                        and not chosen.is_hidden):
                     return chosen
                 return self.main_stat(super_type)
         if entity_type.is_player:
@@ -497,8 +499,7 @@ class Server:
                 self._type_main_stat_warned.add(chosen_key)
                 self.logger.warning("[%s] %s.main_stat '%s' is not a stat that can be ranked, using the default",
                                     self.short_name, entity_type.code, chosen_key)
-        shown = [d for d in rankable if not d.is_hidden]
-        return next((d for d in shown if d.is_main), None) or next(iter(shown), None)
+        return next((d for d in rankable if d.is_main), None) or next(iter(rankable), None)
 
     # ----------------------------------------------------------------------------------
     def to_context(self) -> dict[str, Any]:

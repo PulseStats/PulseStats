@@ -186,6 +186,17 @@ EVENTS_COUNT_CAP = 10_000
 _RANK_VISIBILITY = "AND (p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0)) "
 
 
+def _not_won_by(type_ids: Collection[int], award: str = "a") -> str:
+    """
+    The condition on an award row (`award`, its alias) that leaves out what entities of those types won: the types the viewer may
+    not see (its parameters are the ids). It needs no join of the query's own, and is nothing when there are none.
+    """
+    if not type_ids:
+        return ""
+    return (f"AND NOT EXISTS (SELECT 1 FROM pulsestats_entities unseen WHERE unseen.id = {award}.entity_id "
+            f"AND unseen.type_id IN ({_placeholders(type_ids)})) ")
+
+
 class WebRepository:
     def __init__(self, db: DatabaseHandler):
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -1394,7 +1405,8 @@ class WebRepository:
             (period_id,),
         )
 
-    def latest_award_podiums(self, server_id: int, periods: int = 1) -> list[dict[str, Any]]:
+    def latest_award_podiums(self, server_id: int, periods: int = 1,
+                             exclude_types: Collection[int] = ()) -> list[dict[str, Any]]:
         """
         Every award's `periods` most recent podiums, newest first: the rows of the last period that gave it,
         then the one before, and so on. Each row carries `recency` - 1 for the current holder's period, 2 for
@@ -1421,10 +1433,10 @@ class WebRepository:
             "  JOIN pulsestats_entities e ON e.id = a.entity_id "
             "  LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
             "  LEFT JOIN pulsestats_entities se ON se.id = pe.scope_entity_id "
-            "  WHERE pe.server_id = %s"
+            f"  WHERE pe.server_id = %s {_not_won_by(exclude_types)}"
             ") ranked WHERE recency <= %s "
             "ORDER BY award_key, recency, rank_position",
-            (server_id, int(periods)),
+            (server_id, *exclude_types, int(periods)),
         )
 
     # ----------------------------------------------------------------------------------------------
@@ -1532,6 +1544,7 @@ class WebRepository:
                       rank: int | None = None, since: datetime | None = None, until: datetime | None = None,
                       period_id: int | None = None, type_id: int | None = None, target: str | None = None,
                       award_keys: Collection[str] | None = None, exclude_hidden_players: bool = False,
+                      exclude_types: Collection[int] = (),
                       ) -> tuple[str, str, list[Any]] | None:
         """
         The JOINs, the WHERE and its parameters of an award search: the log (`list_awards`) and the medal table
@@ -1596,7 +1609,11 @@ class WebRepository:
         if exclude_hidden_players:
             # a ranking of people: the players who asked to be left out of rankings are, as on the leaderboard
             conditions.append("(p.entity_id IS NULL OR (p.hide_rank = 0 AND p.hide_profile = 0))")
-        return " ".join(joins), " AND ".join(conditions), params
+        where = " AND ".join(conditions)
+        if exclude_types:
+            where = f"{where} {_not_won_by(exclude_types)}"
+            params.extend(exclude_types)
+        return " ".join(joins), where, params
 
     def list_awards(self, server_id: int, entity_id: int | None = None, award_key: str | None = None,
                     limit: int = 50, offset: int = 0, period_kind: str | None = None,
@@ -1604,6 +1621,7 @@ class WebRepository:
                     since: datetime | None = None, until: datetime | None = None,
                     period_id: int | None = None, type_id: int | None = None, target: str | None = None,
                     award_keys: Collection[str] | None = None, sort: str = "newest",
+                    exclude_types: Collection[int] = (),
                     ) -> tuple[list[dict[str, Any]], int]:
         """
         The award log, newest first, narrowed by whatever the caller asked for.
@@ -1618,7 +1636,7 @@ class WebRepository:
         if order is None:
             raise ValueError(f"Unknown award order {sort!r}")
         search = self._award_filter(server_id, entity_id, award_key, period_kind, scope, winner, rank, since,
-                                    until, period_id, type_id, target, award_keys)
+                                    until, period_id, type_id, target, award_keys, exclude_types=exclude_types)
         if search is None:
             return [], 0
         join_sql, where, params = search
@@ -1638,6 +1656,7 @@ class WebRepository:
                       period_kind: str | None = None, scope: str | None = None, since: datetime | None = None,
                       until: datetime | None = None, period_id: int | None = None, type_id: int | None = None,
                       award_keys: Collection[str] | None = None, exclude_hidden_players: bool = True,
+                      exclude_types: Collection[int] = (),
                       ) -> tuple[list[dict[str, Any]], int]:
         """
         Who has the most awards: every entity that ever placed, ranked by its medals - golds (firsts), then
@@ -1653,7 +1672,8 @@ class WebRepository:
         """
         search = self._award_filter(server_id, award_key=award_key, period_kind=period_kind, scope=scope,
                                     since=since, until=until, period_id=period_id, type_id=type_id,
-                                    award_keys=award_keys, exclude_hidden_players=exclude_hidden_players)
+                                    award_keys=award_keys, exclude_hidden_players=exclude_hidden_players,
+                                    exclude_types=exclude_types)
         if search is None:
             return [], 0
         join_sql, where, params = search
@@ -1673,8 +1693,8 @@ class WebRepository:
         )
         return rows, int(total["total"]) if total else 0
 
-    def award_periods(self, server_id: int, kind: str, limit: int = 5,
-                      latest_per_scope: bool = False) -> list[dict[str, Any]]:
+    def award_periods(self, server_id: int, kind: str, limit: int = 5, latest_per_scope: bool = False,
+                      exclude_types: Collection[int] = ()) -> list[dict[str, Any]]:
         """
         The last `limit` periods of one kind that gave at least one award, newest first, with what each was
         scoped to.
@@ -1692,7 +1712,8 @@ class WebRepository:
         scope are left out, because "the last period of nothing in particular" is what the other mode already
         answers.
 
-        An open period is excluded by the join: awards are written when a period closes.
+        An open period is excluded by the join: awards are written when a period closes. An award won by one of the
+        `exclude_types` does not count: a period that gave nothing else is not in the list.
         """
         scoped = (
             "AND pe.scope_entity_id IS NOT NULL AND pe.id = ("
@@ -1700,6 +1721,7 @@ class WebRepository:
             "  JOIN pulsestats_awards a2 ON a2.period_id = p2.id"
             "  WHERE p2.server_id = pe.server_id AND p2.kind = pe.kind"
             "    AND p2.scope_entity_id = pe.scope_entity_id"
+            f"    {_not_won_by(exclude_types, 'a2')}"
             "  ORDER BY p2.ended_at IS NULL, p2.ended_at DESC, p2.id DESC LIMIT 1) "
         ) if latest_per_scope else ""
         return self.db.fetch_all(
@@ -1709,11 +1731,11 @@ class WebRepository:
             "FROM pulsestats_awards a "
             "JOIN pulsestats_periods pe ON pe.id = a.period_id "
             "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
-            f"WHERE pe.server_id = %s AND pe.kind = %s {scoped}"
+            f"WHERE pe.server_id = %s AND pe.kind = %s {_not_won_by(exclude_types)}{scoped}"
             "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "         scope.target_name, scope.data, scope.type_id "
             "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s",
-            (server_id, kind, int(limit)),
+            (server_id, kind, *exclude_types, *(exclude_types if scoped else ()), int(limit)),
         )
 
     def awards_of_periods(self, period_ids: Sequence[int],
@@ -1746,8 +1768,8 @@ class WebRepository:
             params,
         )
 
-    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20,
-                              offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+    def award_history_periods(self, server_id: int, award_key: str, limit: int = 20, offset: int = 0,
+                              exclude_types: Collection[int] = ()) -> tuple[list[dict[str, Any]], int]:
         """
         Every period that gave ONE award, newest first, with what it was scoped to: one award's whole history,
         paged, so the page of a trophy is every time it has ever been handed out and when.
@@ -1759,8 +1781,8 @@ class WebRepository:
         total = self.db.fetch_one(
             "SELECT COUNT(DISTINCT a.period_id) AS total FROM pulsestats_awards a "
             "JOIN pulsestats_periods pe ON pe.id = a.period_id "
-            "WHERE pe.server_id = %s AND a.award_key = %s",
-            (server_id, award_key),
+            f"WHERE pe.server_id = %s AND a.award_key = %s {_not_won_by(exclude_types)}",
+            (server_id, award_key, *exclude_types),
         )
         rows = self.db.fetch_all(
             "SELECT pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
@@ -1769,15 +1791,16 @@ class WebRepository:
             "FROM pulsestats_awards a "
             "JOIN pulsestats_periods pe ON pe.id = a.period_id "
             "LEFT JOIN pulsestats_entities scope ON scope.id = pe.scope_entity_id "
-            "WHERE pe.server_id = %s AND a.award_key = %s "
+            f"WHERE pe.server_id = %s AND a.award_key = %s {_not_won_by(exclude_types)}"
             "GROUP BY pe.id, pe.kind, pe.started_at, pe.ended_at, pe.scope_entity_id, "
             "         scope.target_name, scope.data, scope.type_id "
             "ORDER BY pe.ended_at IS NULL, pe.ended_at DESC, pe.id DESC LIMIT %s OFFSET %s",
-            (server_id, award_key, int(limit), int(offset)),
+            (server_id, award_key, *exclude_types, int(limit), int(offset)),
         )
         return rows, int(total["total"]) if total else 0
 
-    def award_holders(self, server_id: int, award_key: str, limit: int = 10) -> list[dict[str, Any]]:
+    def award_holders(self, server_id: int, award_key: str, limit: int = 10,
+                      exclude_types: Collection[int] = ()) -> list[dict[str, Any]]:
         """
         Who owns one award: every entity that has ever placed in it, by how many times they took first.
 
@@ -1794,10 +1817,10 @@ class WebRepository:
             "JOIN pulsestats_periods pe ON pe.id = a.period_id "
             "JOIN pulsestats_entities e ON e.id = a.entity_id "
             "LEFT JOIN pulsestats_players p ON p.entity_id = e.id "
-            "WHERE pe.server_id = %s AND a.award_key = %s "
+            f"WHERE pe.server_id = %s AND a.award_key = %s {_not_won_by(exclude_types)}"
             "GROUP BY a.entity_id, e.target_name, e.data, e.type_id, p.current_name "
             "ORDER BY won DESC, podiums DESC, last_won DESC LIMIT %s",
-            (server_id, award_key, int(limit)),
+            (server_id, award_key, *exclude_types, int(limit)),
         )
 
     def award_scopes(self, server_id: int) -> list[dict[str, Any]]:

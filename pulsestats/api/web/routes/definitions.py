@@ -157,12 +157,17 @@ def _check_main_stat(entity_type: Any, data: dict[str, Any], server: Any = None)
     if definition.is_derived:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is computed from other stats, it cannot be ranked")
+    # the next two only for a new choice: the form sends the stored one back with every save, and it must not block
+    # every other edit of the type
+    new = chosen != entity_type.data.get("main_stat")
     # a stat of the super type does not become its main one because a sub-type is ranked by it, so it has to be
-    # rankable already. Only when it changes: the form sends the stored choice back with every save.
-    if ranked is not entity_type and not definition.is_leaderboard and chosen != entity_type.data.get("main_stat"):
+    # rankable already
+    if new and ranked is not entity_type and not definition.is_leaderboard:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"'{chosen}' is not a leaderboard stat of '{ranked.code}': turn its leaderboard flag on "
                             f"first")
+    if new and definition.is_hidden:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{chosen}' is hidden, it cannot be ranked")
     # not a leaderboard stat yet is fine: the stat a type is ranked by becomes its main stat, which is always
     # rankable (StatManager.set_main_stat) - as long as it is something a leaderboard can order
     if not definition.is_leaderboard and not definition.can_be_ranked:
