@@ -43,6 +43,7 @@ from pulsestats.api.web.repository import (HEAD_TO_HEAD_ATTACKER, HEAD_TO_HEAD_S
 from pulsestats.api.web.routes import breakdowns
 from pulsestats.api.web.routes.events import with_server_roles
 from pulsestats.entity import breakdown
+from pulsestats.period.PeriodManager import is_part
 from pulsestats.utils.common import parse_steam_id, steam_ids, utcnow
 from pulsestats.api.web.schemas import PlayerPrivacyBody
 
@@ -546,6 +547,28 @@ def period_summary(row: dict[str, Any] | None, kinds: dict[str, str]) -> dict[st
             "label": label, "started_at": ser.iso(started), "ended_at": ser.iso(row.get("ended_at"))}
 
 
+async def _named_periods(context: WebContext, repository: WebRepository, server: Any,
+                         ids: list[int | None]) -> dict[int, dict[str, Any]]:
+    """
+    period id -> the period to name for it: itself, or the map it is a part of. A change made during a round is
+    stored with the round, the finest period there is, but the map is where it happened (`is_part`, #535).
+    """
+    types = server.period_manager.types
+    periods = await context.run(repository.periods_by_ids, ids)
+    parts = {period_id: period for period_id, period in periods.items()
+             if period.get("parent_id") and period["kind"] in types
+             and is_part(types[period["kind"]], types.values())}
+    if not parts:
+        return periods
+    parents = await context.run(repository.periods_by_ids, [period["parent_id"] for period in parts.values()])
+    for period_id, period in parts.items():
+        parent = parents.get(int(period["parent_id"]))
+        # a round that opened while no map was open is inside the day: that one keeps its own name
+        if parent is not None and parent["kind"] in types and is_part(types[period["kind"]], [types[parent["kind"]]]):
+            periods[period_id] = parent
+    return periods
+
+
 async def stat_changes_payload(context: WebContext, repository: WebRepository, server: Any, player_type: Any,
                                subject: int | list[int], search: StatChangeSearch | None, paging: Paging,
                                viewer: Viewer | None = None) -> dict:
@@ -605,7 +628,7 @@ async def stat_changes_payload(context: WebContext, repository: WebRepository, s
                                     order=search.order, **filters)
         total = sum(int(entry["changes"] or 0) for entry in reasons if not reason or entry["reason"] == reason)
     # where each happened: the finest period open then - the map it was played on - with a link to it
-    periods = await context.run(repository.periods_by_ids, [change.get("period_id") for change in rows])
+    periods = await _named_periods(context, repository, server, [change.get("period_id") for change in rows])
     items = [{"id": int(change["id"]), "reason": change["reason"], "name": reason_name(change["reason"]),
               "delta": float(change["delta"]), "value": float(change["value"]),
               "changed_at": ser.iso(change["changed_at"]),

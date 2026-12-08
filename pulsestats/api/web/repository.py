@@ -1087,12 +1087,12 @@ class WebRepository:
         return rows, int(row["n"]) if row else 0
 
     def periods_by_ids(self, ids: Collection[int]) -> dict[int, dict[str, Any]]:
-        """period id -> {id, kind, started_at, ended_at, scope_target_name}: the periods a page of stat changes names."""
+        """period id -> {id, kind, parent_id, started_at, ended_at, scope_target_name}: the periods of some stat changes."""
         wanted = sorted({int(one) for one in ids if one is not None})
         if not wanted:
             return {}
         rows = self.db.fetch_all(
-            f"SELECT p.id, p.kind, p.started_at, p.ended_at, e.target_name AS scope_target_name "
+            f"SELECT p.id, p.kind, p.parent_id, p.started_at, p.ended_at, e.target_name AS scope_target_name "
             f"FROM pulsestats_periods p LEFT JOIN pulsestats_entities e ON e.id = p.scope_entity_id "
             f"WHERE p.id IN ({_placeholders(wanted)})", tuple(wanted))
         return {int(row["id"]): row for row in rows}
