@@ -91,12 +91,14 @@ def _merged_type_data(body: EntityTypeCreateBody | EntityTypeUpdateBody, current
     for field in ("auto_create", "keep_in_memory", "hidden"):
         if sent.get(field) is not None:
             data[field] = bool(sent[field])
-    # the columns of its ranking tables (data.ranking_columns): an empty list goes back to the defaults
-    if "ranking_columns" in sent:
-        if sent["ranking_columns"]:
-            data["ranking_columns"] = list(sent["ranking_columns"])
-        else:
-            data.pop("ranking_columns", None)
+    # the columns of its ranking tables (data.ranking_columns) and the tiles of its entities' pages
+    # (data.overview_tiles, #545): an empty list goes back to the defaults
+    for field in ("ranking_columns", "overview_tiles"):
+        if field in sent:
+            if sent[field]:
+                data[field] = list(sent[field])
+            else:
+                data.pop(field, None)
     # `image` is the default picture of the type's ENTITIES; `type_image` is the type's own icon. They are two
     # different pictures: "/api/images/weapons/{target_name}.svg" draws every weapon and nothing for the type,
     # and a crossed-pistols icon for "Weapons" is not a weapon. Either may be set without the other.

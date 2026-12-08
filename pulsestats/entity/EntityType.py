@@ -31,6 +31,11 @@ MAX_RANKING_COLUMNS = 24      # columns of a type's ranking table an admin can c
 RANKING_BUILTINS = ("rank", "image", "name", "target_name", "created", "updated", "last_seen",
                     "playtime", "active_playtime", "activity", "sessions", "ip")
 
+MAX_OVERVIEW_TILES = 16       # tiles at the top of an entity's page an admin can choose (#545)
+# the page's own tiles, not stats or infos: what `data.overview_tiles` names them with ("@playtime"). Which page has
+# which is serializers.OVERVIEW_BUILTINS_OF.
+OVERVIEW_BUILTINS = ("rank", "players", "playtime", "active_playtime", "activity", "last_seen", "created", "awards")
+
 # How this type's pictures sit in the box the panel draws them in (`data.image_fit`, #196).
 #
 # `contain` letterboxes, which is right for a drawing whose edges are the picture: a weapon silhouette is
@@ -68,19 +73,33 @@ def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
     `"@activity"`, `"@sessions"`, `"@ip"`. Returns [(kind, key)] with kind stat / info / builtin; ValueError says what
     is wrong. Whether the stats and infos exist is checked where they are shown: one deleted later is skipped.
     """
-    if not isinstance(raw, list) or len(raw) > MAX_RANKING_COLUMNS:
-        raise ValueError(f'data.ranking_columns must be a list of at most {MAX_RANKING_COLUMNS} columns: '
+    return _parse_choice(raw, "ranking_columns", "column", MAX_RANKING_COLUMNS, RANKING_BUILTINS)
+
+
+def parse_overview_tiles(raw: Any) -> list[tuple[str, str]]:
+    """
+    `data.overview_tiles` (#545): the tiles at the top of the page of one entity of the type, in their order - a
+    player's profile, a map's page, a country's. Written like `data.ranking_columns`: a stat key, an info
+    (`"info:country"`), or one of the page's own tiles (OVERVIEW_BUILTINS: `"@playtime"`). On a group's page (a
+    country, a clan) a stat is its members', added up.
+    """
+    return _parse_choice(raw, "overview_tiles", "tile", MAX_OVERVIEW_TILES, OVERVIEW_BUILTINS)
+
+
+def _parse_choice(raw: Any, setting: str, noun: str, limit: int, builtins: tuple[str, ...]) -> list[tuple[str, str]]:
+    """An ordered choice of stats, infos and a page's own values: [(stat / info / builtin, key)], without repeats."""
+    if not isinstance(raw, list) or len(raw) > limit:
+        raise ValueError(f'data.{setting} must be a list of at most {limit} {noun}s: '
                          '["skill", "kills", "info:country", "@playtime"]')
     columns: list[tuple[str, str]] = []
     for entry in raw:
         if not isinstance(entry, str) or not entry.strip():
-            raise ValueError("data.ranking_columns: every column is a string")
+            raise ValueError(f"data.{setting}: every {noun} is a string")
         text = entry.strip()
         if text.startswith("@"):
             kind, key = "builtin", text[1:]
-            if key not in RANKING_BUILTINS:
-                raise ValueError(f"data.ranking_columns: '{text}' is none of "
-                                 + ", ".join(f"@{name}" for name in RANKING_BUILTINS))
+            if key not in builtins:
+                raise ValueError(f"data.{setting}: '{text}' is none of " + ", ".join(f"@{name}" for name in builtins))
         elif text.startswith("info:"):
             kind, key = "info", text[5:]
         elif text.startswith("stat:"):
@@ -88,7 +107,7 @@ def parse_ranking_columns(raw: Any) -> list[tuple[str, str]]:
         else:
             kind, key = "stat", text
         if not is_identifier(key):
-            raise ValueError(f"data.ranking_columns: '{text}' does not name a stat or an info")
+            raise ValueError(f"data.{setting}: '{text}' does not name a stat or an info")
         if (kind, key) not in columns:
             columns.append((kind, key))
     return columns
@@ -234,6 +253,20 @@ class EntityType:
             return None
 
     @property
+    def overview_tiles(self) -> list[tuple[str, str]] | None:
+        """
+        The tiles an admin (or the pack) chose for the page of one entity of this type, `data.overview_tiles`
+        parsed (#545); None when nobody chose, and then the page shows its defaults (serializers.overview_tiles).
+        """
+        raw = self.data.get("overview_tiles")
+        if raw is None:
+            return None
+        try:
+            return parse_overview_tiles(raw)
+        except ValueError:
+            return None
+
+    @property
     def main_stat_key(self) -> str | None:
         """
         The stat this type is ranked by, when somebody has chosen one: `{"main_stat": "kills"}` in `data`.
@@ -301,6 +334,8 @@ class EntityType:
             parse_favourites(data["favourites"])
         if data.get("ranking_columns") is not None:
             parse_ranking_columns(data["ranking_columns"])
+        if data.get("overview_tiles") is not None:
+            parse_overview_tiles(data["overview_tiles"])
         # the stats a pack puts on the dashboard, what was gained in each over the last day (#341)
         if "dashboard" in data and (not isinstance(data["dashboard"], list) or len(data["dashboard"]) > 8
                                     or not all(isinstance(key, str) and is_identifier(key) for key in data["dashboard"])):

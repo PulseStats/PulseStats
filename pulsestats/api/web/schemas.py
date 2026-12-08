@@ -324,6 +324,10 @@ class EntityTypeUpdateBody(Body):
     ranking_columns: list[str] | None = Field(
         None, max_length=24, description='The columns of its ranking tables, in order: stat keys, "info:<key>", and for '
                                          'players "@playtime" / "@activity" / "@last_seen". [] goes back to the defaults')
+    overview_tiles: list[str] | None = Field(
+        None, max_length=16, description='The tiles at the top of the page of one of its entities, in order (#545): stat '
+                                         'keys (a group\'s are its members\', added up), "info:<key>" and the page\'s own '
+                                         '("@playtime"). [] goes back to the defaults')
     auto_create: bool | None = None
     keep_in_memory: bool | None = None
     hidden: bool | None = None

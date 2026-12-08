@@ -6,7 +6,7 @@
  * the defaults every page always had; with one it is exactly what an admin picked, in their order. A page lays its
  * cells out with `orderedColumns`, and anybody with `definitions.manage` changes them with `RankingColumnsEditor`.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { api, serverPath } from "../api/client";
 import type { InfoColumn, StatColumn } from "../api/types";
@@ -121,20 +121,26 @@ interface Choice {
 }
 
 /**
- * "Ranking table": which columns a type's ranking tables show, and in which order. It starts from what the table
- * shows now (the defaults when nobody chose), edits a copy, and saves it with PATCH /entity-types/{code}
- * (`ranking_columns`); "Back to the defaults" clears the choice.
+ * An ordered choice of stats, infos and a page's own values, kept in a type's `data`: the ranking tables' columns
+ * (below) and the tiles of an entity's page (OverviewTiles.tsx). It starts from what is shown now (the defaults when
+ * nobody chose), edits a copy, and saves it with PATCH /entity-types/{code} (`field`); "Back to the defaults"
+ * clears the choice.
  */
-export function RankingColumnsEditor({
+export function ChoiceEditor({
   open,
   onClose,
   onSaved,
   serverRef,
   code,
-  typeName,
-  isPlayer,
+  field,
+  title,
+  intro,
+  noun,
+  max,
   stats,
   infos,
+  builtins,
+  builtinsLabel,
   current,
   chosen,
 }: {
@@ -143,12 +149,20 @@ export function RankingColumnsEditor({
   onSaved: () => void;
   serverRef: string;
   code: string;
-  typeName: string;
-  isPlayer: boolean;
-  /** every stat and info of the type, what can be added */
+  field: "ranking_columns" | "overview_tiles";
+  title: string;
+  intro: ReactNode;
+  /** what one entry is called: a "column", a "tile" */
+  noun: string;
+  /** how many the API takes */
+  max: number;
+  /** every stat and info that can be added */
   stats: { stat_key: string; display_name: string; is_derived?: boolean; is_hidden?: boolean }[];
   infos: { info_key: string; display_name: string; is_hidden?: boolean }[];
-  /** what the table shows now */
+  /** the page's own values, and what their group is called in the list */
+  builtins: { key: string; label: string; note?: string }[];
+  builtinsLabel: string;
+  /** what is shown now */
   current: ColumnRef[];
   /** whether an admin (or the pack) chose them, rather than the defaults */
   chosen: boolean;
@@ -180,10 +194,10 @@ export function RankingColumnsEditor({
       label: info.display_name,
       note: info.is_hidden ? "hidden" : "",
     })),
-    ...builtinsOf(isPlayer).map((key) => ({
-      ref: { kind: "builtin" as const, key },
-      label: BUILTIN_COLUMNS[key],
-      note: BUILTIN_NOTES[key] ?? "",
+    ...builtins.map((builtin) => ({
+      ref: { kind: "builtin" as const, key: builtin.key },
+      label: builtin.label,
+      note: builtin.note ?? "",
     })),
   ];
   const labelOf = (ref: ColumnRef) =>
@@ -205,7 +219,7 @@ export function RankingColumnsEditor({
     setError(null);
     try {
       await api.patch(serverPath(serverRef, `/entity-types/${encodeURIComponent(code)}`), {
-        ranking_columns: value.map(encode),
+        [field]: value.map(encode),
       });
       onSaved();
       onClose();
@@ -220,7 +234,7 @@ export function RankingColumnsEditor({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Ranking table · ${typeName}`}
+      title={title}
       footer={
         <>
           {chosen && (
@@ -232,16 +246,14 @@ export function RankingColumnsEditor({
           <button type="button" className="button ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="button" disabled={busy || columns.length === 0} onClick={() => save(columns)}>
+          <button type="button" className="button" disabled={busy || columns.length === 0 || columns.length > max} onClick={() => save(columns)}>
             Save
           </button>
         </>
       }
     >
       <p className="muted">
-        The columns of the {typeName.toLowerCase()}'s ranking tables, left to right. Any stat (computed ones too) or
-        info can be one, and so can the row's own: its picture, its name, its target name, its rank, when it was
-        first seen{isPlayer ? ", and the players page's playtime, activity, sessions and IP" : ""}.
+        {intro}
         {!chosen && " These are the defaults: change them and they become this server's choice."}
       </p>
       <ol className="ranking-columns">
@@ -252,11 +264,11 @@ export function RankingColumnsEditor({
               {ref.kind === "builtin" ? "page" : ref.kind}
             </Badge>
             <span className="spacer" />
-            <button type="button" className="button ghost small" aria-label="Move left" disabled={index === 0}
+            <button type="button" className="button ghost small" aria-label={`Move ${labelOf(ref)} left`} disabled={index === 0}
               onClick={() => move(index, -1)}>
               ↑
             </button>
-            <button type="button" className="button ghost small" aria-label="Move right"
+            <button type="button" className="button ghost small" aria-label={`Move ${labelOf(ref)} right`}
               disabled={index === columns.length - 1} onClick={() => move(index, 1)}>
               ↓
             </button>
@@ -268,13 +280,13 @@ export function RankingColumnsEditor({
         ))}
       </ol>
       <div className="row">
-        <select className="input" aria-label="A column to add" value={adding} onChange={(e) => setAdding(e.target.value)}>
-          <option value="">Add a column…</option>
+        <select className="input" aria-label={`A ${noun} to add`} value={adding} onChange={(e) => setAdding(e.target.value)}>
+          <option value="">Add a {noun}…</option>
           {(["stat", "info", "builtin"] as const).map((kind) => {
             const options = addable.filter((choice) => choice.ref.kind === kind);
             if (options.length === 0) return null;
             return (
-              <optgroup key={kind} label={kind === "stat" ? "Stats" : kind === "info" ? "Infos" : "The row itself"}>
+              <optgroup key={kind} label={kind === "stat" ? "Stats" : kind === "info" ? "Infos" : builtinsLabel}>
                 {options.map((choice) => (
                   <option key={encode(choice.ref)} value={encode(choice.ref)}>
                     {choice.label}
@@ -288,7 +300,7 @@ export function RankingColumnsEditor({
         <button
           type="button"
           className="button ghost"
-          disabled={!adding}
+          disabled={!adding || columns.length >= max}
           onClick={() => {
             setColumns((list) => [...list, decodeColumn(adding)]);
             setAdding("");
@@ -299,5 +311,34 @@ export function RankingColumnsEditor({
       </div>
       {error && <p className="field-error">{error}</p>}
     </Modal>
+  );
+}
+
+/** "Ranking table": which columns a type's ranking tables show, and in which order (data.ranking_columns). */
+export function RankingColumnsEditor({
+  typeName,
+  isPlayer,
+  ...editor
+}: Pick<
+  Parameters<typeof ChoiceEditor>[0],
+  "open" | "onClose" | "onSaved" | "serverRef" | "code" | "stats" | "infos" | "current" | "chosen"
+> & { typeName: string; isPlayer: boolean }) {
+  return (
+    <ChoiceEditor
+      {...editor}
+      field="ranking_columns"
+      title={`Ranking table · ${typeName}`}
+      noun="column"
+      max={24}
+      builtins={builtinsOf(isPlayer).map((key) => ({ key, label: BUILTIN_COLUMNS[key], note: BUILTIN_NOTES[key] }))}
+      builtinsLabel="The row itself"
+      intro={
+        <>
+          The columns of the {typeName.toLowerCase()}'s ranking tables, left to right. Any stat (computed ones too) or
+          info can be one, and so can the row's own: its picture, its name, its target name, its rank, when it was
+          first seen{isPlayer ? ", and the players page's playtime, activity, sessions and IP" : ""}.
+        </>
+      }
+    />
   );
 }
